@@ -1,0 +1,28 @@
+{
+  "id": "next-word",
+  "op": "sequence",
+  "in": "steps",
+  "use": "Next-word transformer step: token embeddings mix through causal attention and an MLP to score candidate next words.",
+  "pattern": "build-up",
+  "form": "blocks",
+  "data": {
+    "blocks": [
+      { "kind": "tokens", "name": "words", "names": ["the", "cat", "sat"] },
+      { "kind": "layer", "name": "embed", "size": 64 },
+      { "kind": "grid", "name": "attend", "values": [[1, 0, 0], [0.45, 0.55, 0], [0.15, 0.55, 0.3]], "rows": ["the", "cat", "sat"], "cols": ["the", "cat", "sat"] },
+      { "kind": "net", "name": "MLP", "layers": [3, 4, 3] },
+      { "kind": "layer", "name": "hidden", "size": 64 },
+      { "kind": "bars", "name": "next", "names": ["on", "down", "up"], "values": [0.71, 0.21, 0.08] }
+    ]
+  },
+  "title": null,
+  "question": "How does a transformer predict the next word?",
+  "answer": "Each word token becomes a 64-number embedding, mixes with earlier words through the attention grid, passes through an MLP hidden layer, and scores candidate next words.",
+  "topic": "next-word",
+  "tags": ["ml"],
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

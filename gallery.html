@@ -1,0 +1,1511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inkpress Gallery</title>
+  <link rel="stylesheet" href="engine/vendor/fonts.css">
+  <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0E0F12;
+      color: #ECEAE2;
+      font-family: 'Space Grotesk', system-ui, sans-serif;
+      font-size: 15px;
+      -webkit-font-smoothing: antialiased;
+    }
+    .app {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #0E0F12;
+    }
+    .workspace {
+      flex: 1 1 0;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+    }
+    .left-rail {
+      flex: 0 0 auto;
+      width: clamp(184px, 12vw, 230px);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      background: #101216;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    .scene-card {
+      flex: 1 1 0;
+      min-height: 0;
+      max-height: 162px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 6px;
+      border-radius: 8px;
+      border: 1.5px solid rgba(255, 255, 255, 0.07);
+      background: #16181F;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .scene-card:hover {
+      border-color: rgba(255, 255, 255, 0.28);
+      background: #1B1E27;
+    }
+    .scene-card.active {
+      border-color: #F4F1E8;
+      background: #1E222C;
+      box-shadow: 0 0 0 1px rgba(244, 241, 232, 0.35);
+    }
+    .thumb-stage {
+      width: 100%;
+      flex: 1 1 0;
+      min-height: 0;
+      position: relative;
+      overflow: hidden;
+      pointer-events: none;
+      border-radius: 5px;
+      background: #0E0F12;
+    }
+    .thumb-stage .ink-stage {
+      border-radius: 5px;
+      overflow: hidden;
+    }
+    .scene-name {
+      flex: 0 0 auto;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      line-height: 1.15;
+      color: #D9D6CE;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+    .scene-card.active .scene-name {
+      color: #FFFFFF;
+    }
+    .center-col {
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .top-bar {
+      flex: 0 0 auto;
+      height: 46px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+    .top-btn {
+      appearance: none;
+      background: #171920;
+      color: #E7E4DC;
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      border-radius: 7px;
+      padding: 5px 14px;
+      font-family: 'Space Mono', monospace;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.25;
+      text-decoration: none;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+    }
+    .top-btn:hover {
+      border-color: rgba(255, 255, 255, 0.36);
+      background: #20232C;
+    }
+    .top-btn.active {
+      background: #F4F1E8;
+      color: #0E0F12;
+      border-color: #F4F1E8;
+    }
+    .top-btn.starred {
+      border-color: #F2C14E;
+      color: #F2C14E;
+      background: rgba(242, 193, 78, 0.12);
+    }
+    .stage-area {
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 0;
+      padding: 2px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+    .single-stage {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      overflow: hidden;
+    }
+    .matrix-wrap {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      overflow: hidden;
+    }
+    .matrix-grid {
+      display: grid;
+      width: 100%;
+      gap: 10px;
+      align-content: center;
+    }
+    .matrix-grid.mode-matrix {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .matrix-grid.mode-pals {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .tile-card {
+      background: #15171D;
+      border: 1.5px solid rgba(255, 255, 255, 0.11);
+      border-radius: 8px;
+      overflow: hidden;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+    .tile-card:hover {
+      border-color: rgba(255, 255, 255, 0.36);
+    }
+    .tile-card.active {
+      border-color: #F4F1E8;
+      box-shadow: 0 0 0 2px #0E0F12, 0 0 0 4px #F4F1E8;
+    }
+    .tile-stage {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      position: relative;
+      pointer-events: none;
+      overflow: hidden;
+      background: #0E0F12;
+    }
+    .tile-foot {
+      flex: 0 0 auto;
+      padding: 5px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.2;
+      color: #E7E4DC;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      background: #15171D;
+    }
+    .tile-foot-muted {
+      color: #A4A198;
+      font-size: 15px;
+    }
+    .tile-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: 0 0 auto;
+    }
+    .tile-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    .matrix-bar {
+      flex: 0 0 auto;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 6px 12px;
+      background: #15171D;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 8px;
+    }
+    .matrix-play {
+      appearance: none;
+      background: #232631;
+      color: #F2EFE8;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 6px;
+      padding: 4px 12px;
+      min-width: 78px;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+    .matrix-play:hover {
+      border-color: rgba(255, 255, 255, 0.4);
+    }
+    .matrix-scrub {
+      flex: 1 1 auto;
+      min-width: 120px;
+      accent-color: #F4F1E8;
+      cursor: pointer;
+    }
+    .matrix-time {
+      flex: 0 0 auto;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #C7C3B9;
+      min-width: 112px;
+      text-align: right;
+    }
+    .stars-bar {
+      flex: 0 0 auto;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      background: #111318;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+    .stars-bar.has-items {
+      display: flex;
+    }
+    .star-chip, .copy-chip {
+      appearance: none;
+      flex: 0 0 auto;
+      background: #1B1E26;
+      color: #ECEAE2;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 7px;
+      padding: 4px 11px;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.25;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .star-chip:hover, .copy-chip:hover {
+      border-color: rgba(255, 255, 255, 0.36);
+      background: #232732;
+    }
+    .star-chip.active {
+      border-color: #F2C14E;
+      color: #F2C14E;
+    }
+    .copy-chip {
+      margin-left: auto;
+      background: #222631;
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+    .bottom-rail {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.09);
+      background: #12141A;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+    .rail-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .rail-sep {
+      width: 1px;
+      height: 36px;
+      background: rgba(255, 255, 255, 0.13);
+      margin: 0 4px;
+      flex: 0 0 auto;
+    }
+    .look-chip {
+      appearance: none;
+      background: #1A1C24;
+      color: #ECEAE2;
+      border: 1.5px solid rgba(255, 255, 255, 0.12);
+      border-radius: 9px;
+      padding: 7px 14px;
+      font-size: 23px;
+      line-height: 1.1;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+    }
+    .look-chip:hover {
+      border-color: rgba(255, 255, 255, 0.35);
+      background: #222530;
+    }
+    .look-chip.active {
+      background: #252936;
+      border-color: #F4F1E8;
+      color: #FFFFFF;
+      box-shadow: 0 0 0 2.5px #12141A, 0 0 0 5px #F4F1E8;
+    }
+    .pal-chip {
+      appearance: none;
+      border-radius: 9px;
+      padding: 5px 10px;
+      min-width: 76px;
+      border: 1.5px solid rgba(255, 255, 255, 0.18);
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: pointer;
+      transition: transform 100ms ease, box-shadow 120ms ease;
+    }
+    .pal-chip:hover {
+      transform: translateY(-1px);
+    }
+    .pal-chip.active {
+      box-shadow: 0 0 0 2.5px #12141A, 0 0 0 5px #F4F1E8;
+    }
+    .pal-discs {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .pal-disc {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1px solid rgba(128, 128, 128, 0.25);
+    }
+    .pal-id {
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+    .auto-chip {
+      appearance: none;
+      background: #1A1C24;
+      color: #DEDBD2;
+      border: 1.5px solid rgba(255, 255, 255, 0.15);
+      border-radius: 9px;
+      padding: 10px 12px;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.1;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .auto-chip:hover {
+      border-color: rgba(255, 255, 255, 0.36);
+    }
+    .auto-chip.active {
+      background: #F4F1E8;
+      color: #0E0F12;
+      border-color: #F4F1E8;
+      box-shadow: 0 0 0 2px #12141A, 0 0 0 4px rgba(244, 241, 232, 0.65);
+    }
+    .copy-modal {
+      position: fixed;
+      right: 18px;
+      bottom: 84px;
+      z-index: 40;
+      width: min(460px, calc(100vw - 36px));
+      background: #171920;
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      border-radius: 10px;
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+    }
+    .copy-modal.open {
+      display: flex;
+    }
+    .copy-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      color: #ECEAE2;
+    }
+    .copy-close {
+      appearance: none;
+      background: #252833;
+      color: #ECEAE2;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 6px;
+      padding: 3px 10px;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .copy-text {
+      width: 100%;
+      min-height: 110px;
+      background: #0E0F12;
+      color: #ECEAE2;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: 'Space Mono', monospace;
+      font-size: 15px;
+      line-height: 1.4;
+      resize: vertical;
+    }
+    body.full-window .left-rail,
+    body.full-window .top-bar,
+    body.full-window .stars-bar,
+    body.full-window .bottom-rail {
+      display: none !important;
+    }
+    body.full-window .stage-area {
+      padding: 0;
+    }
+    @media (max-width: 1440px), (max-height: 820px) {
+      .left-rail {
+        padding: 8px 10px;
+        gap: 6px;
+      }
+      .scene-card {
+        padding: 4px 5px;
+        gap: 3px;
+      }
+      .top-bar {
+        height: 42px;
+        padding: 0 14px;
+      }
+      .bottom-rail {
+        padding: 8px 12px;
+        gap: 8px;
+      }
+      .rail-group {
+        gap: 6px;
+      }
+      .look-chip {
+        padding: 6px 10px;
+        font-size: 22px;
+      }
+      .pal-chip {
+        min-width: 68px;
+        padding: 4px 8px;
+      }
+      .auto-chip {
+        padding: 9px 10px;
+      }
+    }
+  </style>
+  <script src="engine/vendor/katex/katex.min.js"></script>
+  <script src="engine/tokens.js"></script>
+  <script src="engine/ink.js"></script>
+  <script src="engine/looks.js"></script>
+  <script src="engine/parts.js"></script>
+  <script src="stickers/stickers.js"></script>
+  <script>
+    var SCENES = ['cosine', 'excite', 'infonce', 'softmax', 'density'];
+    (function () {
+      var addRaw = new URLSearchParams(window.location.search).get('add');
+      if (addRaw) {
+        addRaw.split(',').forEach(function (part) {
+          var id = part.trim();
+          if (id && /^[a-z0-9_-]+$/i.test(id) && SCENES.indexOf(id) === -1) {
+            SCENES.push(id);
+          }
+        });
+      }
+      for (var i = 0; i < SCENES.length; i++) {
+        document.write('<script src="scenes/' + SCENES[i] + '.js"><\/script>');
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <div class="workspace">
+      <aside class="left-rail" id="left-rail"></aside>
+      <main class="center-col">
+        <header class="top-bar">
+          <button class="top-btn" id="btn-matrix" type="button">matrix</button>
+          <a class="top-btn" id="btn-parts" href="parts.html">parts</a>
+          <button class="top-btn" id="btn-star" type="button">star</button>
+        </header>
+        <section class="stage-area" id="stage-area"></section>
+      </main>
+    </div>
+    <div class="stars-bar" id="stars-bar"></div>
+    <footer class="bottom-rail" id="bottom-rail">
+      <div class="rail-group" id="look-group"></div>
+      <div class="rail-sep" aria-hidden="true"></div>
+      <div class="rail-group" id="pal-group"></div>
+    </footer>
+  </div>
+
+  <div class="copy-modal" id="copy-modal" role="dialog" aria-label="Starred list">
+    <div class="copy-modal-head">
+      <span>stars</span>
+      <button class="copy-close" id="copy-close" type="button">close</button>
+    </div>
+    <textarea class="copy-text" id="copy-text" readonly></textarea>
+  </div>
+
+  <script>
+    (function () {
+      var STORAGE_KEY = 'inkpress.gallery.stars.v1';
+
+      var loadedScenes = SCENES.filter(function (id) { return Boolean(Ink.scene(id)); });
+      if (!loadedScenes.length) loadedScenes = Ink.scenes();
+
+      // Locked set: 2 looks (plate, poster) x 2 palettes (rose, night). Everything below is built
+      // from these two lists, so loading engine/parked.js brings the parked ones back here too.
+      var looks = Ink.looks();
+      var allPalettes = Ink.palettes();
+      var palettes = allPalettes.slice().sort(function (a, b) {
+        var da = Ink.palette(a).dark ? 1 : 0;
+        var db = Ink.palette(b).dark ? 1 : 0;
+        return da - db;
+      });
+
+      var state = {
+        scene: loadedScenes[0],
+        look: looks.indexOf('plate') !== -1 ? 'plate' : looks[0],
+        pal: 'rose',
+        palAuto: true,
+        mode: 'single',
+        t: 0,
+        tLocked: false,
+        fullWindow: false
+      };
+
+      var activeSingle = null;
+      var singlePlaying = false;
+      var matrixCtrls = [];
+      var matrixRaf = 0;
+      var matrixPlaying = false;
+      var matrixSyncFn = null;
+      var matrixPlayBtn = null;
+      var matrixCurT = 0;
+      var thumbCtrls = {};
+      var thumbReadyList = [];
+      var lookBtns = {};
+      var palBtns = {};
+      var autoBtn = null;
+      var sceneCards = {};
+      var matrixTileEntries = [];
+      var suppressHashSync = false;
+      var copyResetTimer = 0;
+
+      var leftRail = document.getElementById('left-rail');
+      var stageArea = document.getElementById('stage-area');
+      var starsBar = document.getElementById('stars-bar');
+      var lookGroup = document.getElementById('look-group');
+      var palGroup = document.getElementById('pal-group');
+      var btnMatrix = document.getElementById('btn-matrix');
+      var btnStar = document.getElementById('btn-star');
+      var copyModal = document.getElementById('copy-modal');
+      var copyText = document.getElementById('copy-text');
+      var copyClose = document.getElementById('copy-close');
+
+      function disposeCtrl(c) {
+        if (!c) return;
+        try {
+          if (typeof c.unmount === 'function') c.unmount();
+          else if (typeof c.destroy === 'function') c.destroy();
+        } catch (e) {}
+        try {
+          if (typeof c.pause === 'function') c.pause();
+        } catch (e) {}
+      }
+
+      function defaultPalFor(lookId) {
+        var lk = Ink.look(lookId);
+        return (lk && lk.defaultPalettes && lk.defaultPalettes[0]) || palettes[0];
+      }
+
+      function sceneDur(id) {
+        var s = Ink.scene(id);
+        return (s && s.dur) || 12;
+      }
+
+      function clampTime(t, dur) {
+        if (!isFinite(t)) return 0;
+        return Math.max(0, Math.min(dur, t));
+      }
+
+      function readHashIntoState() {
+        var raw = (window.location.hash || '').replace(/^#/, '');
+        var p = new URLSearchParams(raw);
+        var sc = p.get('scene');
+        state.scene = (sc && loadedScenes.indexOf(sc) !== -1) ? sc : loadedScenes[0];
+
+        var lk = p.get('look');
+        state.look = (lk && looks.indexOf(lk) !== -1)
+          ? lk
+          : (looks.indexOf('plate') !== -1 ? 'plate' : looks[0]);
+
+        var pl = p.get('pal');
+        if (pl && palettes.indexOf(pl) !== -1) {
+          state.pal = pl;
+          state.palAuto = false;
+        } else {
+          state.palAuto = true;
+          state.pal = defaultPalFor(state.look);
+        }
+
+        var md = p.get('mode');
+        state.mode = (md === 'matrix' || md === 'pals') ? md : 'single';
+
+        var tStr = p.get('t');
+        if (tStr !== null && tStr !== '' && !isNaN(parseFloat(tStr))) {
+          state.tLocked = true;
+          state.t = clampTime(parseFloat(tStr), sceneDur(state.scene));
+        } else {
+          state.tLocked = false;
+          state.t = 0;
+        }
+      }
+
+      function writeHashFromState() {
+        if (suppressHashSync) return;
+        var p = new URLSearchParams();
+        p.set('scene', state.scene);
+        p.set('look', state.look);
+        if (!state.palAuto) {
+          p.set('pal', state.pal);
+        }
+        p.set('mode', state.mode);
+        if (state.tLocked) {
+          p.set('t', String(Math.round(state.t * 100) / 100));
+        }
+        var nextHash = '#' + p.toString();
+        if (window.location.hash === nextHash) return;
+        try {
+          window.history.replaceState(null, '', nextHash);
+        } catch (e) {
+          suppressHashSync = true;
+          window.location.hash = nextHash;
+          suppressHashSync = false;
+        }
+      }
+
+      function loadStars() {
+        try {
+          var raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return [];
+          var parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed)) return [];
+          return parsed.filter(function (item) {
+            if (!item) return false;
+            var ok = loadedScenes.indexOf(item.scene) !== -1 &&
+              looks.indexOf(item.look) !== -1 &&
+              palettes.indexOf(item.pal) !== -1;
+            // A star on a parked look or palette is kept in storage, just not shown.
+            if (!ok) hiddenStars.push(item);
+            return ok;
+          });
+        } catch (e) {
+          return [];
+        }
+      }
+
+      var hiddenStars = [];
+      var stars = loadStars();
+
+      function saveStars() {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stars.concat(hiddenStars)));
+        } catch (e) {}
+      }
+
+      function findStarIndex(sc, lk, pl) {
+        for (var i = 0; i < stars.length; i++) {
+          if (stars[i].scene === sc && stars[i].look === lk && stars[i].pal === pl) {
+            return i;
+          }
+        }
+        return -1;
+      }
+
+      function isCurrentStarred() {
+        return findStarIndex(state.scene, state.look, state.pal) !== -1;
+      }
+
+      function formatStarsLines() {
+        return stars.map(function (s) {
+          return 'look=' + s.look + ' pal=' + s.pal + ' scene=' + s.scene;
+        }).join('\n');
+      }
+
+      function openCopyModal(text) {
+        copyText.value = text;
+        copyModal.classList.add('open');
+        copyText.focus();
+        copyText.select();
+      }
+
+      function closeCopyModal() {
+        copyModal.classList.remove('open');
+      }
+
+      function renderStarsBar() {
+        starsBar.innerHTML = '';
+        if (!stars.length) {
+          starsBar.classList.remove('has-items');
+          return;
+        }
+        starsBar.classList.add('has-items');
+
+        stars.forEach(function (item) {
+          var chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'star-chip';
+          var isCur = item.scene === state.scene && item.look === state.look && item.pal === state.pal;
+          if (isCur) chip.classList.add('active');
+          chip.title = 'look=' + item.look + ' pal=' + item.pal + ' scene=' + item.scene;
+          chip.textContent = item.scene === state.scene
+            ? (item.look + ' / ' + item.pal)
+            : (item.look + ' / ' + item.pal + ' \u00B7 ' + item.scene);
+          chip.addEventListener('click', function () {
+            chip.blur();
+            var sceneChanged = state.scene !== item.scene || state.mode !== 'single';
+            state.scene = item.scene;
+            state.look = item.look;
+            state.pal = item.pal;
+            state.palAuto = false;
+            state.mode = 'single';
+            state.tLocked = false;
+            state.t = 0;
+            syncControls();
+            updateThumbLookPal();
+            if (sceneChanged || !activeSingle) {
+              mountCurrent();
+            } else {
+              activeSingle.set({ look: state.look, pal: state.pal });
+            }
+            writeHashFromState();
+          });
+          starsBar.appendChild(chip);
+        });
+
+        var copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'copy-chip';
+        copyBtn.textContent = 'copy';
+        copyBtn.addEventListener('click', function () {
+          copyBtn.blur();
+          var text = formatStarsLines();
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(text).then(function () {
+              copyBtn.textContent = 'copied';
+              clearTimeout(copyResetTimer);
+              copyResetTimer = setTimeout(function () { copyBtn.textContent = 'copy'; }, 1200);
+            }).catch(function () {
+              openCopyModal(text);
+            });
+          } else {
+            openCopyModal(text);
+          }
+        });
+        starsBar.appendChild(copyBtn);
+      }
+
+      function toggleStar() {
+        var idx = findStarIndex(state.scene, state.look, state.pal);
+        if (idx === -1) {
+          stars.push({ scene: state.scene, look: state.look, pal: state.pal });
+        } else {
+          stars.splice(idx, 1);
+        }
+        saveStars();
+        syncControls();
+      }
+
+      function buildThumbsOnce() {
+        leftRail.innerHTML = '';
+        thumbCtrls = {};
+        thumbReadyList = [];
+        sceneCards = {};
+
+        loadedScenes.forEach(function (id) {
+          var card = document.createElement('div');
+          card.className = 'scene-card';
+          card.setAttribute('data-scene', id);
+
+          var thumb = document.createElement('div');
+          thumb.className = 'thumb-stage';
+          var label = document.createElement('div');
+          label.className = 'scene-name';
+          label.textContent = id;
+
+          card.appendChild(thumb);
+          card.appendChild(label);
+          leftRail.appendChild(card);
+          sceneCards[id] = card;
+
+          var ctrl = Ink.mount(thumb, {
+            scene: id,
+            look: state.look,
+            pal: state.pal,
+            t: sceneDur(id) * 0.7,
+            ui: false,
+            skipGlobal: true
+          });
+          ctrl.pause();
+          thumbCtrls[id] = ctrl;
+          thumbReadyList.push(ctrl.ready);
+
+          card.addEventListener('click', function () {
+            selectScene(id);
+          });
+        });
+      }
+
+      function updateThumbLookPal() {
+        loadedScenes.forEach(function (id) {
+          var c = thumbCtrls[id];
+          if (c && typeof c.set === 'function') {
+            c.set({ look: state.look, pal: state.pal });
+            c.pause();
+          }
+        });
+      }
+
+      function buildBottomRail() {
+        lookGroup.innerHTML = '';
+        palGroup.innerHTML = '';
+        lookBtns = {};
+        palBtns = {};
+
+        looks.forEach(function (id) {
+          var lk = Ink.look(id);
+          var fonts = (lk && lk.fonts) || {};
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'look-chip';
+          btn.textContent = id;
+          if (fonts.display) btn.style.fontFamily = fonts.display;
+          if (fonts.displayWeight) btn.style.fontWeight = String(fonts.displayWeight);
+          if (fonts.displayTracking) btn.style.letterSpacing = fonts.displayTracking;
+          if (id === 'poster') btn.style.fontSize = '26px';
+          btn.addEventListener('click', function () {
+            btn.blur();
+            selectLook(id);
+          });
+          lookBtns[id] = btn;
+          lookGroup.appendChild(btn);
+        });
+
+        palettes.forEach(function (id) {
+          var p = Ink.palette(id);
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pal-chip';
+          btn.style.background = p.paper;
+          btn.style.color = p.ink;
+          btn.style.borderColor = p.dark ? 'rgba(255, 255, 255, 0.24)' : 'rgba(0, 0, 0, 0.16)';
+
+          var discs = document.createElement('span');
+          discs.className = 'pal-discs';
+          [p.c1, p.c2, p.c3, p.c4].forEach(function (col) {
+            var d = document.createElement('span');
+            d.className = 'pal-disc';
+            d.style.background = col;
+            discs.appendChild(d);
+          });
+
+          var nameEl = document.createElement('span');
+          nameEl.className = 'pal-id';
+          nameEl.textContent = id;
+          nameEl.style.color = p.ink;
+
+          btn.appendChild(discs);
+          btn.appendChild(nameEl);
+          btn.addEventListener('click', function () {
+            btn.blur();
+            selectPal(id);
+          });
+          palBtns[id] = btn;
+          palGroup.appendChild(btn);
+        });
+
+        autoBtn = document.createElement('button');
+        autoBtn.type = 'button';
+        autoBtn.className = 'auto-chip';
+        autoBtn.textContent = 'auto';
+        autoBtn.addEventListener('click', function () {
+          autoBtn.blur();
+          selectAutoPal();
+        });
+        palGroup.appendChild(autoBtn);
+      }
+
+      function syncControls() {
+        loadedScenes.forEach(function (id) {
+          if (sceneCards[id]) {
+            sceneCards[id].classList.toggle('active', id === state.scene);
+          }
+        });
+        looks.forEach(function (id) {
+          if (lookBtns[id]) {
+            lookBtns[id].classList.toggle('active', id === state.look);
+          }
+        });
+        palettes.forEach(function (id) {
+          if (palBtns[id]) {
+            palBtns[id].classList.toggle('active', id === state.pal);
+          }
+        });
+        if (autoBtn) {
+          autoBtn.classList.toggle('active', state.palAuto);
+        }
+        btnMatrix.classList.toggle('active', state.mode === 'matrix');
+        btnStar.classList.toggle('starred', isCurrentStarred());
+        document.body.classList.toggle('full-window', state.fullWindow);
+        matrixTileEntries.forEach(function (entry) {
+          entry.card.classList.toggle('active', entry.look === state.look && entry.pal === state.pal);
+        });
+        renderStarsBar();
+      }
+
+      function clearStage() {
+        if (activeSingle) {
+          disposeCtrl(activeSingle);
+          activeSingle = null;
+        }
+        singlePlaying = false;
+        if (matrixRaf) {
+          cancelAnimationFrame(matrixRaf);
+          matrixRaf = 0;
+        }
+        matrixPlaying = false;
+        matrixSyncFn = null;
+        matrixPlayBtn = null;
+        matrixTileEntries = [];
+        matrixCtrls.forEach(disposeCtrl);
+        matrixCtrls = [];
+        stageArea.innerHTML = '';
+      }
+
+      var currentGrid = null;
+      var currentBar = null;
+      var currentGridCols = 2;
+      var currentGridRows = 2;
+      var currentGridGap = 10;
+
+      function sizeMatrixGrid() {
+        if (!currentGrid || !stageArea.clientWidth || !stageArea.clientHeight) return;
+        var cs = window.getComputedStyle(stageArea);
+        var availW = stageArea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        var availH = stageArea.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+        var barH = currentBar ? currentBar.offsetHeight : 44;
+        var sampleFoot = currentGrid.querySelector('.tile-foot');
+        var footH = sampleFoot ? sampleFoot.offsetHeight : 30;
+        var stageAvailH = availH - barH - 12 - (currentGridRows - 1) * currentGridGap - currentGridRows * footH;
+        var maxTileStageH = Math.max(40, stageAvailH / currentGridRows);
+        var maxColW = maxTileStageH * (16 / 9);
+        var maxGridW = currentGridCols * maxColW + (currentGridCols - 1) * currentGridGap;
+        var widthPx = Math.max(240, Math.floor(Math.min(availW, maxGridW)));
+        currentGrid.style.maxWidth = widthPx + 'px';
+        if (currentBar) currentBar.style.maxWidth = widthPx + 'px';
+      }
+
+      function updateGlobalProbe(dur, stageReadies, seekFn) {
+        window.__ink = {
+          dur: dur,
+          seek: seekFn,
+          ready: Promise.all(
+            [document.fonts ? document.fonts.ready : Promise.resolve()]
+              .concat(thumbReadyList)
+              .concat(stageReadies)
+          ).then(function () {
+            return true;
+          })
+        };
+      }
+
+      function mountCurrent() {
+        clearStage();
+        currentGrid = null;
+        currentBar = null;
+        var dur = sceneDur(state.scene);
+        var startT = state.tLocked ? clampTime(state.t, dur) : 0;
+
+        if (state.mode === 'single') {
+          var wrap = document.createElement('div');
+          wrap.className = 'single-stage';
+          stageArea.appendChild(wrap);
+
+          activeSingle = Ink.mount(wrap, {
+            scene: state.scene,
+            look: state.look,
+            pal: state.pal,
+            t: startT,
+            ui: true
+          });
+
+          if (state.tLocked) {
+            activeSingle.pause();
+            singlePlaying = false;
+          } else {
+            activeSingle.ready.then(function () {
+              if (activeSingle && state.mode === 'single' && !state.tLocked) {
+                activeSingle.play();
+                singlePlaying = true;
+              }
+            });
+          }
+
+          updateGlobalProbe(dur, [activeSingle.ready], function (t) {
+            if (activeSingle) {
+              activeSingle.pause();
+              singlePlaying = false;
+              activeSingle.seek(t);
+            }
+          });
+          return;
+        }
+
+        var isMatrix = state.mode === 'matrix';
+        var tiles = [];
+        if (isMatrix) {
+          // Look x palette: one column per look, one row per palette of that look (2 x 2 when locked).
+          for (var row = 0; row < 2; row++) {
+            for (var col = 0; col < looks.length; col++) {
+              var lkId = looks[col];
+              var lkObj = Ink.look(lkId);
+              var defs = (lkObj && lkObj.defaultPalettes) || [];
+              var palUse = defs[row] || defs[0] || palettes[0];
+              tiles.push({ look: lkId, pal: palUse });
+            }
+          }
+          currentGridCols = looks.length;
+          currentGridRows = 2;
+          currentGridGap = 10;
+        } else {
+          palettes.forEach(function (palId) {
+            tiles.push({ look: state.look, pal: palId });
+          });
+          currentGridCols = Math.min(3, palettes.length);
+          currentGridRows = Math.ceil(palettes.length / currentGridCols);
+          currentGridGap = 12;
+        }
+
+        var wrapEl = document.createElement('div');
+        wrapEl.className = 'matrix-wrap';
+        var grid = document.createElement('div');
+        grid.className = 'matrix-grid ' + (isMatrix ? 'mode-matrix' : 'mode-pals');
+        grid.style.gridTemplateColumns = 'repeat(' + currentGridCols + ', minmax(0, 1fr))';
+        wrapEl.appendChild(grid);
+
+        matrixCurT = state.tLocked ? startT : Math.min(dur, dur * 0.5);
+        matrixPlaying = !state.tLocked;
+
+        var stageReadies = [];
+        tiles.forEach(function (spec) {
+          var card = document.createElement('div');
+          card.className = 'tile-card';
+          if (spec.look === state.look && spec.pal === state.pal) {
+            card.classList.add('active');
+          }
+
+          var stEl = document.createElement('div');
+          stEl.className = 'tile-stage';
+          var foot = document.createElement('div');
+          foot.className = 'tile-foot';
+
+          if (isMatrix) {
+            var leftLbl = document.createElement('span');
+            leftLbl.textContent = spec.look;
+            var lkMeta = Ink.look(spec.look);
+            if (lkMeta && lkMeta.fonts && lkMeta.fonts.display) {
+              leftLbl.style.fontFamily = lkMeta.fonts.display;
+              leftLbl.style.fontSize = spec.look === 'poster' ? '20px' : '18px';
+              if (lkMeta.fonts.displayWeight) leftLbl.style.fontWeight = String(lkMeta.fonts.displayWeight);
+            }
+            var rightLbl = document.createElement('span');
+            rightLbl.className = 'tile-foot-muted';
+            rightLbl.textContent = spec.pal;
+            foot.appendChild(leftLbl);
+            foot.appendChild(rightLbl);
+          } else {
+            var palName = document.createElement('span');
+            palName.textContent = spec.pal;
+            var pObj = Ink.palette(spec.pal);
+            var dots = document.createElement('span');
+            dots.className = 'tile-dots';
+            [pObj.c1, pObj.c2, pObj.c3, pObj.c4].forEach(function (col) {
+              var dot = document.createElement('span');
+              dot.className = 'tile-dot';
+              dot.style.background = col;
+              dots.appendChild(dot);
+            });
+            foot.appendChild(palName);
+            foot.appendChild(dots);
+          }
+
+          card.appendChild(stEl);
+          card.appendChild(foot);
+          grid.appendChild(card);
+
+          var ctrl = Ink.mount(stEl, {
+            scene: state.scene,
+            look: spec.look,
+            pal: spec.pal,
+            t: matrixCurT,
+            ui: false,
+            skipGlobal: true
+          });
+          ctrl.pause();
+          matrixCtrls.push(ctrl);
+          stageReadies.push(ctrl.ready);
+          matrixTileEntries.push({ card: card, ctrl: ctrl, look: spec.look, pal: spec.pal });
+
+          card.addEventListener('click', function () {
+            state.look = spec.look;
+            state.pal = spec.pal;
+            state.palAuto = false;
+            state.mode = 'single';
+            state.tLocked = false;
+            state.t = 0;
+            syncControls();
+            updateThumbLookPal();
+            mountCurrent();
+            writeHashFromState();
+          });
+        });
+
+        var bar = document.createElement('div');
+        bar.className = 'matrix-bar';
+        var playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'matrix-play';
+        playBtn.textContent = matrixPlaying ? 'pause' : 'play';
+
+        var scrub = document.createElement('input');
+        scrub.type = 'range';
+        scrub.className = 'matrix-scrub';
+        scrub.min = '0';
+        scrub.max = String(dur);
+        scrub.step = '0.02';
+        scrub.value = String(matrixCurT);
+
+        var timeLbl = document.createElement('span');
+        timeLbl.className = 'matrix-time';
+        timeLbl.textContent = matrixCurT.toFixed(1) + 's / ' + dur.toFixed(0) + 's';
+
+        bar.appendChild(playBtn);
+        bar.appendChild(scrub);
+        bar.appendChild(timeLbl);
+        wrapEl.appendChild(bar);
+        stageArea.appendChild(wrapEl);
+
+        currentGrid = grid;
+        currentBar = bar;
+        matrixPlayBtn = playBtn;
+        sizeMatrixGrid();
+
+        function syncTime(t) {
+          var nt = clampTime(t, dur);
+          matrixCurT = nt;
+          scrub.value = String(nt);
+          timeLbl.textContent = nt.toFixed(1) + 's / ' + dur.toFixed(0) + 's';
+          for (var i = 0; i < matrixCtrls.length; i++) {
+            matrixCtrls[i].seek(nt);
+          }
+        }
+        matrixSyncFn = syncTime;
+
+        var lastTs = 0;
+        function tick(ts) {
+          if (!matrixPlaying || state.mode === 'single') return;
+          if (!lastTs) lastTs = ts;
+          var dt = Math.min(0.1, (ts - lastTs) / 1000);
+          lastTs = ts;
+          var nt = matrixCurT + dt;
+          if (nt >= dur) nt = 0;
+          syncTime(nt);
+          matrixRaf = requestAnimationFrame(tick);
+        }
+
+        function setMatrixPlay(play) {
+          matrixPlaying = play;
+          playBtn.textContent = play ? 'pause' : 'play';
+          if (matrixRaf) {
+            cancelAnimationFrame(matrixRaf);
+            matrixRaf = 0;
+          }
+          if (play) {
+            if (state.tLocked) {
+              state.tLocked = false;
+              writeHashFromState();
+            }
+            lastTs = 0;
+            matrixRaf = requestAnimationFrame(tick);
+          }
+        }
+
+        scrub.addEventListener('input', function () {
+          setMatrixPlay(false);
+          syncTime(parseFloat(scrub.value));
+        });
+
+        playBtn.addEventListener('click', function () {
+          playBtn.blur();
+          setMatrixPlay(!matrixPlaying);
+        });
+
+        var modeAtMount = state.mode;
+        Promise.all(stageReadies).then(function () {
+          sizeMatrixGrid();
+          if (state.mode === modeAtMount && matrixPlaying) {
+            lastTs = 0;
+            matrixRaf = requestAnimationFrame(tick);
+          }
+        });
+
+        updateGlobalProbe(dur, stageReadies, function (t) {
+          setMatrixPlay(false);
+          syncTime(t);
+        });
+      }
+
+      function selectScene(id) {
+        if (state.scene === id) return;
+        state.scene = id;
+        state.tLocked = false;
+        state.t = 0;
+        syncControls();
+        mountCurrent();
+        writeHashFromState();
+      }
+
+      function selectLook(id) {
+        state.look = id;
+        if (state.palAuto) {
+          state.pal = defaultPalFor(id);
+        }
+        syncControls();
+        updateThumbLookPal();
+        if (state.mode === 'single' && activeSingle) {
+          activeSingle.set({ look: state.look, pal: state.pal });
+        } else if (state.mode === 'pals' && matrixCtrls.length) {
+          matrixCtrls.forEach(function (c) { c.set({ look: state.look }); });
+          matrixTileEntries.forEach(function (e) { e.look = state.look; });
+          syncControls();
+        }
+        writeHashFromState();
+      }
+
+      function selectPal(id) {
+        state.pal = id;
+        state.palAuto = false;
+        syncControls();
+        updateThumbLookPal();
+        if (state.mode === 'single' && activeSingle) {
+          activeSingle.set({ look: state.look, pal: state.pal });
+        }
+        writeHashFromState();
+      }
+
+      function selectAutoPal() {
+        state.palAuto = true;
+        state.pal = defaultPalFor(state.look);
+        syncControls();
+        updateThumbLookPal();
+        if (state.mode === 'single' && activeSingle) {
+          activeSingle.set({ look: state.look, pal: state.pal });
+        }
+        writeHashFromState();
+      }
+
+      function setMode(nextMode) {
+        if (state.mode === nextMode) nextMode = 'single';
+        state.mode = nextMode;
+        state.tLocked = false;
+        state.t = 0;
+        syncControls();
+        mountCurrent();
+        writeHashFromState();
+      }
+
+      function togglePlayPause() {
+        if (state.mode === 'single') {
+          if (!activeSingle) return;
+          if (singlePlaying) {
+            activeSingle.pause();
+            singlePlaying = false;
+          } else {
+            if (state.tLocked) {
+              state.tLocked = false;
+              writeHashFromState();
+            }
+            activeSingle.play();
+            singlePlaying = true;
+          }
+          return;
+        }
+        if (matrixPlayBtn) {
+          matrixPlayBtn.click();
+        }
+      }
+
+      btnMatrix.addEventListener('click', function () {
+        btnMatrix.blur();
+        setMode('matrix');
+      });
+
+      btnStar.addEventListener('click', function () {
+        btnStar.blur();
+        toggleStar();
+      });
+
+      copyClose.addEventListener('click', function () {
+        closeCopyModal();
+      });
+
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(function () {
+          if (state.mode !== 'single') sizeMatrixGrid();
+        }).observe(stageArea);
+      } else {
+        window.addEventListener('resize', sizeMatrixGrid);
+      }
+
+      window.addEventListener('hashchange', function () {
+        if (suppressHashSync) return;
+        readHashIntoState();
+        syncControls();
+        updateThumbLookPal();
+        mountCurrent();
+      });
+
+      window.addEventListener('keydown', function (e) {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        var tag = e.target && e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+          if (e.key === 'Escape') {
+            if (copyModal.classList.contains('open')) {
+              closeCopyModal();
+              e.preventDefault();
+            } else if (e.target && e.target.blur) {
+              e.target.blur();
+            }
+          }
+          return;
+        }
+
+        var key = e.key;
+        if (key === ' ') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          togglePlayPause();
+        } else if (key === 'ArrowLeft') {
+          e.preventDefault();
+          var iL = loadedScenes.indexOf(state.scene);
+          selectScene(loadedScenes[(iL - 1 + loadedScenes.length) % loadedScenes.length]);
+        } else if (key === 'ArrowRight') {
+          e.preventDefault();
+          var iR = loadedScenes.indexOf(state.scene);
+          selectScene(loadedScenes[(iR + 1) % loadedScenes.length]);
+        } else if (key === 'ArrowUp') {
+          e.preventDefault();
+          var lU = looks.indexOf(state.look);
+          selectLook(looks[(lU - 1 + looks.length) % looks.length]);
+        } else if (key === 'ArrowDown') {
+          e.preventDefault();
+          var lD = looks.indexOf(state.look);
+          selectLook(looks[(lD + 1) % looks.length]);
+        } else if (key >= '1' && key <= '9') {
+          // 1..n pick a palette in swatch order (locked set: 1 = rose, 2 = night); 0 = auto.
+          var pIdx = parseInt(key, 10) - 1;
+          if (pIdx < palettes.length) {
+            e.preventDefault();
+            selectPal(palettes[pIdx]);
+          }
+        } else if (key === '0') {
+          e.preventDefault();
+          selectAutoPal();
+        } else if (key === 'm' || key === 'M') {
+          e.preventDefault();
+          setMode('matrix');
+        } else if (key === 'p' || key === 'P') {
+          e.preventDefault();
+          setMode('pals');
+        } else if (key === 's' || key === 'S') {
+          e.preventDefault();
+          toggleStar();
+        } else if (key === 'f' || key === 'F') {
+          e.preventDefault();
+          state.fullWindow = !state.fullWindow;
+          syncControls();
+          if (state.mode !== 'single') sizeMatrixGrid();
+        } else if (key === 'Escape') {
+          if (copyModal.classList.contains('open')) {
+            e.preventDefault();
+            closeCopyModal();
+          } else if (state.fullWindow) {
+            e.preventDefault();
+            state.fullWindow = false;
+            syncControls();
+            if (state.mode !== 'single') sizeMatrixGrid();
+          } else if (state.mode !== 'single') {
+            e.preventDefault();
+            setMode('single');
+          }
+        }
+      }, true);
+
+      readHashIntoState();
+      buildThumbsOnce();
+      buildBottomRail();
+      syncControls();
+      mountCurrent();
+    })();
+  </script>
+</body>
+</html>

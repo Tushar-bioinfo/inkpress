@@ -1,0 +1,46 @@
+{
+  "id": "enzyme-rate",
+  "op": "relate",
+  "in": "series",
+  "use": "Reaction rate against substrate: it rises fast, then levels off at Vmax.",
+  "pattern": "build-up",
+  "form": "plot",
+  "variant": "line",
+  "data": {
+    "series": [
+      {
+        "name": "rate",
+        "y": [
+          0,
+          3.3,
+          5,
+          6.7,
+          8,
+          8.9
+        ]
+      }
+    ],
+    "x": [
+      0,
+      1,
+      2,
+      4,
+      8,
+      16
+    ],
+    "xl": "substrate mM",
+    "yl": "rate"
+  },
+  "question": "What happens to rate with more substrate?",
+  "answer": "Rate follows v = 10 S / (2 + S): half of Vmax at S = 2 mM, and only 8.9 of 10 even at 16 mM.",
+  "topic": "enzyme kinetics",
+  "tags": [
+    "biology"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

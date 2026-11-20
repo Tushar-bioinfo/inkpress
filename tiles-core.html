@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress core tiles catalogue</title>
+  <!-- Seven core tiles (+ net alias of graph) at T = 300 (or T = 170 via ?scene=small or ?T=170).
+       ?look=plate|poster&pal=rose|night  [&t=1 to freeze q=1, &t=0.5 for half draw-on]  [&ui=0] -->
+  <link rel="stylesheet" href="engine/vendor/fonts.css">
+  <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0B0C0E; }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+  </style>
+  <script src="engine/vendor/katex/katex.min.js"></script>
+  <script src="engine/tokens.js"></script>
+  <script src="engine/ink.js"></script>
+  <script src="engine/looks.js"></script>
+  <script src="engine/tiles.js"></script>
+  <script src="engine/tiles-core.js"></script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var sceneName = params.get('scene') || 'core';
+      var tOverride = params.get('T');
+      var T = tOverride != null ? parseFloat(tOverride) : (sceneName === 'small' ? 170 : 300);
+      var qOverride = params.get('q');
+
+      var rows = [
+        [
+          {
+            label: 'table',
+            tile: 'table',
+            data: {
+              cols: ['run', 'n', 'ms'],
+              rows: [['a', 12, 4.2], ['b', 18, 3.1], ['c', 9, 5.8]],
+              lit: 1,
+              cut: [2],
+            },
+          },
+          {
+            label: 'tally person',
+            tile: 'tally',
+            data: { total: 12, lit: 4, cut: 2, unit: 'person' },
+          },
+          {
+            label: 'curve',
+            tile: 'curve',
+            data: {
+              y: [1.2, 2.8, 4.1, 3.6, 5.4, 6.2, 5.1, 7.0],
+              y2: [2.0, 2.4, 2.9, 3.8, 4.0, 4.3, 4.9, 5.2],
+              mark: 5,
+            },
+          },
+          {
+            label: 'tally dot',
+            tile: 'tally',
+            data: { total: 18, lit: 6, cut: 3, unit: 'dot' },
+          },
+          {
+            label: 'vessel',
+            tile: 'vessel',
+            data: { level: 0.72, count: 7 },
+          },
+        ],
+        [
+          {
+            label: 'graph',
+            tile: 'graph',
+            data: {
+              nodes: [
+                { at: [0.12, 0.50] },
+                { at: [0.42, 0.16] },
+                { at: [0.46, 0.84] },
+                { at: [0.76, 0.24] },
+                { at: [0.88, 0.68] },
+              ],
+              edges: [[0, 1], [0, 2], [1, 3], [2, 1], [2, 4], [3, 4]],
+              directed: true,
+              lit: [1, 3],
+            },
+          },
+          {
+            label: 'net (graph)',
+            tile: 'net',
+            data: { layers: [3, 4, 2], lit: [7, 8] },
+          },
+          {
+            label: 'tally coin',
+            tile: 'tally',
+            data: { total: 10, lit: 3, cut: 2, unit: 'coin' },
+          },
+          {
+            label: 'doc',
+            tile: 'doc',
+            data: { lines: 6, lit: [1], cut: [3], add: [4] },
+          },
+          {
+            label: 'line',
+            tile: 'line',
+            data: { min: 0, max: 100, ticks: 5, marks: [22, 64, 85], span: [45, 78] },
+          },
+        ],
+      ];
+
+      var rowYs = T <= 200 ? [340, 700] : [290, 700];
+
+      Ink.scene({
+        id: '_tiles_core',
+        dur: 2,
+        seed: 5,
+        layout: 'solo',
+        title: null,
+        draw: function (S, t) {
+          var q = qOverride != null ? S.clamp(parseFloat(qOverride), 0, 1) : S.clamp(t, 0, 1);
+          var cellIdx = 0;
+
+          rows.forEach(function (row, ri) {
+            var gap = T <= 200 ? 95 : (ri === 0 ? 28 : 22);
+            var defs = row.map(function (item) { return Ink.tile(item.tile); });
+            var totalW = defs.reduce(function (s, d) { return s + d.w * T; }, 0) + gap * (row.length - 1);
+            var x = 960 - totalW / 2;
+            var cy = rowYs[ri];
+
+            row.forEach(function (item, ci) {
+              var def = defs[ci];
+              var cx = x + (def.w * T) / 2;
+              var nums = def.nums ? def.nums(item.data, 'core') : null;
+              var ctx = {
+                subject: 'core',
+                main: 'c1',
+                minFont: 34,
+                index: cellIdx++,
+                val: function (id, vx, vy, opts) {
+                  return S.val(id, vx, vy, opts);
+                },
+              };
+
+              S.g({ x: cx, y: cy }, function () {
+                if (nums) {
+                  S.withNums({ nums: nums }, function () {
+                    def.draw(S, item.data, T, q, ctx);
+                  });
+                } else {
+                  def.draw(S, item.data, T, q, ctx);
+                }
+              });
+
+              S.label(cx, cy + (def.h * T) / 2 + 38, item.label, { size: 34, c: 'ink' });
+              x += def.w * T + gap;
+            });
+          });
+        },
+      });
+
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || Ink.look(lookId).defaultPalettes[0]).id;
+      var tParam = params.get('t');
+      var ctrl = Ink.mount(document.getElementById('stage-root'), {
+        scene: '_tiles_core',
+        look: lookId,
+        pal: palId,
+        t: tParam != null ? parseFloat(tParam) : 0,
+        ui: params.get('ui') === '1' || (tParam == null && params.get('ui') !== '0'),
+      });
+      if (tParam == null) ctrl.ready.then(function () { ctrl.play(); });
+    })();
+  </script>
+</body>
+</html>

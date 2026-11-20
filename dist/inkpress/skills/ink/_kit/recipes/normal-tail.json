@@ -1,0 +1,32 @@
+{
+  "id": "normal-tail",
+  "op": "distribute",
+  "in": "points",
+  "use": "Slide a cut along the standard normal: the tail area beyond it shrinks fast.",
+  "pattern": "one-driver",
+  "form": "dist",
+  "variant": "curve",
+  "data": {},
+  "params": {
+    "mean": 0,
+    "sd": 1,
+    "cut": 2.5
+  },
+  "driver": {
+    "param": "cut",
+    "from": 0,
+    "to": 2.5
+  },
+  "question": "How much lies beyond the cut?",
+  "answer": "Past 2.5 standard deviations only {num:tail} of a normal distribution remains.",
+  "topic": "normal distribution",
+  "tags": [
+    "statistics"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

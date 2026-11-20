@@ -1,0 +1,51 @@
+{
+  "id": "tree-dendrogram",
+  "pattern": "build-up",
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "motion": "calm",
+  "form": "tree",
+  "variant": "dendrogram",
+  "question": "How many clusters at this cut?",
+  "data": {
+    "leaves": [
+      "ant",
+      "bee",
+      "cat",
+      "dog",
+      "eel",
+      "fox"
+    ],
+    "merges": [
+      [
+        0,
+        1,
+        0.8
+      ],
+      [
+        2,
+        3,
+        1.2
+      ],
+      [
+        4,
+        5,
+        1.6
+      ],
+      [
+        6,
+        7,
+        3
+      ],
+      [
+        9,
+        8,
+        4.2
+      ]
+    ]
+  },
+  "params": {
+    "cut": 2
+  }
+}

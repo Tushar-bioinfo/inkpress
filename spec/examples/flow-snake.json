@@ -1,0 +1,33 @@
+{
+  "id": "flow-snake",
+  "pattern": "build-up",
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "motion": "calm",
+  "form": "flow",
+  "variant": "snake",
+  "question": "What are the steps of brewing?",
+  "data": {
+    "steps": [
+      {
+        "name": "pick"
+      },
+      {
+        "name": "dry"
+      },
+      {
+        "name": "roast"
+      },
+      {
+        "name": "grind"
+      },
+      {
+        "name": "brew"
+      },
+      {
+        "name": "pour"
+      }
+    ]
+  }
+}

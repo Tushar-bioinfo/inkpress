@@ -1,0 +1,69 @@
+{
+  "id": "linear-fit",
+  "op": "relate",
+  "in": "points",
+  "use": "Points with a trend line; r says how tightly they follow it (Anscombe's first set).",
+  "pattern": "build-up",
+  "form": "plot",
+  "variant": "scatter",
+  "data": {
+    "points": [
+      [
+        10,
+        8.04
+      ],
+      [
+        8,
+        6.95
+      ],
+      [
+        13,
+        7.58
+      ],
+      [
+        9,
+        8.81
+      ],
+      [
+        11,
+        8.33
+      ],
+      [
+        14,
+        9.96
+      ],
+      [
+        6,
+        7.24
+      ],
+      [
+        4,
+        4.26
+      ],
+      [
+        12,
+        10.84
+      ],
+      [
+        7,
+        4.82
+      ],
+      [
+        5,
+        5.68
+      ]
+    ]
+  },
+  "question": "How tightly do the points follow a line?",
+  "answer": "The eleven points rise together with r = {num:r}: a clear but loose linear trend.",
+  "topic": "correlation",
+  "tags": [
+    "statistics"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

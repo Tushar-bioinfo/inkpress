@@ -1,0 +1,37 @@
+{
+  "id": "matrix-vector",
+  "op": "calc",
+  "in": "matrix",
+  "use": "A 2 x 2 matrix times a vector, one row times the column at a time.",
+  "pattern": "worked-calc",
+  "form": "matrix",
+  "variant": "multiply",
+  "data": {
+    "a": [
+      [
+        2,
+        1
+      ],
+      [
+        1,
+        3
+      ]
+    ],
+    "x": [
+      1,
+      2
+    ]
+  },
+  "question": "What is A times x?",
+  "answer": "Each entry is a row of A times x: 2\u00b71 + 1\u00b72 = 4 and 1\u00b71 + 3\u00b72 = 7.",
+  "topic": "matrix-vector product",
+  "tags": [
+    "linear-algebra"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

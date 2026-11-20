@@ -1,0 +1,46 @@
+{
+  "id": "pcr-doubling",
+  "op": "calc",
+  "in": "steps",
+  "use": "Each PCR cycle doubles the copies: 1, 2, 4, 8, 16.",
+  "pattern": "worked-calc",
+  "form": "flow",
+  "variant": "snake",
+  "data": {
+    "unit": "dna",
+    "steps": [
+      {
+        "name": "start",
+        "value": 1
+      },
+      {
+        "name": "cycle 1",
+        "value": 2
+      },
+      {
+        "name": "cycle 2",
+        "value": 4
+      },
+      {
+        "name": "cycle 3",
+        "value": 8
+      },
+      {
+        "name": "cycle 4",
+        "value": 16
+      }
+    ]
+  },
+  "question": "How many copies after four cycles?",
+  "answer": "Doubling four times turns one copy into 16: {num:yield} times the start.",
+  "topic": "pcr",
+  "tags": [
+    "biology"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

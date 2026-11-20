@@ -1,0 +1,2 @@
+{"id":"whole-grid","pattern":"build-up","form":"whole","variant":"grid","seed":3,
+ "data":{"parts":[{"name":"ocean","value":97.5},{"name":"ice","value":1.7},{"name":"groundwater","value":0.8}],"focus":"ice"}}

@@ -1,0 +1,2 @@
+{ "id": "helix", "pattern": "one-driver", "slot": "helix.slot.js", "data": { "pairs": 8 },
+  "driver": { "param": "open", "from": 0, "to": 0.75 }, "question": "How many bases are free to copy?" }

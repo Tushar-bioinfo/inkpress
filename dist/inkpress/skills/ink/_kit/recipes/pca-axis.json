@@ -1,0 +1,25 @@
+{
+  "id": "pca-axis",
+  "op": "compare",
+  "in": "points",
+  "use": "Two candidate axes for the same cloud: which one keeps more of the spread (the first PCA axis).",
+  "pattern": "compare-two",
+  "form": "plot",
+  "variant": "projections",
+  "data": {
+    "points": [[-2.1, -1.6], [-1.4, -1.5], [-1.1, -0.4], [-0.5, -0.8], [-0.2, 0.3],
+               [0.3, 0.1], [0.6, 1.0], [1.1, 0.6], [1.5, 1.6], [2.0, 1.4]]
+  },
+  "params": { "angle": -45 },
+  "b": { "params": { "angle": 45 } },
+  "title": null,
+  "question": "Which line keeps more spread?",
+  "answer": "The 45 degree line keeps {num:link.ratio} the spread of the -45 degree line.",
+  "topic": "pca",
+  "tags": ["statistics"],
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

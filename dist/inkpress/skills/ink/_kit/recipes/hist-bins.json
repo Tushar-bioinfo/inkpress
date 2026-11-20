@@ -1,0 +1,63 @@
+{
+  "id": "hist-bins",
+  "op": "distribute",
+  "in": "points",
+  "use": "The same 30 values binned 4 then 12 ways: the shape you see depends on the bin count.",
+  "pattern": "one-driver",
+  "form": "dist",
+  "variant": "hist",
+  "data": {
+    "values": [
+      3.6,
+      1.8,
+      3.333,
+      2.283,
+      4.533,
+      2.883,
+      4.7,
+      3.6,
+      1.95,
+      4.35,
+      1.833,
+      3.917,
+      4.2,
+      1.75,
+      4.7,
+      2.167,
+      1.75,
+      4.8,
+      1.6,
+      4.25,
+      1.8,
+      1.75,
+      3.45,
+      3.067,
+      4.533,
+      3.6,
+      1.967,
+      4.083,
+      3.85,
+      4.433
+    ]
+  },
+  "params": {
+    "bins": 12
+  },
+  "driver": {
+    "param": "bins",
+    "from": 4,
+    "to": 12
+  },
+  "question": "Does the bin count change the shape?",
+  "answer": "With 4 bins the 30 eruption lengths look like two even lumps; with 12 the short eruptions pile up near 1.8 minutes while the long ones spread from 3.3 to 4.8.",
+  "topic": "histogram",
+  "tags": [
+    "statistics"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "inkpress",
+  "version": "1.0.0",
+  "description": "Inkpress: one hand-drawn riso-print look for every teaching visual. Agents pick a form, fill in data and run one command; the kit draws, checks and exports a still, deck, live page or video.",
+  "author": {
+    "name": "Tushar Singh"
+  },
+  "keywords": [
+    "design-system",
+    "teaching",
+    "figures",
+    "slides",
+    "video",
+    "riso"
+  ]
+}

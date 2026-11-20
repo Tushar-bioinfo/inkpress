@@ -69,10 +69,11 @@ async function runOnce() {
   u.searchParams.set('t', '0');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-lint-'));
-  const { resolveChrome } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
+  const { resolveChrome, chromeSandboxArgs } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
   const CHROME = resolveChrome();
   const proc = cp.spawn(CHROME, [
     '--headless=new',
+    ...chromeSandboxArgs(),
     `--user-data-dir=${tmpDir}`,
     '--window-size=1920,1080',
     '--hide-scrollbars',

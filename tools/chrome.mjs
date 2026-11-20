@@ -15,12 +15,27 @@ const CHROME_CANDIDATES = [
 ];
 
 export function resolveChrome() {
-  const envChrome = process.env.INKPRESS_CHROME && process.env.INKPRESS_CHROME.trim();
+  const envChrome = (process.env.INKPRESS_CHROME && process.env.INKPRESS_CHROME.trim())
+    || (process.env.CHROME_PATH && process.env.CHROME_PATH.trim());
   if (envChrome) return envChrome;
   for (const cand of CHROME_CANDIDATES) {
     if (fs.existsSync(cand)) return cand;
   }
   return DEFAULT_CHROME;
+}
+
+export function chromeSandboxArgs() {
+  if (process.platform !== 'linux') return [];
+  const args = ['--disable-dev-shm-usage'];
+  if (process.env.CHROME_NO_SANDBOX === '0') return args;
+  let needNoSandbox = process.env.CHROME_NO_SANDBOX === '1' || (typeof process.getuid === 'function' && process.getuid() === 0);
+  if (!needNoSandbox) {
+    try {
+      needNoSandbox = fs.readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').trim() === '1';
+    } catch {}
+  }
+  if (needNoSandbox) args.push('--no-sandbox');
+  return args;
 }
 
 const READY_TIMEOUT_MS = 60_000;
@@ -55,6 +70,7 @@ async function launchChrome() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-chrome-'));
   const proc = cp.spawn(chromePath, [
     '--headless=new',
+    ...chromeSandboxArgs(),
     `--user-data-dir=${tmpDir}`,
     '--window-size=1920,1080',
     '--hide-scrollbars',

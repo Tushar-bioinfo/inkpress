@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import cp from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolveChrome } from './chrome.mjs';
+import { resolveChrome, chromeSandboxArgs } from './chrome.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHROME = resolveChrome();
@@ -37,6 +37,7 @@ async function openPage(urlStr) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-render-'));
   const proc = cp.spawn(CHROME, [
     '--headless=new',
+    ...chromeSandboxArgs(),
     `--user-data-dir=${tmpDir}`,
     '--window-size=1920,1080',
     '--hide-scrollbars',

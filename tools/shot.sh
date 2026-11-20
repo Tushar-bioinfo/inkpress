@@ -58,7 +58,7 @@ const { pathToFileURL } = require('node:url');
 const [root, scene, look, pal, outPath, timeT, framesN, page] = process.argv.slice(2);
 
 async function main() {
-  const { resolveChrome } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
+  const { resolveChrome, chromeSandboxArgs } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
   const CHROME = resolveChrome();
   // --page <file.html>: any page that sets window.__ink (e.g. parts.html, the catalogue).
   const targetFile = page ? page : (timeT !== '' ? 'scene.html' : 'strip.html');
@@ -76,6 +76,7 @@ async function main() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-shot-'));
   const proc = cp.spawn(CHROME, [
     '--headless=new',
+    ...chromeSandboxArgs(),
     `--user-data-dir=${tmpDir}`,
     '--window-size=1920,1080',
     '--hide-scrollbars',

@@ -74,7 +74,7 @@ function applyLimitPatch(out, patch) {
   if (patch.consoleErrors != null) out.consoleErrors = Number(patch.consoleErrors);
 }
 
-function resolveConfig({ target, limits, minFont }) {
+function resolveConfig({ target, limits, minFont, motion }) {
   const tokens = loadTokens();
   const lim = { ...DEFAULT_LIMITS };
 
@@ -82,7 +82,9 @@ function resolveConfig({ target, limits, minFont }) {
     if (tokens.stage?.w) lim.stageW = Number(tokens.stage.w);
     if (tokens.stage?.h) lim.stageH = Number(tokens.stage.h);
     if (tokens.safe?.margin != null) lim.safeMargin = Number(tokens.safe.margin);
-    if (tokens.motion?.calm?.end != null) lim.motionHoldTail = Number(tokens.motion.calm.end);
+    const motionKey = motion || 'calm';
+    if (tokens.motion?.[motionKey]?.end != null) lim.motionHoldTail = Number(tokens.motion[motionKey].end);
+    else if (tokens.motion?.calm?.end != null) lim.motionHoldTail = Number(tokens.motion.calm.end);
     if (tokens.type?.floor != null) lim.minFont = Number(tokens.type.floor);
     applyLimitPatch(lim, tokens.limits);
   }
@@ -146,11 +148,30 @@ function unionBoxes(boxes) {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+function isStructItem(it) {
+  return Boolean(it && (it.struct === true || it.kind === 'struct'));
+}
+
+function countStructLabelWords(items) {
+  if (!Array.isArray(items)) return 0;
+  let words = 0;
+  for (const it of items) {
+    if (it?.struct !== true) continue;
+    const kind = it.kind || 'label';
+    if (kind === 'label' || kind === 'tag' || kind === 'note' || kind === 'title') {
+      const m = String(it?.str ?? '').match(/[A-Za-z]{2,}/g);
+      if (m) words += m.length;
+    }
+  }
+  return words;
+}
+
 function countWordsInItems(items, distinctOnly = false) {
   if (!Array.isArray(items)) return 0;
   let words = 0;
   const seen = new Set();
   for (const it of items) {
+    if (isStructItem(it)) continue;
     const kind = it?.kind || 'label';
     if (kind === 'label' || kind === 'tag' || kind === 'note' || kind === 'title') {
       const m = String(it?.str ?? '').match(/[A-Za-z]{2,}/g);
@@ -158,6 +179,23 @@ function countWordsInItems(items, distinctOnly = false) {
     }
   }
   return distinctOnly ? seen.size : words;
+}
+
+function normalizeHolds(holds) {
+  if (!Array.isArray(holds)) return [];
+  const out = [];
+  for (const h of holds) {
+    let a, b;
+    if (Array.isArray(h) && h.length >= 2) { a = Number(h[0]); b = Number(h[1]); }
+    else if (h && typeof h === 'object') { a = Number(h.from ?? h.start); b = Number(h.to ?? h.end); }
+    if (Number.isFinite(a) && Number.isFinite(b) && b > a) out.push([a, b]);
+  }
+  return out;
+}
+
+function stepInHold(tPrev, tCur, probeCur, holdRanges) {
+  if (probeCur?.hold === true) return true;
+  return holdRanges.some(([a, b]) => tPrev >= a - 0.05 && tCur <= b + 0.05);
 }
 
 function analyzeRawColours(rawSrc) {
@@ -261,7 +299,8 @@ export function evaluate(samples, opts = {}) {
   for (const sample of norm) {
     const { probe } = sample;
     // A name repeated in another panel (three states of one form) is read once, so it counts once.
-    const counted = probe.words != null ? Number(probe.words) : countWordsInItems(probe.items);
+    const structSub = Array.isArray(probe.items) ? countStructLabelWords(probe.items) : 0;
+    const counted = probe.words != null ? Math.max(0, Number(probe.words) - structSub) : countWordsInItems(probe.items);
     const repeats = Array.isArray(probe.items) ? countWordsInItems(probe.items) - countWordsInItems(probe.items, true) : 0;
     const baseWords = Math.max(0, counted - repeats);
     const mathWords = probe.mathWords != null ? Number(probe.mathWords) : 0;
@@ -276,6 +315,7 @@ export function evaluate(samples, opts = {}) {
     const items = Array.isArray(probe.items) ? probe.items : [];
     const wordLabels = items
       .filter((it) => {
+        if (isStructItem(it)) return false;
         const k = it?.kind || 'label';
         return (k === 'label' || k === 'tag' || k === 'note' || k === 'title') && /[A-Za-z]{2,}/.test(String(it?.str || ''));
       })
@@ -441,6 +481,7 @@ export function evaluate(samples, opts = {}) {
         const k = it?.kind || 'label';
         const txt = String(it?.str ?? it?.text ?? '');
         return it && it.box && it.box.w > 0 && it.box.h > 0
+          && !isStructItem(it)
           && (k === 'label' || k === 'tag' || k === 'cell')
           && !it.heroWord
           && /[A-Za-z]{2,}/.test(txt)
@@ -631,19 +672,34 @@ export function evaluate(samples, opts = {}) {
     const maxSampleT = norm.length > 0 ? norm[norm.length - 1].t : 0;
     const effDur = opts.dur != null ? Number(opts.dur) : maxSampleT;
     const cutoff = Math.max(0.5, effDur - lim.motionHoldTail);
+    const holdRanges = normalizeHolds(opts.holds);
     let motionSteps = 0;
     let changedSteps = 0;
     let firstStaticAt = null;
+    let staticRunStart = null;
+    let maxStaticRun = 0;
+    let maxStaticRunAt = null;
     for (let i = 1; i < norm.length; i++) {
       if (norm[i].t > cutoff + 1e-6) break;
+      if (stepInHold(norm[i - 1].t, norm[i].t, norm[i].probe, holdRanges)) {
+        staticRunStart = null;
+        continue;
+      }
       motionSteps += 1;
       if (norm[i].probe.hash !== norm[i - 1].probe.hash) {
         changedSteps += 1;
-      } else if (firstStaticAt == null) {
-        firstStaticAt = norm[i].t;
+        staticRunStart = null;
+      } else {
+        if (firstStaticAt == null) firstStaticAt = norm[i].t;
+        if (staticRunStart == null) staticRunStart = norm[i - 1].t;
+        const runDur = norm[i].t - staticRunStart;
+        if (runDur > maxStaticRun) {
+          maxStaticRun = runDur;
+          maxStaticRunAt = staticRunStart;
+        }
       }
     }
-    motionResult = motionSteps > 0 ? Number((changedSteps / motionSteps).toFixed(3)) : 0;
+    motionResult = motionSteps > 0 ? Number((changedSteps / motionSteps).toFixed(3)) : (holdRanges.length > 0 ? 1 : 0);
     if (motionResult < lim.motionMin) {
       const gap = Number((lim.motionMin - motionResult).toFixed(3));
       const box = peakHero ? peakHero.box : norm[0]?.probe?.inkBox;
@@ -654,6 +710,16 @@ export function evaluate(samples, opts = {}) {
         atT,
         `motion at t=${atT}: foreground ${fmtBox(box)} changed on ${changedSteps}/${motionSteps} steps (${motionResult} < ${lim.motionMin} by ${gap})`,
         `animate every 0.5 s step up to t=${fmtT(cutoff)} so >= ${lim.motionMin} of steps move`,
+      );
+    } else if (maxStaticRun >= 2.0 - 1e-6) {
+      const box = peakHero ? peakHero.box : norm[0]?.probe?.inkBox;
+      const atT = maxStaticRunAt != null ? fmtT(maxStaticRunAt) : 0;
+      addFail(
+        fails,
+        'motion',
+        atT,
+        `motion at t=${atT}: foreground ${fmtBox(box)} nothing moved for ${fmtT(maxStaticRun)} s`,
+        `animate within every 2 s span or declare a hold`,
       );
     }
   }
@@ -771,6 +837,8 @@ export async function runLint(page, opts = {}) {
   const comp = opts.comp || meta?.comp || (isStatic ? 'static' : 'timed');
   const target = opts.target || meta?.target || null;
   const dur = Number(await page.eval('(window.__ink && window.__ink.dur) || 0')) || 0;
+  const holds = opts.holds ?? meta?.holds ?? await page.eval('(window.Ink && Ink._holds && window.__ink && window.__ink.meta && Ink._holds[window.__ink.meta.id]) || (window.__ink && window.__ink.holds) || null');
+  const motion = opts.motion ?? meta?.motion ?? null;
 
   const samples = [];
   if (comp === 'static') {
@@ -789,6 +857,8 @@ export async function runLint(page, opts = {}) {
     comp,
     target,
     dur,
+    holds,
+    motion,
     errors: page.errors || [],
   });
 }

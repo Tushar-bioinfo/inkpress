@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress Lesson</title>
+  <link rel="stylesheet" href="engine/vendor/fonts.css">
+  <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--paper, #0B0C0E); }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+    body.step #stage-root { height: calc(100% - 174px); }
+    #say { display: none; position: absolute; left: 0; right: 0; bottom: 118px; height: 56px; line-height: 56px; text-align: center;
+      background: var(--paper); color: var(--mute); font-family: var(--font); font-size: 22px; letter-spacing: 0.02em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 40px; box-sizing: border-box; }
+    body.step #say { display: block; }
+    #say.think { color: var(--c3); }
+    #bar { display: none; position: absolute; left: 0; right: 0; bottom: 0; height: 118px; box-sizing: border-box;
+      padding: 12px 22px 10px; background: var(--paper); color: var(--ink); font-family: var(--font);
+      font-weight: 700; font-size: 14px; letter-spacing: 0.06em; border-top: 3px solid var(--ink); }
+    body.step #bar { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: 44px 40px; gap: 6px 22px; align-items: center; }
+    .btn { font: inherit; color: var(--ink); background: var(--paper); border: 2.5px solid var(--ink); cursor: pointer;
+      border-radius: 13px 9px 14px 8px / 9px 14px 8px 13px; padding: 5px 14px; box-shadow: 4px 4px 0 var(--c1s); }
+    .btn:hover { background: var(--paper2); }
+    .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--c1s); }
+    #nav { display: flex; gap: 10px; grid-row: 1 / span 2; }
+    #nav .btn { font-size: 20px; padding: 6px 16px; }
+    #rail { display: flex; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
+    .dot { font: inherit; font-size: 13px; color: var(--mute); background: none; border: 2px solid transparent; cursor: pointer;
+      padding: 4px 8px; border-radius: 10px 7px 11px 6px; white-space: nowrap; text-transform: var(--case); }
+    .dot.on { color: var(--ink); border-color: var(--ink); background: var(--c1t); }
+    .dot.done { color: var(--ink); }
+    #scrubWrap { display: flex; align-items: center; gap: 12px; }
+    #knobs { display: flex; gap: 16px; grid-row: 1 / span 2; grid-column: 3; align-items: center; flex-wrap: wrap; max-width: 560px; }
+    .knob { display: flex; align-items: center; gap: 6px; font-family: var(--numfont); font-size: 20px; }
+    .knob b { font-family: 'KaTeX_Math', serif; font-style: italic; font-weight: 400; font-size: 22px; color: var(--kc); }
+    .knob span { min-width: 44px; text-align: right; }
+    input[type=range] { -webkit-appearance: none; appearance: none; background: none; height: 26px; }
+    input[type=range]::-webkit-slider-runnable-track { height: 5px; background: var(--ink); border-radius: 3px; }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%;
+      background: var(--c4); border: 2.5px solid var(--ink); box-shadow: 3px 3px 0 var(--c1s); }
+    #scrub { width: 100%; }
+    #scrub::-webkit-slider-thumb { background: var(--c1); }
+    .knob input { width: 92px; }
+  </style>
+  <script src="engine/vendor/katex/katex.min.js"></script>
+  <script src="engine/tokens.js"></script>
+  <script src="engine/ink.js"></script>
+  <script src="engine/looks.js"></script>
+  <script src="engine/parts.js"></script>
+  <script src="engine/tour.js"></script>
+  <script src="engine/lmath.js"></script>
+  <script src="engine/lesson.js"></script>
+  <script>
+    (function () {
+      var id = new URLSearchParams(location.search).get('lesson') || 'dense-layer';
+      if (/^[a-z0-9_-]+$/i.test(id)) document.write('<script src="lessons/' + id + '.js"><\/script>');
+    })();
+  </script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <div id="say"></div>
+  <div id="bar">
+    <div id="nav"><button class="btn" id="prev" title="previous beat (←)">◀</button><button class="btn" id="pp" title="play / pause (space)">play</button><button class="btn" id="next" title="next beat (→)">▶</button></div>
+    <div id="rail"></div>
+    <div id="knobs"></div>
+    <div id="scrubWrap"><input type="range" id="scrub" min="0" max="1000" value="0"></div>
+  </div>
+  <script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var les = Ink.lesson(q.get('lesson') || 'dense-layer');
+    var lookId = Ink.look(q.get('look') || 'plate').id;
+    var palId = Ink.palette(q.get('pal') || 'rose').id;
+    var mode = q.get('mode') === 'step' ? 'step' : 'play';
+    var tParam = q.get('t');
+    var pal = Ink.palette(palId), look = Ink.look(lookId);
+    les.dark = !!pal.dark;   // film halos glow on dark palettes
+
+    // Controls take the palette tokens and the look's label font.
+    var R = document.documentElement.style;
+    ['paper', 'paper2', 'ink', 'mute', 'c1', 'c2', 'c3', 'c4'].forEach(function (k) { R.setProperty('--' + k, pal[k]); });
+    R.setProperty('--c1s', pal.c1 + '66'); R.setProperty('--c1t', pal.c1 + '2e');
+    R.setProperty('--font', look.fonts.label); R.setProperty('--numfont', look.fonts.num);
+    R.setProperty('--case', look.capsLabel ? 'uppercase' : 'none');
+    if (mode === 'step' && q.get('ui') !== '0') document.body.classList.add('step');
+
+    var ctrl = Ink.mount(document.getElementById('stage-root'), { scene: les.scene, look: lookId, pal: palId, t: 0, ui: false });
+    var t = 0, playing = false, stopAt = les.dur, raf = 0, last = 0;
+    var beats = les.beats;
+    var beatOf = function (tt) { for (var i = 0; i < beats.length; i++) if (tt < beats[i].t1 - 1e-6) return i; return beats.length - 1; };
+    // Segments: a beat with a think stop splits at its pause (question shown, answer hidden).
+    var segs = [];
+    beats.forEach(function (b, k) { var cut = [b.t0].concat(b.pauses || [], [b.t1]); for (var i = 0; i + 1 < cut.length; i++) segs.push({ k: k, a: cut[i], b: cut[i + 1] }); });
+    var segOf = function (tt) { for (var i = 0; i < segs.length; i++) if (tt < segs[i].b - 1e-5) return i; return segs.length - 1; };
+    var sayEl = document.getElementById('say');
+
+    function show(tt) {
+      t = Math.max(0, Math.min(les.dur, tt));
+      ctrl.seek(t);
+      if (mode !== 'step') return;
+      var k = beatOf(t), b = beats[k];
+      rail.forEach(function (el, i) { el.className = 'dot' + (i === k ? ' on' : i < k ? ' done' : ''); });
+      scrub.value = Math.round(1000 * (t - b.t0) / (b.t1 - b.t0));
+      var sg = segs[segOf(t)], atStop = (b.pauses || []).some(function (p) { return Math.abs(t - p) < 0.05; });
+      sayEl.textContent = atStop ? 'Think first. Next shows the answer.' : (b.say || '');
+      sayEl.className = atStop ? 'think' : '';
+      pp.textContent = playing ? 'pause' : 'play';
+    }
+    function tick(ts) {
+      if (!playing) return;
+      var dt = last ? Math.min(0.1, (ts - last) / 1000) : 0; last = ts;
+      var nt = t + dt;
+      if (nt >= stopAt) { nt = stopAt - 1e-4; playing = false; }
+      show(nt);
+      if (playing) raf = requestAnimationFrame(tick);
+    }
+    function play(until) { stopAt = until; if (t >= stopAt - 0.01) return; playing = true; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); show(t); }
+    function pause() { playing = false; cancelAnimationFrame(raf); show(t); }
+    function goSeg(i) {
+      i = Math.max(0, Math.min(segs.length - 1, i));
+      pause(); show(segs[i].a); play(segs[i].b);
+    }
+    function goBeat(k) {
+      k = Math.max(0, Math.min(beats.length - 1, k));
+      for (var i = 0; i < segs.length; i++) if (segs[i].k === k) return goSeg(i);
+    }
+
+    // Step mode: beat rail, prev / next, scrub inside the beat, knobs bound to toy inputs.
+    var rail = [], scrub = document.getElementById('scrub'), pp = document.getElementById('pp');
+    if (mode === 'step') {
+      var railEl = document.getElementById('rail');
+      beats.forEach(function (b, i) {
+        var el = document.createElement('button');
+        el.className = 'dot'; el.textContent = (i + 1) + ' ' + b.name; el.onclick = function () { goBeat(i); };
+        railEl.appendChild(el); rail.push(el);
+      });
+      document.getElementById('prev').onclick = function () { goSeg(segOf(t) - 1); };
+      document.getElementById('next').onclick = function () { goSeg(segOf(t) + 1); };
+      pp.onclick = function () { if (playing) pause(); else { var g = segs[segOf(t)]; if (t >= g.b - 0.05) show(g.a); play(g.b); } };
+      scrub.oninput = function () { pause(); var b = beats[beatOf(t)]; show(b.t0 + (b.t1 - b.t0 - 1e-3) * scrub.value / 1000); };
+      var kEl = document.getElementById('knobs');
+      les.knobs.forEach(function (k) {
+        var row = document.createElement('label'); row.className = 'knob';
+        var o = les.spec.objects[k.path[0]];
+        row.style.setProperty('--kc', pal[o && o.c && o.c !== 'ink' ? o.c : 'ink']);
+        var sub = { '1': '₁', '2': '₂', '3': '₃', '4': '₄' };
+        var name = (k.tex || k.id).replace(/_\{?(\d)\}?/, function (m, d) { return sub[d] || d; });
+        row.innerHTML = '<b>' + name + '</b><input type="range" min="' + k.min + '" max="' + k.max + '" step="' + (k.step || 0.01) + '" value="' + k.base + '"><span>' + k.base.toFixed(2) + '</span>';
+        var inp = row.querySelector('input'), val = row.querySelector('span');
+        inp.oninput = function () { les.setKnob(k.id, +inp.value); val.textContent = (+inp.value).toFixed(2); show(t); };
+        kEl.appendChild(row);
+      });
+      var reset = document.createElement('button'); reset.className = 'btn'; reset.textContent = 'reset';
+      reset.onclick = function () { les.resetKnobs(); kEl.querySelectorAll('.knob').forEach(function (r, i) { var k = les.knobs[i]; r.querySelector('input').value = k.base; r.querySelector('span').textContent = k.base.toFixed(2); }); show(t); };
+      kEl.appendChild(reset);
+      window.addEventListener('keydown', function (ev) {
+        if (ev.key === 'ArrowRight') { ev.preventDefault(); goSeg(segOf(t) + 1); }
+        else if (ev.key === 'ArrowLeft') { ev.preventDefault(); goSeg(segOf(t) - 1); }
+        else if (ev.code === 'Space') { ev.preventDefault(); pp.onclick(); }
+      });
+    }
+
+    window.__lesson = { les: les, show: show, goBeat: goBeat, beats: beats.map(function (b) { return { name: b.name, t0: b.t0, t1: b.t1, pauses: b.pauses, say: b.say, mid: b.mid }; }), segs: segs, goSeg: goSeg, warnings: les.warnings, get t() { return t; } };
+    ctrl.ready.then(function () {
+      if (tParam != null) { show(parseFloat(tParam)); return; }
+      if (mode === 'step') goBeat(+(q.get('beat') || 1) - 1);
+      else { show(0); play(les.dur); }
+    });
+  })();
+  </script>
+</body>
+</html>

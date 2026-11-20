@@ -1,6 +1,7 @@
 # Inkpress: from a scene kit to a design plugin
 
-Plan v2, 19 Nov 2026. Sections 3 to 10 are not built yet.
+> Status: **historical** — v2 design plan (19 Nov 2026), implemented. Current rules live in `plugin/SKILL.md` and `DESIGN.md`; the teaching upgrade plan is in `../notes/PLAN-teach.md`.
+
 Inputs: your past sessions and both project repos (dug by Gemini Hydrogen medium, saved in
 `ref/history-findings.md`), a design review by Astra 6.2 (high effort), and a review plus build
 breakdown by the Neon orchestrator. Section 11 says where they disagreed and what I chose.
@@ -58,7 +59,7 @@ answers is rejected); answers a bad file with the exact field that is wrong.
 
 | Form | Variants (same lesson, different picture) | Typical use |
 |---|---|---|
-| `tree` | top-down, radial, dendrogram | taxonomy, decision tree, clustering |
+| `tree` | top-down, dendrogram | taxonomy, decision tree, clustering |
 | `flow` | row, snake, cycle | pipeline, pathway, algorithm |
 | `dist` | dot population, histogram, density curve; one or two groups | sampling, p-values, effect size |
 | `plot` | scatter, line, bar, projections | regression, PCA, trends |
@@ -66,8 +67,9 @@ answers is rejected); answers a bad file with the exact field that is wrong.
 | `matrix` | numbers grid, row and column highlight, multiply step, heat cells | linear algebra, attention, confusion matrix |
 | `vectors` | plane with arrows, a matrix transforming them | linear maps, eigenvectors |
 | `scale` | number line with markers and thresholds | units, cut-offs, logs |
-| `equation` | terms lit one at a time | any formula |
+| `equation` | terms lit one at a time, stacked ratio fractions | any formula |
 | `whole` | stacked bar, dot grid | proportions |
+| `blocks` | row, loop, hub of pictured stages & tiles | architectures, pipelines |
 
 **Patterns** (how the explanation unfolds): `one-driver`, `follow-one`, `build-up`, `compare-two`,
 `worked-calc`, `break-it`. These are your teaching styles. Each has a *timed* composition (a driver
@@ -105,8 +107,7 @@ words hidden inside math, dots coating a whole shape, perfectly straight "flat c
 
 The tool enforces the mode: in `eco` a request for rung 3 or 4 is refused with the nearest rung-2
 form named. Defaults (mode, look, palette, motion) live in `~/.inkpress/profile.json`; words in the
-request override them. What you know and which analogies work is already in `~/.viz-os/learner.yaml`
-from the class skill; Inkpress reads it and never writes it.
+request override them. (Reading `~/.viz-os/learner.yaml` is planned for the later lesson layer.)
 
 ## 6. Budget (targets, not yet measured)
 
@@ -150,9 +151,9 @@ The engine draws the figure once; the host places it and owns the words around i
 
 | Output | Notes |
 |---|---|
-| Still | PNG or SVG, static composition |
+| Still | PNG, static composition |
 | Live HTML | one self-contained block, timed |
-| Page | figures stacked, scroll position is the driver |
+| Page | figures stacked; plays on scroll into view with play/pause, scrub, replay and collapsed answer |
 | Slide | pptx written without extra installs: full-bleed still, a real editable title, speaker notes, alt text |
 | Video | MP4, timed |
 
@@ -167,12 +168,12 @@ check. **Looks** plate and poster. **Backgrounds** seeded per look, quiet or ful
 
 ## 9. Packaging
 
-One repo, one version. What an agent can see: `SKILL.md` (60 lines), `cards/`, the `ink` command.
+One repo, one version. What an agent can see: `SKILL.md` (< 100 lines), `cards/`, the `ink` command.
 Everything else (engine, forms, patterns, example scenes) sits in a `_kit/` folder the skill never
 points at, because raw drawing code in view tempts a weak model to write drawing code.
 `plugin.json` (Claude Code) and `gemini-extension.json` (Gemini CLI) are generated from the one
 version; Codex is linked through `~/.agents/harness` (needs your go-ahead, I follow MAINTAINING.md).
-A project holds `ink.lock` and its own figure files, never a copy of the engine.
+A project holds its own figure files, never a copy of the engine.
 
 ## 10. Build order
 

@@ -135,7 +135,7 @@
       driver: ANY, slot: STR(128), title: STR(40), question: STR(200), answer: STR(600), topic: STR(64),
       tags: { type: 'array', of: STR(32), max: 12 }, look: { enum: ['plate', 'poster'] },
       pal: { enum: ['rose', 'night'] }, seed: { type: 'number', int: true, min: 0 },
-      vary: { type: 'number', int: true, min: 0 }, motion: { enum: ['calm', 'step'] },
+      vary: { type: 'number', int: true, min: 0 }, motion: { enum: ['calm', 'step', 'teach'] },
       op: STR(32), in: ANY, use: STR(200), tour: ANY,
     },
   };
@@ -553,6 +553,8 @@
     Ink._meta[fig.id] = {
       id: fig.id, comp: fig.comp, target: fig.target, pattern: fig.spec.pattern,
       form: fig.spec.form || fig.spec.slot, variant: fig.variant, assertions: fig.assertions,
+      motion: fig.ctx.motion,
+      ...(Array.isArray(built.holds) && built.holds.length ? { holds: built.holds } : {}),
     };
     Ink._figs = Ink._figs || {};
     Ink._figs[fig.id] = fig;

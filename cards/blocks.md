@@ -31,7 +31,7 @@ tiles:
 - chain: folded protein chain of registered amino-acid beads, side chains and codes
 - cell: cell in G1, S, G2, or M with double membrane, organelles and chromosomes
 schema:
-- data: { blocks: [Block|[Block,...]]{2..6} (<=8 total; Block={kind, name?(<=10,1 word), ...}), scene?: "cells"|"digit"|"tissue"|{tissue:"colon",stain?:"he"|"dab"|"fluo",seed?:int}|{labels:[[int]]}|object, subject?: "cells"|"digit"|"tissue"|{tissue:"colon",stain?:"he"|"dab"|"fluo",seed?:int}|{labels:[[int]]}|{dna:str}|object, arrange?: "auto"|"row"|"loop"|"hub", flow?: "out"|"in" }
+- data: { blocks: [Block|[Block,...]]{2..6} (<=8 total; Block={kind, name?(<=12,1-2 words), ...}), scene?: "cells"|"digit"|"tissue"|{tissue:"colon",stain?:"he"|"dab"|"fluo",seed?:int}|{labels:[[int]]}|object, subject?: "cells"|"digit"|"tissue"|{tissue:"colon",stain?:"he"|"dab"|"fluo",seed?:int}|{labels:[[int]]}|{dna:str}|object, arrange?: "auto"|"row"|"loop"|"hub", flow?: "out"|"in" }
 params:
 - (none)
 example: {"form":"blocks","data":{"scene":"cells","blocks":[{"kind":"image","name":"image"},{"kind":"unet","name":"U-Net"},[{"kind":"map","name":"seeds","peaks":true},{"kind":"field","name":"embed"}],{"kind":"mask","name":"mask"}]},"params":{}}

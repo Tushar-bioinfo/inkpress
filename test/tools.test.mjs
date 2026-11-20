@@ -231,6 +231,43 @@ test('evaluate: rawColour and outOfSafe and consoleErrors', () => {
   assert.ok(res.fails.some((f) => f.check === 'consoleErrors'));
 });
 
+test('evaluate: declared holds exempt static spans from motion; undeclared 2s static fails', () => {
+  const samples = [
+    makeGoodSample(0.0, 'h0'),
+    makeGoodSample(0.5, 'h1'),
+    makeGoodSample(1.0, 'h2'),
+    makeGoodSample(1.5, 'h2'),
+    makeGoodSample(2.0, 'h2'),
+    makeGoodSample(2.5, 'h2'),
+    makeGoodSample(3.0, 'h2'),
+    makeGoodSample(3.5, 'h3'),
+    makeGoodSample(4.0, 'h4'),
+    makeGoodSample(4.5, 'h4'),
+  ];
+  const noHold = evaluate(samples, { comp: 'timed', dur: 5.5 });
+  assert.equal(noHold.pass, false);
+  assert.ok(noHold.fails.some((f) => f.check === 'motion'));
+
+  const withHold = evaluate(samples, { comp: 'timed', dur: 5.5, holds: [[1.0, 3.0]] });
+  assert.equal(withHold.pass, true);
+  assert.equal(withHold.checks.motion, 1);
+});
+
+test('evaluate: structural labels (struct/kind=struct) are exempt from maxWords and nameGap', () => {
+  const items = [
+    { kind: 'label', str: 'input layer', size: 44, box: { x: 200, y: 200, w: 220, h: 48 } },
+    { kind: 'label', str: 'output layer', size: 44, box: { x: 600, y: 200, w: 240, h: 48 } },
+    { kind: 'struct', struct: true, str: 'weights matrix neuron features alpha', size: 34, box: { x: 200, y: 760, w: 500, h: 38 } },
+    { kind: 'struct', struct: true, str: 'bias vector hidden units beta', size: 34, box: { x: 720, y: 760, w: 460, h: 38 } },
+    { kind: 'label', struct: true, str: 'extra structural words gamma', size: 34, box: { x: 1220, y: 760, w: 420, h: 38 } },
+    { kind: 'num', str: '1.00', size: 140, box: { x: 840, y: 400, w: 240, h: 120 } },
+  ];
+  const res = evaluate([makeGoodSample(0, 'st1', { items, words: 8 })], { comp: 'static' });
+  assert.equal(res.pass, true);
+  assert.equal(res.checks.maxWords, 3);
+  assert.equal(res.checks.nameGap, 0);
+});
+
 test('numbers: formatNum and checkNumbers', () => {
   assert.equal(formatNum(-1.25, 2), '\u22121.25');
   assert.equal(formatNum(-0.001, 2), '0.00');

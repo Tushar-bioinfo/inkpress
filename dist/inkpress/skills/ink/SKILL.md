@@ -22,8 +22,9 @@ Decide the picture before the command:
   there, not the noun.
 - **How are the parts related?** A chain: a row. A cycle: a ring. One thing with several inputs or outputs:
   a hub. Two results of one step: a fork. Choose the arrangement from the relationship, not from habit.
-- **Words around a part.** Its name above the picture, its numbers (a shape such as 784 → 256, a count, a
-  value) below it. Arrows show the order, so a figure with arrows carries no step numbers.
+- **Words and labels.** At most 12 content words on screen (names 1-2 short words); structural labels (shape chips,
+  row/col roles) are exempt. For matrices set optional `name`, `role`, `rows`, `cols` and bias `b` (`ink card matrix`);
+  for equation ratios use `terms` or `num`/`den` for stacked fractions (`ink card equation`).
 - **Detailed or simple.** A part the learner looks inside, or that later gets something drawn on one of its parts
   (an image, a mask, a network, a vector, DNA, a cell), is drawn detailed; the kit's pictures already do this.
   Dots, counts, tables, vessels, gauges, frames and arrows stay simple. A stained specimen keeps its real colours.
@@ -32,12 +33,11 @@ Decide the picture before the command:
   out as a `page`, a deck (`slide`) or separate files.
 - **How deep?** Take it from the user's words. "What is X", "overview": the overview alone. "How does X
   work", "explain": the overview plus a closer look at the 1 or 2 parts that carry the idea. "Step by step",
-  "the math", "by hand": each closer look is a worked calculation on small numbers. When the closer looks
-  belong to parts of ONE overview and the format moves (html, video, slide), join them as a **tour**: the kit
-  shows the overview, moves the camera into a part, plays that part's own figure, and pulls back, part by part
-  (4 stops at most). You still write only ordinary figures; `ink card tour` has the one extra file.
+  "the math", "by hand": each closer look is a worked calculation on small numbers with `"motion": "teach"`
+  (calm 0.85 s moves, 1.5 s step holds, 2.2 s result hold; length follows steps). Join overview + closer looks as
+  a **tour** when moving (`html`, `video`, `slide`, `page`, `still`; 4 stops at most; `ink card tour`).
 - **What moves?** A real quantity of the subject turned on a dial (a temperature, a threshold, k), or the parts
-  arriving in order (patterns build-up, follow-one). Never a made-up number, never "time" or "progress".
+  arriving in order (patterns build-up, follow-one, worked-calc). Never a made-up number, never "time" or "progress".
 
 Then write this one line, and follow it:
 
@@ -55,24 +55,30 @@ Then write this one line, and follow it:
 
 | Step | Command | Notes |
 |---|---|---|
-| choose | `ink pick --op <op> --in <in> --format <f> --q "<topic words>"` | prints the rung, the `CARD:` and `INIT:` / `EDIT:` / `BUILD:` lines |
+| choose | `ink pick --q "<topic words>" [--op <op> --in <in>] [--format <f>]` | prints the rung, the `CARD:` and `INIT:` / `EDIT:` / `BUILD:` lines |
 | learn | `ink card <form>` | only the card `pick` names; it has the data shape and an example |
 | start | `ink init --form <f> --variant <v> --pattern <p> --out figs/<id>.json` | a spec that already builds; never overwrites (`--force` does) |
 | fill | edit `data`, `question`, `answer` in that file | raw inputs only; the kit computes every derived number |
 | make | `ink build figs/*.json --format <f> --out <dir>` | all figures in one call; one line each; a file name only for one figure, a deck or a page (video: allow 60 s per figure) |
-| tour | `ink init --tour --overview <spec or recipe> --stops <part>=<spec or recipe>,... --out figs/<id>.json` | after the overview and stop figures exist; then `ink build figs/<id>.json --format html` (or video, slide) |
+| tour | `ink init --tour --overview <spec or recipe> --stops <part>=<spec or recipe>,... --out figs/<id>.json` | after the overview and stop figures exist; then `ink build figs/<id>.json --format html\|video\|slide\|page\|still` |
 
 Rung 1 = a ready recipe on your topic: run its `RUN:` line; that is the overview, so a "how does X work" job still
 adds its closer look (§1, How deep) unless `pick` names a tour recipe (the `INIT:` / `EDIT:` / `BUILD:` lines under
 `OWN DATA` keep the picture and take your numbers). Rung 2 = a form + your data: run `INIT:`, do `EDIT:`, run
 `BUILD:`, each its own step. Rung 3 = one custom box (`ink card slot`), only when `pick` says `RUNG: 3` or `NO FORM SHOWS IT?`.
-Rung 4 (a free scene) only in premium mode.
+Rung 4 (custom drawing or new parts via `ink card slot`) only in premium mode.
+
+## Parts, not whole figures
+
+A recipe is a start, not the answer: put the learner's own data in, and take one part of a figure as its own
+figure (for example, one matrix from the multiply recipe as a `grid` with its row lit). For motion, zooms, or
+step-by-step animated calculations, use `ink-motion`.
 
 ## 3. Rules that save money
 
 - Read nothing but what `pick` names. Never open the kit's folders, the engine, or other cards.
-- Never look at the output image, never screenshot, never open the result in a browser. `OK` from `build`
-  means type size, overlap, centre, motion and every number passed: ship it.
+- In `eco` mode, never open the output image: `OK` from `build` means ship it. In `standard` (or `premium`),
+  look ONCE at the still or contact sheet `build` writes, fix at most one thing, rebuild once, and stop.
 - `FAIL` gives the field and the fix: change that one thing, build once more. A `FAIL` that says "split" or
   "too many" is not solved by shorter names or smaller parts: make a second figure.
 - Two formats of one figure (html and a still): build one; build the other only after the first prints `OK`.

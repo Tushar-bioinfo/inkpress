@@ -385,7 +385,8 @@ check('stop tLead precedes first computed value, table bands never cover undrawn
   assert(encStart.vals.every((v) => !v.id.startsWith('c') && !v.hero), `encoder start drew computed value: ${JSON.stringify(encStart.vals)}`);
   assert(encStart.vals.filter((v) => v.a >= 0.99).length === 9, `encoder start missing full-strength inputs: ${JSON.stringify(encStart.vals)}`);
   const encEnd = driveStop(aeTr.tour.payload, 0, aeMarks.stops[0].stopEnd);
-  assert(encEnd.vals.some((v) => v.id === 'c00') && encEnd.vals.some((v) => v.id === 'c10') && encEnd.vals.some((v) => v.hero), `encoder end missing c00/c10/hero: ${JSON.stringify(encEnd.vals)}`);
+  // The matrix form no longer repeats the last cell as a giant readout (owner review): result cells only.
+  assert(encEnd.vals.some((v) => v.id === 'c00') && encEnd.vals.some((v) => v.id === 'c10'), `encoder end missing c00/c10: ${JSON.stringify(encEnd.vals)}`);
 
   // latent-code: plot/bar z1..z4 with 0.11, 0.52, 0.71, 0.32 and no values drawn at stopStart.
   const latRaw = JSON.parse(fs.readFileSync(path.join(ROOT, 'recipes', 'latent-code.json'), 'utf8'));

@@ -21,7 +21,7 @@ export const ALLOWED_FORMATS = Object.freeze(['still', 'html', 'slide', 'page', 
 export const ALLOWED_MODES = Object.freeze(['eco', 'standard', 'premium']);
 export const ALLOWED_LOOKS = Object.freeze(['plate', 'poster']);
 export const ALLOWED_PALS = Object.freeze(['rose', 'night']);
-export const ALLOWED_MOTIONS = Object.freeze(['calm', 'step']);
+export const ALLOWED_MOTIONS = Object.freeze(['calm', 'step', 'teach']);
 
 export const DEFAULT_LIBRARY = path.join(os.homedir(), '.inkpress', 'library');
 export const DEFAULT_PROFILE = Object.freeze({
@@ -98,7 +98,19 @@ export function saveProfile(next) {
 }
 
 export function getLibraryDir(profile) {
-  return process.env.INKPRESS_LIBRARY || (profile && profile.library) || DEFAULT_LIBRARY;
+  let raw = process.env.INKPRESS_LIBRARY || (profile && profile.library) || DEFAULT_LIBRARY;
+  if (typeof raw === 'string') {
+    if (raw === '~') raw = os.homedir();
+    else if (raw.startsWith('~/') || raw.startsWith('~\\')) raw = path.join(os.homedir(), raw.slice(2));
+    if (process.platform === 'linux' && !fs.existsSync(raw)) {
+      const m = raw.match(/\/Library\/CloudStorage\/Box-Box\/(.+)$/);
+      if (m) {
+        const boxRoot = process.env.BOX_ROOT || path.join(os.homedir(), 'Box');
+        return path.join(boxRoot, m[1]);
+      }
+    }
+  }
+  return raw;
 }
 
 function readJsonSafe(filePath) {

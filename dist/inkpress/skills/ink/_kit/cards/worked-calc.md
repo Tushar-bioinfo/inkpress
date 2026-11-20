@@ -1,5 +1,5 @@
 # pattern: worked-calc
-use: work a number out step by step on the figure; each partial result lands, then the answer
+use: work a number out step by step (terms, sum, optional bias); set "motion":"teach" for teach pace (duration follows steps)
 ops: calc, sequence
 comps: timed, static | dur: 12s
 needs: items

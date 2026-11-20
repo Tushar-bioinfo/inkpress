@@ -9,9 +9,9 @@ Inkpress owns every figure. The host never draws its own chart, diagram or table
 | slide in an HTML deck | `--format still --target slide` | `<img>` full-bleed; put `question` in the slide's own heading |
 | lesson page, wide figure | `--format html --target page` | `<iframe src="x.html" style="width:100%;aspect-ratio:16/9;border:0">` |
 | lesson page, column figure | `--format still --target column` | `<img>`; the kit already enlarged the type for a narrow column |
-| a whole page of figures | `--format page --out lesson.html` | done: one scrolling file, each figure plays when it scrolls into view |
+| a whole page of figures | `--format page --out lesson.html` | done: one scrolling file; plays on scroll into view with quiet play/pause, scrub, replay controls and collapsed answer disclosure |
 | narrated video | `--format video` | one MP4 per figure; the host adds voice and joins them |
-| overview + closer looks (a tour) | `ink build figs/<tour>.json --format video\|slide\|page` | one MP4, deck or page in tour order: overview, each stop, overview again; the host narrates each stop |
+| overview + closer looks (a tour) | `ink build figs/<tour>.json --format html\|video\|slide\|page\|still` | one live view, MP4, deck, page or stills in tour order: overview, each stop, overview again |
 
 Rules for the host:
 1. Tell `--target` where the figure will be shown; the kit sets the smallest type from it.
@@ -25,3 +25,4 @@ Rules for the host:
    the kit moves the camera into each part and back, so the learner never loses the whole.
 6. The same topic drawn again gets a different arrangement by itself (`vary`); never change meaning, sizes
    or colours to make it look new.
+7. Pick and compose parts rather than copying whole figures or scenes; for anything that moves, use `ink-motion`.

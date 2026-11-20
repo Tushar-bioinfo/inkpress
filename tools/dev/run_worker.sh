@@ -1,6 +1,6 @@
 #!/bin/bash
 # usage: run_worker.sh <brief.md> <session-id> <result.json>
-K=/Users/tusharsingh/Library/CloudStorage/Box-Box/vids/v2-fabel/inkpress
+K="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 D=$HOME/.claude/skills/agent-delegate/scripts/delegate.py
 python3 "$D" --to agy --model orchestrator --role worker --workspace "$K" --session "$2" --timeout 3600 < "$K/$1" > "$K/$3"
 echo "exit $?"

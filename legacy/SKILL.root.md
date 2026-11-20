@@ -1,3 +1,5 @@
+> Retired root skill: use `plugin/SKILL.md` instead. Kept here for reference only.
+
 ---
 name: inkpress
 description: Hand-drawn riso-print teaching visuals where the picture explains and text only names things. Animated scenes, stills, HTML or video from one engine with 2 looks (plate, poster) and 2 palettes (rose light, night dark). Use for "inkpress", "riso scene", "animate X", "motion graphic of X", "visual explainer", "show me X moving".

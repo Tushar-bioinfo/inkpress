@@ -56,9 +56,10 @@ const cp = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 
 const [root, scene, look, pal, outPath, timeT, framesN, page] = process.argv.slice(2);
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 async function main() {
+  const { resolveChrome } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
+  const CHROME = resolveChrome();
   // --page <file.html>: any page that sets window.__ink (e.g. parts.html, the catalogue).
   const targetFile = page ? page : (timeT !== '' ? 'scene.html' : 'strip.html');
   const u = pathToFileURL(path.join(root, targetFile));

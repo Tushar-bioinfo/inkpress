@@ -92,6 +92,31 @@ check('equation: sum, ratio, power', () => {
   return all([near(s.value, 3.3, 1e-12, 'sum'), eq(s.value.toFixed(s.dec), '3.3'), near(q.value, 3 / 7, 1e-12, 'ratio'), eq(q.value.toFixed(q.dec), '0.43'),
     near(p.value, 1024, 0, 'power'), eq(p.dec, 0), near(m.value, 3, 1e-12, 'product of 4')]);
 });
+check('equation: compound ratio num/den computes, validates, and draws stacked fraction', () => {
+  const s = {
+    id: 'cos-ratio', pattern: 'worked-calc', form: 'equation', variant: 'terms',
+    data: {
+      op: 'ratio',
+      num: { sym: 'u\\cdot v', value: 13.8, name: 'dot product' },
+      den: [{ sym: '|u|', value: 3.74, name: 'len u' }, { sym: '|v|', value: 3.77, name: 'len v' }],
+      result: { sym: '\\cos\\theta' },
+    },
+  };
+  const r = res(s);
+  if (!r.ok) return r.errors[0];
+  const c = r.fig.computed;
+  const want = 13.8 / (3.74 * 3.77);
+  const badZero = firstErr({ ...s, data: { ...s.data, den: [{ sym: '|u|', value: 0 }, { sym: '|v|', value: 2 }] } });
+  const dc = drawCheck(s, 'slide', Ink.slots('hero+read', { look: 'plate' }).hero);
+  return all([
+    near(c.nums.result.value, want, 1e-12, 'cos ratio'),
+    eq(c.geom.isRatio, true),
+    eq(c.geom.numCount, 1),
+    eq(c.geom.denCount, 2),
+    eq(badZero, 'data.den: cannot divide by 0'),
+    dc,
+  ]);
+});
 check('scale: zone, broken and items at several pointer values', () => {
   const s = spec('scale-line'), th = s.data.thresholds.map((t) => t.value);
   const order = s.data.marks.map((m, i) => [m.value, i]).sort((a, b) => a[0] - b[0]).map((x) => 'm' + x[1]).join(',');
@@ -220,8 +245,9 @@ check('blocks schema errors, net/grid rows+cols checks, and split message (7 col
   ]));
   const eKind = firstErr(blk([{ kind: 'bogus', name: 'x' }, ok[1]]));
   const eKey = firstErr(blk([{ kind: 'mask', name: 'm', extra: 1 }, ok[1]]));
-  const eLong = firstErr(blk([{ kind: 'mask', name: 'abcdefghijk' }, ok[1]]));
-  const eWords = firstErr(blk([{ kind: 'mask', name: 'two words' }, ok[1]]));
+  const eLong = firstErr(blk([{ kind: 'mask', name: 'abcdefghijklm' }, ok[1]]));
+  const eWords3 = firstErr(blk([{ kind: 'mask', name: 'one two 3' }, ok[1]]));
+  const rWords2 = res(blk([{ kind: 'mask', name: 'two words' }, ok[1]]));
   const eFork1 = firstErr(blk([[{ kind: 'layer', name: 'a' }], ok[1]]));
   const eBars = firstErr(blk([{ kind: 'bars', name: 'p', names: ['a', 'b', 'c'], values: [0.5, 0.5] }, ok[1]]));
   const eGrid = firstErr(blk([{ kind: 'grid', name: 'g', values: [[0.1, 0.2, 0.3], [0.4, 0.5]] }, ok[1]]));
@@ -233,8 +259,9 @@ check('blocks schema errors, net/grid rows+cols checks, and split message (7 col
     e9.includes(split) ? true : `9 blocks: ${e9}`,
     /data\.blocks\[0\]\.kind: expected one of/.test(eKind) ? true : eKind,
     /data\.blocks\[0\]\.extra: unknown key/.test(eKey) ? true : eKey,
-    /data\.blocks\[0\]\.name: expected at most 10/.test(eLong) ? true : eLong,
-    /data\.blocks\[0\]\.name: expected 1 word/.test(eWords) ? true : eWords,
+    /data\.blocks\[0\]\.name: expected at most 12/.test(eLong) ? true : eLong,
+    /data\.blocks\[0\]\.name: expected 1 or 2 words/.test(eWords3) ? true : eWords3,
+    rWords2.ok ? true : `2 words failed: ${rWords2.errors[0]}`,
     /data\.blocks\[0\]: a fork must have 2 or 3/.test(eFork1) ? true : eFork1,
     /data\.blocks\[0\]\.values: expected 3 items/.test(eBars) ? true : eBars,
     /data\.blocks\[0\]\.values\[0\]: expected 2 numbers/.test(eGrid) ? true : eGrid,

@@ -6,6 +6,7 @@ import { runCard, runCards } from './cards.mjs';
 import { runInit } from './init.mjs';
 import { runCheck, runKeep, runParts, runProfile, runTokens } from './meta.mjs';
 import { runPick } from './pick.mjs';
+import { runLesson } from './lesson.mjs';
 
 const BOOL_FLAGS = new Set(['write', 'why', 'help', 'force', 'tour']);
 const MULTI_FLAGS = new Set(['set']);
@@ -58,7 +59,7 @@ export function parseArgs(argv) {
   return { pos, flags };
 }
 
-const USAGE = 'usage: ink <pick|init|build|check|card|cards|parts|tokens|keep|profile> [args]';
+const USAGE = 'usage: ink <pick|init|build|check|card|cards|parts|tokens|keep|profile|lesson> [args]';
 
 // What to do about an error nobody caught: one plain fix, never a stack trace (that goes to crash.log).
 function fixFor(err) {
@@ -144,6 +145,8 @@ async function dispatch(argv) {
       return runKeep(pos, flags);
     case 'profile':
       return runProfile(flags);
+    case 'lesson':
+      return await runLesson(pos, flags);
     default:
       console.log(`unknown command ${JSON.stringify(cmd)} | fix: ${USAGE}`);
       return 1;

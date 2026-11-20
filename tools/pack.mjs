@@ -4,6 +4,8 @@
 //   node tools/pack.mjs --out DIR  write somewhere else
 // Layout: .claude-plugin/plugin.json, gemini-extension.json, README.md,
 //         skills/ink/{SKILL.md, HOSTS.md, bin/ink, _kit/<everything the command needs>}
+//         skills/ink-lesson/{SKILL.md, TEACH.md, lesson/README.md, bin/ink} (shares ../ink/_kit)
+//         skills/ink-motion/{SKILL.md, lesson/README.md, bin/ink} (shares ../ink/_kit)
 // The target gets a marker file (.packed-by-inkpress). When the target already has it, files this run did not
 // write (left over from an older pack, or state some build put there) are removed. A folder without the marker
 // is never pruned. No out/ folder is ever copied.
@@ -62,9 +64,11 @@ function prune(dir) {
 }
 
 // Fresh cards from the current forms and patterns (the hand-written cards/slot.md is kept as it is).
-const log = console.log;
-console.log = () => {};
-try { runCards({ write: true }); } finally { console.log = log; }
+if (!args.includes('--skip-cards')) {
+  const log = console.log;
+  console.log = () => {};
+  try { runCards({ write: true }); } finally { console.log = log; }
+}
 
 // The kit: only what `ink` reads at run time.
 for (const d of ['cli', 'engine', 'forms', 'patterns', 'recipes', 'examples', 'cards', 'stickers']) copy(path.join(ROOT, d), path.join(KIT, d));
@@ -79,6 +83,33 @@ const launcher = fs.readFileSync(path.join(ROOT, 'bin', 'ink'), 'utf8').replace(
 if (!launcher.includes("'../_kit/cli/main.mjs'")) throw new Error('launcher rewrite failed: bin/ink no longer imports ../cli/main.mjs');
 write(path.join(SKILL, 'bin', 'ink'), launcher, 0o755);
 
+// Second skill: ink-lesson shares ../ink/_kit via relative launcher import (zero duplicate engine copy).
+const LESSON_SKILL = path.join(DIST, 'skills', 'ink-lesson');
+for (const f of ['SKILL.md', 'TEACH.md']) copy(path.join(ROOT, 'plugin-lesson', f), path.join(LESSON_SKILL, f));
+if (fs.existsSync(path.join(ROOT, 'lesson', 'README.md'))) {
+  copy(path.join(ROOT, 'lesson', 'README.md'), path.join(LESSON_SKILL, 'lesson', 'README.md'));
+}
+const lessonLauncher = fs.readFileSync(path.join(ROOT, 'bin', 'ink'), 'utf8').replace(/'\.\.\/cli\//g, "'../../ink/_kit/cli/");
+if (!lessonLauncher.includes("'../../ink/_kit/cli/main.mjs'")) {
+  throw new Error('launcher rewrite failed: ink-lesson bin/ink no longer imports ../../ink/_kit/cli/main.mjs');
+}
+write(path.join(LESSON_SKILL, 'bin', 'ink'), lessonLauncher, 0o755);
+
+// Third skill: ink-motion shares ../ink/_kit via relative launcher import (zero duplicate engine copy).
+const MOTION_SKILL = path.join(DIST, 'skills', 'ink-motion');
+const motionDir = path.join(ROOT, 'plugin-motion');
+for (const f of fs.readdirSync(motionDir)) {
+  if (f.endsWith('.md')) copy(path.join(motionDir, f), path.join(MOTION_SKILL, f));
+}
+if (fs.existsSync(path.join(ROOT, 'lesson', 'README.md'))) {
+  copy(path.join(ROOT, 'lesson', 'README.md'), path.join(MOTION_SKILL, 'lesson', 'README.md'));
+}
+const motionLauncher = fs.readFileSync(path.join(ROOT, 'bin', 'ink'), 'utf8').replace(/'\.\.\/cli\//g, "'../../ink/_kit/cli/");
+if (!motionLauncher.includes("'../../ink/_kit/cli/main.mjs'")) {
+  throw new Error('launcher rewrite failed: ink-motion bin/ink no longer imports ../../ink/_kit/cli/main.mjs');
+}
+write(path.join(MOTION_SKILL, 'bin', 'ink'), motionLauncher, 0o755);
+
 // Manifests.
 write(path.join(DIST, '.claude-plugin', 'plugin.json'), JSON.stringify({
   name: 'inkpress', version, description: DESC, author: { name: 'Tushar Singh' },
@@ -90,9 +121,23 @@ const skill = fs.readFileSync(path.join(SKILL, 'SKILL.md'), 'utf8');
 const desc = (skill.match(/^description: (.*)$/m) || [])[1] || '';
 if (!/^name: ink$/m.test(skill) || !desc || desc.length >= 350) throw new Error(`SKILL.md frontmatter: name must be ink and description under 350 characters (now ${desc.length})`);
 
+const lessonSkill = fs.readFileSync(path.join(LESSON_SKILL, 'SKILL.md'), 'utf8');
+const lessonDesc = (lessonSkill.match(/^description: (.*)$/m) || [])[1] || '';
+if (!/^name: ink-lesson$/m.test(lessonSkill) || !lessonDesc || lessonDesc.length >= 350) {
+  throw new Error(`plugin-lesson/SKILL.md frontmatter: name must be ink-lesson and description under 350 characters (now ${lessonDesc.length})`);
+}
+
+const motionSkill = fs.readFileSync(path.join(MOTION_SKILL, 'SKILL.md'), 'utf8');
+const motionDesc = (motionSkill.match(/^description: (.*)$/m) || [])[1] || '';
+if (!/^name: ink-motion$/m.test(motionSkill) || !motionDesc || motionDesc.length >= 350) {
+  throw new Error(`plugin-motion/SKILL.md frontmatter: name must be ink-motion and description under 350 characters (now ${motionDesc.length})`);
+}
+
 if (!foreign) fs.writeFileSync(MARKER, `packed by tools/pack.mjs, inkpress ${version}. Files here that a pack did not write are removed by the next pack.\n`);
 const removed = canPrune ? prune(DIST) : 0;
 const rel = path.relative(ROOT, DIST);
 console.log(`packed inkpress ${version}: ${files} files, ${(bytes / 1e6).toFixed(1)} MB -> ${rel && !rel.startsWith('..') ? rel : DIST}`
   + (canPrune ? ` (removed ${removed} stale)` : foreign ? ' (folder had other files: not marked, never pruned)' : ' (first pack with a marker: nothing pruned)'));
 console.log(`skill folder (link this): ${SKILL}`);
+console.log(`lesson skill folder (link this): ${LESSON_SKILL}`);
+console.log(`motion skill folder (link this): ${MOTION_SKILL}`);

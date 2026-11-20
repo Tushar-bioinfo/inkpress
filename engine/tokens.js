@@ -96,6 +96,13 @@
         "hold": 1.4,
         "enter": 0.01,
         "end": 1.5
+      },
+      "teach": {
+        "move": 0.85,
+        "enter": 0.45,
+        "hold": 1.5,
+        "resultHold": 2.2,
+        "end": 2.2
       }
     },
     "safe": {

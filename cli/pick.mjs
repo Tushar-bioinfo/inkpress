@@ -85,22 +85,62 @@ function initEditBuild(initArgs, format) {
   ];
 }
 
+function printPickHelp() {
+  console.log([
+    'usage: ink pick --q "<words>" [--op <op>] [--in <in>] [--format <format>] [--mode <mode>]',
+    `  --op:     ${ALLOWED_OPS.join(', ')}`,
+    `  --in:     ${ALLOWED_INS.join(', ')}`,
+    `  --format: ${ALLOWED_FORMATS.join(', ')} (default slide)`,
+    `  --mode:   ${ALLOWED_MODES.join(', ')}`,
+    '  --q:      topic words (required if --op/--in are omitted)',
+  ].join('\n'));
+}
+
+function inferOpIn(qWords) {
+  const has = (re) => qWords.some((w) => re.test(w));
+  if (has(/^(transform|shear|eigen|rotat)/)) return { op: 'transform', inType: 'matrix' };
+  if (has(/^(matr|matmul|weight|bias|tensor|linear)/)) return { op: 'calc', inType: 'matrix' };
+  if (has(/^(vec|cosine|dot|angle|project|embed)/)) return { op: 'relate', inType: 'vectors' };
+  if (has(/^(eq|formula|ratio|frac|molar|relu|sigmoid|activ)/)) return { op: 'calc', inType: 'expr' };
+  if (has(/^(tree|dendro|cluster|hierarch|taxonom)/)) return { op: 'hierarchy', inType: 'tree' };
+  if (has(/^(table|dataset|lookup|record)/)) return { op: 'lookup', inType: 'table' };
+  if (has(/^(dist|hist|normal|density|gauss|sampl|variance)/)) return { op: 'distribute', inType: 'groups' };
+  if (has(/^(trend|series|curve|loss|epoch|rate)/)) return { op: 'relate', inType: 'series' };
+  if (has(/^(scatter|regress|correl|pca|point)/)) return { op: 'relate', inType: 'points' };
+  if (has(/^(proportion|whole|percent|share|compos)/)) return { op: 'part-whole', inType: 'parts' };
+  if (has(/^(flow|process|pipeline|pathway|cycle|step)/)) return { op: 'sequence', inType: 'steps' };
+  if (has(/^(arch|model|network|layer|encod|decod|transform|attent|neural)/)) return { op: 'sequence', inType: 'parts' };
+  return { op: 'sequence', inType: 'parts' };
+}
+
 export function runPick(flags) {
-  const op = flags.op;
-  const inType = flags.in;
+  if (flags.help) {
+    printPickHelp();
+    return 0;
+  }
+  const explicitOp = flags.op || null;
+  const explicitIn = flags.in || null;
   const format = flags.format || 'slide';
   const profile = loadProfile();
   const mode = flags.mode || profile.mode || 'standard';
   const qWords = tokenize(flags.q);
 
-  if (!op || !ALLOWED_OPS.includes(op)) {
-    console.log(`op: expected one of ${ALLOWED_OPS.join(', ')}, got ${JSON.stringify(op || '')}`);
+  if (explicitOp && !ALLOWED_OPS.includes(explicitOp)) {
+    console.log(`op: expected one of ${ALLOWED_OPS.join(', ')}, got ${JSON.stringify(explicitOp)}`);
     return 1;
   }
-  if (!inType || !ALLOWED_INS.includes(inType)) {
-    console.log(`in: expected one of ${ALLOWED_INS.join(', ')}, got ${JSON.stringify(inType || '')}`);
+  if (explicitIn && !ALLOWED_INS.includes(explicitIn)) {
+    console.log(`in: expected one of ${ALLOWED_INS.join(', ')}, got ${JSON.stringify(explicitIn)}`);
     return 1;
   }
+  if (!explicitOp && !explicitIn && qWords.length === 0) {
+    console.log(`op: expected one of ${ALLOWED_OPS.join(', ')} (or pass --q "<words>"), got ""`);
+    return 1;
+  }
+  const inferred = inferOpIn(qWords);
+  const op = explicitOp || inferred.op;
+  const inType = explicitIn || inferred.inType;
+
   if (!ALLOWED_FORMATS.includes(format)) {
     console.log(`format: expected one of ${ALLOWED_FORMATS.join(', ')}, got ${JSON.stringify(format)}`);
     return 1;
@@ -117,10 +157,8 @@ export function runPick(flags) {
   const installedForms = Ink.forms();
   const installedPatterns = Ink.patterns().map((id) => Ink.pattern(id));
 
-  // 1. Rung 1: recipes whose op and in both match.
+  // 1. Rung 1: recipes whose facets fit and whose topic/tags match --q.
   const recipeHits = [];
-  // A recipe is one specific topic, so it leads only when the --q words name it: a word of its id, topic or
-  // tags with a matching op and in, or two matching words anywhere in it. Without that it is at most an ALSO line under the form.
   const recipeMaybe = [];
   const generic = new Set(GENERIC);
   for (const f of installedForms) generic.add(String(f).toLowerCase());
@@ -132,14 +170,13 @@ export function runPick(flags) {
       try { pat = Ink.pattern(r.pattern); } catch { pat = null; }
       if (pat && !patternSupportsComp(pat, needComp)) continue;
     }
-    const fits = r.op === op && recipeMatchesInput(r, inType);
-    // hits = --q words found anywhere in the recipe (decides whether it may lead); a word that names the recipe's
-    // topic (id, topic, tags) counts once more for the order, so "shear" beats a generic word like "matrix".
-    // Words that name a kind of picture ("tree", "matrix", "chart") say nothing about the topic: they never count.
+    const opOk = !explicitOp || r.op === explicitOp;
+    const inOk = !explicitIn || recipeMatchesInput(r, explicitIn);
+    const fits = opOk && inOk;
     const hits = scoreText(topicWords, r.id, r.use, r.topic, r.tags, r.question, r.title);
     const topicHits = scoreText(topicWords, r.id, r.topic, r.tags);
-    if (hits >= 2 || (topicHits >= 1 && fits)) recipeHits.push({ rec: r, qScore: hits + topicHits + (fits ? 0.5 : 0) + (r.source === 'library' ? 0.25 : 0) + (r.tour ? 0 : 0.1) });
-    else if (fits) recipeMaybe.push(r);
+    if (hits >= 2 || (topicHits >= 1 && fits)) recipeHits.push({ rec: r, qScore: hits + topicHits + (r.op === op && recipeMatchesInput(r, inType) ? 0.5 : 0) + (r.source === 'library' ? 0.25 : 0) + (r.tour ? 0 : 0.1) });
+    else if (r.op === op && recipeMatchesInput(r, inType)) recipeMaybe.push(r);
   }
   recipeHits.sort((a, b) => b.qScore - a.qScore);
 
@@ -161,15 +198,24 @@ export function runPick(flags) {
       continue;
     }
 
-    const opsMatch = entry.ops.includes(op);
-    const inMatch = entry.in.includes(inType);
-    if (!inMatch) continue;
+    if (explicitIn && !entry.in.includes(explicitIn)) continue;
+    if (!explicitIn && explicitOp && !entry.in.includes(inType)) {
+      // Allow pairs matching explicitOp across inputs when only --op was given.
+      if (!entry.ops.includes(explicitOp)) continue;
+    } else if (!explicitOp && !explicitIn) {
+      // --q only: keep pairs matching inferred op or inferred in, or scoring on qWords.
+      const vUsePre = (variant && form.variants && form.variants[variant] && form.variants[variant].use) || form.use || '';
+      const qPre = scoreText(qWords, form.id, variant, vUsePre, form.use, form.keywords, entry.ops, entry.in);
+      if (!entry.in.includes(inType) && !entry.ops.includes(op) && qPre === 0) continue;
+    }
 
+    const opsMatch = entry.ops.includes(op) && (!explicitIn || entry.in.includes(explicitIn));
     const pat = pickPatternForEntry(entry.patterns, op, needComp, Ink);
     if (!pat) continue;
 
     const vUse = (variant && form.variants && form.variants[variant] && form.variants[variant].use) || form.use || '';
-    const qScore = scoreText(qWords, form.id, variant, vUse, form.use, form.keywords, pat.id, pat.use);
+    const qScore = scoreText(qWords, form.id, variant, vUse, form.use, form.keywords, pat.id, pat.use, entry.ops, entry.in)
+      + (entry.in.includes(inType) ? 0.25 : 0);
     const candidate = { form, variant, use: vUse, pattern: pat, qScore };
     if (opsMatch) exactPairs.push(candidate);
     else closestPairs.push(candidate);
@@ -303,7 +349,7 @@ export function runPick(flags) {
     lines.push(`ALSO: custom slot + pattern ${p.id} : ${p.use || ''}`);
   }
   if (mode === 'premium') {
-    lines.push('ALSO: RUNG 4 (premium): write scenes/NAME.js calling Ink.scene(...)');
+    lines.push('PREMIUM: custom drawing or new parts in a slot: ink card slot');
   }
   console.log(lines.slice(0, 20).join('\n'));
   return 0;

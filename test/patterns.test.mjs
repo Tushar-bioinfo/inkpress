@@ -249,6 +249,59 @@ check('hclust-cut and tree pairs fit cleanly in both still and html without leaf
   return true;
 });
 
+check('worked-calc matrix/multiply teach pace: term-by-term math, bias, holds, no readout duplication', () => {
+  Ink.form('test-mat-terms', {
+    ops: ['calc'], inputs: ['matrix'], stage: 'wide', use: 'test', not: 'test',
+    schema: { type: 'object' }, params: {}, example: { data: {} },
+    compute: () => ({
+      nums: {
+        a00: { value: 2, dec: 0, shown: true }, a01: { value: 1, dec: 0, shown: true }, a02: { value: -1, dec: 0, shown: true },
+        b00: { value: 1, dec: 0, shown: true }, b10: { value: 2, dec: 0, shown: true }, b20: { value: 0, dec: 0, shown: true },
+        bias0: { value: 1, dec: 0, shown: true }, c00: { value: 5, dec: 0, shown: true },
+        a10: { value: 0, dec: 0, shown: true }, a11: { value: 1, dec: 0, shown: true }, a12: { value: 2, dec: 0, shown: true },
+        bias1: { value: -2, dec: 0, shown: true }, c10: { value: 0, dec: 0, shown: true },
+      },
+      readout: null,
+      items: ['c00', 'c10'],
+      steps: [
+        {
+          focus: [0, 0], num: 'c00',
+          terms: [{ aId: 'a00', bId: 'b00', aVal: 2, bVal: 1, aDec: 0, bDec: 0, prod: 2, k: 0 },
+                  { aId: 'a01', bId: 'b10', aVal: 1, bVal: 2, aDec: 0, bDec: 0, prod: 2, k: 1 },
+                  { aId: 'a02', bId: 'b20', aVal: -1, bVal: 0, aDec: 0, bDec: 0, prod: 0, k: 2 }],
+          dot: 4, dotDec: 0, biasId: 'bias0', biasVal: 1, biasDec: 0, total: 5, dec: 0,
+        },
+        {
+          focus: [1, 0], num: 'c10',
+          terms: [{ aId: 'a10', bId: 'b00', aVal: 0, bVal: 1, aDec: 0, bDec: 0, prod: 0, k: 0 },
+                  { aId: 'a11', bId: 'b10', aVal: 1, bVal: 2, aDec: 0, bDec: 0, prod: 2, k: 1 },
+                  { aId: 'a12', bId: 'b20', aVal: 2, bVal: 0, aDec: 0, bDec: 0, prod: 0, k: 2 }],
+          dot: 2, dotDec: 0, biasId: 'bias1', biasVal: -2, biasDec: 0, total: 0, dec: 0,
+        },
+      ],
+      broken: false,
+    }),
+    draw(S, box, fig, st) {
+      if (st.cellPos) { st.cellPos(0, box.x + 900, box.y + 100, box.x + 960); st.cellPos(1, box.x + 900, box.y + 200, box.x + 960); }
+      S.val('a00', box.x + 100, box.y + 100, {});
+      if ((st.cellReveal ?? 2) >= 1) S.val('c00', box.x + 900, box.y + 100, {});
+      if ((st.cellReveal ?? 2) >= 2) S.val('c10', box.x + 900, box.y + 200, {});
+    },
+  });
+  const r = Ink.resolve({ id: 'mt', pattern: 'worked-calc', form: 'test-mat-terms', data: {}, motion: 'teach' }, { comp: 'timed' });
+  if (!r.ok) return r.errors[0];
+  const b = Ink.pattern('worked-calc').build(r.fig);
+  if (!(b.dur > 12)) return `expected teach dur > 12 s for 2 steps, got ${b.dur}`;
+  if (!Array.isArray(b.holds) || b.holds.length < 2) return `expected declared holds, got ${JSON.stringify(b.holds)}`;
+  const logs = [];
+  for (let t = 0; t <= b.dur; t += 0.2) { const s = fakeS(); b.draw(s.S, t); logs.push(s.log.join('\n')); }
+  const sawCalc = logs.some((l) => l.includes('\\cdot') && l.includes('\\ca{2}') && l.includes('\\cd{1}'));
+  const sawBias = logs.some((l) => l.includes('\\cb{1}'));
+  if (!sawCalc) return 'never drew product terms on calc line';
+  if (!sawBias) return 'never drew bias term on calc line';
+  return true;
+});
+
 const bad = results.filter(([, m]) => m);
 for (const [n, m] of bad) console.log(`FAIL ${n}: ${m}`);
 console.log(`${bad.length ? 'FAIL' : 'PASS'} patterns (${results.length - bad.length}/${results.length})`);

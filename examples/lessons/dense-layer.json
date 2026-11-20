@@ -1,0 +1,118 @@
+{
+  "id": "dense-layer",
+  "seed": 7,
+  "data": {
+    "x": [[0.9], [0.2], [0.6]],
+    "W": [[0.8, -1.0, 0.4], [-0.6, 1.2, -0.5]],
+    "b": [[-0.1], [0.1]]
+  },
+  "layer": { "x": "x", "W": "W", "b": "b", "z": "z", "h": "h", "act": "relu" },
+  "knobs": [
+    { "id": "x1", "bind": "x[0]", "min": 0, "max": 1, "tex": "x_1" },
+    { "id": "x2", "bind": "x[1]", "min": 0, "max": 1, "tex": "x_2" },
+    { "id": "x3", "bind": "x[2]", "min": 0, "max": 1, "tex": "x_3" },
+    { "id": "b1", "bind": "b[0]", "min": -1, "max": 1, "tex": "b_1" },
+    { "id": "b2", "bind": "b[1]", "min": -1, "max": 1, "tex": "b_2" }
+  ],
+  "objects": {
+    "arch": {
+      "kind": "arch",
+      "blocks": [
+        { "id": "in", "label": "input", "icon": "pixels", "of": "x", "out": "x" },
+        { "id": "dense", "label": "dense", "icon": "dense", "out": "W", "c": "c4" },
+        { "id": "relu", "label": "ReLU", "icon": "hinge", "c": "c3" },
+        { "id": "out", "label": "output", "icon": "cells", "of": "h", "out": "h", "c": "c3" }
+      ]
+    },
+    "img": { "kind": "pixels", "of": "x", "role": "image" },
+    "x": { "kind": "tensor", "of": "x", "sym": "x", "role": "input", "c": "c1", "rows": "\\ca{x_#}", "rowRole": "pixel" },
+    "W": { "kind": "tensor", "of": "W", "sym": "W", "role": "weights", "c": "c4", "rows": "n_#", "rowRole": "neuron", "cols": "\\ca{x_#}", "colRole": "input" },
+    "b": { "kind": "tensor", "of": "b", "sym": "b", "role": "bias", "c": "c2" },
+    "z": { "kind": "tensor", "of": "z", "sym": "z", "role": "sum", "c": "ink", "blank": true },
+    "h": { "kind": "tensor", "of": "h", "sym": "h", "role": "output", "c": "c3", "blank": true },
+    "net": { "kind": "neuron", "w": "W" },
+    "relu": { "kind": "plot", "fn": "relu", "w": 380, "h": 260, "xt": [], "xr": [-1.2, 1.2], "yr": [-0.3, 1.2], "xl": "z", "yl": "\\cc{h}", "tex": "\\cc{h}=\\max(0,\\,z)" },
+    "plane": { "kind": "plane", "w": 500, "h": 500, "xr": [-1.2, 1.2], "yr": [-1.2, 1.2], "xl": "n_1", "yl": "n_2" },
+    "eq": { "kind": "eq", "tex": "{z}={W}\\,{x}+{b}", "size": 76 },
+    "shapes": { "kind": "eq", "tex": "{z.shape}={W.shape}\\cdot{x.shape}+{b.shape}", "size": 60 }
+  },
+  "beats": [
+    {
+      "name": "layer",
+      "q": "What does one layer do?",
+      "say": "One dense layer transforms pixels through weights, bias, and ReLU.",
+      "layout": "hero",
+      "show": ["arch"],
+      "do": [["enter", "arch"], ["wait", 3]]
+    },
+    {
+      "name": "input",
+      "q": "What goes in?",
+      "say": "Each pixel's ink level becomes one number in column vector x.",
+      "layout": "pair",
+      "show": ["img", "x"],
+      "do": [["zoomIn", "arch.in"], ["morph", "img", "x"]]
+    },
+    {
+      "name": "weights",
+      "q": "What does the layer hold?",
+      "say": "Each row in W holds one neuron's weights across inputs.",
+      "layout": "pair",
+      "show": ["net", ["W", "x"]],
+      "do": [["enter", "net"], ["enter", "W"], ["focusRow", "W", 0], ["focusRow", "W", 1], ["focusCol", "W", 1]]
+    },
+    {
+      "name": "neuron 1",
+      "q": "What does neuron 1 compute?",
+      "say": "Multiply row 1 of W with x, then add bias b_1.",
+      "layout": "calc",
+      "show": ["W", "x", "+", "b", "=", "z"],
+      "do": [["enter", ["b", "z"]], ["focusRow", "W", 0], ["dotUnroll", 0], ["addBias", 0]]
+    },
+    {
+      "name": "ReLU",
+      "q": "What does ReLU do to it?",
+      "say": "Positive sums pass straight through ReLU to become output h_1.",
+      "layout": "calc",
+      "show": ["W", "x", "+", "b", "=", "z", "\\to", "h"],
+      "side": "relu",
+      "do": [["enter", ["relu", "h"]], ["activate", 0]]
+    },
+    {
+      "name": "neuron 2",
+      "q": "And neuron 2?",
+      "say": "Neuron 2 sums negative so ReLU clips its output to zero.",
+      "layout": "calc",
+      "show": ["W", "x", "+", "b", "=", "z", "\\to", "h"],
+      "side": "relu",
+      "do": [["dotUnroll", 1, { "speed": 1.7 }], ["addBias", 1, { "speed": 1.5 }], ["activate", 1, { "speed": 1.3 }]]
+    },
+    {
+      "name": "all at once",
+      "q": "All neurons at once?",
+      "say": "All rows run in parallel as one matrix equation with matching shapes.",
+      "layout": "row",
+      "show": ["W", "x", "+", "b", "=", "z"],
+      "below": ["eq", "shapes"],
+      "do": [["fanOut", { "n": 10 }], ["enter", "eq"], ["enter", "shapes"], ["zoomOut", "arch.dense"]]
+    },
+    {
+      "name": "new place",
+      "q": "Where did the input land?",
+      "say": "Two outputs make a point. ReLU folds it out of the negative side.",
+      "layout": "plot",
+      "show": ["z", "\\to", "h"],
+      "hero": "plane",
+      "do": [["zoomIn", "arch.out"], ["morph", "z", "plane"], ["activate", "plane"]]
+    },
+    {
+      "name": "drag",
+      "q": "What if pixel 2 gets more ink?",
+      "say": "Raising x_2 shifts z across the boundary and switches neuron 2 on.",
+      "layout": "plot",
+      "show": ["x", "\\to", "z", "\\to", "h"],
+      "hero": "plane",
+      "do": [["knob", "x2", [[0, 0.2], [4, 1], [6, 1], [10, 0.2]]]]
+    }
+  ]
+}

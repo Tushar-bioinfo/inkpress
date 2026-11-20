@@ -126,6 +126,10 @@ for (const v of Object.keys(DATA)) {
   }
 }
 check('compare-two timed resolves', () => (Ink.resolve(recipe, { comp: 'timed', target: 'video' }).fig.comp === 'timed' ? true : 'not timed'));
+check('motion: teach resolves cleanly', () => {
+  const r = Ink.resolve({ ...recipe, motion: 'teach' }, { comp: 'timed', target: 'video' });
+  return r.ok && r.fig.ctx.motion === 'teach' ? true : (r.errors[0] || 'motion not teach');
+});
 check('kit.index.js lists the kit', () => { for (const f of ['forms/plot.js', 'patterns/build-up.js', 'patterns/compare-two.js']) eq(Ink.kitFiles.includes(f), true); });
 check('slots wide uses full safe margin and build-up/follow-one opt in only when stage is wide and readout is null', () => {
   const wp = Ink.slots('wide', { look: 'plate' }).hero, ws = Ink.slots('wide', { look: 'poster' }).hero;

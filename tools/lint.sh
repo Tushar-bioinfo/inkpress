@@ -20,7 +20,6 @@ const cp = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 
 const [root, scene, look, pal] = process.argv.slice(2);
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 function stripComments(src) {
   return src
@@ -70,6 +69,8 @@ async function runOnce() {
   u.searchParams.set('t', '0');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-lint-'));
+  const { resolveChrome } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
+  const CHROME = resolveChrome();
   const proc = cp.spawn(CHROME, [
     '--headless=new',
     `--user-data-dir=${tmpDir}`,

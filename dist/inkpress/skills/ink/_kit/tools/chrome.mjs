@@ -5,6 +5,24 @@ import cp from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const DEFAULT_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME_CANDIDATES = [
+  DEFAULT_CHROME,
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/snap/bin/chromium',
+];
+
+export function resolveChrome() {
+  const envChrome = process.env.INKPRESS_CHROME && process.env.INKPRESS_CHROME.trim();
+  if (envChrome) return envChrome;
+  for (const cand of CHROME_CANDIDATES) {
+    if (fs.existsSync(cand)) return cand;
+  }
+  return DEFAULT_CHROME;
+}
+
 const READY_TIMEOUT_MS = 60_000;
 const STARTUP_TIMEOUT_MS = 30_000;
 
@@ -33,7 +51,7 @@ function resolvePageUrl(url) {
 }
 
 async function launchChrome() {
-  const chromePath = process.env.INKPRESS_CHROME || DEFAULT_CHROME;
+  const chromePath = resolveChrome();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-chrome-'));
   const proc = cp.spawn(chromePath, [
     '--headless=new',

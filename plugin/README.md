@@ -15,7 +15,7 @@ An agent picks a ready form, fills in data, and runs one command. The kit draws 
 `ink` is `skills/ink/bin/ink`. It needs node 22 or newer and Google Chrome; nothing is installed from npm.
 
 - **Looks:** `plate` (paper sheet) and `poster` (full bleed), each in `rose` (light) and `night` (dark).
-- **Forms:** plot, tree, flow, dist, table, matrix, vectors, equation, scale, whole. `ink card <form>` shows one.
+- **Forms:** plot, tree, flow, dist, table, matrix, vectors, equation, scale, whole, blocks. `ink card <form>` shows one.
 - **Recipes:** ready figures for common topics. `ink pick --q "<words>"` finds one.
 - **Modes:** `eco` (ready parts only), `standard`, `premium` (new parts allowed). Set a default with
   `ink profile --set mode=eco`; also `look`, `pal`, `motion`, `library`.

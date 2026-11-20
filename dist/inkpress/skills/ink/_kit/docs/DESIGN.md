@@ -10,10 +10,11 @@ The picture explains. Text only names things. Everything below is a rule, not a 
    on screen is computed from it. Nothing is tweened on its own. Nothing is hardcoded.
 2. **The main event sits in the middle.** The hero occupies the centre of the stage and at least half
    its width. A side element may exist only while it shows something the hero cannot, and it enters
-   when it is needed, not before. Never more than 3 groups on screen. If a 4th is needed, cut to a new scene.
-3. **Read less.** At most 12 words on screen at any moment (numbers and math are free). No sentences.
-   No subtitles. No legends: label the object itself. A title is optional, at most 4 words, and by
-   default shows only as an opening moment.
+   when it is needed, not before. In free scenes, never more than 3 groups on screen (standard forms
+   allow up to 6 pictured parts). If more are needed, cut to a new scene.
+3. **Read less.** At most 12 content words on screen at any moment (numbers, math, and structural labels
+   such as shape chips and row/col roles are free). No sentences. No subtitles. No legends: label the object
+   itself. A title is optional, at most 4 words, and by default shows only as an opening moment.
 4. **Big type or no type.** Stage is 1920x1080. Nothing below 34 px. Labels 40-56. Equations 80-120.
    Hero numbers 140-240.
 5. **Texture means something: tone = how much; shade = form; never tone as decoration.** Flat ink =
@@ -28,7 +29,7 @@ The picture explains. Text only names things. Everything below is a rule, not a 
 - A heading on every scene; a sentence under a heading; footers, brand pills, page chrome with words.
 - Text under 34 px; grey-on-cream captions; mono micro-labels.
 - Two charts side by side with nothing in the centre.
-- A static frame: any 2 s span (except the final hold) where nothing moves.
+- A static frame: any 2 s span (except the final hold or a declared hold) where nothing moves.
 - A number that changes with no visible cause; a bar that grows with no source.
 - Raw hex colours in scenes (use palette tokens); more than 4 hues; gradients (use halftone).
 - Decorative glow. Glow marks the single thing being talked about, only on dark palettes.
@@ -141,6 +142,7 @@ Safe margin 70 px (inside the frame for `plate`: 110 px).
 
 ## 10. Review, cheaply
 
-One filmstrip image (6 frames of the scene at even times) per scene is the whole visual review.
+One still or filmstrip contact sheet (6 frames at even times) is the whole visual review.
 `tools/lint` gives numbers for: min font size, words on screen, text overlap, safe area, hero centring,
-motion coverage. Fix what lint reports; look at the filmstrip once; do not loop on screenshots.
+motion coverage. Fix what lint reports; in `standard` mode look once at the still or sheet, fix at most
+one thing, and rebuild once (never loop on screenshots; `eco` mode skips image inspection).

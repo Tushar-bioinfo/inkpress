@@ -770,6 +770,15 @@
     let curNums = null;
     let numsRec = {};
     let issuesRec = [];
+    // Size floor after scaling: text whose effective size (nominal x S.g scale x camera) is under MIN_FONT is
+    // recorded per frame, never thrown (tours zoom on purpose). S.transition() marks a declared camera move.
+    let smallRec = [];
+    let transitionRec = null;
+    function noteSize(kind, str, size, a) {
+      const eff = size * matScale(M);
+      if (eff >= MIN_FONT - 0.5 || !((a != null ? a : 1) * groupAlpha > 0.02)) return;
+      if (smallRec.length < 40) smallRec.push({ kind, str: String(str).slice(0, 40), size, eff: Math.round(eff * 10) / 10 });
+    }
     let clipSeq = 0;
     let clipBoxes = {};
     function markItems(i0, key, val) {
@@ -1473,6 +1482,7 @@
 
       // A form calls this when its text cannot be placed cleanly (names too long for one line, ...).
       // The build then fails with `fix` instead of the form staggering, squeezing or dropping text.
+      transition(why) { transitionRec = String(why || 'camera'); },
       issue(what, fix) { if (!issuesRec.some((q) => q.what === what)) issuesRec.push({ what: String(what), fix: String(fix || '') }); },
 
       wedge(cx, cy, r, a0, a1, st) {
@@ -1556,6 +1566,7 @@
         const o = opts || {};
         const textStr = look.capsLabel && !o.preserveCase ? String(str).toUpperCase() : String(str);
         const box = measureLabelBox(x, y, textStr, o);
+        noteSize('label', textStr, Number(o.size != null ? o.size : 44), o.a);
         const a = (o.a != null ? o.a : 1) * groupAlpha;
         const cTok = o.c || 'ink';
         const col = Ink.resolveColor(pal, cTok);
@@ -1606,6 +1617,7 @@
         }
         const size = Number(o.size != null ? o.size : 180);
         if (size < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${size}`);
+        noteSize('num', value, size, o.a);
         const dec = o.dec != null ? o.dec : 2;
         const numVal = Number(value);
         const eps = 0.5 * Math.pow(10, -dec);
@@ -1746,6 +1758,7 @@
         }
         const size = Number(o.size != null ? o.size : 44);
         if (size < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${size}`);
+        noteSize('tag', str, size, o.a);
         const cTok = o.c || 'c1';
         const textStr = look.capsLabel && !o.preserveCase ? String(str).toUpperCase() : String(str);
         const rot = o.rot != null ? o.rot : -2;
@@ -1795,6 +1808,7 @@
         const o = opts || {};
         const size = Number(o.size != null ? o.size : 96);
         if (size < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${size}`);
+        noteSize('math', latex, size, o.a);
         const a = (o.a != null ? o.a : 1) * groupAlpha;
         if (a <= 0.002) return;
         const cTok = o.c || 'ink';
@@ -1830,6 +1844,7 @@
         const o = opts || {};
         const size = Number(o.size != null ? o.size : 46);
         if (size < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${size}`);
+        noteSize('note', str, size, o.a);
         const cTok = o.c || 'ink';
         const box = S.label(x, y, str, {
           size,
@@ -2364,6 +2379,8 @@
         probeTexts,
         nums: { ...numsRec },
         issues: issuesRec.slice(),
+        smallText: smallRec.slice(),
+        transition: transitionRec,
         frameRects,
         lines,
         covers,
@@ -2373,7 +2390,7 @@
       };
     }
 
-    return { S, flushToSvg, reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupLive = 0; curNums = null; numsRec = {}; issuesRec = []; clipSeq = 0; clipBoxes = {}; } };
+    return { S, flushToSvg, reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupLive = 0; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; } };
   }
 
   // ---------- Stage Mount & Probe ----------
@@ -3058,6 +3075,9 @@
         heroBox,
         nums: { ...(lastFrameData.nums || {}) },
         issues: (lastFrameData.issues || []).slice(),
+        // effective size floor: text under MIN_FONT after scaling, and whether the frame is a declared camera move
+        smallText: (lastFrameData.smallText || []).slice(),
+        transition: lastFrameData.transition || null,
         onLine,
         floats,
         shapes,

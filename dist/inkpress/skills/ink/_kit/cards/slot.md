@@ -19,9 +19,10 @@ time, layout, the control and the hero number; the kit still checks type size, o
    cells, clusters) cat1 cat2 cat3 cat4, the same hues spread in lightness; never a hex colour; a stained
    specimen alone takes its real stain colours, the same in every palette: `true:he.hema`, `true:he.eosin` ...):
    `S.line(x1,y1,x2,y2,{c,w})`  `S.arrow(...)`  `S.path([[x,y],...],{c,w})`  `S.circle(x,y,r,{c,fc,fill})`
-   `S.rect(x,y,w,h,{c,fc,fill})`  `S.dot(x,y,r,{c})`  `S.label(x,y,'NAME',{size,c})`  `S.val('id',x,y,{size,c})`
-   `S.part('dial'|'gauge'|'lamp'|'atom'|'cuvette'|'wheel',x,y,size,{...})`  `S.sticker(name,x,y,size)`
-   widths `w`: 'hero' (the main outline), 'mark', 'guide' (thin). fills: 'solid', 'shade' (flat tint), 'hatch' (broken).
+   `S.rect(x,y,w,h,{c,fc,fill})`  `S.dot(x,y,r,{c})`  `S.label(x,y,'NAME',{size,c})`  `S.tag(x,y,'NAME',{c})`
+   `S.val('id',x,y,{size,c})`  `S.math(x,y,'tex',{size,c})`  `S.axes(cfg)`  `S.brace(...)`  `S.table(...)`
+   `S.part('dial'|'gauge'|'lamp'|'atom'|'cuvette'|'wheel'|'photon'|'ladder'|'medallion',x,y,size,{...})`  `S.sticker(name,x,y,size)`
+   widths `w`: 'hero' (the main outline), 'mark', 'guide' (thin). fills: 'solid', 'shade' (far-side halftone), 'tone1..tone4' (data only), 'hatch' (broken).
 5. Draw the thing itself, big. Every part must be recognisable with its name covered: an image is a grid of
    pixels, a cell is a round body with a nucleus, a network is layers that narrow or widen, a vector is a
    bracketed column of numbers. A small abstract glyph with a name beside it teaches nothing. The drawing fills
@@ -33,14 +34,14 @@ time, layout, the control and the hero number; the kit still checks type size, o
    no feature under 12 px. Only those parts: dots, counts, frames and arrows keep the offset. The kit draws most
    of them: `const r = Ink.detail.image(S, box, {subject: 'tissue'})` ('cells', `stain: 'fluo'|'dab'`), then
    `Ink.detail.overlay(S, box, {parts: r.parts, ids: ['crypt-1'], kind: 'spot'})`; also `.mask .map .encoder
-   .decoder .unet .vector .tokens .grid .attention .helix .strand .chain .cell`, each `(S, box, opts)`.
+   .decoder .unet .vector .tokens .grid .net .layer .field .attention .helix .strand .chain .cell`, each `(S, box, opts)`.
    No number worth reading? Return `nums: {}, readout: null`, set `params: {}`, list the parts in `items`, and
    use pattern build-up or follow-one: the drawing gets the whole stage. Never invent a number, a unit or a
    0-1 "progress" param to have something to show.
    Rules (the build fails otherwise): colour is identity (c1 the subject, c2 what opposes it, c3 the answer, c4 the
    control); numbers only through `S.val`; no text smaller than `fig.ctx.minFont`; names are 1 or 2 words, no
    sentences, no boxes around text; do not draw the hero number, a title or a legend; no Math.random (use `S.rnd('key')`).
-   Labels: at most 3 (one per part when the parts are the subject), each one short word, centred on the thing it
+   Labels: at most 3 (one per part when the parts are the subject), each 1 or 2 short words, centred on the thing it
    names and within one letter height of it (a name far from its thing fails `labelFloat`), and narrower than
    the box (a still with a dial draws your box three times, each about 540 px wide: a cut-off label fails the build).
    Labels that sit side by side go on ONE line, at one size, each centred on its own thing, with a gap of at least

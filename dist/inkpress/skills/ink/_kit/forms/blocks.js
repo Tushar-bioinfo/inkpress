@@ -31,7 +31,7 @@
     [0,1,1,1,1,1,0], [0,1,0,0,0,0,0], [0,1,1,1,1,0,0], [0,0,0,0,0,1,0], [0,0,0,0,0,1,0], [0,1,0,0,0,1,0], [0,0,1,1,1,0,0],
   ];
 
-  const NUM = { type: 'number' }, UNIT = { type: 'number', min: 0, max: 1 }, STR10 = { type: 'string', max: 10 }, BOOL = { type: 'bool' };
+  const NUM = { type: 'number' }, UNIT = { type: 'number', min: 0, max: 1 }, STR10 = { type: 'string', max: 10 }, NAME_STR = { type: 'string', max: 12 }, BOOL = { type: 'bool' };
   const SIZES = { type: 'array', min: 2, max: 3, of: NUM };
   const KIND_SCHEMA = {
     image: { opt: { soft: BOOL, stain: { enum: ['he', 'dab', 'fluo'] } } },
@@ -51,7 +51,7 @@
   };
   const SCHEMA = {
     type: 'object',
-    req: { blocks: { type: 'array', min: 2, of: { desc: 'Block|[Block,Block]|[Block,Block,Block]' }, desc: '[Block|[Block,...]]{2..6} (<=8 total; Block={kind, name?(<=10,1 word), ...})' } },
+    req: { blocks: { type: 'array', min: 2, of: { desc: 'Block|[Block,Block]|[Block,Block,Block]' }, desc: '[Block|[Block,...]]{2..6} (<=8 total; Block={kind, name?(<=12,1-2 words), ...})' } },
     opt: {
       scene: { desc: '"cells"|"digit"|"tissue"|{tissue:"colon",stain?:"he"|"dab"|"fluo",seed?:int}|{labels:[[int]]}|object' },
       subject: { desc: '"cells"|"digit"|"tissue"|{tissue:"colon",stain?:"he"|"dab"|"fluo",seed?:int}|{labels:[[int]]}|{dna:str}|object' },
@@ -90,13 +90,13 @@
     }
     if (isBuiltin) {
       const ks = KIND_SCHEMA[b.kind];
-      const req = { kind: { enum: BUILTIN_KINDS }, ...(b.kind === 'op' ? {} : { name: STR10 }), ...(ks.req || {}) };
-      const opt = { ...(b.kind === 'op' ? { name: STR10 } : {}), ...(ks.opt || {}) };
+      const req = { kind: { enum: BUILTIN_KINDS }, ...(b.kind === 'op' ? {} : { name: NAME_STR }), ...(ks.req || {}) };
+      const opt = { ...(b.kind === 'op' ? { name: NAME_STR } : {}), ...(ks.opt || {}) };
       const err = Ink.validate({ type: 'object', req, opt }, b, p);
       if (err) throw new Error(err);
     } else {
       const ts = tile.schema || { type: 'object' };
-      const req = { kind: { type: 'string' }, name: STR10, ...(ts.req || {}) };
+      const req = { kind: { type: 'string' }, name: NAME_STR, ...(ts.req || {}) };
       const opt = { ...(ts.opt || {}) };
       for (const k of Object.keys(tile.preset || {})) {
         if (k in req && !(k in opt)) { opt[k] = req[k]; delete req[k]; }
@@ -110,7 +110,7 @@
     }
     if (b.name != null) {
       if (!b.name.trim()) throw new Error(`${p}.name: must not be empty`);
-      if (/\s/.test(b.name)) throw new Error(`${p}.name: expected 1 word (no spaces), got ${JSON.stringify(b.name)}`);
+      if (b.name.trim().split(/\s+/).length > 2) throw new Error(`${p}.name: expected 1 or 2 words, got ${JSON.stringify(b.name)}`);
     }
     if (b.kind === 'op' && b.text != null && !b.text.trim()) throw new Error(`${p}.text: must not be empty`);
     if (b.kind === 'grid') {

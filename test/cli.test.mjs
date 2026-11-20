@@ -105,6 +105,13 @@ await check('pick ranking matches kit.pairs.json and deduplicates form/variant',
   assert(rPW.status === 0 && rPW.stdout.includes('USE: form plot/bar '), `rPW: ${rPW.stdout}`);
   const rBad = runInk(['pick', '--op', 'bogus', '--in', 'points']);
   assert(rBad.status === 1 && rBad.stdout.trim().split('\n').length === 1, `bad op: ${rBad.stdout}`);
+
+  const rHelp = runInk(['pick', '--help']);
+  assert(rHelp.status === 0 && rHelp.stdout.includes('usage: ink pick'), `pick --help: ${rHelp.stdout}`);
+  const rQOnly = runInk(['pick', '--q', 'embeddings']);
+  assert(rQOnly.status === 0 && rQOnly.stdout.includes('RUNG:'), `pick --q embeddings: ${rQOnly.stdout}`);
+  const rCos = runInk(['pick', '--q', 'cosine']);
+  assert(rCos.status === 0 && rCos.stdout.includes('dot-cosine'), `pick --q cosine: ${rCos.stdout}`);
   return true;
 });
 
@@ -362,6 +369,8 @@ await check('5(d) page rests on final frame in browser.page() plus html/cards/pa
   const pageTxt = fs.readFileSync(pageOut, 'utf8');
   assert(pageTxt.includes('Which line keeps more spread?') && pageTxt.includes('How far apart are the two groups?'), 'page missing questions');
   assert(pageTxt.includes('IntersectionObserver'), 'page missing scroll observer');
+  assert(pageTxt.includes('<details class="ink-answer">') && pageTxt.includes('28× the spread'), 'page missing collapsed answer disclosure');
+  assert(pageTxt.includes('ink-play') && pageTxt.includes('ink-replay') && pageTxt.includes('ink-scrub'), 'page missing player controls');
 
   const probeAtRest = await withBrowser(async (browser) => {
     const page = await browser.page(pageOut);

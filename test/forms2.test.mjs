@@ -91,12 +91,52 @@ function detLaplace(A) {
 check('matrix/multiply cells', () => {
   const c = C('matrix-multiply'), R = matmul(M.data.a, M.data.b), fails = [];
   R.forEach((r, i) => r.forEach((v, j) => { if (Math.abs(c.nums[`c${i}${j}`].value - v) > 1e-12) fails.push(`c${i}${j}`); }));
-  return all(fails.length ? 'off: ' + fails.join(',') : true, eq(c.items.join(','), 'c00,c01,c10,c11'), eq(c.readout, 'c11'),
-    eq(JSON.stringify(c.steps[2]), JSON.stringify({ focus: [1, 0], num: 'c10' })));
+  return all(fails.length ? 'off: ' + fails.join(',') : true, eq(c.items.join(','), 'c00,c01,c10,c11'), eq(c.readout, null),
+    eq(c.steps[2].focus.join(','), '1,0'), eq(c.steps[2].num, 'c10'), eq(c.steps[2].terms.length, 3), near(c.steps[2].total, R[1][0]));
 });
 check('matrix/multiply by column x', () => {
   const r = res({ ...M, data: { a: M.data.a, x: [1, -1, 2] } }), R = matmul(M.data.a, [[1], [-1], [2]]);
   return r.ok ? all(near(r.fig.computed.nums.c00.value, R[0][0]), near(r.fig.computed.nums.c10.value, R[1][0]), eq(r.fig.computed.items.length, 2)) : r.errors[0];
+});
+check('matrix/multiply with names, roles, row/col labels, and bias b', () => {
+  const r = res({
+    id: 'mat-meta', pattern: 'build-up', form: 'matrix', variant: 'multiply', motion: 'teach',
+    data: {
+      a: { values: [[2, 1, -1], [0, 1, 2]], name: 'W', role: 'weights', rows: { role: 'neuron', names: ['n1', 'n2'] }, cols: { role: 'input', names: ['x1', 'x2', 'x3'] } },
+      x: { values: [1, 2, 0], name: 'x', role: 'input', rows: ['x1', 'x2', 'x3'] },
+      b: { values: [1, -2], name: 'b', role: 'bias', rows: ['n1', 'n2'] },
+      out: { name: 'z', role: 'pre-act', rows: ['n1', 'n2'] },
+    },
+  }, 'timed');
+  if (!r.ok) return r.errors[0];
+  const c = r.fig.computed;
+  return all(
+    eq(c.readout, null),
+    near(c.nums.bias0.value, 1),
+    near(c.nums.bias1.value, -2),
+    near(c.nums.c00.value, 2 * 1 + 1 * 2 + (-1) * 0 + 1),
+    near(c.nums.c10.value, 0 * 1 + 1 * 2 + 2 * 0 - 2),
+    eq(c.steps[0].biasId, 'bias0'),
+    near(c.steps[0].dot, 4),
+    near(c.steps[0].total, 5),
+    eq(c.geom.metaA.name, 'W'),
+    eq(c.geom.metaA.rows.role, 'neuron'),
+    eq(c.geom.metaA.cols.names.join(','), 'x1,x2,x3'),
+  );
+});
+check('matrix: metadata validation (bad row name count, 2-word row name, >2-word role, out.values)', () => {
+  const eRows = firstErr({ ...M, data: { a: { values: M.data.a, rows: ['only1'] }, b: M.data.b } });
+  const eSpace = firstErr({ ...M, data: { a: { values: M.data.a, cols: ['a b', 'c', 'd'] }, b: M.data.b } });
+  const eRole = firstErr({ ...M, data: { a: { values: M.data.a, role: 'three word role' }, b: M.data.b } });
+  const eOutVals = firstErr({ ...M, data: { a: M.data.a, b: M.data.b, out: { values: [[1, 2], [3, 4]] } } });
+  const eBiasLen = firstErr({ ...M, data: { a: M.data.a, x: [1, 2, 3], b: [1] } });
+  return all(
+    eRows.includes('expected 2 names') ? true : eRows,
+    eSpace.includes('at most 1 word') ? true : eSpace,
+    eRole.includes('at most 2 words') ? true : eRole,
+    eOutVals.includes('unknown key') ? true : eOutVals,
+    eBiasLen.includes('expected 2 numbers') ? true : eBiasLen,
+  );
 });
 check('matrix det 3 x 3 (grid) and 2 x 2', () => {
   const g = spec('matrix-grid'), d2 = res({ ...g, data: { a: [[3, 1.5], [-2, 4]] }, params: { row: 0, col: 1 } }).fig.computed.nums.det.value;

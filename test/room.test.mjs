@@ -168,16 +168,15 @@ test('fixed forms pass lint, nameGap >= 1.0, margins >= 12 px, matrix span, work
           }
 
           if (fig.id === 'matrix-multiply') {
-            const sl = kit.Ink.slots('hero+read', fig.ctx);
+            const sl = kit.Ink.slots('wide', fig.ctx);
             const boxes = [...(probe.shapes || []), ...(probe.items || []).map((it) => it.box)]
-              .filter((b) => b && b.w > 0 && b.h > 0 && b.x + b.w < sl.read.x);
+              .filter((b) => b && b.w > 0 && b.h > 0);
             const x0 = Math.min(...boxes.map((b) => b.x));
             const x1 = Math.max(...boxes.map((b) => b.x + b.w));
-            const y0 = Math.min(...boxes.map((b) => b.y));
-            const y1 = Math.max(...boxes.map((b) => b.y + b.h));
             const wFrac = (x1 - x0) / sl.hero.w;
-            const hFrac = (y1 - y0) / sl.hero.h;
-            assert.ok(wFrac >= 0.85 || hFrac >= 0.60, `matrix-multiply product covers ${wFrac.toFixed(3)} x ${hFrac.toFixed(3)} of box`);
+            assert.ok(wFrac < 0.85, `matrix-multiply should be compact (< 0.85 of wide box), got ${wFrac.toFixed(3)}`);
+            const chips = (probe.items || []).map((it) => String(it.str || '')).filter((s) => /\d+\u00d7\d+/.test(s));
+            assert.ok(chips.length === 3, `matrix-multiply expected 3 shape chips, got ${JSON.stringify(chips)}`);
           }
 
           if (fig.id === 'mean-by-hand') {

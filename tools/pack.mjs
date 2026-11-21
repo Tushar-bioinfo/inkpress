@@ -71,9 +71,10 @@ if (!args.includes('--skip-cards')) {
 }
 
 // The kit: only what `ink` reads at run time.
-for (const d of ['cli', 'engine', 'forms', 'patterns', 'recipes', 'examples', 'cards', 'stickers']) copy(path.join(ROOT, d), path.join(KIT, d));
+for (const d of ['cli', 'engine', 'forms', 'patterns', 'recipes', 'examples', 'lessons', 'cards', 'stickers']) copy(path.join(ROOT, d), path.join(KIT, d));
 for (const f of ['chrome', 'lint', 'numbers', 'zip', 'pptx', 'index']) copy(path.join(ROOT, 'tools', f + '.mjs'), path.join(KIT, 'tools', f + '.mjs'));
-for (const f of ['fig.html', 'kit.index.js', 'kit.pairs.json', 'VERSION']) copy(path.join(ROOT, f), path.join(KIT, f));
+for (const f of ['fig.html', 'lesson.html', 'kit.index.js', 'kit.pairs.json', 'VERSION']) copy(path.join(ROOT, f), path.join(KIT, f));
+copy(path.join(ROOT, 'lesson', 'shots.mjs'), path.join(KIT, 'lesson', 'shots.mjs'));
 for (const f of ['ENGINE.md', 'DESIGN.md']) copy(path.join(ROOT, f), path.join(KIT, 'docs', f));   // rung 4 (premium) only
 
 // The agent-facing files and the launcher.

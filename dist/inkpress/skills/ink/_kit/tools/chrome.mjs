@@ -38,6 +38,41 @@ export function chromeSandboxArgs() {
   return args;
 }
 
+const LINUX_SUN_PATH_MAX = 108; // sizeof(sockaddr_un.sun_path) including NUL terminator
+// Worst-case suffix Chrome or inkpress appends inside TMPDIR:
+// '/com.google.Chrome.XXXXXX/SingletonSocket' (41 bytes) / '/inkpress-render-XXXXXX/SingletonSocket' (39 bytes)
+const CHROME_SOCKET_SUFFIX_BYTES = 48;
+
+function exceedsLinuxSocketLimit(dir) {
+  return Buffer.byteLength(dir, 'utf8') + CHROME_SOCKET_SUFFIX_BYTES + 1 > LINUX_SUN_PATH_MAX;
+}
+
+function resolveEnvTmpdir(baseEnv = process.env) {
+  return baseEnv.TMPDIR || baseEnv.TMP || baseEnv.TEMP || os.tmpdir();
+}
+
+export function chromeTmpRoot(baseEnv = process.env) {
+  const base = resolveEnvTmpdir(baseEnv);
+  if (process.platform === 'linux' && exceedsLinuxSocketLimit(base) && fs.existsSync('/tmp')) {
+    return '/tmp';
+  }
+  return base;
+}
+
+export function chromeSpawnEnv(baseEnv = process.env) {
+  if (process.platform !== 'linux' || !fs.existsSync('/tmp')) return baseEnv;
+  const base = resolveEnvTmpdir(baseEnv);
+  const needTmpdir = exceedsLinuxSocketLimit(base);
+  const needTmp = Boolean(baseEnv.TMP && exceedsLinuxSocketLimit(baseEnv.TMP));
+  const needTemp = Boolean(baseEnv.TEMP && exceedsLinuxSocketLimit(baseEnv.TEMP));
+  if (!needTmpdir && !needTmp && !needTemp) return baseEnv;
+  const out = { ...baseEnv };
+  if (needTmpdir) out.TMPDIR = '/tmp';
+  if (needTmp) out.TMP = '/tmp';
+  if (needTemp) out.TEMP = '/tmp';
+  return out;
+}
+
 const READY_TIMEOUT_MS = 60_000;
 const STARTUP_TIMEOUT_MS = 30_000;
 
@@ -67,7 +102,7 @@ function resolvePageUrl(url) {
 
 async function launchChrome() {
   const chromePath = resolveChrome();
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-chrome-'));
+  const tmpDir = fs.mkdtempSync(path.join(chromeTmpRoot(), 'inkpress-chrome-'));
   const proc = cp.spawn(chromePath, [
     '--headless=new',
     ...chromeSandboxArgs(),
@@ -80,7 +115,7 @@ async function launchChrome() {
     '--run-all-compositor-stages-before-draw',
     '--remote-debugging-port=0',
     'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { stdio: ['ignore', 'pipe', 'pipe'], env: chromeSpawnEnv() });
   proc.stdout.resume();
 
   let ws = null;
@@ -114,7 +149,7 @@ async function launchChrome() {
         }
       });
     }
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   };
 
   try {

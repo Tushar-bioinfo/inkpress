@@ -68,8 +68,8 @@ async function runOnce() {
   u.searchParams.set('ui', '0');
   u.searchParams.set('t', '0');
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-lint-'));
-  const { resolveChrome, chromeSandboxArgs } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
+  const { resolveChrome, chromeSandboxArgs, chromeTmpRoot, chromeSpawnEnv } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
+  const tmpDir = fs.mkdtempSync(path.join(chromeTmpRoot(), 'inkpress-lint-'));
   const CHROME = resolveChrome();
   const proc = cp.spawn(CHROME, [
     '--headless=new',
@@ -83,7 +83,7 @@ async function runOnce() {
     '--run-all-compositor-stages-before-draw',
     '--remote-debugging-port=0',
     u.toString(),
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { stdio: ['ignore', 'pipe', 'pipe'], env: chromeSpawnEnv() });
   proc.stdout.resume();
 
   try {
@@ -272,7 +272,7 @@ async function runOnce() {
     try { proc.kill('SIGTERM'); } catch {}
     await new Promise((r) => setTimeout(r, 100));
     try { proc.kill('SIGKILL'); } catch {}
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   }
 }
 

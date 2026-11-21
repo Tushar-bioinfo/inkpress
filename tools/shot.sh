@@ -58,7 +58,7 @@ const { pathToFileURL } = require('node:url');
 const [root, scene, look, pal, outPath, timeT, framesN, page] = process.argv.slice(2);
 
 async function main() {
-  const { resolveChrome, chromeSandboxArgs } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
+  const { resolveChrome, chromeSandboxArgs, chromeTmpRoot, chromeSpawnEnv } = await import(pathToFileURL(path.join(root, 'tools', 'chrome.mjs')).href);
   const CHROME = resolveChrome();
   // --page <file.html>: any page that sets window.__ink (e.g. parts.html, the catalogue).
   const targetFile = page ? page : (timeT !== '' ? 'scene.html' : 'strip.html');
@@ -73,7 +73,7 @@ async function main() {
     u.searchParams.set('n', framesN);
   }
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-shot-'));
+  const tmpDir = fs.mkdtempSync(path.join(chromeTmpRoot(), 'inkpress-shot-'));
   const proc = cp.spawn(CHROME, [
     '--headless=new',
     ...chromeSandboxArgs(),
@@ -86,7 +86,7 @@ async function main() {
     '--run-all-compositor-stages-before-draw',
     '--remote-debugging-port=0',
     u.toString(),
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { stdio: ['ignore', 'pipe', 'pipe'], env: chromeSpawnEnv() });
   proc.stdout.resume();
 
   try {
@@ -189,7 +189,7 @@ async function main() {
     try { proc.kill('SIGTERM'); } catch {}
     await new Promise((r) => setTimeout(r, 100));
     try { proc.kill('SIGKILL'); } catch {}
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   }
 }
 

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import cp from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolveChrome, chromeSandboxArgs } from './chrome.mjs';
+import { resolveChrome, chromeSandboxArgs, chromeTmpRoot, chromeSpawnEnv } from './chrome.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHROME = resolveChrome();
@@ -34,7 +34,7 @@ function parseArgs(argv) {
 }
 
 async function openPage(urlStr) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkpress-render-'));
+  const tmpDir = fs.mkdtempSync(path.join(chromeTmpRoot(), 'inkpress-render-'));
   const proc = cp.spawn(CHROME, [
     '--headless=new',
     ...chromeSandboxArgs(),
@@ -47,7 +47,7 @@ async function openPage(urlStr) {
     '--run-all-compositor-stages-before-draw',
     '--remote-debugging-port=0',
     urlStr,
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { stdio: ['ignore', 'pipe', 'pipe'], env: chromeSpawnEnv() });
   proc.stdout.resume();
 
   const port = await new Promise((resolve, reject) => {
@@ -147,7 +147,7 @@ async function openPage(urlStr) {
     try { proc.kill('SIGTERM'); } catch {}
     await new Promise((r) => setTimeout(r, 100));
     try { proc.kill('SIGKILL'); } catch {}
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   }
 
   return { evaluate, renderFrame, errors, close };

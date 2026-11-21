@@ -2,6 +2,7 @@ import cp from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { withBrowser } from '../tools/chrome.mjs';
 import { runLint } from '../tools/lint.mjs';
@@ -50,11 +51,74 @@ function readRuns(runsPath) {
   return out;
 }
 
-function appendRuns(runsPath, entries) {
+export const MAX_RUNS_LINES = 500;
+const DEFAULT_RUNS_LOCK_TIMEOUT_MS = 5000;
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(1, ms));
+}
+
+function isSqliteBusy(err) {
+  return Boolean(
+    err
+    && (err.errcode === 5
+      || err.errcode === 6
+      || /database is locked|database table is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(String(err.message || ''))),
+  );
+}
+
+export function appendRuns(runsPath, entries, maxLines = MAX_RUNS_LINES, opts = {}) {
   if (!entries.length) return;
   fs.mkdirSync(path.dirname(runsPath), { recursive: true });
-  const text = entries.map((e) => JSON.stringify(e)).join('\n') + '\n';
-  fs.appendFileSync(runsPath, text, 'utf8');
+  const payload = entries.map((e) => JSON.stringify(e)).join('\n') + '\n';
+  const lockPath = `${runsPath}.lock.sqlite`;
+  const timeoutMs = opts && Number.isFinite(Number(opts.timeoutMs)) && Number(opts.timeoutMs) > 0
+    ? Number(opts.timeoutMs)
+    : DEFAULT_RUNS_LOCK_TIMEOUT_MS;
+  const cap = Number.isFinite(Number(maxLines)) && Number(maxLines) > 0 ? Math.floor(Number(maxLines)) : 0;
+
+  const db = new DatabaseSync(lockPath);
+  let locked = false;
+  try {
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const remaining = Math.max(1, Math.min(Math.floor(timeoutMs), Math.floor(deadline - Date.now())));
+      db.exec(`PRAGMA busy_timeout = ${remaining}`);
+      try {
+        db.exec('BEGIN EXCLUSIVE');
+        locked = true;
+        break;
+      } catch (err) {
+        if (!isSqliteBusy(err)) throw err;
+        if (Date.now() >= deadline) {
+          throw new Error(`Timed out waiting for runs.jsonl lock (${timeoutMs} ms)`);
+        }
+        sleepSync(5);
+      }
+    }
+
+    fs.appendFileSync(runsPath, payload, 'utf8');
+    if (cap > 0) {
+      const lines = fs.readFileSync(runsPath, 'utf8').split(/\r?\n/).filter(Boolean);
+      if (lines.length > cap) {
+        const trimmed = lines.slice(-cap).join('\n') + '\n';
+        const tmpPath = `${runsPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        try {
+          fs.writeFileSync(tmpPath, trimmed, 'utf8');
+          fs.renameSync(tmpPath, runsPath);
+        } finally {
+          if (fs.existsSync(tmpPath)) {
+            try { fs.unlinkSync(tmpPath); } catch {}
+          }
+        }
+      }
+    }
+  } finally {
+    if (locked) {
+      try { db.exec('ROLLBACK'); } catch {}
+    }
+    try { db.close(); } catch {}
+  }
 }
 
 // STOP rule: a failure right after a failure of the SAME spec (same file, or same recipe id), with the same kit,
@@ -243,13 +307,27 @@ async function encodeVideo({ page, dur, fps, outPath }) {
     ff.once('exit', (code) => (code === 0 ? res() : rej(new Error(`ffmpeg exited ${code}: ${ffErr.trim()}`))));
   });
 
-  for (let f = 0; f < totalFrames; f++) {
-    await page.seek(f / fps);
-    const png = await page.png();
-    if (!ff.stdin.write(png)) {
-      await new Promise((r) => ff.stdin.once('drain', r));
+  let ffEnded = false;
+  const finishFf = async () => {
+    if (ffEnded) return;
+    ffEnded = true;
+    try { ff.stdin.end(); } catch {}
+    await ffDone.catch(() => {});
+  };
+
+  try {
+    for (let f = 0; f < totalFrames; f++) {
+      await page.seek(f / fps);
+      const png = await page.png({ skipRaf: true });
+      if (!ff.stdin.write(png)) {
+        await new Promise((r) => ff.stdin.once('drain', r));
+      }
     }
+  } catch (err) {
+    await finishFf();
+    throw err;
   }
+  ffEnded = true;
   ff.stdin.end();
   await ffDone;
 }

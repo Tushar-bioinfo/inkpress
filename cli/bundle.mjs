@@ -29,11 +29,32 @@ function fileToDataUri(absPath) {
   return uri;
 }
 
-function inlineCssAssets(cssPath) {
+export const LOCKED_LOOK_FONTS = new Set([
+  'Space Mono',
+  'Big Shoulders Display',
+  'Space Grotesk',
+  'Shantell Sans',
+]);
+const LOCKED_LOOKS = new Set(['plate', 'poster']);
+
+const BUILTIN_FORMS = new Set([
+  'blocks', 'dist', 'equation', 'flow', 'matrix', 'plot', 'scale', 'table', 'tree', 'vectors', 'whole',
+]);
+const DETAIL_NET_KINDS = new Set(['encoder', 'decoder', 'unet', 'layer', 'vector', 'tokens', 'grid']);
+const DETAIL_TISSUE_KINDS = new Set(['image', 'map', 'field', 'mask']);
+const PLAIN_BLOCK_KINDS = new Set(['op', 'bars']);
+const CORE_TILES = new Set(['table', 'tally', 'curve', 'vessel', 'graph', 'net', 'doc', 'line']);
+const BIO_TILES = new Set(['helix', 'strand', 'chain', 'cell']);
+
+function inlineCssAssets(cssPath, { allowedFamilies = null } = {}) {
   const dir = path.dirname(cssPath);
   let css = fs.readFileSync(cssPath, 'utf8');
 
   css = css.replace(/@font-face\s*\{[^}]*\}/g, (block) => {
+    if (allowedFamilies) {
+      const fm = block.match(/font-family:\s*['"]([^'"]+)['"]/i);
+      if (fm && !allowedFamilies.has(fm[1])) return '';
+    }
     if (!/\.woff2/i.test(block)) return block;
     return block
       .replace(/,\s*url\([^)]+\.(?:woff|ttf)["']?\)\s*format\(["']?(?:woff|truetype)["']?\)/gi, '')
@@ -48,7 +69,7 @@ function inlineCssAssets(cssPath) {
     return `url("${fileToDataUri(abs)}")`;
   });
 
-  return css.replace(/<\/(style)/gi, '<\\/$1');
+  return css.replace(/\n{3,}/g, '\n\n').replace(/<\/(style)/gi, '<\\/$1').trim();
 }
 
 function readScriptSafe(relOrAbs) {
@@ -98,31 +119,182 @@ function selectKitFiles(items, kitFiles) {
   return kitFiles.filter((f) => needed.has(f));
 }
 
-function buildSharedHead() {
-  const fontsCss = inlineCssAssets(path.join(ROOT, 'engine', 'vendor', 'fonts.css'));
+function specHasSticker(val) {
+  if (!val || typeof val !== 'object') return false;
+  if (Array.isArray(val)) return val.some(specHasSticker);
+  if (typeof val.sticker === 'string' && val.sticker.length > 0) return true;
+  if (val.kind === 'sticker' || val.part === 'sticker') return true;
+  return Object.values(val).some(specHasSticker);
+}
+
+function collectBlocks(raw) {
+  const out = [];
+  const walk = (x) => {
+    if (!x) return;
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    if (typeof x === 'object') out.push(x);
+  };
+  walk(raw);
+  return out;
+}
+
+export function analyzeBundleAssets(items, kitFiles = []) {
+  let keepFullAssets = !Array.isArray(items) || items.length === 0;
+  let needsTour = false;
+  let needsStickers = false;
+  let needsTiles = false;
+  let needsTilesCore = false;
+  let needsTilesBio = false;
+  let needsDetailNet = false;
+  let needsDetailTissue = false;
+
+  const inspectSpec = (spec) => {
+    if (!spec || typeof spec !== 'object') {
+      keepFullAssets = true;
+      return;
+    }
+    if (spec.slot) {
+      keepFullAssets = true;
+      return;
+    }
+    if (spec.tour != null) needsTour = true;
+    if (specHasSticker(spec)) needsStickers = true;
+
+    const form = spec.form;
+    if (!form || !BUILTIN_FORMS.has(form)) {
+      if (spec.tour == null) keepFullAssets = true;
+      return;
+    }
+
+    if (form === 'flow') {
+      needsTiles = true;
+      needsTilesCore = true;
+      for (const dataObj of [spec.data, spec.b?.data, spec.dataB]) {
+        const steps = dataObj && Array.isArray(dataObj.steps) ? dataObj.steps : [];
+        for (const s of steps) {
+          if (!s || typeof s !== 'object') continue;
+          const tk = typeof s.tile === 'string'
+            ? s.tile
+            : (s.tile && typeof s.tile === 'object' ? s.tile.kind : null);
+          if (tk && !CORE_TILES.has(tk)) needsTilesBio = true;
+          if (s.part === 'sticker') needsStickers = true;
+        }
+      }
+    } else if (form === 'blocks') {
+      for (const dataObj of [spec.data, spec.b?.data, spec.dataB]) {
+        const blks = collectBlocks(dataObj && dataObj.blocks);
+        for (const b of blks) {
+          const k = b && b.kind;
+          if (!k) continue;
+          if (DETAIL_NET_KINDS.has(k)) {
+            needsTiles = true;
+            needsDetailNet = true;
+          } else if (DETAIL_TISSUE_KINDS.has(k)) {
+            needsTiles = true;
+            needsDetailTissue = true;
+          } else if (CORE_TILES.has(k)) {
+            needsTiles = true;
+            needsTilesCore = true;
+          } else if (BIO_TILES.has(k)) {
+            needsTiles = true;
+            needsTilesBio = true;
+          } else if (!PLAIN_BLOCK_KINDS.has(k)) {
+            needsTiles = true;
+            needsTilesCore = true;
+            needsTilesBio = true;
+            needsDetailNet = true;
+            needsDetailTissue = true;
+          }
+        }
+      }
+    }
+  };
+
+  for (const item of items || []) {
+    if (!item || item.slotSrc || item.sceneSrc || (Array.isArray(item.tourSlotSrcs) && item.tourSlotSrcs.some(Boolean))) {
+      keepFullAssets = true;
+    }
+    const tp = item && (item.tourPayload || (item.tourFrame && item.tourFrame.payload));
+    if (tp || item?.kind === 'tour') {
+      needsTour = true;
+      if (tp) {
+        inspectSpec(tp.overview);
+        for (const st of tp.stops || []) inspectSpec(st && st.spec);
+      } else {
+        keepFullAssets = true;
+      }
+      continue;
+    }
+    const sp = item && (item.fig?.spec || item.spec);
+    if (!sp) {
+      keepFullAssets = true;
+      continue;
+    }
+    inspectSpec(sp);
+  }
+
+  if (keepFullAssets) {
+    return {
+      keepFullAssets: true,
+      needsTour: true,
+      needsStickers: true,
+      needsTiles: true,
+      needsTilesCore: true,
+      needsTilesBio: true,
+      needsDetailNet: true,
+      needsDetailTissue: true,
+      selectedKitFiles: selectKitFiles(items || [], kitFiles),
+    };
+  }
+
+  if (needsTilesCore || needsTilesBio || needsDetailNet || needsDetailTissue) {
+    needsTiles = true;
+  }
+
+  return {
+    keepFullAssets: false,
+    needsTour,
+    needsStickers,
+    needsTiles,
+    needsTilesCore,
+    needsTilesBio,
+    needsDetailNet,
+    needsDetailTissue,
+    selectedKitFiles: selectKitFiles(items || [], kitFiles),
+  };
+}
+
+function buildSharedHead({ looks = [] } = {}) {
+  const allLockedLooks = looks.every((l) => !l || LOCKED_LOOKS.has(l));
+  const fontsCss = inlineCssAssets(
+    path.join(ROOT, 'engine', 'vendor', 'fonts.css'),
+    { allowedFamilies: allLockedLooks ? LOCKED_LOOK_FONTS : null },
+  );
   const katexCss = inlineCssAssets(path.join(ROOT, 'engine', 'vendor', 'katex', 'katex.min.css'));
   return { fontsCss, katexCss };
 }
 
 function buildCoreScripts(items, kitFiles) {
-  const core = [
+  const feats = analyzeBundleAssets(items, kitFiles);
+  const list = [
     'engine/vendor/katex/katex.min.js',
     'engine/tokens.js',
     'engine/ink.js',
     'engine/looks.js',
     'engine/parts.js',
-    'engine/tiles.js',
-    'engine/tiles-core.js',
-    'engine/tiles-bio.js',
-    // Detailed drawings: same files and order as fig.html and cli/kit.mjs. Without them an html or
-    // page build silently falls back to the plain drawings while stills come out detailed.
-    'engine/detail-net.js',
-    'engine/detail-tissue.js',
-    'stickers/stickers.js',
-    'engine/story.js',
-    'engine/tour.js',
-    ...selectKitFiles(items, kitFiles),
-  ].map(readScriptSafe);
+  ];
+  if (feats.needsTiles) list.push('engine/tiles.js');
+  if (feats.needsTilesCore) list.push('engine/tiles-core.js');
+  if (feats.needsTilesBio) list.push('engine/tiles-bio.js');
+  // Detailed drawings: same load order as fig.html and cli/kit.mjs when needed or full-asset mode.
+  if (feats.needsDetailNet) list.push('engine/detail-net.js');
+  if (feats.needsDetailTissue) list.push('engine/detail-tissue.js');
+  if (feats.needsStickers) list.push('stickers/stickers.js');
+  list.push('engine/story.js');
+  if (feats.needsTour) list.push('engine/tour.js');
+  list.push(...feats.selectedKitFiles);
+
+  const core = list.map(readScriptSafe);
 
   for (const item of items) {
     if (item.slotSrc) core.push(item.slotSrc.replace(/<\/(script)/gi, '<\\/$1'));
@@ -146,8 +318,8 @@ function buildCoreScripts(items, kitFiles) {
 }
 
 export function buildHtmlBundle({ id, look, pal, fig = null, slotSrc = null, sceneSrc = null, tourPayload = null, tourSlotSrcs = null, kitFiles = [] }) {
-  const { fontsCss, katexCss } = buildSharedHead();
-  const scripts = buildCoreScripts([{ fig, slotSrc, sceneSrc, tourPayload, tourSlotSrcs }], kitFiles);
+  const { fontsCss, katexCss } = buildSharedHead({ looks: [look] });
+  const scripts = buildCoreScripts([{ id, fig, slotSrc, sceneSrc, tourPayload, tourSlotSrcs }], kitFiles);
 
   const bootScript = `
 (function () {
@@ -249,7 +421,8 @@ function resolveItemAnswer(item) {
 }
 
 export function buildPageBundle({ items, look, pal, tokens, kitFiles = [] }) {
-  const { fontsCss, katexCss } = buildSharedHead();
+  const looks = [look, ...(items || []).map((it) => it && it.look)].filter(Boolean);
+  const { fontsCss, katexCss } = buildSharedHead({ looks });
   const scripts = buildCoreScripts(items, kitFiles);
   const palTok = (tokens && tokens.palettes && tokens.palettes[pal]) || (tokens && tokens.palettes && tokens.palettes.rose) || {};
   const paper = palTok.paper || '#F4ECDD';
@@ -292,43 +465,43 @@ export function buildPageBundle({ items, look, pal, tokens, kitFiles = [] }) {
   const bootScript = `
 (function () {
   var ITEMS = ${JSON.stringify(mountConfig)};
-  var ctrls = ITEMS.map(function (cfg) {
+  var ctrls = ITEMS.map(function (cfg, idx) {
     var el = document.getElementById(cfg.elId);
     var ctrlBar = document.getElementById(cfg.ctrlId);
     var sc = Ink.scene(cfg.id);
     var endT = sc.static ? 0 : (sc.dur || 12);
-    var ctrl = Ink.mount(el, { scene: cfg.id, look: cfg.look, pal: cfg.pal, t: endT, ui: false, skipGlobal: true });
     var playBtn = ctrlBar ? ctrlBar.querySelector('.ink-play') : null;
     var replayBtn = ctrlBar ? ctrlBar.querySelector('.ink-replay') : null;
     var scrubEl = ctrlBar ? ctrlBar.querySelector('.ink-scrub') : null;
     var timeEl = ctrlBar ? ctrlBar.querySelector('.ink-time') : null;
     var st = {
-      id: cfg.id, el: el, ctrlBar: ctrlBar, playBtn: playBtn, replayBtn: replayBtn,
-      scrubEl: scrubEl, timeEl: timeEl, ctrl: ctrl, endT: endT, curT: endT,
+      idx: idx, id: cfg.id, look: cfg.look, pal: cfg.pal,
+      el: el, ctrlBar: ctrlBar, playBtn: playBtn, replayBtn: replayBtn,
+      scrubEl: scrubEl, timeEl: timeEl, ctrl: null, mounted: false, endT: endT, curT: endT,
       playing: false, raf: 0, lastTs: 0, seenObserver: false, inView: false
     };
     if (ctrlBar && !(endT > 0)) {
       ctrlBar.hidden = true;
     }
     el.addEventListener('click', function () {
-      ctrl.ready.then(function () { togglePlay(st); });
+      ensureMounted(st).then(function () { togglePlay(st); });
     });
     if (playBtn) {
       playBtn.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        ctrl.ready.then(function () { togglePlay(st); });
+        ensureMounted(st).then(function () { togglePlay(st); });
       });
     }
     if (replayBtn) {
       replayBtn.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        ctrl.ready.then(function () { playOnce(st); });
+        ensureMounted(st).then(function () { playOnce(st); });
       });
     }
     if (scrubEl) {
       scrubEl.addEventListener('input', function () {
         var frac = Number(scrubEl.value) / 1000;
-        ctrl.ready.then(function () {
+        ensureMounted(st).then(function () {
           stopAnim(st, false);
           seekTo(st, frac * st.endT);
         });
@@ -337,6 +510,26 @@ export function buildPageBundle({ items, look, pal, tokens, kitFiles = [] }) {
     syncUi(st);
     return st;
   });
+
+  function ensureMounted(st) {
+    if (st.ctrl) return st.ctrl.ready;
+    st.ctrl = Ink.mount(st.el, {
+      scene: st.id, look: st.look, pal: st.pal, t: st.curT, ui: false, skipGlobal: true
+    });
+    st.mounted = true;
+    return st.ctrl.ready.then(function () {
+      if (st.ctrl) seekTo(st, st.curT);
+    });
+  }
+
+  function unmountFig(st) {
+    if (!st || allPinned || st.idx === 0 || !st.ctrl || st.playing) return;
+    stopAnim(st, false);
+    if (typeof st.ctrl.destroy === 'function') st.ctrl.destroy();
+    st.ctrl = null;
+    st.mounted = false;
+    st.el.innerHTML = '';
+  }
 
   function syncUi(st) {
     if (st.playBtn) {
@@ -354,7 +547,7 @@ export function buildPageBundle({ items, look, pal, tokens, kitFiles = [] }) {
   function seekTo(st, t) {
     var clamped = Math.max(0, Math.min(st.endT, Number(t) || 0));
     st.curT = clamped;
-    st.ctrl.seek(clamped);
+    if (st.ctrl) st.ctrl.seek(clamped);
     syncUi(st);
   }
 
@@ -409,28 +602,72 @@ export function buildPageBundle({ items, look, pal, tokens, kitFiles = [] }) {
     playFrom(st, fromT);
   }
 
-  window.__inkPage = { items: ctrls };
+  var hasIO = typeof IntersectionObserver === 'function';
+  var allPinned = !hasIO;
 
-  Promise.all(ctrls.map(function (st) {
-    return st.ctrl.ready.then(function () {
-      seekTo(st, st.endT);
+  function mountAll() {
+    allPinned = true;
+    return Promise.all(ctrls.map(function (st) { return ensureMounted(st); })).then(function () {
+      return new Promise(function (res) {
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () { res(true); });
+        });
+      });
     });
-  })).then(function () {
+  }
+
+  window.__inkPage = { items: ctrls, ensureMounted: ensureMounted, unmountFig: unmountFig, mountAll: mountAll };
+
+  var vh = window.innerHeight || 1080;
+  var initialMounts = [];
+  ctrls.forEach(function (st) {
+    var rect = st.el.getBoundingClientRect();
+    var nearFold = st.idx === 0 || (rect.bottom >= -600 && rect.top <= vh + 600);
+    if (!hasIO || nearFold) initialMounts.push(ensureMounted(st));
+  });
+
+  Promise.all(initialMounts).then(function () {
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
-        if (ctrls.length > 0) {
+        if (ctrls.length > 0 && ctrls[0].ctrl) {
           Ink._activeCtrl = ctrls[0].ctrl;
         }
         window.__ink = {
           ready: Promise.resolve(true),
-          seek: function (t) { return ctrls[0] ? ctrls[0].ctrl.seek(t) : undefined; },
-          probe: function (t) { return ctrls[0] ? ctrls[0].ctrl.probe(t) : null; },
+          mountAll: mountAll,
+          get frameReady() {
+            return Promise.all(ctrls.map(function (st) {
+              return st.ctrl && st.ctrl.frameReady ? st.ctrl.frameReady : Promise.resolve(true);
+            }));
+          },
+          get pendingAssets() {
+            var total = 0;
+            for (var i = 0; i < ctrls.length; i++) {
+              if (ctrls[i].ctrl && ctrls[i].ctrl.pendingAssets) total += ctrls[i].ctrl.pendingAssets;
+            }
+            return total;
+          },
+          seek: function (t) { return ctrls[0] && ctrls[0].ctrl ? ctrls[0].ctrl.seek(t) : undefined; },
+          probe: function (t) { return ctrls[0] && ctrls[0].ctrl ? ctrls[0].ctrl.probe(t) : null; },
           dur: ctrls[0] ? ctrls[0].endT : 0
         };
 
+        if (hasIO) {
+          var mountIo = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              var idx = Number(entry.target.getAttribute('data-idx'));
+              var st = ctrls[idx];
+              if (!st) return;
+              if (entry.isIntersecting) ensureMounted(st);
+              else unmountFig(st);
+            });
+          }, { rootMargin: '600px 0px', threshold: 0 });
+          document.querySelectorAll('.ink-figure').forEach(function (sec) { mountIo.observe(sec); });
+        }
+
         var reduced = typeof window.matchMedia === 'function'
           && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (!reduced && typeof IntersectionObserver === 'function') {
+        if (!reduced && hasIO) {
           var io = new IntersectionObserver(function (entries) {
             entries.forEach(function (entry) {
               var idx = Number(entry.target.getAttribute('data-idx'));
@@ -442,7 +679,7 @@ export function buildPageBundle({ items, look, pal, tokens, kitFiles = [] }) {
                 return;
               }
               if (!st.inView && entry.isIntersecting) {
-                playOnce(st);
+                ensureMounted(st).then(function () { playOnce(st); });
               } else if (st.inView && !entry.isIntersecting) {
                 stopAnim(st, true);
               }

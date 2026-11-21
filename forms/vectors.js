@@ -191,7 +191,8 @@
           const by = S.val('sumy', x, y, { size: L, c: 'c3', anchor: 'end', post: ')', a: q });
           S.val('sumx', by.x - L * 0.3, y, { size: L, c: 'c3', anchor: 'end', pre: '(', post: ',', a: q });
         }
-        mark('sum', ...inBox((a[0] + b[0]) / 2 - (a[1] - b[1]) / Math.hypot(a[0] - b[0], a[1] - b[1]) * L * 1.1, (a[1] + b[1]) / 2 - (b[0] - a[0]) / Math.hypot(a[0] - b[0], a[1] - b[1]) * L * 1.1, L));
+        const slen = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+        mark('sum', ...inBox((a[0] + b[0]) / 2 - (a[1] - b[1]) / slen * L * 1.1, (a[1] + b[1]) / 2 - (b[0] - a[0]) / slen * L * 1.1, L));
       });
       if (v === 'project') on('proj', (p) => {
         const A = P(d.vectors[0].v), F = P(g.proj), O = P([0, 0]);

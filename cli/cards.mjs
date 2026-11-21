@@ -61,14 +61,23 @@ export function renderFormCard(form, ink = null) {
     for (const k of form.kinds) lines.push(`- ${k}`);
   }
   if (form.tiles && ink && typeof ink.tiles === 'function') {
-    const core = ink.tiles('core');
-    const coreSet = new Set(core);
-    const allTiles = [...core, ...ink.tiles().filter((t) => !coreSet.has(t))];
-    if (allTiles.length) {
-      lines.push('tiles:');
-      for (const tn of allTiles) {
-        const def = ink.tile(tn);
-        lines.push(`- ${tn}: ${(def && def.use) || ''}`);
+    if (form.id === 'blocks') {
+      lines.push('tiles: see `ink catalog --list tiles` or `ink catalog --inspect tile:<name>` for tile schemas (names in cards/index.md)');
+    } else {
+      const core = ink.tiles('core');
+      const coreSet = new Set(core);
+      const allTiles = [...core, ...ink.tiles().filter((t) => !coreSet.has(t))];
+      if (allTiles.length) {
+        lines.push('tiles:');
+        for (const tn of allTiles) {
+          const def = ink.tile(tn);
+          const fields = [
+            ...Object.keys((def?.schema?.req) || {}),
+            ...Object.keys((def?.schema?.opt) || {}),
+          ];
+          const brief = fields.length ? `${fields.slice(0, 4).join(', ')} (schema: ink catalog --inspect tile:${tn})` : ((def && def.use) || '');
+          lines.push(`- ${tn}: ${brief}`);
+        }
       }
     }
   }
@@ -161,29 +170,89 @@ export function renderPatternCard(pattern) {
 
 export function renderSlotCard() {
   return [
-    '# slot: custom mechanism (rung 3)',
-    'use: when no built-in form fits; requires standard or premium mode (blocked in eco)',
-    'file: write <name>.slot.js and reference `"slot": "<name>.slot.js"` in spec JSON (omit "form")',
-    'register:',
-    '  Ink.slot("<name>", {',
-    '    schema: { type: "object", req: { ... } },',
-    '    params: { p: { min: 0, max: 10, default: 5, unit: "", dec: 1 } },',
-    '    compute(data, params, variant) { return { nums: { out: { value: 1, dec: 1, unit: "", shown: true } }, readout: "out", readoutLabel: "x", steps: [], broken: false, items: ["a"] }; },',
-    '    draw(S, box, fig, state) { ... }',
-    '  });',
-    'rules for draw(S, box, fig, state):',
-    '- stay inside box (x, y, w, h); lay out from box, never stage constants',
-    '- never draw text smaller than fig.ctx.minFont (>= 34 px); show fewer labels if tight',
-    '- draw every shown number via S.val(id, x, y, opts) inside state.computed; never draw readout yourself',
-    '- use palette tokens only (c1..c4, ink, mute, paper, paper2); no raw hex/rgb; no boxed text cards',
-    '- no Math.random (use S.rnd / Ink.hash01); max 12 words on stage; role==="b" swaps c1 for c2',
+    '# slot: custom drawing inside a pattern (rung 3)',
+    'use: only when `ink pick`/`ink catalog --intent` says rung 3; requires standard or premium mode (blocked in eco)',
+    'scaffold: `ink init --slot --name <id> [--pattern one-driver|...] --out figs/<id>.json` (or `ink catalog --scaffold slot --name <id>`)',
+    'spec: `{"id", "pattern", "slot": "<id>.slot.js", "data", "driver"|"b", "question"}` (omit "form"; `.slot.js` sits beside `.json`)',
+    'register: `Ink.slot(id, { params, schema, compute(data, params, variant), draw(S, box, fig, state) })`',
+    'compute returns: `{ nums: { k: { value, dec, unit, shown: true } }, readout: "k"|null, readoutLabel, steps: [{focus,num}], broken: bool, items: [str] }`',
+    '- if no number adds clarity, set `nums: {}, readout: null, params: {}`, fill `items`, and use `build-up` or `follow-one`',
+    '- every displayed number MUST be computed in `compute` and drawn with `S.val(id, x, y, opts)` inside `state.computed` (never draw readout yourself)',
+    'draw(S, box, fig, state):',
+    '- layout strictly from `box = {x, y, w, h}`; never hardcoded stage constants; `state.reveal` (0..1), `state.focus`, `state.role === "b"` swaps `c1`->`c2`',
+    '- text floor `>= Math.max(fig.ctx.minFont || 34, 34)`; <= 12 words total; no `Math.random` (use `S.rnd("key")` or `Ink.hash01`)',
+    '- palette tokens only: `ink`, `mute`, `paper`, `paper2`, `c1..c4` (identity), `cat1..cat4` (3-4 distinct items), `true:he.*` (stained specimens only); zero raw hex/rgb',
+    '- pens: `S.line`, `S.arrow`, `S.path`, `S.circle`, `S.rect`, `S.dot`, `S.label`, `S.tag`, `S.val`, `S.math`, `S.axes`, `S.brace`, `S.table`, `S.part`, `S.sticker`, `S.g`',
+    '- widths `w`: `hero`, `mark`, `guide`; fills: `solid`, `shade`, `tone1..tone4` (data only), `hatch` (broken); <= 6 parts (split via `S.issue`)',
+    '- detailed insides: wrap in `S.g({ reg: true }, () => ...)` (lines 1-3 px, wobble <= 0.3, feature >= 12 px); frames/dots/counts keep offset',
+    '- `Ink.detail.*(S, box, opts)`: `image`, `overlay`, `mask`, `map`, `encoder`, `decoder`, `unet`, `vector`, `tokens`, `grid`, `net`, `layer`, `field`, `attention`, `helix`, `strand`, `chain`, `cell`',
+    '- inspect helper opts: `ink catalog --inspect detail:<name>` (or `ink parts --all`); clear label spots: `Ink.spot({ at, w, h, dirs, lines, within: box })`',
+    '- labels: <= 3, 1-2 short words, aligned on one baseline, >= 1/3 height gap, within 1 height of target; never touch lines/dots (`textOnLine`)',
+    'check & build: `ink check figs/<id>.json && ink catalog --budget-check figs/<id>.json && ink build figs/<id>.json --format <f> --out <dir>`',
   ].join('\n');
+}
+
+export function renderTourCard() {
+  return [
+    '# tour: zoom into a part, teach it, zoom back out',
+    'use: the topic has parts and one or more of them needs a closer look: an architecture, a pipeline, a cycle',
+    'json:',
+    '{ "id": "ae-tour", "tour": {',
+    '    "overview": "figs/autoencoder.json",',
+    '    "intro": "build",',
+    '    "stops": [ { "at": "encoder", "fig": "figs/encoder-calc.json" },',
+    '               { "at": "latent",  "fig": "figs/latent.json" } ] } }',
+    'fields:',
+    '- overview: blocks or flow spec file or recipe id (its look and palette are forced on every stop)',
+    '- intro: "still" (default, appears whole) or "build" (builds part by part before holding)',
+    '- stops: 1 to 4 entries { "at": <part name or 1-based index>, "fig": <spec file or recipe id> }',
+    'commands:',
+    '- ink init --tour --overview <spec|recipe> --stops <part>=<spec|recipe>,... [--intro still|build] --out figs/<id>.json',
+    '- ink build figs/<id>.json --format html|video|slide|page|still',
+  ].join('\n');
+}
+
+export function renderIndexCard(kit) {
+  const forms = kit.Ink.forms();
+  const patterns = [...kit.Ink.patterns(), 'tour'];
+  const coreTiles = typeof kit.Ink.tiles === 'function' ? kit.Ink.tiles('core') : [];
+  const coreSet = new Set(coreTiles);
+  const allTiles = typeof kit.Ink.tiles === 'function'
+    ? [...coreTiles, ...kit.Ink.tiles().filter((t) => !coreSet.has(t))]
+    : [];
+  const parts = (kit.partsMeta || []).map((p) => p.name);
+  const stickers = (kit.stickersMeta || []).map((s) => s.name);
+  const details = kit.Ink.detail && typeof kit.Ink.detail === 'object' ? Object.keys(kit.Ink.detail).sort() : [];
+  const lines = [
+    '# inkpress catalog index',
+    'cli: `ink catalog --intent "<q>" [--compact]` | `--list <parts|tiles|cuts|fx|forms|patterns|lessons|details|all>` | `--inspect <target>` | `--scaffold <slot|film> --name <id>` | `--budget-check <file>`',
+    `patterns (${patterns.length}): ${patterns.join(', ')}`,
+    'forms:',
+  ];
+  for (const fid of forms) {
+    const f = kit.Ink.form(fid);
+    const vKeys = f.variants ? Object.keys(f.variants) : [];
+    const vs = vKeys.length ? ` [${vKeys.join('|')}]` : '';
+    const ops = (f.ops || []).join('/');
+    const ins = (f.inputs || []).join('/');
+    lines.push(`- ${fid}${vs}: ops(${ops}) in(${ins})`);
+  }
+  lines.push(`tiles (${allTiles.length}): core[${coreTiles.join(', ')}] bio[${allTiles.filter((t) => !coreSet.has(t)).join(', ')}]`);
+  if (parts.length) lines.push(`parts (${parts.length}): ${parts.join(', ')}`);
+  if (stickers.length) lines.push(`stickers (${stickers.length}): ${stickers.join(', ')}`);
+  if (details.length) lines.push(`details (${details.length}): ${details.join(', ')}`);
+  lines.push('special: `slot` (rung 3 custom draw inside box), `tour` (overview + 1..4 stops <= 90s)');
+  lines.push('film cuts (v8): wide, dive, rise, hero, dock, meet, close, pull, focus, stage');
+  lines.push('film ops (lmath): matvec, add, sub, mul, div, map, sum, dot, pick');
+  return lines.slice(0, 40).join('\n');
 }
 
 function buildCardText(name, kit) {
   const forms = kit.Ink.forms();
   const patterns = kit.Ink.patterns();
   if (name === 'slot') return renderSlotCard();
+  if (name === 'tour') return renderTourCard();
+  if (name === 'index') return renderIndexCard(kit);
   if (forms.includes(name)) return renderFormCard(kit.Ink.form(name), kit.Ink);
   if (patterns.includes(name)) return renderPatternCard(kit.Ink.pattern(name));
   return null;
@@ -192,9 +261,10 @@ function buildCardText(name, kit) {
 export function runCard(pos, _flags) {
   const name = pos[0];
   const profile = loadProfile();
-  const kit = loadKit({ libraryDir: getLibraryDir(profile) });
+  const kit = loadKit({ includeParts: name === 'index', libraryDir: getLibraryDir(profile) });
+  const avail = [...kit.Ink.forms(), ...kit.Ink.patterns(), 'slot', 'tour', 'index'];
   if (!name) {
-    console.log(`card: name required; available: ${[...kit.Ink.forms(), ...kit.Ink.patterns(), 'slot', 'tour'].join(', ')}`);
+    console.log(`card: name required; available: ${avail.join(', ')}`);
     return 1;
   }
   const existing = path.join(ROOT, 'cards', `${name}.md`);
@@ -204,7 +274,7 @@ export function runCard(pos, _flags) {
   }
   const text = buildCardText(name, kit);
   if (!text) {
-    console.log(`card: unknown ${JSON.stringify(name)}; available: ${[...kit.Ink.forms(), ...kit.Ink.patterns(), 'slot', 'tour'].join(', ')}`);
+    console.log(`card: unknown ${JSON.stringify(name)}; available: ${avail.join(', ')}`);
     return 1;
   }
   console.log(text);
@@ -217,13 +287,12 @@ export function runCards(flags) {
     return 1;
   }
   const profile = loadProfile();
-  const kit = loadKit({ libraryDir: getLibraryDir(profile) });
+  const kit = loadKit({ includeParts: true, libraryDir: getLibraryDir(profile) });
   const outDir = flags.out ? path.resolve(flags.out) : path.join(ROOT, 'cards');
   fs.mkdirSync(outDir, { recursive: true });
-  const names = [...kit.Ink.forms(), ...kit.Ink.patterns(), 'slot'];
+  const names = [...kit.Ink.forms(), ...kit.Ink.patterns(), 'slot', 'tour', 'index'];
   for (const name of names) {
     const dst = path.join(outDir, `${name}.md`);
-    if (name === 'slot' && fs.existsSync(dst)) continue;   // the slot card is hand-written (it carries a full example)
     const text = buildCardText(name, kit);
     fs.writeFileSync(dst, text + '\n', 'utf8');
   }

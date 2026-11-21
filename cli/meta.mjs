@@ -7,12 +7,52 @@ import {
   checkModeAllowed,
   getLibraryDir,
   loadKit,
+  loadLookFontsFast,
   loadProfile,
   loadSpecInput,
+  loadTokensFast,
   saveProfile,
   suggestFix,
   validateProfilePatch,
 } from './kit.mjs';
+import { resolveTour } from './tour.mjs';
+
+const TOUR_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function validateTourId(loaded) {
+  const rawId = loaded.spec && loaded.spec.id !== undefined ? loaded.spec.id : loaded.id;
+  if (typeof rawId !== 'string' || !TOUR_ID_RE.test(rawId)) {
+    return {
+      ok: false,
+      msg: `id: expected lowercase letters, digits and single dashes, got ${JSON.stringify(rawId)}`,
+      fix: 'set id to a lowercase slug [a-z0-9-]+ with no spaces, uppercase, slashes, or ".."',
+    };
+  }
+  return { ok: true, id: rawId };
+}
+
+function normalizeTourRefForKeep(ref, baseDir, kit) {
+  if (typeof ref !== 'string') return ref;
+  const s = ref.trim();
+  if (!s) return ref;
+  if (path.isAbsolute(s)) return s;
+  const looksLikeFile = s.endsWith('.json') || s.includes('/') || s.includes('\\') || s.startsWith('.');
+  if (looksLikeFile) {
+    const cands = [
+      path.resolve(process.cwd(), s),
+      ...(baseDir ? [path.resolve(baseDir, s)] : []),
+      path.resolve(ROOT, s),
+    ];
+    return cands.find((p) => fs.existsSync(p) && fs.statSync(p).isFile())
+      || (baseDir ? path.resolve(baseDir, s) : path.resolve(s));
+  }
+  const hasRec = kit && Array.isArray(kit.recipesMeta) && kit.recipesMeta.some((r) => r.id === s);
+  if (!hasRec && baseDir) {
+    const relJson = path.resolve(baseDir, `${s}.json`);
+    if (fs.existsSync(relJson) && fs.statSync(relJson).isFile()) return relJson;
+  }
+  return s;
+}
 
 function resolveForCheck(spec, flags, kit) {
   const opts = {};
@@ -61,6 +101,32 @@ export function runCheck(pos, flags) {
       console.log(`OK ${loaded.id}`);
       continue;
     }
+    if (loaded.kind === 'tour') {
+      const idChk = validateTourId(loaded);
+      if (!idChk.ok) {
+        console.log(`FAIL ${loaded.id} | ${idChk.msg} | fix: ${idChk.fix}`);
+        allOk = false;
+        continue;
+      }
+      const format = flags.format || 'video';
+      const tr = resolveTour(loaded, {
+        flags,
+        profile,
+        kit,
+        mode,
+        format,
+        target: flags.target || null,
+        comp: flags.comp || null,
+        checkDuration: !flags.format || flags.format === 'video',
+      });
+      if (!tr.ok) {
+        console.log(tr.rawFailLine || `FAIL ${loaded.id} | ${tr.msg} | fix: ${tr.fix}`);
+        allOk = false;
+      } else {
+        console.log(`OK ${tr.tour.id}`);
+      }
+      continue;
+    }
     const spec = applyDefaults(loaded.spec, { cliFlags: flags, profile, kit });
     const r = resolveForCheck(spec, flags, kit);
     if (!r.ok) {
@@ -74,10 +140,38 @@ export function runCheck(pos, flags) {
   return allOk ? 0 : 1;
 }
 
-export function runParts() {
+export function runParts(flags = {}) {
   const profile = loadProfile();
   const libraryDir = getLibraryDir(profile);
   const kit = loadKit({ includeParts: true, libraryDir });
+  const showAll = Boolean(flags.all);
+  const asJson = Boolean(flags.compact || flags.json);
+
+  const coreTiles = showAll && typeof kit.Ink.tiles === 'function' ? kit.Ink.tiles('core') : [];
+  const coreTileSet = new Set(coreTiles);
+  const allTiles = showAll && typeof kit.Ink.tiles === 'function'
+    ? [...coreTiles, ...kit.Ink.tiles().filter((t) => !coreTileSet.has(t))]
+    : [];
+  const detailNames = showAll && kit.Ink.detail && typeof kit.Ink.detail === 'object'
+    ? Object.keys(kit.Ink.detail).sort()
+    : [];
+
+  if (asJson) {
+    const payload = {
+      parts: kit.partsMeta.map((p) => ({ id: p.name, use: p.use || '' })),
+      stickers: kit.stickersMeta.map((s) => ({ id: s.name, use: s.use || '' })),
+      ...(showAll ? {
+        tiles: allTiles.map((id) => {
+          const def = kit.Ink.tile(id);
+          return { id, pack: def?.pack || 'core', use: def?.use || '' };
+        }),
+        details: detailNames.map((id) => ({ id, sig: `Ink.detail.${id}(S, box, opts)` })),
+      } : {}),
+    };
+    console.log(flags.compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
+    return 0;
+  }
+
   const lines = [];
   for (const p of kit.partsMeta) {
     lines.push(p.use ? `part ${p.name}: ${p.use}` : `part ${p.name}`);
@@ -85,28 +179,31 @@ export function runParts() {
   for (const s of kit.stickersMeta) {
     lines.push(s.use ? `sticker ${s.name}: ${s.use}` : `sticker ${s.name}`);
   }
+  if (showAll) {
+    for (const tn of allTiles) {
+      const def = kit.Ink.tile(tn);
+      lines.push(def && def.use ? `tile ${tn}: ${def.use}` : `tile ${tn}`);
+    }
+    for (const dn of detailNames) {
+      lines.push(`detail ${dn}: Ink.detail.${dn}(S, box, opts)`);
+    }
+  }
   console.log(lines.join('\n'));
   return 0;
 }
 
-export function runTokens(flags) {
+export function runTokens(flags = {}) {
   const as = flags.as || 'json';
   if (as !== 'json' && as !== 'css') {
     console.log(`as: expected json or css, got ${JSON.stringify(as)}`);
     return 1;
   }
-  const tokens = JSON.parse(fs.readFileSync(path.join(ROOT, 'engine', 'tokens.json'), 'utf8'));
-  const kit = loadKit({ includeLooks: true });
-  const fonts = {};
-  if (typeof kit.Ink.looks === 'function') {
-    for (const lid of kit.Ink.looks()) {
-      const lk = kit.Ink.look(lid);
-      if (lk && lk.fonts) fonts[lid] = lk.fonts;
-    }
-  }
+  const tokens = loadTokensFast();
+  const fonts = loadLookFontsFast();
 
   if (as === 'json') {
-    console.log(JSON.stringify({ ...tokens, fonts }, null, 2));
+    const payload = { ...tokens, fonts };
+    console.log(flags.compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
     return 0;
   }
 
@@ -185,6 +282,69 @@ export function runKeep(pos, flags) {
     return 1;
   }
 
+  const extraTags = flags.tags
+    ? String(flags.tags).split(',').map((t) => t.trim()).filter(Boolean)
+    : [];
+  const keptDate = new Date().toISOString().slice(0, 10);
+  const destDir = path.join(libraryDir, 'recipes');
+  const nextUniqueDest = (baseId) => {
+    let destId = baseId;
+    let destPath = path.join(destDir, `${destId}.json`);
+    let suffix = 2;
+    while (fs.existsSync(destPath)) {
+      destId = `${baseId}-${suffix}`;
+      destPath = path.join(destDir, `${destId}.json`);
+      suffix += 1;
+    }
+    return { destId, destPath };
+  };
+
+  if (loaded.kind === 'tour') {
+    const idChk = validateTourId(loaded);
+    if (!idChk.ok) {
+      console.log(`FAIL ${loaded.id} | ${idChk.msg} | fix: ${idChk.fix}`);
+      return 1;
+    }
+    const tr = resolveTour(loaded, { flags, profile, kit, mode, format: 'video', checkDuration: true });
+    if (!tr.ok) {
+      console.log(tr.rawFailLine || `FAIL ${loaded.id} | ${tr.msg} | fix: ${tr.fix}`);
+      return 1;
+    }
+    const baseDir = loaded.specDir || (loaded.specPath ? path.dirname(loaded.specPath) : process.cwd());
+    const ovForm = tr.tour.overview?.staticFig?.form;
+    const op = loaded.spec.op || (Array.isArray(ovForm?.ops) && ovForm.ops[0]) || 'sequence';
+    const inVal = loaded.spec.in || (Array.isArray(ovForm?.inputs) && ovForm.inputs[0]) || 'steps';
+    const use = loaded.spec.use
+      || loaded.spec.question
+      || tr.tour.payload?.question
+      || `kept tour ${tr.tour.id}`;
+    const baseTags = Array.isArray(loaded.spec.tags) ? loaded.spec.tags : [];
+    const tags = [...new Set([...baseTags, ...extraTags])];
+    const { destId, destPath } = nextUniqueDest(tr.tour.id);
+    const normTour = {
+      ...loaded.spec.tour,
+      overview: normalizeTourRefForKeep(loaded.spec.tour.overview, baseDir, kit),
+      stops: (loaded.spec.tour.stops || []).map((st) => ({
+        ...st,
+        fig: normalizeTourRefForKeep(st.fig, baseDir, kit),
+      })),
+    };
+    const keptSpec = {
+      ...loaded.spec,
+      id: destId,
+      tour: normTour,
+      op,
+      in: inVal,
+      use,
+      tags,
+      kept: keptDate,
+    };
+    fs.mkdirSync(destDir, { recursive: true });
+    fs.writeFileSync(destPath, JSON.stringify(keptSpec, null, 2) + '\n', 'utf8');
+    console.log(`KEPT ${destId} ${destPath}`);
+    return 0;
+  }
+
   const spec = applyDefaults(loaded.spec, { cliFlags: flags, profile, kit });
   const r = resolveForCheck(spec, flags, kit);
   if (!r.ok) {
@@ -220,22 +380,9 @@ export function runKeep(pos, flags) {
     || fig.spec.question
     || `kept figure ${fig.id}`;
 
-  const extraTags = flags.tags
-    ? String(flags.tags).split(',').map((t) => t.trim()).filter(Boolean)
-    : [];
   const baseTags = Array.isArray(fig.spec.tags) ? fig.spec.tags : [];
   const tags = [...new Set([...baseTags, ...extraTags])];
-  const keptDate = new Date().toISOString().slice(0, 10);
-
-  const destDir = path.join(libraryDir, 'recipes');
-  let destId = fig.id;
-  let destPath = path.join(destDir, `${destId}.json`);
-  let suffix = 2;
-  while (fs.existsSync(destPath)) {
-    destId = `${fig.id}-${suffix}`;
-    destPath = path.join(destDir, `${destId}.json`);
-    suffix += 1;
-  }
+  const { destId, destPath } = nextUniqueDest(fig.id);
 
   const keptSpec = {
     ...fig.spec,

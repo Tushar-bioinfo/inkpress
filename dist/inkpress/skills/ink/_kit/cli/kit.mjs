@@ -146,6 +146,34 @@ function loadRecipesFromDir(dir, source, ctx, seenIds, recipesMeta) {
   }
 }
 
+let tokensFastMemo = null;
+export function loadTokensFast(root = ROOT) {
+  if (root === ROOT && tokensFastMemo) return tokensFastMemo;
+  const parsed = JSON.parse(fs.readFileSync(path.join(root, 'engine', 'tokens.json'), 'utf8'));
+  if (root === ROOT) tokensFastMemo = parsed;
+  return parsed;
+}
+
+let lookFontsFastMemo = null;
+export function loadLookFontsFast(root = ROOT) {
+  if (root === ROOT && lookFontsFastMemo) return lookFontsFastMemo;
+  const tokens = loadTokensFast(root);
+  const ctx = vm.createContext({
+    Ink: { tokens },
+    console: { warn() {}, log() {}, error() {} },
+  });
+  vm.runInContext(fs.readFileSync(path.join(root, 'engine', 'looks.js'), 'utf8'), ctx, { filename: 'engine/looks.js' });
+  const fonts = {};
+  if (typeof ctx.Ink.looks === 'function') {
+    for (const lid of ctx.Ink.looks()) {
+      const lk = ctx.Ink.look(lid);
+      if (lk && lk.fonts) fonts[lid] = lk.fonts;
+    }
+  }
+  if (root === ROOT) lookFontsFastMemo = fonts;
+  return fonts;
+}
+
 export function loadKit({ root = ROOT, libraryDir = null, includeParts = false, includeLooks = false } = {}) {
   const ctx = vm.createContext({
     Ink: {},
@@ -167,10 +195,41 @@ export function loadKit({ root = ROOT, libraryDir = null, includeParts = false, 
   const kitFiles = Array.isArray(ctx.Ink.kitFiles) ? [...ctx.Ink.kitFiles] : [];
   for (const f of kitFiles) run(f);
 
-  // Picture tiles: the registry first, then the packs (core = any subject, bio = biology).
-  for (const f of ['tiles.js', 'tiles-core.js', 'tiles-bio.js', 'detail-net.js', 'detail-tissue.js']) {
+  // Picture tiles: the registry first, then the packs (core = any subject, bio = biology), plus any extra tiles-/detail- modules.
+  const baseEngineFiles = ['tiles.js', 'tiles-core.js', 'tiles-bio.js', 'detail-net.js', 'detail-tissue.js'];
+  const seenEngineFiles = new Set(baseEngineFiles);
+  for (const f of baseEngineFiles) {
     const tf = path.join(root, 'engine', f);
-    if (fs.existsSync(tf)) run(tf);
+    if (fs.existsSync(tf)) run(path.join('engine', f));
+  }
+  try {
+    const extraEngine = fs.readdirSync(path.join(root, 'engine'))
+      .filter((f) => /^(?:tiles|detail)-.*\.js$/.test(f) && !seenEngineFiles.has(f))
+      .sort();
+    for (const f of extraEngine) run(path.join('engine', f));
+  } catch {
+    // Ignore unreadable engine folder.
+  }
+
+  // Inkpress V2 precision micro-kit, declarative cue engine, and 3-LOD reusable component registry.
+  for (const f of ['micro.js', 'cue.js', 'comp.js']) {
+    const vf = path.join(root, 'engine', f);
+    if (fs.existsSync(vf)) run(path.join('engine', f));
+  }
+  const compsRoot = path.join(root, 'engine', 'comps');
+  if (fs.existsSync(compsRoot)) {
+    try {
+      const domains = fs.readdirSync(compsRoot).sort();
+      for (const dom of domains) {
+        const domDir = path.join(compsRoot, dom);
+        if (!fs.statSync(domDir).isDirectory()) continue;
+        for (const f of fs.readdirSync(domDir).filter((x) => x.endsWith('.js')).sort()) {
+          run(path.join('engine', 'comps', dom, f));
+        }
+      }
+    } catch {
+      // Ignore unreadable engine/comps folder.
+    }
   }
 
   if (includeLooks) {

@@ -5,66 +5,53 @@ description: Interactive and motion lessons built on Inkpress: step-by-step arit
 
 # Inkpress Lesson
 
-You author one lesson spec (raw toy inputs, named objects, beats). Never write derived numbers, coordinates,
-colours, timings, or raw HTML/SVG: the kit computes and checks them. `ink` = `bin/ink` inside this skill folder.
-For motion-first work (animated calculations, zooms, or single motion shots), use the `ink-motion` skill.
+Author ONE v8 film spec (`lessons/<slug>.js` calling `Ink.lesson({...})`). Never type derived numbers, coordinates, colours, timings, or raw HTML/SVG: `lmath` and the runtime compute and check them. `ink` = `bin/ink` inside this skill folder. For motion-only clips, use `ink-motion`.
 
 ## 0. Read profile + series memory
 
 Run in one call before asking anything:
 ```bash
 ink lesson profile --topic "<topic>"
-ink lesson series show <slug>   # only when continuing or expanding a multi-part topic
+ink lesson series show <slug>   # when continuing a multi-part topic
 ```
-Reads `$VIZOS_HOME/learner.yaml` or `~/.viz-os/learner.yaml` read-only. Never edit `learner.yaml` directly.
+Reads `learner.yaml` read-only (`$VIZOS_HOME` or `~/.viz-os`); never edit `learner.yaml` directly.
 
 ## 1. Probe (once, <= 3 questions, then wait)
 
-Send ONE message with only the questions the profile and user prompt left open, then stop for the answer.
-If the user says `"just build"`, skip the probe and state your assumptions in one line.
-1. **Prerequisites:** list 3–5 topic prerequisites (`knows >= 2` already omitted) — which do you already know?
-2. **Depth:** `a) big-picture` (overview + 1 close-up)  `b) working` (default: 1 toy by hand)  `c) full-maths` (What / How / Why series)
-3. **Output:** `a) stepper` (default: interactive HTML, `--format page`)  `b) motion` (autoplay HTML `--format play`, or MP4 `--format video`)  `c) both`
+Ask ONLY what the prompt + profile left open, then stop (if `"just build"`, skip probe and state assumptions in 1 line):
+1. **Prerequisites:** list 3-5 topic prerequisites (`knows >= 2` already omitted) — which do you already know?
+2. **Depth:** `a) big-picture` (overview + 1 close-up) | `b) working` (default: 1 toy by hand) | `c) full-maths` (What / How / Why series)
+3. **Output:** `a) stepper` (default: interactive `--format page`) | `b) motion` (`--format play` or `--format video`) | `c) both`
 
-## 2. Spine + toy
+## 2. Spine + scaffold
 
-Read `TEACH.md` once. Choose ONE small toy (3–6 items, matrices `<= 4x4`, a turn where a sign or decision flips)
-from the learner's `anchors` that runs through every beat. Write one plan line:
-
+Read `TEACH.md` once. Pick ONE small toy from `anchors` (vectors `<= 6`, matrices `<= 4x4`, visible sign/decision flip) and write one plan line:
 `PLAN: slug=<slug> | depth=<d> | output=<o> | beats=<n> | toy=<desc> | calls<=8`
 
-If the topic needs > 3 new ideas or > 10 beats, split into a What / How / Why series, show each part's question,
-and wait for OK before writing part 1. Reuse the series toy and reach back to saved `blocks` in part 2+.
+If > 3 new ideas or > 10 beats, split into a What / How / Why series and confirm questions before Part 1. Scaffold a clean v8 starter instead of writing boilerplate:
+```bash
+ink catalog --scaffold film --name <slug> --ops <fn1,fn2,...> --out lessons/<slug>.js --compact
+```
+For exact shot/op syntax, run `ink catalog --list cuts --compact` / `--list fx --compact` or consult `lesson/README.md` (single authoritative v8 schema). Never use retired v2 keys (`layout`, `show`, `rows`, `rowRole`, `dotUnroll`, `addBias`, `fanOut`).
 
-## 3. Write the lesson
-
-Read `lesson/README.md` once. Take parts, not whole scenes (see `lesson/README.md`, "Compose from parts"). Write ONE spec file (`lessons/<slug>.js` per `lesson/README.md`) with:
-- raw toy `data` inputs only (zero derived outputs, products, sums, or shapes);
-- persistent object `id`s keeping identity colours (`x c1`, `W c4`, `b c2`, `h c3`, `z ink`);
-- 1 idea per beat, `<= 3` visual groups, `<= 8-word` stage question `q`, `<= 14-word` off-stage `say` line;
-- think stops every 4–6 beats, at least one `<= 2`-knob `what-if` beat, and a `limits` beat before `next`.
-
-## 4. Lint, build, look once, fix once
+## 3. Pre-check, build, look once
 
 ```bash
-ink lesson lint lessons/<slug>.js
-ink lesson build lessons/<slug>.js --format still --out out/<slug>/shots   # review frames + sheet.png
-ink lesson build lessons/<slug>.js --format page --out out/<slug>           # stepper; add --format play or video for motion
+ink catalog --budget-check lessons/<slug>.js --compact && ink lesson lint lessons/<slug>.js --strict-v8
+ink lesson build lessons/<slug>.js --format still --out out/<slug>/shots
+ink lesson build lessons/<slug>.js --format page --out out/<slug>   # add --format play or video if motion requested
 ```
-Open `out/<slug>/shots/sheet.png` **once**: check type legibility, shape chips, partial-product flow, and the flip. Fix once
-and rebuild once; on a second `FAIL` or `STOP`, stop and give the user that line.
+Open `out/<slug>/shots/sheet.png` **once** (type legibility, shape chips, partial-product flow, sign/decision flip). Fix once and rebuild once; on a second `FAIL`/`STOP`, hand back that line.
 
-## 5. Record to series memory
+## 4. Record to series memory
 
 ```bash
 ink lesson series add <slug> --part <N> --question "<opening question>" --path lessons/<slug>.js --concepts "<c1,c2>" --toy "<toy>" --block "<concept>=<beat>"
-ink lesson series loop <slug> "<next question>"
+ink lesson series loop <slug> "<next question>"   # add --close to close a resolved loop
 ```
-Safe to run twice. If `series add` prints a `memory.py` hint, run it only if updating shared history; never raise `knows` without learner confirmation.
+Never run `memory.py` unless updating shared history; never raise `knows` without learner confirmation.
 
 ## Token rules
 
-- Plan once; read ONLY `TEACH.md` (step 2) and `lesson/README.md` (step 3).
-- Never open `engine/`, `forms/`, `patterns/`, or single-figure cards.
-- Max **8 tool calls** per lesson; chain independent CLI calls; no helper scripts.
-- Reply in `<= 5` lines: output path, toy + depth used, check status, and next question.
+- Max **8 tool calls** per lesson; use `ink catalog --compact` instead of opening `engine/`, `forms/`, `patterns/`, or single-figure cards.
+- Reply in `<= 5` lines: output path, toy + depth, check status, and next question.

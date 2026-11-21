@@ -1,15 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runBuild } from './build.mjs';
+import { runCatalog } from './catalog.mjs';
 import { getStateDir } from './kit.mjs';
 import { runCard, runCards } from './cards.mjs';
 import { runInit } from './init.mjs';
+import { runLessonLint } from './lesson-lint.mjs';
 import { runCheck, runKeep, runParts, runProfile, runTokens } from './meta.mjs';
 import { runPick } from './pick.mjs';
 import { runLesson } from './lesson.mjs';
 
-const BOOL_FLAGS = new Set(['write', 'why', 'help', 'force', 'tour']);
-const MULTI_FLAGS = new Set(['set']);
+const BOOL_FLAGS = new Set(['write', 'why', 'help', 'force', 'tour', 'slot', 'close', 'compact', 'json', 'strict-v8', 'all']);
+const MULTI_FLAGS = new Set(['set', 'block']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -59,7 +61,7 @@ export function parseArgs(argv) {
   return { pos, flags };
 }
 
-const USAGE = 'usage: ink <pick|init|build|check|card|cards|parts|tokens|keep|profile|lesson> [args]';
+const USAGE = 'usage: ink <pick|catalog|init|build|check|card|cards|parts|tokens|keep|profile|lesson> [args]';
 
 // What to do about an error nobody caught: one plain fix, never a stack trace (that goes to crash.log).
 function fixFor(err) {
@@ -115,6 +117,10 @@ async function dispatch(argv) {
     return cmd ? 0 : 1;
   }
 
+  if (cmd === 'catalog') {
+    return runCatalog(rest);
+  }
+
   let parsed;
   try {
     parsed = parseArgs(rest);
@@ -138,7 +144,7 @@ async function dispatch(argv) {
     case 'cards':
       return runCards(flags);
     case 'parts':
-      return runParts();
+      return runParts(flags);
     case 'tokens':
       return runTokens(flags);
     case 'keep':
@@ -146,6 +152,9 @@ async function dispatch(argv) {
     case 'profile':
       return runProfile(flags);
     case 'lesson':
+      if (pos[0] === 'lint' && !flags.help) {
+        return runLessonLint(pos[1], flags);
+      }
       return await runLesson(pos, flags);
     default:
       console.log(`unknown command ${JSON.stringify(cmd)} | fix: ${USAGE}`);

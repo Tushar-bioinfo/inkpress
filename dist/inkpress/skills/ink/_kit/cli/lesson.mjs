@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { withBrowser } from '../tools/chrome.mjs';
+import { LOCKED_LOOK_FONTS } from './bundle.mjs';
 import { ALLOWED_LOOKS, ALLOWED_PALS, ROOT, loadKit, loadProfile } from './kit.mjs';
 import { formatLintLines, lintLesson, loadLessonInput, runLessonLint } from './lesson-lint.mjs';
 
@@ -33,10 +34,14 @@ function fileToDataUri(absPath, cache) {
   return uri;
 }
 
-function inlineCssAssets(cssPath, cache) {
+function inlineCssAssets(cssPath, cache, { allowedFamilies = null } = {}) {
   const dir = path.dirname(cssPath);
   let css = fs.readFileSync(cssPath, 'utf8');
   css = css.replace(/@font-face\s*\{[^}]*\}/g, (block) => {
+    if (allowedFamilies) {
+      const fm = block.match(/font-family:\s*['"]([^'"]+)['"]/i);
+      if (fm && !allowedFamilies.has(fm[1])) return '';
+    }
     if (!/\.woff2/i.test(block)) return block;
     return block
       .replace(/,\s*url\([^)]+\.(?:woff|ttf)["']?\)\s*format\(["']?(?:woff|truetype)["']?\)/gi, '')
@@ -48,7 +53,7 @@ function inlineCssAssets(cssPath, cache) {
     const rel = clean.split(/[?#]/)[0];
     return `url("${fileToDataUri(path.resolve(dir, rel), cache)}")`;
   });
-  return css.replace(/<\/(style)/gi, '<\\/$1');
+  return css.replace(/\n{3,}/g, '\n\n').replace(/<\/(style)/gi, '<\\/$1').trim();
 }
 
 function escapeScriptBody(js) {
@@ -77,10 +82,41 @@ function defaultOutDir() {
   return path.resolve(process.cwd()) === ROOT ? path.join(ROOT, 'out') : path.join(process.cwd(), 'ink-out');
 }
 
-export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mode = 'step' }) {
+export function pickBeatStillTime(b) {
+  const hasPause = (Array.isArray(b?.pauses) && b.pauses.length > 0) || Boolean(b?.hasThink || b?.think);
+  const hasQ = typeof b?.q === 'string' && b.q.trim().length > 0;
+  if (hasQ && !hasPause) {
+    if (typeof b.qAt === 'number' && Number.isFinite(b.qAt)) {
+      const opaqueStart = b.qAt + 0.9;
+      const opaqueEnd = b.t1 - 0.6;
+      if (opaqueStart < opaqueEnd) {
+        if (opaqueEnd - opaqueStart >= 0.1) {
+          return Math.max(b.t0, Math.min(b.t1 - 0.65, Math.max(b.qAt + 0.95, b.t1 - 0.7)));
+        }
+        return Math.max(b.t0, (opaqueStart + opaqueEnd) / 2);
+      }
+      return Math.max(b.t0, Math.min(b.t1 - 0.02, b.qAt + 0.2));
+    }
+    return Math.max(b.t0, b.t1 - 0.65);
+  }
+  return Math.max(b.t0, Math.min(b.t1 - 0.02, b.t0 + (b.t1 - b.t0) * 0.995));
+}
+
+export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mode = 'step', pruneTour }) {
   const templatePath = path.join(ROOT, 'lesson.html');
   let html = fs.readFileSync(templatePath, 'utf8');
   const cache = new Map();
+  const hasLegacyBoard = !Array.isArray(spec?.beats) || !spec.beats.some((b) => b && b.shot);
+  // Keep engine/tour.js in --format page (mode === 'step') while lesson.html/test/lesson.test.mjs assert all <script src> tags;
+  // omit it in v8 film play/still/video bundles where tour.js is completely unused.
+  const shouldPruneTour = pruneTour !== undefined ? Boolean(pruneTour) : (mode !== 'step');
+  const allowedFontFamilies = ALLOWED_LOOKS.includes(look) ? LOCKED_LOOK_FONTS : null;
+
+  // Expose q, qAt, and hasThink on window.__lesson.beats for clean still-capture timestamps outside fade-out ramps.
+  html = html.replace(
+    'mid: b.mid };',
+    'mid: b.mid, q: b.q, qAt: b.qAt, hasThink: Array.isArray(b.steps) && b.steps.some(function (s) { return s && s.verb === \'think\'; }) };',
+  );
 
   // Patch URLSearchParams(location.search) defaults while keeping explicit query parameters authoritative.
   const defaults = { lesson: spec.id, look, pal, mode };
@@ -123,13 +159,15 @@ export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mod
     if (rel.toLowerCase() !== 'stylesheet' || !href || /^(data:|https?:|blob:)/i.test(href)) return full;
     const cssPath = path.resolve(ROOT, href);
     if (!fs.existsSync(cssPath)) throw new Error(`Stylesheet not found: ${cssPath}`);
-    return `<style>\n${inlineCssAssets(cssPath, cache)}\n  </style>`;
+    const allowedFamilies = path.basename(cssPath) === 'fonts.css' ? allowedFontFamilies : null;
+    return `<style>\n${inlineCssAssets(cssPath, cache, { allowedFamilies })}\n  </style>`;
   });
 
   // Discover script tags dynamically from lesson.html in exact load order and inline each file.
   html = html.replace(/<script\b([^>]*)>\s*<\/script>/gi, (full, attrs) => {
     const src = readAttr(attrs, 'src');
     if (!src || /^(data:|https?:|blob:)/i.test(src)) return full;
+    if (!hasLegacyBoard && shouldPruneTour && src === 'engine/tour.js') return '';
     const jsPath = path.resolve(ROOT, src);
     if (!fs.existsSync(jsPath)) throw new Error(`Script referenced by lesson.html not found: ${jsPath}`);
     return `<script>\n${escapeScriptBody(fs.readFileSync(jsPath, 'utf8'))}\n  </script>`;
@@ -145,86 +183,84 @@ export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mod
 }
 
 function buildCosineTemplate(id) {
-  return `// Starter lesson: cosine similarity between two 2D vectors.
-// CHANGE: data values, objects, knobs, and beats below, then run:
+  return `// Starter lesson (v8 film): cosine similarity normalizes out length to compare direction.
+// CHANGE: data values, ops, objects, knobs, and shot beats below, then run:
 //   ink lesson lint ${id}.js && ink lesson build ${id}.js --format page
 Ink.lesson({
   id: ${JSON.stringify(id)},
   seed: 7,
+  crumbRoot: 'cos',
 
-  // CHANGE: toy input vectors u and v (try numbers that clearly point differently).
+  // CHANGE: unit direction vectors u, v and stretch scalar s (never type derived numbers).
   data: {
-    u: [[0.9], [0.3]],
-    v: [[0.4], [0.8]],
+    u: [[0.8], [0.6]],
+    v: [[0.6], [0.8]],
+    s: [[2.0]],
   },
 
-  // CHANGE: interactive sliders for step mode and the drag beat in play mode.
-  knobs: [
-    { id: 'u1', bind: 'u[0]', min: -1, max: 1, tex: 'u_1' },
-    { id: 'u2', bind: 'u[1]', min: -1, max: 1, tex: 'u_2' },
-    { id: 'v1', bind: 'v[0]', min: -1, max: 1, tex: 'v_1' },
-    { id: 'v2', bind: 'v[1]', min: -1, max: 1, tex: 'v_2' },
+  // CHANGE: derive scaled vector a, raw dot product, normalized unit vector uHat, and cosine similarity.
+  ops: [
+    { out: 'a', fn: 'mul', a: 'u', b: 's' },
+    { out: 'raw', fn: 'dot', a: 'a', b: 'v' },
+    { out: 'uHat', fn: 'div', a: 'a', b: 's' },
+    { out: 'cos', fn: 'dot', a: 'uHat', b: 'v' },
   ],
 
-  // CHANGE: named stage objects (ids stay fixed across beats so they slide smoothly).
+  // CHANGE: interactive slider scaling a's length while angle stays fixed.
+  knobs: [
+    { id: 'len', bind: 's[0]', min: 0.5, max: 3, tex: '\\\\|a\\\\|' },
+  ],
+
+  // CHANGE: named stage objects (use rowTex/colTex, never legacy rows/rowRole).
   objects: {
     arch: {
       kind: 'arch',
+      root: 'cos',
       blocks: [
-        { id: 'vec', label: 'vectors', icon: 'pixels', of: 'u', c: 'c1' },
-        { id: 'angle', label: 'angle', icon: 'hinge', c: 'c3' },
+        { id: 'vec', label: 'vectors', icon: 'bars', of: 'a', inner: ['a', 'v'], out: 'a' },
+        { id: 'norm', label: 'norm', icon: 'sum', inner: ['s', 'uHat'], in: 'a', out: 'uHat' },
+        { id: 'sim', label: 'cosine', icon: 'vector', of: 'cos', inner: ['raw', 'cos'], in: 'uHat' },
       ],
     },
-    u: { kind: 'tensor', of: 'u', sym: 'u', role: 'query', c: 'c1', rows: 'd_#', rowRole: 'dim' },
-    v: { kind: 'tensor', of: 'v', sym: 'v', role: 'key', c: 'c4', rows: 'd_#', rowRole: 'dim' },
-    plane: { kind: 'plane', w: 500, h: 500, xr: [-1.2, 1.2], yr: [-1.2, 1.2], xl: 'd_1', yl: 'd_2' },
-    cosEq: { kind: 'eq', tex: '\\\\cos\\\\theta=\\\\frac{{u}\\\\cdot{v}}{\\\\|{u}\\\\|\\\\,\\\\|{v}\\\\|}', size: 72 },
+    s: { kind: 'tensor', of: 's', sym: '\\\\|a\\\\|', role: 'length', c: 'c2', block: 'norm' },
+    a: { kind: 'tensor', of: 'a', sym: 'a', role: 'query', c: 'c1', rowTex: '\\\\ca{d_#}', block: 'vectors' },
+    v: { kind: 'tensor', of: 'v', sym: 'v', role: 'key', c: 'c4', rowTex: '\\\\cd{d_#}', block: 'vectors' },
+    raw: { kind: 'tensor', of: 'raw', sym: 'a\\\\cdot v', role: 'raw dot', c: 'ink', block: 'cosine' },
+    uHat: { kind: 'tensor', of: 'uHat', sym: '\\\\hat{a}', role: 'unit', c: 'c3', blank: true, rowTex: 'd_#', block: 'norm' },
+    cos: { kind: 'tensor', of: 'cos', sym: '\\\\cos\\\\theta', role: 'cosine', c: 'c3', blank: true, block: 'cosine' },
   },
 
-  // CHANGE: beats tell the story step by step (q <= 8 words, say <= 14 words, <= 2 knobs/beat).
+  // CHANGE: v8 film shots (q <= 8 words, say <= 14 words, <= 2 knobs/beat).
   beats: [
     {
       name: 'overview',
-      q: 'How close are two vectors?',
-      say: 'We compare direction by measuring the angle between two vectors.',
-      layout: 'hero',
-      show: ['arch'],
-      do: [['enter', 'arch'], ['wait', 2]],
+      title: 'Cosine similarity',
+      shot: 'wide',
+      say: 'Cosine similarity measures angle after dividing out vector length.',
     },
     {
       name: 'inputs',
-      q: 'What numbers enter?',
-      say: 'Each vector holds two coordinates along our two axes.',
-      layout: 'pair',
-      show: ['u', 'v'],
-      do: [['zoomIn', 'arch.vec', ['u', 'v']]],
+      shot: ['dive', 'arch.vec'],
+      say: 'Start with scaled vector a and unit vector v.',
+    },
+    {
+      name: 'normalize',
+      shot: ['stage', ['a', '/', 's', '=', 'uHat']],
+      do: [['calc', 'uHat', { style: 'each' }]],
+      say: 'Divide a by its length to get a unit direction vector.',
     },
     {
       name: 'by hand',
-      q: 'Where do they point?',
-      say: 'Plot both vectors from the origin to see the angle.',
-      layout: 'plot',
-      show: ['u', 'v'],
-      hero: 'plane',
-      do: [['enter', 'plane'], ['morph', 'u', 'plane']],
-    },
-    {
-      name: 'formula',
-      q: 'How do we normalize alignment?',
-      say: 'Divide the dot product by both lengths so scale drops out.',
-      layout: 'row',
-      show: ['u', '\\\\cdot', 'v'],
-      below: ['cosEq'],
-      do: [['enter', 'cosEq']],
+      shot: ['stage', ['uHat', '*', 'v', '=', 'cos']],
+      do: [['calc', 'cos']],
+      say: 'Dot the unit vectors to compute cosine similarity of their angle.',
     },
     {
       name: 'what if',
-      q: 'What if u turns toward v?',
-      say: 'Slide u_2 up to line the arrows up.',
-      layout: 'plot',
-      show: ['u', 'v'],
-      hero: 'plane',
-      do: [['knob', 'u2', [[0, 0.3], [3, 0.9], [6, 0.3]]]],
+      shot: ['stage', ['a', '->', 'raw', '|', 'uHat', '->', 'cos']],
+      q: 'Does stretching a change cosine?',
+      do: [['knob', 'len', [[0, 2], [3, 0.5], [6, 3], [8, 2]]]],
+      say: 'Stretch length s: raw dot scales, yet cosine stays fixed.',
     },
   ],
 });
@@ -232,22 +268,26 @@ Ink.lesson({
 }
 
 function buildBlankTemplate(id) {
-  return `// Blank dense-layer lesson starter.
-// CHANGE: data, knobs, objects, and beats below, then run:
+  return `// Blank dense-layer v8 film starter.
+// CHANGE: data, ops, knobs, objects, and shot beats below, then run:
 //   ink lesson lint ${id}.js && ink lesson build ${id}.js --format page
 Ink.lesson({
   id: ${JSON.stringify(id)},
   seed: 7,
 
-  // CHANGE: toy inputs only (z and h are computed automatically by lmath).
+  // CHANGE: toy inputs only (wx, z, and h are computed automatically by ops).
   data: {
     x: [[0.8], [0.4]],
     W: [[0.7, -0.5]],
     b: [[0.1]],
   },
 
-  // CHANGE: map your tensor names to layer roles (x, W, b, z, h, act).
-  layer: { x: 'x', W: 'W', b: 'b', z: 'z', h: 'h', act: 'relu' },
+  // CHANGE: explicit ops pipeline (no derived numbers typed).
+  ops: [
+    { out: 'wx', fn: 'matvec', W: 'W', x: 'x' },
+    { out: 'z', fn: 'add', a: 'wx', b: 'b' },
+    { out: 'h', fn: 'map', of: 'z', act: 'relu' },
+  ],
 
   // CHANGE: bind sliders to cells in data (max 2 knobs used per beat).
   knobs: [
@@ -255,51 +295,57 @@ Ink.lesson({
     { id: 'x2', bind: 'x[1]', min: 0, max: 1, tex: 'x_2' },
   ],
 
-  // CHANGE: define the objects on stage.
+  // CHANGE: define the objects on stage (use rowTex/colTex, never legacy rows/rowRole).
   objects: {
     arch: {
       kind: 'arch',
       blocks: [
-        { id: 'in', label: 'input', icon: 'pixels', of: 'x', c: 'c1' },
-        { id: 'dense', label: 'layer', icon: 'dense', c: 'c4' },
-        { id: 'out', label: 'output', icon: 'cells', of: 'h', c: 'c3' },
+        { id: 'in', label: 'input', icon: 'vector', of: 'x', inner: 'x', out: 'x' },
+        { id: 'dense', label: 'layer', icon: 'net', inner: ['W', 'b'], in: 'x', out: 'z' },
+        { id: 'relu', label: 'ReLU', icon: 'hinge', inner: 'relu', in: 'z', out: 'h' },
       ],
     },
-    x: { kind: 'tensor', of: 'x', sym: 'x', role: 'input', c: 'c1', rows: '\\\\ca{x_#}', rowRole: 'feature' },
-    W: { kind: 'tensor', of: 'W', sym: 'W', role: 'weights', c: 'c4', rows: 'n_#', rowRole: 'neuron', cols: '\\\\ca{x_#}', colRole: 'input' },
-    b: { kind: 'tensor', of: 'b', sym: 'b', role: 'bias', c: 'c2' },
-    z: { kind: 'tensor', of: 'z', sym: 'z', role: 'sum', c: 'ink', blank: true },
-    h: { kind: 'tensor', of: 'h', sym: 'h', role: 'output', c: 'c3', blank: true },
-    relu: { kind: 'plot', fn: 'relu', w: 380, h: 260, xr: [-1.2, 1.2], yr: [-0.3, 1.2], xl: 'z', yl: '\\\\cc{h}', tex: '\\\\cc{h}=\\\\max(0,\\\\,z)' },
+    x: { kind: 'tensor', of: 'x', sym: 'x', role: 'input', c: 'c1', rowTex: '\\\\ca{x_#}', block: 'input' },
+    W: { kind: 'tensor', of: 'W', sym: 'W', role: 'weights', c: 'c4', rowTex: 'n_#', colTex: '\\\\ca{x_#}', block: 'layer' },
+    b: { kind: 'tensor', of: 'b', sym: 'b', role: 'bias', c: 'c2', block: 'layer' },
+    wx: { kind: 'tensor', of: 'wx', sym: 'Wx', role: 'dot', c: 'ink', blank: true, block: 'layer' },
+    z: { kind: 'tensor', of: 'z', sym: 'z', role: 'sum', c: 'ink', blank: true, block: 'layer' },
+    h: { kind: 'tensor', of: 'h', sym: 'h', role: 'output', c: 'c3', blank: true, block: 'ReLU' },
+    relu: { kind: 'plot', fn: 'relu', w: 480, h: 300, xr: [-1.2, 1.2], yr: [-0.3, 1.2], xl: 'z', tex: '\\\\cc{h}=\\\\max(0,\\\\,z)', block: 'ReLU' },
   },
 
-  // CHANGE: add beats (overview -> by hand -> closing what-if question).
+  // CHANGE: add v8 film beats (wide overview -> by-hand calc -> closing what-if question).
   beats: [
     {
       name: 'overview',
-      q: 'What does this layer do?',
+      title: 'Dense layer',
+      shot: 'wide',
       say: 'Inputs pass through weights and ReLU to produce one output.',
-      layout: 'hero',
-      show: ['arch'],
-      do: [['enter', 'arch'], ['wait', 2]],
+    },
+    {
+      name: 'weights',
+      shot: ['stage', ['W', '*', 'x', '=', 'wx']],
+      do: [['calc', 'wx']],
+      say: 'Multiply weights by inputs to form the weighted sum.',
     },
     {
       name: 'by hand',
-      q: 'How does neuron 1 compute z?',
-      say: 'Multiply weights by inputs, add the bias, then apply ReLU.',
-      layout: 'calc',
-      show: ['W', 'x', '+', 'b', '=', 'z', '\\\\to', 'h'],
-      side: 'relu',
-      do: [['zoomIn', 'arch.dense'], ['enter', ['relu', 'h']], ['dotUnroll', 0], ['addBias', 0], ['activate', 0]],
+      shot: ['stage', ['wx', '+', 'b', '=', 'z']],
+      do: [['calc', 'z']],
+      say: 'Add the bias term to shift the weighted sum.',
+    },
+    {
+      name: 'activate',
+      shot: ['dive', 'arch.relu'],
+      do: [['calc', 'h']],
+      say: 'Pass the sum through ReLU to get the final output.',
     },
     {
       name: 'what if',
+      shot: ['hero', 'relu'],
       q: 'What if x_2 grows larger?',
-      say: 'Slide x_2 up and watch how the ReLU output moves.',
-      layout: 'plot',
-      show: ['x', '\\\\to', 'z', '\\\\to', 'h'],
-      hero: 'relu',
       do: [['knob', 'x2', [[0, 0.4], [3, 1.0], [6, 0.4]]]],
+      say: 'Slide x_2 up and watch how the ReLU output moves.',
     },
   ],
 });
@@ -487,22 +533,47 @@ async function runLessonBuild(pos, flags) {
       await withBrowser(async (browser) => {
         const page = await browser.page(url);
         try {
-          const beats = await page.eval('(window.__lesson && (window.__lesson.beats || (window.__lesson.les && window.__lesson.les.beats))) || []');
+          const beats = await page.eval(`(function () {
+            var L = window.__lesson || {};
+            var lesBeats = (L.les && L.les.beats) || [];
+            var pubBeats = L.beats || [];
+            var src = pubBeats.length ? pubBeats : lesBeats;
+            return src.map(function (b, i) {
+              var lb = lesBeats[i] || {};
+              return {
+                name: b.name || lb.name,
+                t0: b.t0 != null ? b.t0 : lb.t0,
+                t1: b.t1 != null ? b.t1 : lb.t1,
+                pauses: b.pauses || lb.pauses || [],
+                q: b.q != null ? b.q : lb.q,
+                qAt: b.qAt != null ? b.qAt : lb.qAt,
+                hasThink: b.hasThink != null
+                  ? b.hasThink
+                  : Boolean(Array.isArray(lb.steps) && lb.steps.some(function (s) { return s && s.verb === 'think'; })),
+              };
+            });
+          })()`);
           if (!Array.isArray(beats) || beats.length === 0) {
             throw new Error('Lesson runtime did not expose any beats on window.__lesson.beats');
           }
           for (let k = 0; k < beats.length; k++) {
             const b = beats[k];
-            const tEnd = Math.max(b.t0, Math.min(b.t1 - 0.02, b.t0 + (b.t1 - b.t0) * 0.995));
-            await page.eval(`(function () {
+            const tEnd = pickBeatStillTime(b);
+            await page.eval(`(async function () {
               if (window.__lesson && typeof window.__lesson.show === 'function') window.__lesson.show(${tEnd});
               else if (window.__ink && typeof window.__ink.seek === 'function') window.__ink.seek(${tEnd});
-              return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+              if (window.__ink && window.__ink.frameReady) await window.__ink.frameReady;
+              await new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+              return true;
             })()`);
             const pngName = `${spec.id}_${look}_${pal}_b${String(k + 1).padStart(2, '0')}.png`;
             const pngPath = path.join(out.dir, pngName);
-            fs.writeFileSync(pngPath, await page.png());
+            fs.writeFileSync(pngPath, await page.png({ skipRaf: true }));
             shots.push({ name: b.name || `beat ${k + 1}`, file: pngPath });
+          }
+          const runtimeWarnings = await page.eval('(window.__lesson && Array.isArray(window.__lesson.warnings)) ? window.__lesson.warnings : []');
+          for (const w of runtimeWarnings || []) {
+            console.log(`WARN runtime | ${w}`);
           }
           if (page.errors.length > 0) {
             throw new Error(`Console/page errors: ${page.errors.join('; ')}`);
@@ -558,24 +629,42 @@ async function runLessonBuild(pos, flags) {
           ff.once('exit', (code) => (code === 0 ? res() : rej(new Error(`ffmpeg exited ${code}: ${ffErr.trim()}`))));
         });
 
-        for (let f = 0; f < totalFrames; f++) {
-          const tt = f / fps;
-          await page.eval(`(function () {
-            if (window.__lesson && typeof window.__lesson.show === 'function') window.__lesson.show(${tt});
-            else if (window.__ink && typeof window.__ink.seek === 'function') window.__ink.seek(${tt});
-            return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
-          })()`);
-          const png = await page.png();
-          if (!ff.stdin.write(png)) {
-            await new Promise((r) => ff.stdin.once('drain', r));
+        let ffEnded = false;
+        const finishFf = async () => {
+          if (ffEnded) return;
+          ffEnded = true;
+          try { ff.stdin.end(); } catch {}
+          await ffDone.catch(() => {});
+        };
+
+        try {
+          for (let f = 0; f < totalFrames; f++) {
+            const tt = f / fps;
+            await page.eval(`(function () {
+              if (window.__lesson && typeof window.__lesson.show === 'function') window.__lesson.show(${tt});
+              else if (window.__ink && typeof window.__ink.seek === 'function') window.__ink.seek(${tt});
+              return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+            })()`);
+            const png = await page.png({ skipRaf: true });
+            if (!ff.stdin.write(png)) {
+              await new Promise((r) => ff.stdin.once('drain', r));
+            }
           }
-        }
-        if (page.errors.length > 0) {
+          const runtimeWarnings = await page.eval('(window.__lesson && Array.isArray(window.__lesson.warnings)) ? window.__lesson.warnings : []');
+          for (const w of runtimeWarnings || []) {
+            console.log(`WARN runtime | ${w}`);
+          }
+          if (page.errors.length > 0) {
+            await finishFf();
+            throw new Error(`Console/page errors: ${page.errors.join('; ')}`);
+          }
+          ffEnded = true;
           ff.stdin.end();
-          throw new Error(`Console/page errors: ${page.errors.join('; ')}`);
+          await ffDone;
+        } catch (err) {
+          await finishFf();
+          throw err;
         }
-        ff.stdin.end();
-        await ffDone;
       } finally {
         await page.close();
       }

@@ -454,10 +454,30 @@
 
   // KaTeX box (w, h at 1 px font size) measured once in a hidden node; cached only after
   // fonts have loaded so an early fallback-font width is never kept.
+  const MAX_MATH_CACHE = 512;
+  const MAX_SHADE_DEFS = 256;
+  function lruGet(map, key) {
+    if (!map.has(key)) return undefined;
+    const val = map.get(key);
+    map.delete(key);
+    map.set(key, val);
+    return val;
+  }
+  function lruSet(map, key, val, max = MAX_MATH_CACHE) {
+    if (map.has(key)) map.delete(key);
+    map.set(key, val);
+    while (map.size > max) {
+      const oldest = map.keys().next().value;
+      map.delete(oldest);
+    }
+  }
+  Ink._cacheLimits = { math: MAX_MATH_CACHE, shadeDefs: MAX_SHADE_DEFS };
+
   const mathMeasureCache = new Map();
   let mathMeasureNode = null;
   function measureMathEm(html) {
-    if (mathMeasureCache.has(html)) return mathMeasureCache.get(html);
+    const cached = lruGet(mathMeasureCache, html);
+    if (cached !== undefined) return cached;
     if (typeof document === 'undefined' || !document.body) return { w: 0.6, h: 1.1 };
     if (!mathMeasureNode) {
       mathMeasureNode = document.createElement('div');
@@ -468,7 +488,7 @@
     mathMeasureNode.innerHTML = html;
     const r = mathMeasureNode.getBoundingClientRect();
     const out = { w: r.width / 100, h: r.height / 100 };
-    if (document.fonts && document.fonts.status === 'loaded') mathMeasureCache.set(html, out);
+    if (document.fonts && document.fonts.status === 'loaded') lruSet(mathMeasureCache, html, out, MAX_MATH_CACHE);
     return out;
   }
 
@@ -592,11 +612,11 @@
     let html = '';
     bands.forEach(([a, b], k) => {
       const gid = `${id}-g${k}`;
-      html += `<linearGradient id="${gid}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">`
+      html += `<linearGradient id="${gid}" data-ink-def="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">`
         + `<stop offset="${clamp(a, 0, 1).toFixed(3)}" stop-color="#fff" stop-opacity="0"/>`
         + `<stop offset="${clamp(b, 0, 1).toFixed(3)}" stop-color="#fff" stop-opacity="1"/>`
         + `</linearGradient>`
-        + `<mask id="${id}-${k}" maskContentUnits="objectBoundingBox" style="mask-type:alpha">`
+        + `<mask id="${id}-${k}" data-ink-def="${id}" maskContentUnits="objectBoundingBox" style="mask-type:alpha">`
         + `<rect width="1" height="1" fill="url(#${gid})"/></mask>`;
     });
     return html;
@@ -720,6 +740,31 @@
     return defs;
   }
 
+  const decodedStickers = new Map();
+  function decodeSticker(name, stk) {
+    if (typeof Image === 'undefined') return Promise.resolve();
+    const cacheKey = `${name}\0${stk.line}\0${stk.tone}`;
+    if (decodedStickers.has(cacheKey)) return decodedStickers.get(cacheKey);
+    const p = Promise.allSettled([stk.line, stk.tone].map((u) => {
+      const im = new Image();
+      im.src = u;
+      return typeof im.decode === 'function' ? im.decode() : Promise.resolve();
+    }));
+    decodedStickers.set(cacheKey, p);
+    return p;
+  }
+
+  function stickerMasksHtml(stagePrefix, name, stk) {
+    const n = stk.size || 512;
+    let html = '';
+    for (const kind of ['line', 'tone']) {
+      html += `<mask id="${stagePrefix}-stk-${name}-${kind}" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="${n}" height="${n}" style="mask-type:alpha">`
+        + `<image href="${stk[kind]}" x="0" y="0" width="${n}" height="${n}" preserveAspectRatio="none"/>`
+        + `</mask>`;
+    }
+    return html;
+  }
+
   function buildDefsHtml(stagePrefix, look, pal, withStickers) {
     let defs = '<defs>';
     for (const tok of VALID_TOKENS) {
@@ -733,15 +778,8 @@
         + `</filter>`;
     }
     if (withStickers) {
-      // Each sticker mask is defined once; S.sticker fills a 512x512 rect through it.
       for (const name of Object.keys(Ink._stickers)) {
-        const stk = Ink._stickers[name];
-        const n = stk.size || 512;
-        for (const kind of ['line', 'tone']) {
-          defs += `<mask id="${stagePrefix}-stk-${name}-${kind}" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="${n}" height="${n}" style="mask-type:alpha">`
-            + `<image href="${stk[kind]}" x="0" y="0" width="${n}" height="${n}" preserveAspectRatio="none"/>`
-            + `</mask>`;
-        }
+        defs += stickerMasksHtml(stagePrefix, name, Ink._stickers[name]);
       }
     }
     defs += '</defs>';
@@ -753,6 +791,7 @@
   function createContext(opts) {
     const { scene, look, pal, stagePrefix, mathHtmlCache } = opts;
     const onDataColour = opts.onDataColour || function () {};
+    const onSticker = opts.onSticker || function () {};
     const baseSeed = ((scene && scene.seed) | 0) || 1;
     const rndStream = Ink.makeRnd(baseSeed);
 
@@ -761,6 +800,7 @@
     let dimExempt = false;
     let groupLive = 0;
     let groupReg = false;   // inside S.g({reg: true}): fills sit exactly in their outlines (detailed pictures)
+    let groupWobble = null; // optional wobble override inherited by shapes inside S.g({wobble})
     let liveUnit = null; // a live S.part = one focus unit (one ring or underline)
     let unitSeq = 0;
     let seq = 0;
@@ -803,6 +843,7 @@
     const shadeDir0 = sceneShadeDir(scene);
     const defsSeen = opts.defsSeen || new Set();
     const insertDefs = opts.insertDefs || function () {};
+    let frameDefsUsed = new Set();
     // pts: stage-space outline. dirDeg: where the shaded side lies. f0: dots start.
     function shadeFor(pts, tok, dirDeg, f0) {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -827,9 +868,13 @@
       const q0 = Math.floor(u0 * 25), q1 = Math.ceil(u1 * 25);
       const qf = Math.round(clamp(f0 != null ? f0 : SHADE_START, 0, 0.9) * 50);
       const id = `${stagePrefix}-shm${aq < 0 ? 'n' + -aq : aq}_${q0 < 0 ? 'n' + -q0 : q0}_${q1 < 0 ? 'n' + -q1 : q1}_${qf}`;
-      if (!defsSeen.has(id)) {
+      frameDefsUsed.add(id);
+      if (defsSeen.has(id)) {
+        defsSeen.delete(id);
         defsSeen.add(id);
-        insertDefs(shadeMasksHtml(id, vx, vy, q0 / 25, q1 / 25, qf / 50));
+      } else {
+        defsSeen.add(id);
+        insertDefs(shadeMasksHtml(id, vx, vy, q0 / 25, q1 / 25, qf / 50), id);
       }
       return {
         pats: [0, 1, 2].map((k) => patternUrl(tok, 'sh' + k)),
@@ -895,7 +940,8 @@
 
       const scale = matScale(M);
       const sw = s.w === 0 ? 0 : strokeWidthPx(s.w) * scale;
-      const amp = s.wobble != null ? s.wobble * scale : 1.4 * scale;
+      const baseWobble = s.wobble != null ? s.wobble : (groupWobble != null ? groupWobble : 1.4);
+      const amp = baseWobble * scale;
       const seed = nextSeed(s.id);
       const closed = Boolean(optsGeom && optsGeom.closed);
       const sharp = Boolean(optsGeom && optsGeom.sharp);
@@ -1012,7 +1058,7 @@
 
     function mathHtml(latex) {
       const cacheKey = `${pal.id}\0${latex}`;
-      let html = mathHtmlCache.get(cacheKey);
+      let html = lruGet(mathHtmlCache, cacheKey);
       if (html !== undefined) return html;
       if (global.katex && typeof global.katex.renderToString === 'function') {
         html = global.katex.renderToString(latex, {
@@ -1032,7 +1078,7 @@
       } else {
         html = `<span>${escapeXml(latex)}</span>`;
       }
-      mathHtmlCache.set(cacheKey, html);
+      lruSet(mathHtmlCache, cacheKey, html, MAX_MATH_CACHE);
       return html;
     }
 
@@ -1234,18 +1280,21 @@
         if (o.a != null) groupAlpha *= clamp(o.a, 0, 1);
         if (o.dim === false) dimExempt = true;
         const prevReg = groupReg;
+        const prevWobble = groupWobble;
         if (o.reg != null) groupReg = Boolean(o.reg);
+        if (o.wobble !== undefined) groupWobble = o.wobble == null ? null : Number(o.wobble);
         if (o.live !== undefined) {
           groupLive = o.live === true ? 1 : o.live === false ? 0 : clamp(Number(o.live) || 0, 0, 1);
         }
         try {
-          fn();
+          return fn();
         } finally {
           M = prevM;
           groupAlpha = prevA;
           dimExempt = prevDim;
           groupLive = prevLive;
           groupReg = prevReg;
+          groupWobble = prevWobble;
         }
       },
 
@@ -1387,7 +1436,7 @@
         bez([xa + q, y + sgn * h], [xm - q * 0.6, y + sgn * h], [xm - q * 0.2, y + sgn * h], [xm, y + sgn * d], 10, pts);
         bez([xm, y + sgn * d], [xm + q * 0.2, y + sgn * h], [xm + q * 0.6, y + sgn * h], [xb - q, y + sgn * h], 10, pts);
         bez([xb - q, y + sgn * h], [xb - q * 0.4, y + sgn * h], [xb, y + sgn * h], [xb, y], 8, pts);
-        buildStrokeAndFill(resamplePolyline(pts, 10), { w: 'mark', wobble: 0.8, ...s, fill: null }, { closed: false, pin: true });
+        buildStrokeAndFill(resamplePolyline(pts, 10), { w: 'mark', wobble: groupWobble != null ? groupWobble : 0.8, ...s, fill: null }, { closed: false, pin: true });
         return [xm, y + sgn * d];
       },
 
@@ -1415,7 +1464,7 @@
           w: s.w || 'mark',
           dash,
           overshoot: s.overshoot != null ? s.overshoot : 0,
-          wobble: s.wobble != null ? s.wobble : 1.1,
+          wobble: s.wobble != null ? s.wobble : (groupWobble != null ? groupWobble : 1.1),
           ...s,
           dash,
         });
@@ -1491,7 +1540,7 @@
         if (span < 0.25) return;
         const arc = circlePoints(cx, cy, r, a0, a1, true);
         const pts = [[cx, cy], ...arc];
-        buildStrokeAndFill(pts, { wobble: s.wobble != null ? s.wobble : 0.6, ...s }, {
+        buildStrokeAndFill(pts, { wobble: s.wobble != null ? s.wobble : (groupWobble != null ? groupWobble : 0.6), ...s }, {
           closed: true,
           sharp: true,
           pin: true,
@@ -1556,7 +1605,7 @@
           const yOff = Math.sin((d / len) * Math.PI * 2 + phase) * amp * env;
           pts.push([x1 + ux * d + nx * yOff, y1 + uy * d + ny * yOff]);
         }
-        buildStrokeAndFill(pts, { wobble: s.wobble != null ? s.wobble : 0.4, ...s }, {
+        buildStrokeAndFill(pts, { wobble: s.wobble != null ? s.wobble : (groupWobble != null ? groupWobble : 0.4), ...s }, {
           closed: false,
           pin: true,
         });
@@ -1889,8 +1938,10 @@
           tickSize = 36,
         } = cfg;
         if (tickSize < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${tickSize}`);
-        const px = (xv) => x + ((xv - xr[0]) / (xr[1] - xr[0])) * w;
-        const py = (yv) => y + h - ((yv - yr[0]) / (yr[1] - yr[0])) * h;
+        const xSpan = (xr[1] - xr[0]) || 1;
+        const ySpan = (yr[1] - yr[0]) || 1;
+        const px = (xv) => x + ((xv - xr[0]) / xSpan) * w;
+        const py = (yv) => y + h - ((yv - yr[0]) / ySpan) * h;
 
         S.line(x, y + h, x + w, y + h, { c, w: 'mark' });
         S.line(x, y + h, x, y, { c, w: 'mark' });
@@ -2030,6 +2081,7 @@
       sticker(name, x, y, size, opts) {
         const o = opts || {};
         const stk = Ink.sticker(name);
+        onSticker(name, stk);
         const cTok = o.c || 'c1';
         const lineTok = o.lineC || 'ink';
         const col = Ink.resolveColor(pal, cTok);
@@ -2061,16 +2113,20 @@
           const q = Math.max(1, Math.round(sEff * 50));
           const key = tokKey(cTok);
           const pid = `${stagePrefix}-${key}-sks${q}`;
-          if (!defsSeen.has(pid)) {
+          frameDefsUsed.add(pid);
+          if (defsSeen.has(pid)) {
+            defsSeen.delete(pid);
+            defsSeen.add(pid);
+          } else {
             defsSeen.add(pid);
             const pitch = ((look.screen && look.screen.pitch) || 14) * 50 / q;
             const angle = (look.screen && look.screen.angle) || 25;
             let html = '';
             SHADE_R.forEach((rr, k) => {
-              html += `<pattern id="${pid}-${k}" width="${pitch.toFixed(2)}" height="${pitch.toFixed(2)}" patternUnits="userSpaceOnUse" patternTransform="rotate(${angle})">`
+              html += `<pattern id="${pid}-${k}" data-ink-def="${pid}" width="${pitch.toFixed(2)}" height="${pitch.toFixed(2)}" patternUnits="userSpaceOnUse" patternTransform="rotate(${angle})">`
                 + `<circle cx="${(pitch / 2).toFixed(2)}" cy="${(pitch / 2).toFixed(2)}" r="${(rr * 50 / q).toFixed(2)}" fill="${mixHex(col, pal.ink, 0.4)}"/></pattern>`;
             });
-            insertDefs(html);
+            insertDefs(html, pid);
           }
           // Light direction in sticker space (undo the group rotation and the flip).
           let dirL = (o.shadeDir != null ? o.shadeDir : shadeDir0) - matRotDeg(M);
@@ -2387,10 +2443,11 @@
         drawnBoxes,
         drawnLines,
         objectBoxes,
+        frameDefsUsed: new Set(frameDefsUsed),
       };
     }
 
-    return { S, flushToSvg, reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupLive = 0; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; } };
+    return { S, flushToSvg, reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupLive = 0; groupReg = false; groupWobble = null; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; frameDefsUsed = new Set(); } };
   }
 
   // ---------- Stage Mount & Probe ----------
@@ -2400,6 +2457,22 @@
     const o = opts || {};
     const stagePrefix = 'ink' + (++stageUid);
     const mathHtmlCache = new Map();
+    const usedStickers = new Set();
+    const pendingDecodes = new Set();
+    let destroyed = false;
+
+    function trackDecode(p) {
+      if (!p || typeof p.then !== 'function') return;
+      pendingDecodes.add(p);
+      const done = () => pendingDecodes.delete(p);
+      p.then(done, done);
+    }
+
+    function getFrameReady() {
+      if (pendingDecodes.size === 0) return Promise.resolve(true);
+      const batch = Array.from(pendingDecodes);
+      return Promise.allSettled(batch).then(() => (pendingDecodes.size > 0 ? getFrameReady() : true));
+    }
 
     let sceneDef = typeof o.scene === 'string' ? Ink.scene(o.scene) : (o.scene || Ink.scene('cosine'));
     let lookObj = Ink.look(o.look || 'plate');
@@ -2442,8 +2515,10 @@
         mathLayer,
         fgGroup: null,
         ctxBuilder: null,
+        initialized: false,
         mathNodes: new Map(),
         dataKeys: new Set(),
+        stickerKeys: new Set(),
         shadeDefsSeen: new Set(),
         lastFrameData: { svgHtml: '', mathItems: [], probeTexts: [] },
         cacheKey: null,
@@ -2530,10 +2605,27 @@
       lookObj.bg(bgCtx, palObj, bgRnd, { seed, quiet: bgSeedOverride != null ? undefined : sceneDef.quiet, inkBox: heroBox });
     }
 
+    function pruneShadeDefs(p, usedSet) {
+      if (p.shadeDefsSeen.size <= MAX_SHADE_DEFS) return;
+      const defsEl = p.fgSvg.querySelector('defs');
+      for (const id of Array.from(p.shadeDefsSeen)) {
+        if (p.shadeDefsSeen.size <= MAX_SHADE_DEFS) break;
+        if (usedSet && usedSet.has(id)) continue;
+        p.shadeDefsSeen.delete(id);
+        if (defsEl) {
+          defsEl.querySelectorAll(`[data-ink-def="${id}"]`).forEach((n) => {
+            if (n.parentNode) n.parentNode.removeChild(n);
+          });
+        }
+      }
+    }
+
     function initPaneStatic(p, drawPal) {
-      p.fgSvg.innerHTML = buildDefsHtml(p.prefix, lookObj, drawPal, true) + '<g class="ink-fg"></g>';
+      p.initialized = true;
+      p.fgSvg.innerHTML = buildDefsHtml(p.prefix, lookObj, drawPal, false) + '<g class="ink-fg"></g>';
       p.fgGroup = p.fgSvg.querySelector('.ink-fg');
       p.dataKeys.clear();
+      p.stickerKeys.clear();
       p.shadeDefsSeen.clear();
       p.mathLayer.innerHTML = '';
       p.mathNodes.clear();
@@ -2550,6 +2642,14 @@
           const defsEl = p.fgSvg.querySelector('defs');
           if (defsEl) defsEl.insertAdjacentHTML('beforeend', tonePatternsHtml(p.prefix, lookObj, key, hex));
         },
+        onSticker(name, stk) {
+          usedStickers.add(name);
+          trackDecode(decodeSticker(name, stk));
+          if (p.stickerKeys.has(name)) return;
+          p.stickerKeys.add(name);
+          const defsEl = p.fgSvg.querySelector('defs');
+          if (defsEl) defsEl.insertAdjacentHTML('beforeend', stickerMasksHtml(p.prefix, name, stk));
+        },
         defsSeen: p.shadeDefsSeen,
         insertDefs(html) {
           const defsEl = p.fgSvg.querySelector('defs');
@@ -2558,11 +2658,13 @@
       });
     }
 
-    function rebuildStatic() {
+    let currentDrawPal = palObj;
 
+    function rebuildStatic() {
       // scene.swap (variety): the drawing sees the two data accents exchanged; page and ornament keep theirs.
       const drawPal = sceneDef.swap ? { ...palObj, c1: palObj.c2, c2: palObj.c1 } : palObj;
-      const defsHtml = buildDefsHtml(stagePrefix, lookObj, palObj, false);
+      currentDrawPal = drawPal;
+      usedStickers.clear();
 
       // Ornament layer (static per scene/look/pal)
       const ornCtx = createContext({
@@ -2576,7 +2678,13 @@
         lookObj.ornament(ornCtx.S);
       }
       const ornOut = ornCtx.flushToSvg(true);
-      ornSvg.innerHTML = defsHtml + `<g class="ink-orn">${ornOut.svgHtml}</g>`;
+      if (!ornOut.svgHtml) {
+        ornSvg.innerHTML = '';
+      } else {
+        const needOrnDefs = /url\(#/.test(ornOut.svgHtml);
+        const defsHtml = needOrnDefs ? buildDefsHtml(stagePrefix, lookObj, palObj, false) : '';
+        ornSvg.innerHTML = defsHtml + `<g class="ink-orn">${ornOut.svgHtml}</g>`;
+      }
 
       mathHtmlCache.clear();
       if (uiFill) {
@@ -2584,7 +2692,18 @@
       }
 
       initPaneStatic(overPane, drawPal);
-      initPaneStatic(underPane, drawPal);
+      // Lazy underPane: only initialized when a two-pane tour scene actually activates it.
+      underPane.initialized = false;
+      underPane.fgSvg.innerHTML = '';
+      underPane.fgGroup = null;
+      underPane.ctxBuilder = null;
+      underPane.dataKeys.clear();
+      underPane.stickerKeys.clear();
+      underPane.shadeDefsSeen.clear();
+      underPane.mathLayer.innerHTML = '';
+      underPane.mathNodes.clear();
+      underPane.lastFrameData = { svgHtml: '', mathItems: [], probeTexts: [] };
+      underPane.cacheKey = null;
       underPane.paneEl.style.display = 'none';
       overPane.paneEl.style.display = '';
       overPane.paneEl.style.opacity = '1';
@@ -2601,6 +2720,7 @@
 
     function syncMathNodes(p, mathItems) {
       const activeKeys = new Set();
+      const clipped = [];
       for (let i = 0; i < mathItems.length; i++) {
         const m = mathItems[i];
         const key = m.id ? `id:${m.id}` : `slot:${i}:${m.latex}`;
@@ -2641,21 +2761,35 @@
         // the node's own box, from its laid-out size; rotation ignored). Untouched otherwise.
         if (m.hero || node.dataset.hero) node.dataset.hero = m.hero ? '1' : '';
         if (m.clipBox) {
-          const w = node.offsetWidth, h = node.offsetHeight;
-          const fx = m.anchor === 'start' ? 0 : m.anchor === 'end' ? 1 : 0.5;
-          const x0 = m.clipBox.x - (m.sx - w * fx), y0 = m.clipBox.y - (m.sy - h / 2);
-          const x1 = x0 + m.clipBox.w, y1 = y0 + m.clipBox.h;
-          node.style.clipPath = `polygon(${f1(x0)}px ${f1(y0)}px, ${f1(x1)}px ${f1(y0)}px, ${f1(x1)}px ${f1(y1)}px, ${f1(x0)}px ${f1(y1)}px)`;
-          node.dataset.clipped = '1';
+          clipped.push({ node, m });
         } else if (node.dataset.clipped) {
           node.style.clipPath = '';
           node.dataset.clipped = '';
         }
       }
 
-      for (const [k, node] of p.mathNodes.entries()) {
+      for (const [k, node] of Array.from(p.mathNodes.entries())) {
         if (!activeKeys.has(k)) {
-          node.style.display = 'none';
+          if (k.startsWith('slot:')) {
+            if (node.parentNode) node.parentNode.removeChild(node);
+            p.mathNodes.delete(k);
+          } else {
+            node.style.display = 'none';
+          }
+        }
+      }
+
+      // Batch all layout reads before writing clipPath to avoid O(M) synchronous reflow thrashing.
+      if (clipped.length > 0) {
+        const dims = clipped.map(({ node }) => ({ w: node.offsetWidth, h: node.offsetHeight }));
+        for (let k = 0; k < clipped.length; k++) {
+          const { node, m } = clipped[k];
+          const { w, h } = dims[k];
+          const fx = m.anchor === 'start' ? 0 : m.anchor === 'end' ? 1 : 0.5;
+          const x0 = m.clipBox.x - (m.sx - w * fx), y0 = m.clipBox.y - (m.sy - h / 2);
+          const x1 = x0 + m.clipBox.w, y1 = y0 + m.clipBox.h;
+          node.style.clipPath = `polygon(${f1(x0)}px ${f1(y0)}px, ${f1(x1)}px ${f1(y0)}px, ${f1(x1)}px ${f1(y1)}px, ${f1(x0)}px ${f1(y1)}px)`;
+          node.dataset.clipped = '1';
         }
       }
     }
@@ -2664,6 +2798,9 @@
       if (!spec || !spec.visible || (spec.opacity != null && spec.opacity <= 0.002)) {
         p.paneEl.style.display = 'none';
         return;
+      }
+      if (!p.initialized) {
+        initPaneStatic(p, currentDrawPal);
       }
       p.paneEl.style.display = '';
       p.paneEl.style.opacity = spec.opacity != null ? spec.opacity.toFixed(3) : '1';
@@ -2674,11 +2811,13 @@
       const out = p.ctxBuilder.flushToSvg(false, spec.dimAlpha);
       p.fgGroup.innerHTML = out.svgHtml;
       syncMathNodes(p, out.mathItems);
+      pruneShadeDefs(p, out.frameDefsUsed);
       p.lastFrameData = out;
       p.cacheKey = spec.cacheKey || null;
     }
 
     function seek(t) {
+      if (destroyed) return;
       curT = clamp(Number(t) || 0, 0, sceneDef.dur || 12);
       if (typeof sceneDef.layers === 'function') {
         const res = sceneDef.layers(sceneDef.static ? 0 : curT);
@@ -2711,6 +2850,7 @@
       const out = overPane.ctxBuilder.flushToSvg(false);
       overPane.fgGroup.innerHTML = out.svgHtml;
       syncMathNodes(overPane, out.mathItems);
+      pruneShadeDefs(overPane, out.frameDefsUsed);
       overPane.lastFrameData = out;
       overPane.cacheKey = null;
       if (uiFill && sceneDef.dur > 0) {
@@ -2761,7 +2901,7 @@
 
     function probe(t) {
       if (t !== undefined) seek(t);
-      const activePane = (overPane.paneEl.style.display === 'none' && underPane.paneEl.style.display !== 'none') ? underPane : overPane;
+      const activePane = (overPane.paneEl.style.display === 'none' && underPane.paneEl.style.display !== 'none' && underPane.initialized) ? underPane : overPane;
       const fgGroup = activePane.fgGroup;
       const mathNodes = activePane.mathNodes;
       const lastFrameData = activePane.lastFrameData;
@@ -3086,13 +3226,15 @@
       };
     }
 
+    let onKeydown = null;
     if (showUi && typeof window !== 'undefined') {
-      window.addEventListener('keydown', (ev) => {
+      onKeydown = (ev) => {
         if (ev.code === 'Space' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) {
           ev.preventDefault();
           if (playing) pause(); else play();
         }
-      });
+      };
+      window.addEventListener('keydown', onKeydown);
     }
 
     rebuildStatic();
@@ -3116,22 +3258,45 @@
           await document.fonts.ready;
         } catch {}
       }
-      // Decode sticker masks before the first real frame (data URIs, no network, no pixel reads).
-      if (typeof Image !== 'undefined') {
-        const uris = [];
-        for (const k of Object.keys(Ink._stickers)) uris.push(Ink._stickers[k].line, Ink._stickers[k].tone);
-        await Promise.allSettled(uris.map((u) => { const im = new Image(); im.src = u; return im.decode(); }));
+      if (destroyed) return;
+      // Lazy sticker decode: decode only stickers actually referenced by this scene.
+      if (usedStickers.size > 0) {
+        await Promise.allSettled(Array.from(usedStickers).map((k) => Ink._stickers[k] ? decodeSticker(k, Ink._stickers[k]) : Promise.resolve()));
       }
+      await getFrameReady();
+      if (destroyed) return;
       // Fonts and KaTeX are final now: re-measure the hero box for looks that hug it.
       if (lookObj.usesInkBox) {
         heroBox = measureHeroBox();
         paintBackground();
       }
       seek(curT);
+      await getFrameReady();
       if (typeof requestAnimationFrame === 'function') {
         await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
       }
     })();
+
+    function destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      pause();
+      if (ro && typeof ro.disconnect === 'function') ro.disconnect();
+      ro = null;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', fitStage);
+        if (onKeydown) window.removeEventListener('keydown', onKeydown);
+      }
+      onKeydown = null;
+      pendingDecodes.clear();
+      overPane.mathNodes.clear();
+      underPane.mathNodes.clear();
+      overPane.shadeDefsSeen.clear();
+      underPane.shadeDefsSeen.clear();
+      mathHtmlCache.clear();
+      if (Ink._activeCtrl === ctrl) Ink._activeCtrl = null;
+      if (stage.parentNode) stage.parentNode.removeChild(stage);
+    }
 
     const ctrl = {
       seek,
@@ -3139,7 +3304,11 @@
       pause,
       set,
       probe,
+      destroy,
+      unmount: destroy,
       ready,
+      get frameReady() { return getFrameReady(); },
+      get pendingAssets() { return pendingDecodes.size; },
       get dur() { return sceneDef.dur; },
       get t() { return curT; },
     };
@@ -3148,6 +3317,8 @@
       Ink._activeCtrl = ctrl;
       window.__ink = {
         ready,
+        get frameReady() { return getFrameReady(); },
+        get pendingAssets() { return pendingDecodes.size; },
         seek,
         probe,
         set,

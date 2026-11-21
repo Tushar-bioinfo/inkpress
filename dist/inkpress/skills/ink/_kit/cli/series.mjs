@@ -146,12 +146,17 @@ function parseFlags(argv, boolFlags = new Set(), multiFlags = new Set()) {
 }
 
 function cmdShow(rest) {
-  const { pos, flags } = parseFlags(rest);
+  const { pos, flags } = parseFlags(rest, new Set(['compact', 'json']));
   if (flags.help || !pos.length) {
-    console.log('usage: ink lesson series show <slug>');
+    console.log('usage: ink lesson series show <slug> [--compact|--json]');
     return flags.help ? 0 : 1;
   }
   const { file, existed, doc } = readSeries(pos[0]);
+  if (flags.compact || flags.json) {
+    const out = { ok: true, existed, file, ...doc };
+    console.log(flags.compact ? JSON.stringify(out) : JSON.stringify(out, null, 2));
+    return 0;
+  }
   if (!existed) {
     console.log(`series: no series "${pos[0]}" yet (${file})`);
     return 0;

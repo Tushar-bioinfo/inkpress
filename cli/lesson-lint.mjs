@@ -48,6 +48,9 @@ export const LESSON_KEYS = Object.freeze({
     thinkWords: 12,
     maxKnobsPerBeat: 2,
     stageMinScale: 0.54,
+    maxMatrixRows: 4,
+    maxMatrixCols: 4,
+    maxVectorCells: 6,
   },
   ordinalNouns: /(?:neuron|pixel|row|col|column|layer|input|output|unit|step|beat|dim|dimension|axis|token|patch|cell|node|feature|vector|point|head|block|stage|part|group|example)/i,
   spine: {
@@ -363,6 +366,7 @@ function collectTypedDerivedNumbers(text, derived) {
 }
 
 function extractThinkTexts(beat) {
+  if (!isPlainObject(beat)) return [];
   const out = [];
   if (typeof beat.think === 'string') {
     out.push({ text: beat.think, field: 'think' });
@@ -380,35 +384,78 @@ function extractThinkTexts(beat) {
   return out;
 }
 
-export function lintLesson(spec) {
+const DEPRECATED_V2_TENSOR_KEYS = ['rows', 'rowRole', 'cols', 'colRole'];
+const DEPRECATED_V2_BEAT_KEYS = ['layout', 'show', 'below', 'side'];
+const DEPRECATED_V2_VERBS = new Set(['dotUnroll', 'addBias', 'fanOut', 'zoomIn', 'zoomOut']);
+
+export function lintLesson(spec, opts = {}) {
   const fails = [];
   const warns = [];
+  const strictV8 = Boolean(opts && (opts.strictV8 || opts['strict-v8']));
+  const pushCompat = (entry) => (strictV8 ? fails : warns).push(entry);
   const id = (spec && typeof spec.id === 'string' && spec.id) || 'lesson';
 
+  let structFail = false;
   if (!isPlainObject(spec)) {
     fails.push({ field: 'spec', msg: 'lesson spec must be an object', fix: 'pass an Ink.lesson({...}) object' });
     return { ok: false, id, fails, warns };
   }
   if (typeof spec.id !== 'string' || !/^[a-z0-9][a-z0-9_-]*$/i.test(spec.id)) {
     fails.push({ field: 'id', msg: `invalid lesson id ${JSON.stringify(spec.id)}`, fix: 'set id to a slug like "dense-layer"' });
+    structFail = true;
   }
   if (!isPlainObject(spec.data)) {
     fails.push({ field: 'data', msg: 'data must be an object of toy tensors', fix: 'add data: { x: [[...]], ... }' });
+    structFail = true;
   } else {
     for (const [k, v] of Object.entries(spec.data)) {
       if (!validateNumericMatrix(v)) {
         fails.push({ field: `data.${k}`, msg: `${k} must be a non-empty finite numeric array/matrix`, fix: `fix values in data.${k}` });
+        structFail = true;
+        continue;
+      }
+      if (Array.isArray(v)) {
+        if (Array.isArray(v[0])) {
+          const r = v.length;
+          const c = v[0].length;
+          if (r === 1 || c === 1) {
+            const len = Math.max(r, c);
+            if (len > LESSON_KEYS.limits.maxVectorCells) {
+              pushCompat({
+                field: `data.${k}`,
+                msg: `vector ${k} has ${len} cells (max ${LESSON_KEYS.limits.maxVectorCells})`,
+                fix: `shrink data.${k} to <= ${LESSON_KEYS.limits.maxVectorCells} cells`,
+              });
+            }
+          } else if (r > LESSON_KEYS.limits.maxMatrixRows || c > LESSON_KEYS.limits.maxMatrixCols) {
+            pushCompat({
+              field: `data.${k}`,
+              msg: `matrix ${k} is ${r}x${c} (exceeds ${LESSON_KEYS.limits.maxMatrixRows}x${LESSON_KEYS.limits.maxMatrixCols} cap)`,
+              fix: `shrink toy matrix data.${k} to <= ${LESSON_KEYS.limits.maxMatrixRows} rows and <= ${LESSON_KEYS.limits.maxMatrixCols} cols`,
+            });
+          }
+        } else if (v.length > LESSON_KEYS.limits.maxVectorCells) {
+          pushCompat({
+            field: `data.${k}`,
+            msg: `vector ${k} has ${v.length} cells (max ${LESSON_KEYS.limits.maxVectorCells})`,
+            fix: `shrink data.${k} to <= ${LESSON_KEYS.limits.maxVectorCells} cells`,
+          });
+        }
       }
     }
   }
   if (!isPlainObject(spec.objects)) {
     fails.push({ field: 'objects', msg: 'objects must be a map of named stage objects', fix: 'add objects: { ... }' });
+    structFail = true;
   }
   if (!Array.isArray(spec.beats) || spec.beats.length === 0) {
     fails.push({ field: 'beats', msg: 'beats must be a non-empty array', fix: 'add at least one beat in beats: [...]' });
+    structFail = true;
   }
 
-  if (fails.length > 0) return { ok: false, id, fails, warns };
+  if (structFail) return { ok: false, id, fails, warns };
+
+  const hasShots = spec.beats.some((b) => isPlainObject(b) && b.shot !== undefined);
 
   if (spec.qStyle !== undefined && (typeof spec.qStyle !== 'string' || !LESSON_KEYS.qStyles.includes(spec.qStyle))) {
     fails.push({
@@ -493,6 +540,17 @@ export function lintLesson(spec) {
         fix: `remove blank: true from objects.${objId} (pick outputs start empty when calced)`,
       });
     }
+    if (hasShots || strictV8) {
+      for (const bad of DEPRECATED_V2_TENSOR_KEYS) {
+        if (obj[bad] !== undefined) {
+          pushCompat({
+            field: `objects.${objId}.${bad}`,
+            msg: `deprecated v2 tensor key "${bad}" is ignored in v8 film shots`,
+            fix: 'replace rows/rowRole/cols/colRole with rowTex / colTex',
+          });
+        }
+      }
+    }
   }
 
   // Shapes & derived values via engine/lmath.js.
@@ -524,7 +582,7 @@ export function lintLesson(spec) {
     const [, name, rStr, cStr] = m;
     const row = Number(rStr);
     const col = cStr != null ? Number(cStr) : 0;
-    const target = spec.data[name];
+    const target = Object.hasOwn(spec.data, name) ? spec.data[name] : null;
     if (!target) {
       fails.push({ field: `${p}.bind`, msg: `knob "${k.id}" binds to missing data "${name}"`, fix: `add data.${name} or fix ${p}.bind` });
       return;
@@ -544,7 +602,7 @@ export function lintLesson(spec) {
       fails.push({ field: fieldPath, msg: 'expected object id string', fix: 'pass a defined object id from objects' });
       return false;
     }
-    if (!objects[objId]) {
+    if (!Object.hasOwn(objects, objId)) {
       fails.push({ field: fieldPath, msg: `unknown object "${objId}"`, fix: `add "${objId}" to objects or fix ${fieldPath}` });
       return false;
     }
@@ -729,6 +787,12 @@ export function lintLesson(spec) {
           }
         }
       }
+    } else if (strictV8) {
+      fails.push({
+        field: `${bp}.shot`,
+        msg: 'missing v8 shot on beat (required under --strict-v8)',
+        fix: 'add shot: "wide" | ["hero", id] | ["stage", [...]] | ["focus", ...] | ["dive", ...] | ["rise", ...]',
+      });
     }
 
     // Layout / object placement checks (supports round 1 row/at AND round 2 layout/show/below/side/hero).
@@ -743,6 +807,17 @@ export function lintLesson(spec) {
           requireObj(val, `${bp}.layout.${slotKey}`);
         } else if (Array.isArray(val)) {
           checkShowEntries(val, `${bp}.layout.${slotKey}`);
+        }
+      }
+    }
+    if (hasShots || strictV8) {
+      for (const bk of DEPRECATED_V2_BEAT_KEYS) {
+        if (b[bk] !== undefined) {
+          pushCompat({
+            field: `${bp}.${bk}`,
+            msg: `retired v2 board key "${bk}" used instead of v8 shot`,
+            fix: 'use shot: "wide" | ["hero", id] | ["stage", [...]] | ["focus", ...]',
+          });
         }
       }
     }
@@ -828,6 +903,13 @@ export function lintLesson(spec) {
       });
     }
 
+    if (b.do !== undefined && !Array.isArray(b.do)) {
+      fails.push({
+        field: `${bp}.do`,
+        msg: 'do must be an array of [verb, ...args] steps',
+        fix: `set ${bp}.do to an array of [verb, ...args]`,
+      });
+    }
     if (Array.isArray(b.do)) {
       b.do.forEach((raw, sIdx) => {
         const sp = `${bp}.do[${sIdx}]`;
@@ -839,7 +921,7 @@ export function lintLesson(spec) {
         const last = args[args.length - 1];
         const opt = isPlainObject(last) ? args.pop() : {};
         const verb = raw[0];
-        const rule = LESSON_KEYS.verbs[verb];
+        const rule = Object.hasOwn(LESSON_KEYS.verbs, verb) ? LESSON_KEYS.verbs[verb] : null;
         if (!rule) {
           fails.push({ field: sp, msg: `unknown verb "${verb}"`, fix: `use a known verb: ${Object.keys(LESSON_KEYS.verbs).join(', ')}` });
           return;
@@ -847,6 +929,13 @@ export function lintLesson(spec) {
 
         if (LESSON_KEYS.spine.overviewVerbs.includes(verb)) hasOverview = true;
         if (LESSON_KEYS.spine.byHandVerbs.includes(verb)) hasByHand = true;
+        if ((hasShots || strictV8) && DEPRECATED_V2_VERBS.has(verb)) {
+          pushCompat({
+            field: sp,
+            msg: `deprecated v2 verb "${verb}" used instead of v8 shot + calc`,
+            fix: 'use v8 shot ("wide" / ["dive", ...] / ["stage", ...]) + ["calc", outId]',
+          });
+        }
 
         if (rule.idsArg != null && args[rule.idsArg] !== undefined) {
           const list = Array.isArray(args[rule.idsArg]) ? args[rule.idsArg] : [args[rule.idsArg]];
@@ -917,14 +1006,14 @@ export function lintLesson(spec) {
 
   // Spine warnings (never fail).
   if (!hasOverview) {
-    warns.push({ field: 'spine', msg: 'missing overview beat', fix: 'add an overview beat with an arch block or zoomIn/zoomOut' });
+    warns.push({ field: 'spine', msg: 'missing overview beat', fix: 'add an overview beat with shot: "wide" (arch block) or name "overview"' });
   }
   if (!hasByHand) {
-    warns.push({ field: 'spine', msg: 'missing by-hand beat', fix: 'add a by-hand beat (e.g. dotUnroll, addBias, activate, or name "by hand")' });
+    warns.push({ field: 'spine', msg: 'missing by-hand beat', fix: 'add a by-hand beat with ["calc", outId], shot: ["close", ...], or name "by hand"' });
   }
   const lastBeat = spec.beats[spec.beats.length - 1];
-  const lastHasQ = (typeof lastBeat.q === 'string' && lastBeat.q.includes('?'))
-    || extractThinkTexts(lastBeat).some((t) => t.text.includes('?'))
+  const lastHasQ = (isPlainObject(lastBeat) && typeof lastBeat.q === 'string' && lastBeat.q.includes('?'))
+    || (isPlainObject(lastBeat) && extractThinkTexts(lastBeat).some((t) => t.text.includes('?')))
     || (typeof spec.next === 'string' && spec.next.includes('?'));
   if (!lastHasQ) {
     warns.push({ field: 'spine', msg: 'missing closing question on last beat', fix: 'end the last beat with a question containing "?"' });
@@ -941,9 +1030,9 @@ export function formatLintLines(res) {
   return lines;
 }
 
-export function runLessonLint(fileArg) {
+export function runLessonLint(fileArg, flags = {}) {
   if (!fileArg) {
-    console.log('usage: ink lesson lint <lesson.js|lesson.json>');
+    console.log('usage: ink lesson lint <lesson.js|lesson.json> [--strict-v8]');
     return 1;
   }
   const loaded = loadLessonInput(fileArg);
@@ -951,7 +1040,8 @@ export function runLessonLint(fileArg) {
     console.log(`FAIL ${loaded.field} | ${loaded.msg} | fix: ${loaded.fix}`);
     return 1;
   }
-  const res = lintLesson(loaded.spec);
+  const strictV8 = Boolean(flags && (flags['strict-v8'] || flags.strictV8));
+  const res = lintLesson(loaded.spec, { strictV8 });
   for (const line of formatLintLines(res)) console.log(line);
   return res.ok ? 0 : 1;
 }

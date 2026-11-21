@@ -18,18 +18,7 @@ kinds:
 - tokens: { kind: "tokens", name, names: [str]{2..6} } — column of words on highlighter blocks
 - grid: { kind: "grid", name, values: [[0..1]]{2..6 square}, rows?, cols? } — matrix of dots sized by value
 - any registered tile (Ink.tiles(): table, tally, curve, vessel, graph, doc, line, helix, strand, chain, cell)
-tiles:
-- table: small data table with header rule, lit row and cut rows (cols, rows, lit, cut)
-- tally: counted units (dot, person, coin, dna, cell) with lit, cut, total and of
-- curve: small line plot with axes, optional second line and marked point (y, y2, mark)
-- vessel: open vessel with liquid level and optional floating dots (level, count)
-- graph: nodes and links (nodes, edges, directed, lit), or layered net (layers)
-- doc: folded-corner page with text strokes, lit, cut and added lines (lines, lit, cut, add)
-- line: number line with end values, lollipop marks and shaded span (min, max, marks, span)
-- helix: DNA double helix with split base-pair rungs, H-bonds and coding letters
-- strand: single-stranded RNA backbone with beads, coloured base teeth and letters
-- chain: folded protein chain of registered amino-acid beads, side chains and codes
-- cell: cell in G1, S, G2, or M with double membrane, organelles and chromosomes
+tiles: see `ink catalog --list tiles` or `ink catalog --inspect tile:<name>` for tile schemas (names in cards/index.md)
 schema:
 - data: { blocks: [Block|[Block,...]]{2..6} (<=8 total; Block={kind, name?(<=12,1-2 words), ...}), scene?: "cells"|"digit"|"tissue"|{tissue:"colon",stain?:"he"|"dab"|"fluo",seed?:int}|{labels:[[int]]}|object, subject?: "cells"|"digit"|"tissue"|{tissue:"colon",stain?:"he"|"dab"|"fluo",seed?:int}|{labels:[[int]]}|{dna:str}|object, arrange?: "auto"|"row"|"loop"|"hub", flow?: "out"|"in" }
 params:

@@ -277,7 +277,7 @@
       capsLabel: true,
       capsDisplay: true,
       safeMargin: 110,
-      usesInkBox: true,
+      usesInkBox: false, // LOZENGE is false below; plate.bg never reads opts.inkBox
       screen: { pitch: 14, angle: 18 },
       bg(ctx, pal, rnd, opts) {
         paintPaperAndGrain(ctx, pal, rnd);

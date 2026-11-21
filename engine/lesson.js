@@ -957,6 +957,11 @@
     const lay = spec.layer || {};
     const objs = spec.objects;
     for (const id in objs) objs[id].id = id;
+    const archObj = Object.values(objs).find((o) => o && o.kind === 'arch');
+    const crumbRoot = spec.crumbRoot !== undefined
+      ? spec.crumbRoot
+      : (archObj && archObj.root !== undefined ? archObj.root : 'net');
+    les.crumbRoot = crumbRoot;
     les.ops = spec.ops || [];
     les.opFor = (key) => les.ops.find((o) => o.out === key);
     // a part lifted out of a bigger object (op pick) starts empty, not with '?'
@@ -1032,7 +1037,7 @@
       const th = beat.steps.find((x) => x.verb === 'think');
       beat.pauses = th ? [th.t0 + 1.2] : [];
       beat.mid = (beat.mv0 + beat.mv1) / 2;
-      Object.assign(beat, framing(sh, beat, objs, V0, lay, prevB, les.ops));
+      Object.assign(beat, framing(sh, beat, objs, V0, lay, prevB, les.ops, crumbRoot));
       // once the last work line is done, the camera re-centres the shot in the free space (and pushes in a little)
       const lastLine = [...beat.steps].reverse().find((q) => q.verb === 'calc' && q.style !== 'curve' && q.style !== 'pick');
       if (lastLine && beat.level === 'inner') beat.settle = { t: lastLine.t1 + SETTLE.lead, cam: settleCam(beat, objs, V0) };
@@ -1098,10 +1103,12 @@
   }
 
   // Where every object sits in a shot (inner layer, 1920 x 1080), plus level, breadcrumb and camera.
-  function framing(sh, beat, objs, V, lay, prev, ops) {
+  function framing(sh, beat, objs, V, lay, prev, ops, crumbRoot = 'net') {
     const P = {}, z = lay.z || 'z', h = lay.h || 'h';
-    const crumbOf = (id) => { const o = objs[id] || {}; return o.block ? ['net', o.block] : ['net']; };
-    let level = 'inner', crumb = ['net'], cam = { zoom: 1, cx: 960, cy: 540 };
+    const hasRoot = crumbRoot !== null && crumbRoot !== '';
+    const prefix = hasRoot ? [String(crumbRoot)] : [];
+    const crumbOf = (id) => { const o = objs[id] || {}; return o.block ? prefix.concat([o.block]) : prefix.slice(); };
+    let level = 'inner', crumb = prefix.slice(), cam = { zoom: 1, cx: 960, cy: 540 };
     const hero = (id, x, y, s) => (P[id] = { x: x != null ? x : 960, y: y != null ? y : 540, s: s || 1, a: 1, f: 1, mode: 'hero' });
     const side = (id, sideName, a, s) => (P[id] = { x: sideName === 'left' ? 280 : 1700, y: 560, s: s || 0.62, a: a != null ? a : 0.3, f: 0, mode: 'dock' });
     // objects in one row share one top-label baseline: the tallest top (local units, same scale)
@@ -1156,7 +1163,7 @@
         if (inner && !Array.isArray(inner) && isPic(objs[inner])) hero(inner, 960, 455);
         else if (inner && !Array.isArray(inner)) heroOf(inner);
         else if (inner) rowOf(inner, blk.in);
-        crumb = ['net', blk.label || sh.block]; level = 'inner'; beat.from = sh; break;
+        crumb = prefix.concat([blk.label || sh.block]); level = 'inner'; beat.from = sh; break;
       }
       case 'rise': level = 'world'; crumb = []; break;
       case 'hero': heroOf(sh.id); crumb = crumbOf(sh.id); break;
@@ -1229,8 +1236,16 @@
         ids.forEach((id, i) => { P[id].x = x + bxs[i].l * s; x += ws[i] + gap; });
         shareTop(ids);
         beat.ops = true;
-        if (beat.steps.some((st) => st.verb === 'activate')) P.relu = { x: 1560, y: 850, s: 0.75, a: 1, f: 0, mode: 'mini' };   // 360 px wide
-        crumb = ['net', (objs[lay.W] && objs[lay.W].block) || 'dense', `n${sh.row + 1}`]; break;
+        if (beat.steps.some((st) => st.verb === 'activate')) {
+          for (const st of beat.steps) {
+            if (st.verb !== 'activate' || st.row === 'plane') continue;
+            const plotId = (st.opt && st.opt.plot) || 'relu';
+            if (objs[plotId] || plotId === 'relu') {
+              P[plotId] = { x: 1560, y: 850, s: 0.75, a: 1, f: 0, mode: 'mini' };   // 360 px wide
+            }
+          }
+        }
+        crumb = prefix.concat([(objs[lay.W] && objs[lay.W].block) || 'dense', `n${sh.row + 1}`]); break;
       }
       default:
     }
@@ -1522,7 +1537,7 @@
       // labels: symbol LEFT (or on top in the zoomed calc), index notation RIGHT / over columns, NAME + shape on TOP
       const sym = tex(o.c, o.sym), chip = shapeTex(v);
       const top = p.rowTop || tensorTopOf(o, v, mode);
-      const nameA = frameA * (mode === 'hero' ? 1 : p.modeFrom === 'hero' ? 1 : 1);
+      const nameA = frameA;
       if (lb.sym) S.math(-bx - 30, 0, sym, { size: lb.sym, anchor: 'end', a: frameA });
       if (lb.symTop) S.math(0, -top - 72, sym, { size: lb.symTop, a: frameA });
       const rowDim = (i) => (fp && fp.part.row != null && i !== fp.part.row ? lerp(1, 0.25, fp.k) : 1), colDim = (j) => (fp && fp.part.col != null && j !== fp.part.col ? lerp(1, 0.25, fp.k) : 1);
@@ -1764,8 +1779,20 @@
   // ---------- worked line geometry, stage space (close = big, pull = fast) ----------
   // xs = product slots; sumX = where the sum forms; sum2X / opX / bX = the "sum − b" line; heroX = the result.
   function workGeo(st) {
-    if (!st.fast) return { y: 955, xs: [620, 960, 1300], size: 100, sumX: 960, sum2X: 820, opX: 975, bX: 1110, heroX: 960, hero: 150, fly: 150, zl: 56 };
-    return { y: 800, xs: [280, 600, 920], size: 84, fsize: 44, sumX: 600, sum2X: 420, opX: 565, bX: 690, heroX: 560, hero: 130, fly: 64, zl: 0 };
+    const n = Math.max(1, (st && st.n) || 3);
+    if (!st || !st.fast) {
+      if (n <= 3) return { y: 955, xs: [620, 960, 1300], size: 100, sumX: 960, sum2X: 820, opX: 975, bX: 1110, heroX: 960, hero: 150, fly: 150, zl: 56 };
+      const step = Math.min(340, 1120 / (n - 1));
+      const xs = Array.from({ length: n }, (_, j) => 960 + (j - (n - 1) / 2) * step);
+      const size = Math.max(64, Math.min(100, Math.round(step * 0.28)));
+      return { y: 955, xs, size, sumX: 960, sum2X: 820, opX: 975, bX: 1110, heroX: 960, hero: 150, fly: 150, zl: 56 };
+    }
+    if (n <= 3) return { y: 800, xs: [280, 600, 920], size: 84, fsize: 44, sumX: 600, sum2X: 420, opX: 565, bX: 690, heroX: 560, hero: 130, fly: 64, zl: 0 };
+    const step = Math.min(320, 840 / (n - 1));
+    const xs = Array.from({ length: n }, (_, j) => 600 + (j - (n - 1) / 2) * step);
+    const size = Math.max(56, Math.min(84, Math.round(step * 0.27)));
+    const fsize = Math.max(36, Math.min(44, Math.round(step * 0.15)));
+    return { y: 800, xs, size, fsize, sumX: 600, sum2X: 420, opX: 565, bX: 690, heroX: 560, hero: 130, fly: 64, zl: 0 };
   }
   const SCREEN_VERBS = { dotUnroll: 1, addBias: 1, calc: 1 };
   const LINGER = { colMix: 1, shapeCheck: 1 };
@@ -1846,9 +1873,14 @@
     activate(S, st, p, ctx) {
       if (st.row === 'plane') return foldPlane(S, st, p, ctx);
       const { lay, V } = ctx, i = st.row, z = lay.z || 'z', h = lay.h || 'h';
-      const pz = ctx.pose.relu || ctx.pose[st.opt.plot || 'relu'];
-      if (!pz) return;
-      const o = ctx.objs[st.opt.plot || 'relu'], g = plotGeo(o);
+      const reqPlotId = st.opt && st.opt.plot;
+      const plotId = reqPlotId
+        ? (ctx.pose[reqPlotId] && ctx.objs[reqPlotId] ? reqPlotId : null)
+        : (ctx.pose.relu && ctx.objs.relu ? 'relu' : null);
+      if (!plotId) return;
+      const pz = ctx.pose[plotId];
+      const o = ctx.objs[plotId];
+      const g = plotGeo(o);
       const X = (xv) => pz.x + pz.s * g.px(Math.max(g.xr[0], Math.min(g.xr[1], xv))), Y = (yv) => pz.y + pz.s * g.py(Math.max(g.yr[0], Math.min(g.yr[1], yv)));
       const zv = V[z][i][0], hv = V[h][i][0], big = pz.s > 1;
       const fs = big ? 64 : 48;
@@ -1961,8 +1993,9 @@
   // the close shot's dot product, in stage space
   function closeDot(S, st, ctx, G, i, terms, n) {
     const { lay, V, t } = ctx, ro = ctx.rowOut;
-    const xc = [0, 1, 2].slice(0, n).map((j) => cellScr(ctx, lay.x, j, 0)), wc = [0, 1, 2].slice(0, n).map((j) => cellScr(ctx, lay.W, i, j));
-    if (!xc[0] || !wc[0]) return;
+    const idx = Array.from({ length: n }, (_, j) => j);
+    const xc = idx.map((j) => cellScr(ctx, lay.x, j, 0)), wc = idx.map((j) => cellScr(ctx, lay.W, i, j));
+    if (!xc.length || xc.some((c) => !c) || wc.some((c) => !c)) return;
     const sx = xc[0][2], sw = wc[0][2];
     const xw = TILE.col * sx, ww = TILE.mat * sw, wh = TILE.h * sw, pitchX = TILE.h * sx;
     const colX = xc[0][0] - xw - 200, mulX = xc[0][0] - xw / 2 - 100, eqX = xc[0][0] + xw / 2 + 18 * sx + 80, prodX = eqX + 240;
@@ -2162,10 +2195,101 @@
       });
     });
   }
+  function resolveNetBlockData(ctx, b) {
+    const V = (ctx && ctx.V) || {};
+    const lay = (ctx && ctx.lay) || {};
+    const objs = (ctx && ctx.objs) || {};
+    const ops = (ctx && ctx.les && Array.isArray(ctx.les.ops)) ? ctx.les.ops : [];
+    const isMat2D = (a) => Array.isArray(a) && a.length > 0 && Array.isArray(a[0]) && a[0].length > 0;
+    const dataKeyOf = (ref) => (ref && objs[ref] && objs[ref].of ? objs[ref].of : ref);
+
+    const innerIds = b && b.inner ? (Array.isArray(b.inner) ? b.inner : [b.inner]) : [];
+    const innerDataKeys = new Set(innerIds.map(dataKeyOf).filter(Boolean));
+    const inKey = b && b.in ? dataKeyOf(b.in) : null;
+    const outKey = b && b.out ? dataKeyOf(b.out) : null;
+    const matvecs = ops.filter((op) => op && op.fn === 'matvec' && isMat2D(V[op.W]));
+
+    const pickOp = (cands) => {
+      if (!cands.length) return null;
+      return cands.find((op) => inKey && outKey && op.x === inKey && op.out === outKey)
+        || cands.find((op) => outKey && op.out === outKey)
+        || cands.find((op) => inKey && op.x === inKey)
+        || cands[0];
+    };
+
+    let W = null;
+    let matchedOp = null;
+
+    if (b && b.w && isMat2D(V[b.w])) {
+      W = V[b.w];
+      matchedOp = pickOp(matvecs.filter((op) => op.W === b.w));
+    }
+    if (!W && innerDataKeys.size > 0) {
+      const innerMv = pickOp(matvecs.filter((op) => innerDataKeys.has(op.W)));
+      if (innerMv) { W = V[innerMv.W]; matchedOp = innerMv; }
+    }
+    if (!W && (inKey || outKey)) {
+      const ioMv = (inKey && outKey && matvecs.find((op) => op.x === inKey && op.out === outKey))
+        || (outKey && matvecs.find((op) => op.out === outKey))
+        || (inKey && matvecs.find((op) => op.x === inKey))
+        || null;
+      if (ioMv) { W = V[ioMv.W]; matchedOp = ioMv; }
+    }
+    if (!W && innerIds.length > 0) {
+      const findInnerMat = (pred) => {
+        for (const id of innerIds) {
+          const o = objs[id];
+          const k = dataKeyOf(id);
+          const cand = k ? V[k] : null;
+          if (!isMat2D(cand)) continue;
+          if (pred(o, k, cand)) return cand;
+        }
+        return null;
+      };
+      W = findInnerMat((o) => o && (o.role === 'w' || o.role === 'weights'))
+        || findInnerMat((o, k, cand) => k !== inKey && k !== outKey && o?.role !== 'b' && o?.role !== 'bias' && cand[0].length > 1)
+        || findInnerMat((o, k) => k !== inKey && k !== outKey && o?.role !== 'b' && o?.role !== 'bias');
+    }
+    if (!W && b && b.of && isMat2D(V[b.of])) W = V[b.of];
+    if (!W && lay.W && isMat2D(V[lay.W])) {
+      W = V[lay.W];
+      matchedOp = pickOp(matvecs.filter((op) => op.W === lay.W));
+    }
+    if (!W && matvecs.length > 0) {
+      matchedOp = matvecs[0];
+      W = V[matchedOp.W];
+    }
+
+    let synthetic = false;
+    if (!isMat2D(W)) {
+      W = [[0.8, -0.5, 0.6], [-0.4, 0.9, 0.3]];
+      synthetic = true;
+    }
+    const nI = W[0].length;
+    const xvCandidates = [
+      inKey && V[inKey],
+      matchedOp && matchedOp.x && V[matchedOp.x],
+      !matchedOp && lay.x && V[lay.x],
+      !matchedOp && matvecs[0] && matvecs[0].x && V[matvecs[0].x],
+    ];
+    let xv = null;
+    for (const cand of xvCandidates) {
+      if (!cand) continue;
+      const flatCand = L.flat(cand);
+      if (flatCand.length === nI) { xv = flatCand; break; }
+      if (!xv && flatCand.length) xv = flatCand;
+    }
+    if (!xv || !xv.length) xv = Array.from({ length: nI }, () => 0.5);
+    return { W, xv, synthetic };
+  }
+
   const ABLOCK = {
     dims(ctx, b) {
       if (b.icon === 'image') { const io = ctx.objs[b.inner] || {}; const N = io.n || 12; return `${N}{\\times}${N}`; }
-      if (b.icon === 'net') { const W = ctx.V[ctx.lay.W]; return `${tex('c1', W[0].length)}\\to${tex('c4', W.length)}`; }
+      if (b.icon === 'net') {
+        const info = resolveNetBlockData(ctx, b);
+        return !info.synthetic ? `${tex('c1', info.W[0].length)}\\to${tex('c4', info.W.length)}` : '';
+      }
       if (b.icon === 'vector' || b.icon === 'bars') return shapeTex(ctx.V[b.of || ctx.lay.h || 'h']);
       return '';
     },
@@ -2205,13 +2329,16 @@
       S.rect(x0, y0, w, w, { c: 'ink', fill: null, w: 'mark', draw: d });
       if (io.strip) S.rect(x0 + io.strip[1] * cs - 4, y0 + io.strip[0] * cs - 4, 3 * cs + 8, cs + 8, { c: 'c1', fill: null, w: 'mark', a: seg(d, 0.6, 1) });
     },
-    // the layer as the kit's net: 3 inputs -> 2 neurons, edge width = |weight|, dashed when negative
+    // the layer as the kit's net: nI inputs -> nO neurons, edge width = |weight|, dashed when negative
     net(S, cx, cy, w, ctx, b, d) {
-      const W = ctx.V[ctx.lay.W], xv = L.flat(ctx.V[ctx.lay.x]), nI = W[0].length, nO = W.length;
-      const mx = Math.max(...L.flat(W).map(Math.abs));
+      const { W, xv } = resolveNetBlockData(ctx, b), nI = W[0].length, nO = W.length;
+      const mx = Math.max(1e-6, ...L.flat(W).map(Math.abs));
       const { xi, xo, iy, oy } = netGeo(cx, cy, w, nI, nO);
       for (let i = 0; i < nO; i++) for (let j = 0; j < nI; j++) S.line(xi + 26, iy(j), xo - 38, oy(i), { c: 'mute', w: 1.5 + (4.5 * Math.abs(W[i][j])) / mx, dash: W[i][j] < 0, draw: seg(d, 0.3, 1), a: 0.85 });
-      for (let j = 0; j < nI; j++) S.circle(xi, iy(j), 24, { c: 'ink', w: 2.6, fill: 'solid', fc: 'c1', fillAlpha: 0.12 + 0.75 * xv[j], off: false, draw: d });
+      for (let j = 0; j < nI; j++) {
+        const xj = xv[j] != null ? cl01(xv[j]) : 0.5;
+        S.circle(xi, iy(j), 24, { c: 'ink', w: 2.6, fill: 'solid', fc: 'c1', fillAlpha: 0.12 + 0.75 * xj, off: false, draw: d });
+      }
       for (let i = 0; i < nO; i++) S.circle(xo, oy(i), 36, { c: 'ink', w: 'mark', fill: 'shade', fc: 'c4', draw: d });
     },
     // ReLU: a plain hinge on small axes
@@ -2244,7 +2371,7 @@
   // from neuron i, to the matching cell of W / b. k = flight progress (< 0: waiting on its edge).
   function edgeFlights(ctx, dc) {
     const blk = dc.blk, lay = ctx.lay;
-    if (!blk || blk.icon !== 'net' || !Array.isArray(blk.inner)) return [];
+    if (!blk || blk.icon !== 'net' || !Array.isArray(blk.inner) || !lay || !lay.W || !ctx.V[lay.W]) return [];
     const W = ctx.V[lay.W], nI = W[0].length, nO = W.length, g = netGeo(dc.cx, AY, dc.G.ws[dc.k], nI, nO);
     const scr = (q) => [dc.tx - dc.Z * dc.cx + dc.Z * q[0], dc.ty - dc.Z * AY + dc.Z * q[1]];
     const out = [], hasB = blk.inner.includes(lay.b) && ctx.V[lay.b], N = nO * nI + (hasB ? nO : 0);
@@ -2322,7 +2449,8 @@
 
   function drawCrumb(S, ctx) {
     const { beat, prevBeat, t } = ctx;
-    const show = (b) => (b && b.level === 'inner' && b.crumb.length > 1 ? b.crumb.join(' / ') : '');
+    const minLen = (ctx.les.crumbRoot === '' || ctx.les.crumbRoot === null) ? 1 : 2;
+    const show = (b) => (b && b.level === 'inner' && b.crumb.length >= minLen ? b.crumb.join(' / ') : '');
     const cur = show(beat), old = show(prevBeat);
     const k = seg(t, beat.mv0, beat.mv0 + 0.6);
     const one = (str, a) => {
@@ -2881,5 +3009,5 @@
     return { ops, first, dock: o.dock };
   }
 
-  Ink.lessonInternals = { compileFilm, compile, P, DUR, HOLDS, solveLayout, boxOf, calcPlan, stageLayout, CALC };
+  Ink.lessonInternals = { compileFilm, compile, P, DUR, HOLDS, solveLayout, boxOf, calcPlan, stageLayout, CALC, ABLOCK, workGeo, closeDot, FOVER, qNow };
 })(typeof window !== 'undefined' ? window : globalThis);

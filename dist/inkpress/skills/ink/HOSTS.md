@@ -1,28 +1,19 @@
 # Inkpress under another skill
 
-The host (class, deck, sketch, video, or any page you write) owns the story, the words and the page.
-Inkpress owns every figure. The host never draws its own chart, diagram or table when Inkpress can.
+The host (`class`, `deck`, `sketch`, `video`, or HTML page) owns story, prose, and layout; Inkpress owns every figure. Never hand-draw a chart, diagram, or table when Inkpress can render it.
 
-| Host output | Build with | Place it |
+| Host output | Build command | Placement |
 |---|---|---|
-| slide deck (.pptx) | `ink build figs/*.json --format slide --out deck.pptx` | one figure per slide; `question` = slide title, `answer` = notes |
-| slide in an HTML deck | `--format still --target slide` | `<img>` full-bleed; put `question` in the slide's own heading |
-| lesson page, wide figure | `--format html --target page` | `<iframe src="x.html" style="width:100%;aspect-ratio:16/9;border:0">` |
-| lesson page, column figure | `--format still --target column` | `<img>`; the kit already enlarged the type for a narrow column |
-| a whole page of figures | `--format page --out lesson.html` | done: one scrolling file; plays on scroll into view with quiet play/pause, scrub, replay controls and collapsed answer disclosure |
-| narrated video | `--format video` | one MP4 per figure; the host adds voice and joins them |
-| overview + closer looks (a tour) | `ink build figs/<tour>.json --format html\|video\|slide\|page\|still` | one live view, MP4, deck, page or stills in tour order: overview, each stop, overview again |
+| slide deck (`.pptx`) | `ink build figs/*.json --format slide --out deck.pptx` | 1 figure/slide; `question` = title, `answer` = speaker notes |
+| HTML deck slide | `--format still --target slide` | full-bleed `<img>`; put `question` in slide heading |
+| wide lesson figure | `--format html --target page` | `<iframe src="x.html" style="width:100%;aspect-ratio:16/9;border:0">` |
+| narrow column figure | `--format still --target column` | `<img>` (type enlarged automatically for column width) |
+| scrolling lesson page | `--format page --out lesson.html` | complete scrolling HTML with play/scrub/replay & collapsed answers |
+| narrated video | `--format video` | 1 MP4 per figure (or 1 tour MP4); host joins + adds voice |
+| overview + closer looks | `ink build figs/<tour>.json --format html\|video\|slide\|page\|still` | camera moves across overview -> stops -> overview (`ink catalog --inspect tour`) |
 
-Rules for the host:
-1. Tell `--target` where the figure will be shown; the kit sets the smallest type from it.
-2. Write no text on top of a figure. Captions, questions and answers go beside it in the host's own type.
-3. Host colours and fonts: `ink tokens --as css` gives the palette and font names as CSS variables, so the
-   page around a figure matches it. Do not hand-pick colours.
-4. One `ink build` call for all figures of a lesson, not one per figure.
-5. A topic with more than 6 parts is an overview figure plus one figure per part, in that order (a page stacks
-   them; a deck gives each its own slide; a video shows the overview first). Never one figure with everything.
-   When the part figures are closer looks at parts of that ONE overview, join them as a tour (`ink card tour`):
-   the kit moves the camera into each part and back, so the learner never loses the whole.
-6. The same topic drawn again gets a different arrangement by itself (`vary`); never change meaning, sizes
-   or colours to make it look new.
-7. Pick and compose parts rather than copying whole figures or scenes; for anything that moves, use `ink-motion`.
+Host rules:
+1. Pass `--target` so the kit sets `minFont` from rendered width; never write host text on top of a figure.
+2. Match page colours and fonts via `ink tokens --as css` (`--compact` for JSON); never hand-pick hex colours.
+3. Build all figures of a lesson in ONE `ink build` call; split topics with > 6 parts into overview + part figures (or a `tour`).
+4. Let `vary` diversify repeated topics automatically (`ink init`); compose from parts and use `ink-motion` for animated step-by-step math.

@@ -5,99 +5,44 @@ description: Inkpress, one hand-drawn riso-print look for any teaching visual (s
 
 # Inkpress
 
-You do not draw. You choose, fill in data, and run one command. The kit owns layout, type size, colour and
-motion, and it checks its own output. Cost = tool calls x context size, so: plan once, call little.
+You choose, fill in raw data, and build. The kit owns layout, type size, colour, motion, and verification. `ink` = `bin/ink` inside this skill folder (use its full path in shell calls).
 
-`ink` below means `bin/ink` inside this skill's folder (write the full path in each shell call).
+**Golden Rule:** Minimal prose never means minimal information — make every visual information-rich through crisp, registered (`S.g({ reg: true })`) structural detail, clear causal motion, and visual cues rather than bare shapes or sloppy wobble/offset fills.
 
 ## 1. Plan first, before ANY tool call
 
-Decide the picture before the command:
+Decide the picture before any command:
+- **What does the learner SEE?** Name concrete pictures (`image`, `network`, `curve`, `table`, `tree`, `helix`), never labelled circles. Give every `blocks`/`flow` stage a picture tile showing the SAME small example progressing one step later.
+- **Arrangement & parts:** Chain -> `row`, cycle -> `loop`/`cycle`, hub -> `hub`, fork -> two-item row. At most **6 pictured parts** and **12 content words** on stage (1-2 word names; shape chips & row/col roles are exempt). Split > 6 parts into an overview + closer-look figures (joined via `tour`, <= 4 stops).
+- **Detailed vs simple:** Insides the learner inspects or overlays (`image`, `mask`, `net`, `vector`, `dna`, `cell`, `Ink.detail.*`) draw crisp and registered (`S.g({ reg: true })`); counts, frames, tables, vessels, gauges, and arrows stay simple; stained specimens keep real stain colours (`true:he.*`).
+- **Depth & motion:** Overview ("what is X") = 1 figure; explain ("how does X work") = overview + 1-2 closer looks (`tour`); math/by-hand = worked calculation with `"motion": "teach"`. Move only a real domain driver (`params`), reveal order (`build-up`/`follow-one`), or step-by-step film (`ink-motion`), never fake `"progress"`.
 
-- **What does the learner SEE?** Name the pictures (an image, a network, a curve, a table, a tree), not the
-  words. A row of named circles is a list, not a figure: every part must look like the thing it is. The card
-  lists picture tiles (a table, a tally of things counted, a curve, a document, a DNA helix ...): give every
-  part one, and let every part show the SAME small example one step later (one image, one sentence, one DNA
-  string), so the learner sees what changed. No tile fits a part? Picture what is counted, ordered or tested
-  there, not the noun.
-- **How are the parts related?** A chain: a row. A cycle: a ring. One thing with several inputs or outputs:
-  a hub. Two results of one step: a fork. Choose the arrangement from the relationship, not from habit.
-- **Words and labels.** At most 12 content words on screen (names 1-2 short words); structural labels (shape chips,
-  row/col roles) are exempt. For matrices set optional `name`, `role`, `rows`, `cols` and bias `b` (`ink card matrix`);
-  for equation ratios use `terms` or `num`/`den` for stacked fractions (`ink card equation`).
-- **Detailed or simple.** A part the learner looks inside, or that later gets something drawn on one of its parts
-  (an image, a mask, a network, a vector, DNA, a cell), is drawn detailed; the kit's pictures already do this.
-  Dots, counts, tables, vessels, gauges, frames and arrows stay simple. A stained specimen keeps its real colours.
-- **One idea per figure, at most 6 pictured parts.** More: split, never shrink. Figure 1 is the overview (the
-  whole path in at most 6 blocks); then one figure for each part that needs a closer look. Several figures go
-  out as a `page`, a deck (`slide`) or separate files.
-- **How deep?** Take it from the user's words. "What is X", "overview": the overview alone. "How does X
-  work", "explain": the overview plus a closer look at the 1 or 2 parts that carry the idea. "Step by step",
-  "the math", "by hand": each closer look is a worked calculation on small numbers with `"motion": "teach"`
-  (calm 0.85 s moves, 1.5 s step holds, 2.2 s result hold; length follows steps). Join overview + closer looks as
-  a **tour** when moving (`html`, `video`, `slide`, `page`, `still`; 4 stops at most; `ink card tour`).
-- **What moves?** A real quantity of the subject turned on a dial (a temperature, a threshold, k), or the parts
-  arriving in order (patterns build-up, follow-one, worked-calc). Never a made-up number, never "time" or "progress".
+Write one plan line and follow it:
+`PLAN: figures=<n> | <id>: sees="<pictures>" op=<op> in=<in> q="<topic>" | tour=<parts|none> | format=<f> | calls<=<budget>`
+- `op`: `compare | relate | distribute | sequence | hierarchy | part-whole | transform | calc | lookup`
+- `in`: `points | series | groups | tree | steps | table | matrix | vectors | expr | parts`
+- Models/architectures: `op=sequence in=parts` + `"architecture"`/`"model"` in `q`. Budgets: 2 calls (recipe), 5 (form), 8 (custom slot).
 
-Then write this one line, and follow it:
-
-`PLAN: figures=<n> | <id>: sees="<the pictures>" op=<op> in=<in> q="<topic>" | tour=<part,part or none> | format=<f> | calls<=<budget>`
-
-- `op` (what the picture does): compare, relate, distribute, sequence, hierarchy, part-whole, transform, calc, lookup
-- `in` (what you hold): points, series, groups, tree, steps, table, matrix, vectors, expr, parts
-- A model, an architecture or a method (data in, network, result out): `op=sequence in=parts`, and put the
-  word "architecture" or "model" in `q`. A process with a number at each step: `op=sequence in=steps`.
-- `format`: still (PNG), slide (one .pptx), html (one live file each), page (one scrolling file), video (MP4)
-- Budget: 2 calls for a recipe, 5 for a form with your data, 8 for a custom slot. A job with several figures
-  shares them: `pick` once per figure kind (chain them with `;` in ONE shell call), ONE `build` for everything.
-
-## 2. The only moves
+## 2. Progressive-disclosure moves
 
 | Step | Command | Notes |
 |---|---|---|
-| choose | `ink pick --q "<topic words>" [--op <op> --in <in>] [--format <f>]` | prints the rung, the `CARD:` and `INIT:` / `EDIT:` / `BUILD:` lines |
-| learn | `ink card <form>` | only the card `pick` names; it has the data shape and an example |
-| start | `ink init --form <f> --variant <v> --pattern <p> --out figs/<id>.json` | a spec that already builds; never overwrites (`--force` does) |
-| fill | edit `data`, `question`, `answer` in that file | raw inputs only; the kit computes every derived number |
-| make | `ink build figs/*.json --format <f> --out <dir>` | all figures in one call; one line each; a file name only for one figure, a deck or a page (video: allow 60 s per figure) |
-| tour | `ink init --tour --overview <spec or recipe> --stops <part>=<spec or recipe>,... --out figs/<id>.json` | after the overview and stop figures exist; then `ink build figs/<id>.json --format html\|video\|slide\|page\|still` |
+| discover | `ink catalog --intent "<topic>" [--op <op> --in <in>] --compact` | or `ink pick --q "<topic>"`; returns Rung 1/2/3 + schema hint (format-neutral unless `--format` passed) |
+| inspect | `ink catalog --inspect <form[/variant]\|tile:<id>\|detail:<id>\|slot\|tour> --compact` | replaces reading full cards; `cards/index.md` is the 1-page directory; `ink card <name>` for prose card |
+| start | `ink init --form <f> [--variant <v>] --pattern <p> --out figs/<id>.json` | or `--recipe <id>`, `--slot --name <id> --pattern <p>`, `--tour --overview ... --stops ...` (`ink catalog --scaffold slot` also writes verified `.json` + `.slot.js`) |
+| pre-check | `ink catalog --budget-check figs/<id>.json --compact` | catches schema, word-cap, part-cap & slot-hygiene issues before Chrome (`exit 2` on FAIL) |
+| build | `ink build figs/*.json --format <still\|slide\|html\|page\|video> --out <dir\|file>` | one call for all figures of a lesson; pass `--target slide\|page\|column\|video` when embedded |
 
-Rung 1 = a ready recipe on your topic: run its `RUN:` line; that is the overview, so a "how does X work" job still
-adds its closer look (§1, How deep) unless `pick` names a tour recipe (the `INIT:` / `EDIT:` / `BUILD:` lines under
-`OWN DATA` keep the picture and take your numbers). Rung 2 = a form + your data: run `INIT:`, do `EDIT:`, run
-`BUILD:`, each its own step. Rung 3 = one custom box (`ink card slot`), only when `pick` says `RUNG: 3` or `NO FORM SHOWS IT?`.
-Rung 4 (custom drawing or new parts via `ink card slot`) only in premium mode.
+**Rungs & modes:** Rung 1 (recipe: `RUN:` or `--recipe` for own data) & Rung 2 (form + data) run in `eco`/`standard`/`premium`. Rung 3 (`ink init --slot` / `ink catalog --scaffold slot`) runs in `standard`/`premium` (`eco` refuses). Rung 4 (custom multi-part scenes) requires `premium` and only opens `DESIGN.md` if needed. Save approved figures with `ink keep figs/<id>.json`.
 
-## Parts, not whole figures
+## 3. Rules that save tokens & turns
 
-A recipe is a start, not the answer: put the learner's own data in, and take one part of a figure as its own
-figure (for example, one matrix from the multiply recipe as a `grid` with its row lit). For motion, zooms, or
-step-by-step animated calculations, use `ink-motion`.
+- Read ONLY what `ink catalog`/`pick` names. Never browse `engine/`, `forms/`, or `patterns/`.
+- For motion, zooms, or step-by-step math (`shots`), use `ink-motion` / `ink-lesson`; for parts of a recipe, extract one part as its own figure.
+- In `eco`, ship on `OK` without opening PNGs. In `standard`/`premium`, inspect the output ONCE, fix at most once, and rebuild once. On `STOP` (failed twice) or `ERR`, report that exact line to the user.
+- Keep `title` `null` unless asked (<= 4 words). Put `question`/`answer` in the host, never drawn in the figure; never hand-pick coordinates, sizes, or hex colours in specs.
+- Looks (`--look plate|poster`, `--pal rose|night`) come from `~/.inkpress/profile.json` unless requested (`ink profile --set ...`).
 
-## 3. Rules that save money
+## 4. Under another skill
 
-- Read nothing but what `pick` names. Never open the kit's folders, the engine, or other cards.
-- In `eco` mode, never open the output image: `OK` from `build` means ship it. In `standard` (or `premium`),
-  look ONCE at the still or contact sheet `build` writes, fix at most one thing, rebuild once, and stop.
-- `FAIL` gives the field and the fix: change that one thing, build once more. A `FAIL` that says "split" or
-  "too many" is not solved by shorter names or smaller parts: make a second figure.
-- Two formats of one figure (html and a still): build one; build the other only after the first prints `OK`.
-- `STOP` means this spec failed twice in a row (a custom slot: three times): stop, give the user that line.
-- `ERR` means the tool itself broke (no Chrome, no ffmpeg, no write access): give the user that line.
-- No extra tests, no helper scripts, no files besides the spec files. No coordinates, sizes or colours in a spec.
-- No headings on figures: leave `title` null unless the user asks for one in the picture (then 4 words at most).
-  `question` and `answer` belong to the host (slide title, speaker notes, page text); they are never drawn.
-  Names in data are 1 or 2 short words.
-- Unsure which `op` or `in`? Take the closest; `--q` does the rest. Do not browse for alternatives.
-- Looks: `--look plate|poster`, `--pal rose|night`. Leave them out unless the user asks; the profile decides.
-
-## 4. Modes
-
-`eco`: rungs 1-2, library only. `standard` (default): rungs 1-3. `premium`: everything, new parts allowed.
-The mode comes from the user's words ("cheap", "quick" = eco; "premium", "go all out" = premium), else from
-`~/.inkpress/profile.json`. Never raise it yourself. `ink keep figs/<id>.json` saves a figure the user liked
-to their library, so the next `pick` offers it as a recipe.
-
-## 5. Under another skill (class, deck, video, sketch)
-
-The host skill owns the words and the page; Inkpress owns every figure. See `HOSTS.md` once.
+The host owns prose, titles, and layout; Inkpress owns every figure. See `HOSTS.md` once when embedding.

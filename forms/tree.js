@@ -229,7 +229,7 @@
       }
       const minX = Math.min(...leaves.map((e) => e.x)), maxX = Math.max(...leaves.map((e) => e.x));
       const base = box.y + box.h - (flat ? Ln * 1.45 : 22), topY = box.y + Math.max(18, La * 0.7);
-      const hTop = Math.max(g.top, g.cut, ...trailCuts.map((t) => t.cut)) * 1.06;
+      const hTop = Math.max(1e-6, Math.max(g.top, g.cut, ...trailCuts.map((t) => t.cut)) * 1.06);
       const X = (e) => (maxX > minX ? xLeft + ((e.x - minX) / (maxX - minX)) * (xRight - xLeft) : (xLeft + xRight) / 2);
       const Y = (h) => base - 24 - (h / hTop) * (base - 24 - topY);
       const col = (e) => (e.cl >= 0 ? cols[e.tone] : 'ink'), wd = (e) => (e.cl >= 0 ? 'hero' : 'mark');

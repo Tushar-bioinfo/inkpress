@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import {
   ROOT,
   deriveIdFromPath,
@@ -12,6 +13,69 @@ import {
   suggestFix,
 } from './kit.mjs';
 import { resolveTour } from './tour.mjs';
+
+export function buildSlotScaffold({ id, pattern = 'one-driver', specId = id } = {}) {
+  const needsDriver = ['one-driver', 'break-it'].includes(pattern);
+  const baseJson = {
+    id: specId,
+    pattern,
+    slot: `${id}.slot.js`,
+    data: { values: [0.3, 0.7, 0.5] },
+    ...(needsDriver ? { driver: { param: 'k', from: 0, to: 1 } } : {}),
+    ...(pattern === 'compare-two' ? { b: { params: { k: 0.85 } } } : {}),
+    question: `How does ${id} change?`,
+  };
+
+  const slotJs = `// Scaffolded by ink init --slot (${pattern})
+Ink.slot('${id}', {
+  params: { k: { min: 0, max: 1, default: 0.4, dec: 2, unit: '' } },
+  schema: { type: 'object', req: { values: { type: 'array', min: 2, max: 6, of: { type: 'number' } } } },
+  compute(data, params) {
+    const out = data.values.reduce((s, v) => s + v, 0) * params.k;
+    return {
+      nums: { out: { value: out, dec: 2, unit: '', shown: true } },
+      readout: 'out',
+      readoutLabel: 'y',
+      steps: data.values.map((_, i) => ({ focus: i, num: 'out' })),
+      broken: params.k >= 0.75,
+      items: data.values.map((_, i) => \`part-\${i + 1}\`),
+    };
+  },
+  draw(S, box, fig, state) {
+    const labelSize = Math.max((fig.ctx && fig.ctx.minFont) || 34, 36);
+    const vals = state.data.values;
+    const k = state.params.k;
+    const reveal = state.reveal != null ? state.reveal : 1;
+    const padX = box.w * 0.12;
+    const barW = (box.w - 2 * padX) / vals.length;
+    const maxH = box.h * 0.54;
+    const baseY = box.y + box.h * 0.76;
+    const fc = state.role === 'b' ? 'c2' : 'c1';
+    S.g({ reg: true }, () => {
+      S.line(box.x + padX, baseY, box.x + box.w - padX, baseY, { c: 'ink', w: 'guide', wobble: 0.25 });
+    });
+    vals.forEach((v, i) => {
+      const partReveal = Math.max(0, Math.min(1, reveal * vals.length - i));
+      if (partReveal <= 0.01) return;
+      const jitter = (S.rnd('slot-' + i) - 0.5) * 2;
+      const h = Math.max(14, maxH * Math.min(1, Math.abs(v * (0.25 + 0.75 * k))) * partReveal);
+      const bx = box.x + padX + i * barW + 8;
+      S.g({ a: partReveal }, () => {
+        S.rect(bx, baseY - h, barW - 16, h, {
+          c: 'ink', fc: i === 0 ? fc : 'c4', fill: 'shade', w: 'mark', r: 6,
+        });
+        if (state.focus === i) {
+          S.dot(bx + (barW - 16) * 0.5, baseY - h - 14 + jitter, 7, { c: 'c3' });
+        }
+      });
+    });
+    S.val('out', box.x + box.w * 0.5, box.y + box.h * 0.14, { size: labelSize, c: state.computed.broken ? 'c2' : 'c3' });
+    S.label(box.x + box.w * 0.5, baseY + labelSize + 10, fig.spec.id, { size: labelSize, c: 'ink' });
+  },
+});
+`;
+  return { baseJson, slotJs };
+}
 
 function roundToDec(val, dec) {
   const d = dec != null ? Number(dec) : 2;
@@ -155,6 +219,53 @@ export function runInit(flags) {
     fs.mkdirSync(path.dirname(absOut), { recursive: true });
     fs.writeFileSync(absOut, JSON.stringify(spec, null, 2) + '\n', 'utf8');
     console.log(outArg);
+    return 0;
+  }
+
+  // --slot --name <id> [--pattern one-driver|...] --out <figs/id.json>
+  if (flags.slot) {
+    const outErr = checkOutArg(outArg, flags.force);
+    if (outErr) { console.log(outErr); return 1; }
+    const absOut = path.resolve(outArg);
+    const specId = deriveIdFromPath(outArg);
+    const slotId = flags.name ? String(flags.name).trim() : specId;
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(slotId)) {
+      console.log(`name: expected lowercase slug [a-z0-9-]+, got ${JSON.stringify(slotId)}`);
+      return 1;
+    }
+    const patternIds = Ink.patterns();
+    const patternId = flags.pattern || 'one-driver';
+    if (!patternIds.includes(patternId)) {
+      console.log(`pattern: unknown pattern ${JSON.stringify(patternId)}; available: ${patternIds.join(', ')}`);
+      return 1;
+    }
+    const slotPath = path.join(path.dirname(absOut), `${slotId}.slot.js`);
+    if (fs.existsSync(slotPath) && !flags.force) {
+      console.log(`out: ${slotPath} exists | fix: pick another name or pass --force`);
+      return 1;
+    }
+    const { baseJson, slotJs } = buildSlotScaffold({ id: slotId, pattern: patternId, specId });
+    vm.runInContext(slotJs, kit.vmCtx, { filename: slotPath });
+    const pat = Ink.pattern(patternId);
+    const comps = Array.isArray(pat.comps) && pat.comps.length ? pat.comps : ['timed'];
+    const comp = comps.includes('static') ? 'static' : comps[0];
+    const r = Ink.resolve(baseJson, { comp, target: comp === 'static' ? 'slide' : 'html' });
+    if (!r.ok) {
+      const err = r.errors[0];
+      console.log(`FAIL ${specId} | ${err} | fix: ${suggestFix(err)}`);
+      return 1;
+    }
+    fs.mkdirSync(path.dirname(absOut), { recursive: true });
+    fs.writeFileSync(absOut, JSON.stringify(baseJson, null, 2) + '\n', 'utf8');
+    fs.writeFileSync(slotPath, slotJs, 'utf8');
+    const relSlot = path.relative(process.cwd(), slotPath);
+    if (flags.compact || flags.json) {
+      const payload = { ok: true, id: specId, slotId, pattern: patternId, files: [outArg, relSlot && !relSlot.startsWith('..') ? relSlot : slotPath] };
+      console.log(flags.compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
+    } else {
+      console.log(outArg);
+      console.log(relSlot && !relSlot.startsWith('..') ? relSlot : slotPath);
+    }
     return 0;
   }
 

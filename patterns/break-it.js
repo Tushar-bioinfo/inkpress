@@ -53,12 +53,12 @@
 
       const W = Ink.tokens.stage.w, H = Ink.tokens.stage.h, m = ctx.look === 'plate' ? Ink.tokens.safe.plate : Ink.tokens.safe.margin;
       const pad = 18, mIn = m + pad, xR = W - mIn, yB = H - mIn;
+      const isOverlay = Boolean(F && (F.still === 'overlay' || (F.variants && F.variants[fig.variant] && F.variants[fig.variant].still === 'overlay')));
 
       if (fig.comp === 'static') {
         const sl = Ink.slots('pair', ctx), X = sl.link.x + sl.link.w / 2;
         const sA = at(vLeft), sB = at(D.to), brokenB = Boolean(sB.c.broken);
-        const ov = Boolean(F && (F.still === 'overlay' || (F.variants && F.variants[fig.variant] && F.variants[fig.variant].still === 'overlay')));
-        if (ov) {
+        if (isOverlay) {
           const fullBox = { x: mIn, y: 136, w: W - 2 * mIn, h: 495 };
           const RY = 810;
           return {
@@ -134,7 +134,7 @@
         draw(S, t) {
           const s = at(S.key(t, keys)), broken = Boolean(s.c.broken);
           if (broken) hatch(S, { x: Math.max(mIn, hero.x), y: Math.max(mIn, hero.y), w: Math.min(hero.w, xR - hero.x), h: Math.min(hero.h, yB - hero.y) }, 0.55);
-          const extra = F && F.still === 'overlay' ? { stops: stopMarks.filter((sm) => sm.v !== s.v && t >= sm.t).map((sm) => sm.v) } : {};
+          const extra = isOverlay ? { stops: stopMarks.filter((sm) => sm.v !== s.v && t >= sm.t).map((sm) => sm.v) } : {};
           Ink.formIn(S, fig, hero, { ...st(s, S.tw(t, T.draw[0], T.draw[1], 'lin'), broken ? 'b' : null), ...extra });
           const dLive = glow(S, t, T.read[1], T.turn0);
           S.g({ live: dLive > 0.01 ? dLive : undefined }, () => S.part('dial', dc.x, dc.y, 230, { v: dialV(s.v), c: 'c4', draw: S.tw(t, 0.2, 1.2) }));

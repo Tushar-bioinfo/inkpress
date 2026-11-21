@@ -7,17 +7,17 @@ variants:
 - snake: 5-7 stages: splits cleanly into two aligned rows past 4
 - cycle: a loop that comes back to its start: stages on a wide ellipse
 tiles:
-- table: small data table with header rule, lit row and cut rows (cols, rows, lit, cut)
-- tally: counted units (dot, person, coin, dna, cell) with lit, cut, total and of
-- curve: small line plot with axes, optional second line and marked point (y, y2, mark)
-- vessel: open vessel with liquid level and optional floating dots (level, count)
-- graph: nodes and links (nodes, edges, directed, lit), or layered net (layers)
-- doc: folded-corner page with text strokes, lit, cut and added lines (lines, lit, cut, add)
-- line: number line with end values, lollipop marks and shaded span (min, max, marks, span)
-- helix: DNA double helix with split base-pair rungs, H-bonds and coding letters
-- strand: single-stranded RNA backbone with beads, coloured base teeth and letters
-- chain: folded protein chain of registered amino-acid beads, side chains and codes
-- cell: cell in G1, S, G2, or M with double membrane, organelles and chromosomes
+- table: cols, rows, lit, cut (schema: ink catalog --inspect tile:table)
+- tally: total, of, lit, cut (schema: ink catalog --inspect tile:tally)
+- curve: y, y2, mark (schema: ink catalog --inspect tile:curve)
+- vessel: level, count (schema: ink catalog --inspect tile:vessel)
+- graph: nodes, edges, directed, lit (schema: ink catalog --inspect tile:graph)
+- doc: lines, lit, cut, add (schema: ink catalog --inspect tile:doc)
+- line: min, max, ticks, marks (schema: ink catalog --inspect tile:line)
+- helix: seq (schema: ink catalog --inspect tile:helix)
+- strand: seq (schema: ink catalog --inspect tile:strand)
+- chain: seq (schema: ink catalog --inspect tile:chain)
+- cell: phase (schema: ink catalog --inspect tile:cell)
 schema:
 - data: { steps: [{ name: string(<=14), value?: number, part?: "lamp"|"photon"|"atom"|"dial"|"gauge"|"cuvette"|"wheel", tile?: { kind, ...fields } }]{2..7}, subject?: { dna?, ... }, unit?: string }
 params:

@@ -19,7 +19,7 @@ tiles:
 - chain: seq (schema: ink catalog --inspect tile:chain)
 - cell: phase (schema: ink catalog --inspect tile:cell)
 schema:
-- data: { steps: [{ name: string(<=14), value?: number, part?: "lamp"|"photon"|"atom"|"dial"|"gauge"|"cuvette"|"wheel", tile?: { kind, ...fields } }]{2..7}, subject?: { dna?, ... }, unit?: string }
+- data: { steps: [{ name: string(<=14), value?: number, part?: "lamp"|"photon"|"atom"|"dial"|"gauge"|"cuvette"|"wheel", tile?: { kind, ...fields }, via?: string(<=14), result?: string(<=16) }]{2..7}, subject?: { dna?, ... }, unit?: string, showSteps?: bool, showResults?: bool }
 params:
 - (none)
 example: {"form":"flow","variant":"row","data":{"steps":[{"name":"sample","value":120},{"name":"extract","value":84},{"name":"amplify","value":60},{"name":"read","value":48,"part":"gauge"}]},"params":{}}

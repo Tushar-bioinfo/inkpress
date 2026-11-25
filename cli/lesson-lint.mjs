@@ -45,6 +45,7 @@ export const LESSON_KEYS = Object.freeze({
   limits: {
     qWords: 8,
     sayWords: 14,
+    sayChars: 78,
     thinkWords: 12,
     maxKnobsPerBeat: 2,
     stageMinScale: 0.54,
@@ -70,6 +71,43 @@ const isOperatorToken = (s) => (
 );
 const STAGE_EXTRA_OPS = ['->', '*', '/', '×', 'x'];
 const isStageOperator = (s) => STAGE_EXTRA_OPS.includes(s) || isOperatorToken(s);
+
+// V4 locks stacked fractions only. Inline slash fractions (a/b, e^z / \\sum e^z) in a math/TeX
+// field fail; write \\frac{a}{b} or \\dfrac{a}{b}. URLs, file paths, \\text{...} prose and TeX's
+// italic correction \\/ are ignored, and stage-shot operator items such as ['e', '/', 's'] are not
+// TeX fields, so they are never checked. Kept in sync with tools/lint.mjs.
+export const TEX_FIELD_KEYS = Object.freeze(['tex', 'rowTex', 'colTex', 'latex', 'katex', 'math', 'formula', 'eq', 'equation', 'sym']);
+
+export function findInlineSlashFractions(src) {
+  if (typeof src !== 'string' || !src.includes('/')) return [];
+  const s = src
+    .replace(/\\(?:text|textrm|textsf|texttt|textbf|textit|mbox|url|href)\s*\{[^{}]*\}/g, ' ')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')
+    .replace(/(?:\.{0,2}\/)?(?:[\w.-]+\/)+[\w.-]+\.[a-z][a-z0-9]{0,4}\b/gi, ' ')
+    .replace(/(?:^|\s)\.{1,2}\/\S*/g, ' ');
+  const re = /(?:\\[A-Za-z]+|[A-Za-z0-9]+|[}\)\]|'])\s*\/\s*(?:\\[A-Za-z]+|[A-Za-z0-9]+|[({\[|]|[-+]\s*(?:\\[A-Za-z]+|[A-Za-z0-9]+|[({]))/g;
+  return [...s.matchAll(re)].map((m) => m[0].replace(/\s+/g, ' ').trim());
+}
+
+function collectSlashFractionFails(node, at, out, depth = 0) {
+  if (depth > 12 || node == null || typeof node !== 'object') return;
+  const entries = Array.isArray(node) ? node.map((v, i) => [i, v]) : Object.entries(node);
+  for (const [k, v] of entries) {
+    const p = Array.isArray(node) ? `${at}[${k}]` : (at ? `${at}.${k}` : String(k));
+    if (typeof v === 'string' && !Array.isArray(node) && TEX_FIELD_KEYS.includes(k)) {
+      const hits = findInlineSlashFractions(v);
+      if (hits.length) {
+        out.push({
+          field: p,
+          msg: `inline slash fraction "${hits[0]}" in math (V4 locks stacked fractions only)`,
+          fix: `write ${p} as \\frac{a}{b} or \\dfrac{a}{b}, never a / b`,
+        });
+      }
+    } else if (v && typeof v === 'object') {
+      collectSlashFractionFails(v, p, out, depth + 1);
+    }
+  }
+}
 
 export function countWords(text) {
   if (typeof text !== 'string') return 0;
@@ -551,6 +589,20 @@ export function lintLesson(spec, opts = {}) {
         }
       }
     }
+    if (obj.kind === 'arch' && Array.isArray(obj.blocks)) {
+      const layerVals = new Set(Object.values(spec.layer || {}));
+      obj.blocks.forEach((blk, bi) => {
+        if (!isPlainObject(blk) || blk.icon !== 'vector') return;
+        const ref = blk.of || blk.out || blk.in || blk.id || (spec.layer && spec.layer.h) || 'h';
+        if (!Object.prototype.hasOwnProperty.call(spec.data, ref) && !opOuts.has(ref) && !layerVals.has(ref)) {
+          fails.push({
+            field: `objects.${objId}.blocks[${bi}].of`,
+            msg: `arch vector block "${blk.id || bi}" references missing key "${ref}"`,
+            fix: `set of: "<data-or-op-key>" on objects.${objId}.blocks[${bi}]`,
+          });
+        }
+      });
+    }
   }
 
   // Shapes & derived values via engine/lmath.js.
@@ -866,6 +918,9 @@ export function lintLesson(spec, opts = {}) {
       if (wc > LESSON_KEYS.limits.sayWords) {
         fails.push({ field: `${bp}.say`, msg: `say line has ${wc} words (max ${LESSON_KEYS.limits.sayWords})`, fix: `trim ${bp}.say to ${LESSON_KEYS.limits.sayWords} words or fewer` });
       }
+      if (sayText.length > LESSON_KEYS.limits.sayChars) {
+        warns.push({ field: `${bp}.say`, msg: 'say text is >78 chars and may wrap beyond 2 lines on narrow viewports', fix: `shorten ${bp}.say to <= ${LESSON_KEYS.limits.sayChars} characters` });
+      }
       for (const hit of collectTypedDerivedNumbers(sayText, derived)) {
         fails.push({ field: `${bp}.say`, msg: `typed derived number ${hit.raw} (computed as ${hit.label})`, fix: `replace ${hit.raw} with a {{placeholder}} or remove the computed number` });
       }
@@ -1003,6 +1058,9 @@ export function lintLesson(spec, opts = {}) {
       });
     }
   });
+
+  // V4 stacked-fraction rule on every math/TeX field (objects, knobs, beats, rows, ...).
+  collectSlashFractionFails(spec, '', fails);
 
   // Spine warnings (never fail).
   if (!hasOverview) {

@@ -188,8 +188,20 @@ test('fixed forms pass lint, nameGap >= 1.0, margins >= 12 px, matrix span, work
 
           if (fig.id === 'whole-grid') {
             const sl = kit.Ink.slots('hero+read', fig.ctx);
-            const dots = (probe.shapes || []).filter((b) => b && b.w > 0 && b.h > 0 && b.x < sl.read.x);
-            const dotH = Math.max(...dots.map((b) => b.y + b.h)) - Math.min(...dots.map((b) => b.y));
+            // V5 draws the 10x10 dots as riso pips (<g data-riso-item="pip">), which probe.shapes does not list:
+            // measure them from the DOM in stage px, plus any probe shapes left of the readout.
+            const pipYs = JSON.parse(await page.eval(`(() => {
+              const fg = document.querySelector('.ink-fg'), root = fg.ownerSVGElement, r0 = root.getBoundingClientRect();
+              const k = root.viewBox.baseVal.width / r0.width, out = [];
+              fg.querySelectorAll('[data-riso-item="pip"]').forEach((n) => {
+                const b = n.getBoundingClientRect();
+                if (b.width > 0 && (b.left - r0.left) * k < ${sl.read.x}) out.push([(b.top - r0.top) * k, (b.bottom - r0.top) * k]);
+              });
+              return JSON.stringify(out);
+            })()`));
+            const dots = (probe.shapes || []).filter((b) => b && b.w > 0 && b.h > 0 && b.x < sl.read.x)
+              .map((b) => [b.y, b.y + b.h]).concat(pipYs);
+            const dotH = Math.max(...dots.map((q) => q[1])) - Math.min(...dots.map((q) => q[0]));
             assert.ok(dotH >= 640, `whole-grid 10x10 height ${dotH.toFixed(1)} < 640 px`);
             const lbls = (probe.items || []).filter((it) => it.box && it.box.x < sl.read.x).sort((a, b) => a.box.y - b.box.y);
             assert.equal(lbls.length, 6, `whole-grid expected 6 label items, got ${lbls.length}`);

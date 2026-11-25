@@ -39,9 +39,34 @@
   }
   const tw = (str, L) => 0.68 * L * String(str).length;   // plate sets labels in capitals
   const pw = (v, L) => 0.56 * L * (String(v).length + 1);  // a whole percent in the num font
+  const has = (S, k) => S && typeof S[k] === 'function';
+  // The Soft Pastel ground: the form box kept inside the plate's safe area; insetBox shrinks a box on every side.
+  const groundBox = (box, fig) => {
+    const safe = fig.ctx.look === 'plate' ? Ink.tokens.safe.plate : Ink.tokens.safe.margin;
+    const x = Math.max(box.x, safe + 24), y = Math.max(box.y, safe + 24);
+    const x2 = Math.min(box.x + box.w, Ink.tokens.stage.w - safe - 32), y2 = Math.min(box.y + box.h, Ink.tokens.stage.h - safe - 32);
+    return { x, y, w: Math.max(0, x2 - x), h: Math.max(0, y2 - y) };
+  };
+  const insetBox = (b, m) => ({ x: b.x + m, y: b.y + m, w: Math.max(160, b.w - 2 * m), h: Math.max(160, b.h - 2 * m) });
+  // One bar segment: V4 crayon colouring-in inside a crisp 4B ink outline (registered rect without riso);
+  // the live part also gets the W1 C1 glow along its outline.
+  function seg(S, x, y, w, h, cl, lv) {
+    const pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+    if (has(S, 'crayon')) {
+      S.crayon(pts, { c: cl.c, seed: 17 + Math.round(x) });
+      S.path([...pts, pts[0]], { sharp: true, c: 'ink', w: 'mark' });
+    } else S.rect(x, y, w, h, { c: 'ink', fc: cl.c, fill: cl.fill, w: 'mark', off: false });
+    if (lv > 0 && has(S, 'focusGlow')) S.focusGlow({ x, y, w, h, r: 4 }, { tok: 'c3', live: lv });
+  }
+  // One waffle dot: an organic S.pip (crayon + soft 4B rim); a registered circle without riso. Parts past the
+  // third hue repeat a hue as hollow pips (the riso stand-in for the old hatch).
+  function dot(S, x, y, r, cl, a, seed) {
+    if (has(S, 'pip')) S.pip(x, y, r, { c: cl.c, filled: cl.fill !== 'hatch', a, seed });
+    else S.circle(x, y, r, { c: 'ink', fc: cl.c, fill: cl.fill, w: 2.5, a, off: false });
+  }
 
   const DRAW = {
-    bar(S, box, d, g, on, L0, mf, col) {
+    bar(S, box, d, g, on, L0, mf, col, fit) {
       const P = d.parts, n = P.length, pad = 16;
       const xMin = box.x + pad, xMax = box.x + box.w - pad - 8, W = Math.max(40, xMax - xMin);
       const availH = Math.max(120, box.h - 2 * pad);
@@ -87,7 +112,8 @@
           show.forEach((i, k) => cx.set(i, xs[k]));
         }
         const labelH = 2.65 * L, leaderH = Math.max(44, Math.min(84, n * 16 + 22));
-        const barH = Math.min(availH * 0.36, availH - labelH - leaderH);
+        // V5 W5 proportions: a band, not a slab. The bar is at most 130 px and 0.24 x the free height.
+        const barH = Math.min(130, availH * 0.24, availH - labelH - leaderH);
         return { L, cx, bws, targets, fitsAll, showCount: show.length, labelH, leaderH, barH, ok: fitsAll && barH >= L * 1.4 };
       }
       let sol = solveLine(mf);
@@ -116,6 +142,7 @@
           if (vSol) break;
         }
         if (vSol) {
+          if (fit) fit(null);   // the vertical stack fills the slot height: full-slot card
           const { Lv, vTwo, gap, labelW, barW, barH, step } = vSol;
           const bx0 = box.x + pad + (bw - barW - gap - labelW) / 2, by0 = box.y + pad + (bh - barH) / 2;
           const lx = bx0 + barW + gap;
@@ -128,10 +155,10 @@
             lys[n - 1] = hiY;
             for (let i = n - 2; i >= 0; i--) lys[i] = Math.min(lys[i], lys[i + 1] - step);
           }
-          P.forEach((p, i) => on('p' + i, (q) => {
+          P.forEach((p, i) => on('p' + i, (q, lv) => {
             const sg = vSegs[i], h = sg.h * (1 - Math.pow(1 - q, 3)), a = Math.min(1, q * 1.6);
-            if (h > 2) S.rect(bx0, sg.y0, barW, h, { c: 'ink', fc: col[i].c, fill: col[i].fill, w: 'mark' });
-            S.line(bx0 + barW + 8, sg.mid, lx - 10, lys[i], { c: col[i].c === 'c3' ? 'c3' : 'mute', w: 'guide', a });
+            if (h > 2) seg(S, bx0, sg.y0, barW, h, col[i], lv);
+            S.path([[bx0 + barW + 8, sg.mid], [bx0 + barW + 8 + gap * 0.35, sg.mid], [lx - 10, lys[i]]], { sharp: true, c: col[i].c === 'c3' ? 'c3' : 'mute', w: 3, a });
             const pc = col[i].c === 'c3' ? 'c3' : 'ink';
             if (vTwo) {
               S.label(lx, lys[i] - Lv * 0.56, p.name, { size: Lv, anchor: 'start', a });
@@ -147,6 +174,7 @@
       }
       const L = sol.L, BH = Math.max(L * 1.4, sol.barH), blockH = sol.labelH + sol.leaderH + BH;
       const top = box.y + pad + Math.max(0, (availH - blockH) / 2);
+      if (fit) fit({ top, blockH, pad });
       const yName = top + L * 0.52, yPct = yName + L * 1.42, yb = top + sol.labelH + sol.leaderH;
       let sx = xMin;
       const segs = P.map((_, i) => { const w = (W * g.pct[i]) / 100; const r = { x0: sx, w }; sx += w; return r; });
@@ -167,17 +195,17 @@
           yBends.set(i, lTop + lSpan * frac);
         });
       }
-      P.forEach((p, i) => on('p' + i, (q) => {
+      P.forEach((p, i) => on('p' + i, (q, lv) => {
         const sg = segs[i], w = sg.w * (1 - Math.pow(1 - q, 3)), a = Math.min(1, q * 1.6);
-        if (w > 2) S.rect(sg.x0, yb, w, BH, { c: 'ink', fc: col[i].c, fill: col[i].fill, w: 'mark' });
+        if (w > 2) seg(S, sg.x0, yb, w, BH, col[i], lv);
         if (!sol.cx.has(i)) return;
         const cx = sol.cx.get(i), tx = sol.targets[i];
         const lc = col[i].c === 'c3' ? 'c3' : 'mute';
         if (yBends.has(i)) {
           const yB = yBends.get(i);
-          S.path([[cx, lTop], [cx, yB], [tx, yB], [tx, yb - 5]], { sharp: true, c: lc, w: 'guide', a });
+          S.path([[cx, lTop], [cx, yB], [tx, yB], [tx, yb - 5]], { sharp: true, c: lc, w: 3, a });
         } else if (overOwn(i) && Math.abs(cx - tx) > 6) {
-          S.path([[cx, lTop], [cx, yb - 5]], { sharp: true, c: lc, w: 'guide', a });
+          S.path([[cx, lTop], [cx, yb - 5]], { sharp: true, c: lc, w: 3, a });
         }
         S.label(cx, yName, p.name, { size: L, a });
         S.val('pct:' + p.name, cx, yPct, { size: L, c: col[i].c === 'c3' ? 'c3' : 'ink', a });
@@ -232,10 +260,11 @@
         const b = blocks[i], cnt = b.to - b.from, a = Math.min(1, q * 1.6);
         for (let j = b.from; j < b.to; j++) {
           const r = Math.max(0, Math.min(1, q * cnt - (j - b.from)));
-          if (r > 0) S.circle(gx + cell * ((j % 10) + 0.5), rowY(j), cell * 0.35 * (0.5 + 0.5 * r), { c: 'ink', fc: col[i].c, fill: col[i].fill, w: 2.5, a: Math.min(1, r * 1.6) });
+          if (r > 0) dot(S, gx + cell * ((j % 10) + 0.5), rowY(j), cell * 0.35 * (0.5 + 0.5 * r), col[i], Math.min(1, r * 1.6), j + 1);
         }
         const e = ends[i], ex = b.to > b.from ? gx + cell * ((Math.max(...Array.from({ length: cnt }, (_, m) => (b.from + m) % 10)) + 1)) : gx + G;
-        S.line(Math.min(ex, gx + G) + 10, e.y, lx - Math.min(14, gap * 0.3), e.ly, { c: col[i].c, w: 'guide', a });
+        // Leader from the part's last dot to its plain label: c3 for the answer part, mute otherwise. No rings.
+        S.line(Math.min(ex, gx + G) + 10, e.y, lx - Math.min(14, gap * 0.3), e.ly, { c: col[i].c === 'c3' ? 'c3' : 'mute', w: 3, a });
         const pc = col[i].c === 'c3' ? 'c3' : 'ink';
         if (two) {
           S.label(lx, e.ly - L * 0.56, p.name, { size: L, anchor: 'start', a });
@@ -263,13 +292,31 @@
     draw(S, box, fig, state) {
       const c = state.computed, items = c.items, n = items.length, mf = fig.ctx.minFont;
       const col = paint(c.geom, state.data.parts.length, state.role, state.variant === 'grid' ? 'hatch' : 'tone2');
+      // W1 focus: only a live state.focus (timed focus frames) glows; the engine fades the rest to 0.45. Static
+      // frames never go live (a docked hero readout must not dim); the answer part stays crisp c3 instead.
       const on = (name, fn) => {
         const i = items.indexOf(name), p = Ink.itemP(state.reveal, i, n);
         if (i < 0 || p <= 0) return;
         const hit = state.focus != null && (state.focus === name || state.focus === i);
-        S.g({ live: hit ? (state.liveP != null ? state.liveP : 1) : undefined }, () => fn(p));
+        const lv = hit ? (state.liveP != null ? state.liveP : 1) : 0;
+        S.g({ live: hit ? lv : undefined }, () => fn(p, lv));
       };
-      DRAW[state.variant](S, box, state.data, c.geom, on, Math.min(84, Math.round(box.h / 8)), mf, col);
+      // V4 lock: the whole stands on Soft Pastel stock (S.plotBox), arriving with the first part.
+      // The content sits 18 px inside the ground on every side.
+      const ground = Math.min(1, Math.max(0, state.reveal) * n * 2), gb = groundBox(box, fig), inner = insetBox(gb, 18);
+      const card = (b) => { if (has(S, 'plotBox') && ground > 0.002 && b.w > 40 && b.h > 40) S.plotBox(b.x, b.y, b.w, b.h, { a: ground }); };
+      // V5 W5 proportions: the horizontal bar's card hugs the label header + leaders + bar with 46 px of breathing
+      // room above and below, centred in the slot (DRAW.bar calls fit before any ink). Other variants fill the slot.
+      let fit = null;
+      if (state.variant === 'bar') {
+        fit = (q) => {
+          if (!q) { card(gb); return; }
+          const breath = 46, h = Math.min(gb.h, q.blockH + 2 * (q.pad + 18 + breath));
+          const y = Math.max(gb.y, Math.min(gb.y + gb.h - h, q.top - q.pad - 18 - breath));
+          card({ x: gb.x, y, w: gb.w, h });
+        };
+      } else card(gb);
+      DRAW[state.variant](S, inner, state.data, c.geom, on, Math.min(84, Math.round(inner.h / 8)), mf, col, fit);
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

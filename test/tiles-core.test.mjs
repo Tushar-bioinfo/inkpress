@@ -353,8 +353,16 @@ test('doc line lengths are deterministic and tiles-core.js contains no raw hex c
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(src), 'engine/tiles-core.js must not contain raw hex colour literals');
 });
 
+test('table lit row (V5): no tone/dots/hatch fill anywhere; solid c3 bar for hl plate; every hl mode draws', () => {
+  for (const hl of ['plate', 'band', 'ledger']) {
+    const { rec } = runTileDraw(Ink, 'table', { ...SAMPLES.table, hl }, 300, 1);
+    for (const f of rec.fills) assert.ok(!/^(tone|dots)[1-4]$|^hatch$/.test(String(f.fill)), `table hl ${hl}: pattern fill ${f.fill} would sit behind row text`);
+    if (hl === 'plate') assert.ok(rec.fills.some((f) => f.fc === 'c3' && f.fill === 'solid'), 'table hl plate: expected the solid c3 left bar');
+  }
+});
+
 test('lit bands use pure dot fills (dots1..4) without low-alpha flat c3 solid/shade fills', () => {
-  for (const name of ['table', 'doc', 'line']) {
+  for (const name of ['doc', 'line']) {
     const { rec } = runTileDraw(Ink, name, SAMPLES[name], 300, 1);
     const c3Fills = rec.fills.filter((f) => f.fc === 'c3');
     assert.ok(c3Fills.some((f) => /^dots[1-4]$/.test(f.fill)), `${name}: expected a dots1..4 c3 highlight fill`);

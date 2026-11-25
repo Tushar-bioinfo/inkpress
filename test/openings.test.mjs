@@ -110,7 +110,17 @@ function captureFrame(built, t) {
       return { x: 0, y: 0, w: 10, h: 10 };
     },
     axes: (c) => ({ px: () => c.x, py: () => c.y, curve() {}, area() {}, dot() {} }),
-    table() {},
+    table(o) {
+      if (!o || (o.a != null && o.a <= 0.002)) return;
+      const cw = Array.isArray(o.colW)
+        ? o.colW.reduce((s, v) => s + v, 0)
+        : (o.colW || 0) * (o.cols || 1);
+      const r0 = o.header ? 1 : 0;
+      if (o.header) S.line(o.x, o.y + o.rowH - 6, o.x + cw, o.y + o.rowH - 6, { w: 'mark', a: o.a });
+      for (let r = r0; r < (o.rows || 0) - 1; r++) {
+        S.line(o.x + 12, o.y + (r + 1) * o.rowH, o.x + cw - 12, o.y + (r + 1) * o.rowH, { c: 'mute', w: 'guide', a: o.a });
+      }
+    },
     tw: (tt, a, b) => clamp((tt - a) / ((b - a) || 1e-9), 0, 1),
     mix,
     clamp,
@@ -177,12 +187,15 @@ for (const { rel, spec } of bandTables) {
     const hit = fig.computed.geom.hit || [null, null];
     const nRows = fig.data.rows.length;
     const built = Ink.pattern(fig.spec.pattern).build(fig);
+    const wantColBand = fig.variant === 'calc' && hit[1] != null;
+    const wantColUnderline = fig.variant === 'lookup' && hit[1] != null;
 
     // Derive exact row band boundaries [bodyTop + i*rowH, bodyTop + (i+1)*rowH] from the completed table.
     const full = captureFrame(built, built.dur);
     const fullCol = full.rects.find((r) => r.id === 'band-col');
     const fullRow = full.rects.find((r) => r.id === 'band-row');
-    if (hit[1] != null && !fullCol) return 'missing full band-col at end of playback';
+    const isC4Underline = (l) => l.st && l.st.c === 'c4' && Math.abs(l.y1 - l.y2) < 1;
+    if (wantColBand && !fullCol) return 'missing full band-col at end of playback';
     if (hit[0] != null && !fullRow) return 'missing full band-row at end of playback';
 
     const rowGuides = full.lines
@@ -197,6 +210,9 @@ for (const { rel, spec } of bandTables) {
       ? rowGuides[1].y1 - rowGuides[0].y1
       : (rowGuides.length === 1 ? rowGuides[0].y1 - (headRule.y1 + 6) : fullRow.h / 0.92);
     const bodyTop = headRule.y1 + 6;
+    if (wantColUnderline && !full.lines.some((l) => isC4Underline(l) && l.y1 <= bodyTop + 2)) {
+      return 'missing lookup c4 header underline at end of playback';
+    }
     const rowTop = (i) => bodyTop + i * rowH;
     const rowBottom = (i) => bodyTop + (i + 1) * rowH;
     const rowCenter = (i) => bodyTop + (i + 0.5) * rowH;
@@ -268,22 +284,25 @@ for (const { rel, spec } of bandTables) {
       }
     }
 
-    if (hit[1] != null && !sawColBand) return 'never drew band-col across timed playback';
+    if (wantColBand && !sawColBand) return 'never drew band-col across timed playback';
     if (hit[0] != null && !sawRowBand) return 'never drew band-row across timed playback';
 
-    // Static composition still draws the full column and row bands.
+    // Static composition still draws the column wash / header underline and row band.
     const resStatic = Ink.resolve(spec, { comp: 'static', target: 'still' });
     if (!resStatic.ok) return `static resolve failed: ${resStatic.errors[0]}`;
     const staticBuilt = Ink.pattern(resStatic.fig.spec.pattern).build(resStatic.fig);
     const stFr = captureFrame(staticBuilt, 0);
-    if (hit[1] != null && !stFr.rects.find((r) => r.id === 'band-col')) return 'static missing band-col';
+    if (wantColBand && !stFr.rects.find((r) => r.id === 'band-col')) return 'static missing band-col';
+    if (wantColUnderline && !stFr.lines.some((l) => isC4Underline(l) && l.y1 <= bodyTop + 2)) {
+      return 'static missing lookup c4 header underline';
+    }
     if (hit[0] != null && !stFr.rects.find((r) => r.id === 'band-row')) return 'static missing band-row';
 
     return true;
   });
 }
 
-// Lookup with hit row = 0 also keeps row band hidden before row 0 arrives and clamps band-col before rows 1..n arrive.
+// Lookup with hit row = 0 keeps row band hidden before row 0 arrives and clamps band-row to row 0 once drawn.
 check('table/lookup hitting row 0 obeys band opening rules at every 0.25 s step', () => {
   const base = loadJson('recipes/rna-codons.json');
   const spec = { ...base, id: 'rna-codons-row0', params: { row: 0, col: 0 } };
@@ -297,14 +316,14 @@ check('table/lookup hitting row 0 obeys band opening rules at every 0.25 s step'
   const full = captureFrame(built, built.dur);
   const bRowFull = full.rects.find((rc) => rc.id === 'band-row');
   if (!bRowFull) return 'missing band-row at end';
-  const rowH = bRowFull.h / 0.92;
+  const r0Top = bRowFull.y - bRowFull.h * (0.04 / 0.92);
   const r0Bottom = bRowFull.y + bRowFull.h * (0.96 / 0.92);
-  // At t=0.6 s (midway through row 0, before row 1 starts at 1.85 s), band-col stays within row 0.
+  // At t=0.75 s (midway through row 0), band-row sits strictly within row 0 bounds.
   const tEarly = captureFrame(built, 0.75);
-  const bColEarly = tEarly.rects.find((rc) => rc.id === 'band-col');
-  if (!bColEarly) return 'expected band-col once row 0 is drawing at t=0.75 s';
-  if (bColEarly.y + bColEarly.h > r0Bottom + 1) {
-    return `t=0.75 s: band-col bottom ${(bColEarly.y + bColEarly.h).toFixed(1)} exceeds row 0 bottom ${r0Bottom.toFixed(1)}`;
+  const bRowEarly = tEarly.rects.find((rc) => rc.id === 'band-row');
+  if (!bRowEarly) return 'expected band-row once row 0 is drawing at t=0.75 s';
+  if (bRowEarly.y < r0Top - 1 || bRowEarly.y + bRowEarly.h > r0Bottom + 1) {
+    return `t=0.75 s: band-row [${bRowEarly.y.toFixed(1)}, ${(bRowEarly.y + bRowEarly.h).toFixed(1)}] outside row 0 [${r0Top.toFixed(1)}, ${r0Bottom.toFixed(1)}]`;
   }
   return true;
 });
@@ -330,13 +349,17 @@ for (const rel of ['recipes/latent-code.json', 'examples/plot-bar.json', 'spec/e
       if (open.vals.length > 0) return `t=${tOpen}: unexpected bar value(s) already drawn`;
     }
 
-    // Track bar growth and value arrival order across 0.25 s steps.
+    // Track bar growth and value arrival order across 0.25 s steps (supports vertical columns and horizontal fallback).
     const full = captureFrame(built, built.dur);
     const fullAxis = full.lines.find((l) => Math.abs(l.x1 - l.x2) < 1 && l.y2 > l.y1);
     if (!fullAxis || full.rects.length !== wantNames.length || full.vals.length !== wantNames.length) {
       return `end frame incomplete: rects=${full.rects.length}, vals=${full.vals.length}, want=${wantNames.length}`;
     }
-    const barYs = wantNames.map((nm) => full.labels.find((l) => l.str === nm).y);
+    const vertical = full.lines.some((l) => Math.abs(l.y1 - l.y2) < 1 && l.st && l.st.axis);
+    const barCoord = wantNames.map((nm) => {
+      const lb = full.labels.find((l) => l.str === nm);
+      return vertical ? lb.x : lb.y;
+    });
 
     const firstBarT = new Array(wantNames.length).fill(Infinity);
     const firstValT = new Array(wantNames.length).fill(Infinity);
@@ -344,8 +367,9 @@ for (const rel of ['recipes/latent-code.json', 'examples/plot-bar.json', 'spec/e
       const t = Number((k * 0.25).toFixed(4));
       const fr = captureFrame(built, t);
       wantNames.forEach((_, i) => {
-        const y = barYs[i];
-        if (firstBarT[i] === Infinity && fr.rects.some((r) => Math.abs((r.y + r.h * 0.5) - y) < 8)) firstBarT[i] = t;
+        const c = barCoord[i];
+        const hitRect = fr.rects.some((r) => (vertical ? Math.abs((r.x + r.w * 0.5) - c) < 8 : Math.abs((r.y + r.h * 0.5) - c) < 8));
+        if (firstBarT[i] === Infinity && hitRect) firstBarT[i] = t;
         if (firstValT[i] === Infinity && fr.vals.some((v) => v.id === 'v' + i && v.a > 0.01)) firstValT[i] = t;
       });
     }

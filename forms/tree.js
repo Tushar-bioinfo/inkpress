@@ -104,10 +104,22 @@
   }
   const words = (s) => s.trim().split(/\s+/).length;
   const fits = (name, room, L, pad = 78) => name.length * 0.69 * L + Math.max(1.08 * L, pad + 0.55 * L) <= room;   // pad 78: tag swatch + right spill, >= 0.55 L apart
+  const has = (S, k) => S && typeof S[k] === 'function';
+  // The Soft Pastel ground: the form box kept inside the plate's safe area; insetBox shrinks a box on every side.
+  const groundBox = (box, fig) => {
+    const safe = fig.ctx.look === 'plate' ? Ink.tokens.safe.plate : Ink.tokens.safe.margin;
+    const x = Math.max(box.x, safe + 24), y = Math.max(box.y, safe + 24);
+    const x2 = Math.min(box.x + box.w, Ink.tokens.stage.w - safe - 32), y2 = Math.min(box.y + box.h, Ink.tokens.stage.h - safe - 32);
+    return { x, y, w: Math.max(0, x2 - x), h: Math.max(0, y2 - y) };
+  };
+  const insetBox = (b, m) => ({ x: b.x + m, y: b.y + m, w: Math.max(160, b.w - 2 * m), h: Math.max(160, b.h - 2 * m) });
+  // A node or leaf body: an organic S.pip (crayon + soft 4B rim); a registered circle when riso is absent.
+  const pip = (S, x, y, r, c, a) => (has(S, 'pip') ? S.pip(x, y, r, { c, a }) : S.circle(x, y, r, { c: 'ink', fc: c, fill: 'solid', w: 3, a, off: false }));
   const pathUp = (nodes, i, key) => { const out = []; for (let j = i; j >= 0 && j != null; j = nodes[j][key]) out.push(j); return out; };
 
   const DRAW = {
-    topdown(S, box, g, d, L, main, P, live, mark, fi, mf) {
+    topdown(S, box, g, d, L, main, P, live, mark, fi, mf, fig, state, bm) {
+      const m = bm || { sc: 1, pip: (r) => r, w: (k) => k, lerp: (_a, b) => b, tagPadX: 24, tagPadY: 10 };
       const nodes = g.nodes, leaves = nodes.filter((e) => !e.kids.length).sort((a, b) => a.x - b.x);
       const minX = Math.min(...leaves.map((e) => e.x)), maxX = Math.max(...leaves.map((e) => e.x));
       const spanX = (l) => {
@@ -120,40 +132,48 @@
         const Xf = Xfor(spanX(l));
         return (e) => Math.min(...nodes.filter((o) => o !== e && o.depth === e.depth).map((o) => Math.abs(Xf(o) - Xf(e))), box.w);
       };
-      const fitN = (l) => { const r = roomAt(l); return nodes.filter((e) => fits(e.name, r(e), l)).length; }, baseN = fitN(L);
-      for (let l = 64; l > L; l -= 2) if (fitN(l) >= baseN) { L = l; break; }
+      const fitN = (l) => { const r = roomAt(l); return nodes.filter((e) => fits(e.name, r(e), l)).length; };
+      let baseN = fitN(L);
+      // Every node keeps its pill when a smaller size (never under minFont) lets them all fit; else grow while none is lost.
+      if (baseN < nodes.length) for (let l = L - 2; l >= mf; l -= 2) if (fitN(l) === nodes.length) { L = l; baseN = nodes.length; break; }
+      if (baseN < nodes.length || L >= 44) for (let l = 64; l > L; l -= 2) if (fitN(l) >= baseN) { L = l; break; }
       const X = Xfor(spanX(L)), room = roomAt(L);
       // Leaf values: one line under the leaves, shrunk to fit their spacing; never on alternating heights.
       const gapX = Math.min(box.w, ...leaves.slice(1).map((e, k) => X(e) - X(leaves[k]))), Lv0 = gapX / (0.62 * (g.dec + 2) + 0.6), Lv = Math.max(mf, Math.min(L, Lv0));
       if (g.leafVals && Lv0 < mf) S.issue('tree: the leaf values do not fit on one line', `use fewer leaves (now ${leaves.length}) or fewer decimals`);
-      const y0 = box.y + Math.max(18, L * 0.9), y1 = box.y + box.h - (g.leafVals ? L * 2.0 + 8 : Math.max(18, L * 0.9)), Y = (e) => y0 + (g.depth ? e.depth / g.depth : 0) * (y1 - y0);
+      const topPad = box.h >= 480 && g.depth <= 2 ? Math.min(box.h * 0.18, Math.max(100, L * 2.15)) : Math.max(18, L * 0.9);
+      const y0 = box.y + topPad, y1 = box.y + box.h - (g.leafVals ? L * 2.0 + 8 : Math.max(18, L * 0.9)), Y = (e) => y0 + (g.depth ? e.depth / g.depth : 0) * (y1 - y0);
       const rank = (e) => (g.path.includes(e.i) ? 0 : e.i === 0 ? 1 : !e.kids.length ? 2 : 3);
       let budget = 11; const tag = new Set();   // local: draw never writes into computed
       [...nodes].sort((a, b) => rank(a) - rank(b) || a.i - b.i).forEach((e) => { if (fits(e.name, room(e), L) && words(e.name) <= budget) { tag.add(e.i); budget -= words(e.name); } });
-      const end = (e) => (tag.has(e.i) ? L * 0.62 : 24);
+      const end = (e) => (tag.has(e.i) ? L * 0.62 : Math.round(m.lerp(16, 24)));
       const onPath = new Set(fi >= 0 ? pathUp(nodes, fi, 'parent') : g.path);
       const edge = (e, st) => {
         const pa = nodes[e.parent], ax = X(pa), ay = Y(pa), bx = X(e), by = Y(e), t0 = end(pa) / (by - ay), t1 = 1 - end(e) / (by - ay);
         S.line(ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1, st);
       };
+      const brOff = Math.round(m.lerp(11, 18)), rNode = m.pip(17);
       nodes.forEach((e) => {
         const p = P(e.i);
         if (p <= 0) return;
         const pa = e.parent < 0 ? 1 : Math.min(1, p * 2), pn = e.parent < 0 ? p : Math.max(0, p * 2 - 1);
         if (e.parent >= 0) {
-          if (onPath.has(e.i)) S.dim(false, () => edge(e, { c: 'c3', w: 'hero', draw: pa }));
-          else edge(e, { w: 'mark', draw: pa });
+          if (onPath.has(e.i)) S.dim(false, () => edge(e, { c: 'c3', w: m.w('hero'), draw: pa }));
+          else edge(e, { w: m.w('mark'), draw: pa });
           if (g.hasP && room(e) > 3.6 * 0.68 * L) {   // its branch probability, beside the middle of the edge
             const pr = nodes[e.parent], dx = X(e) - X(pr), side = dx < -1 ? -1 : 1;
-            S.val('p:' + e.id, (X(pr) + X(e)) / 2 + side * 18, (Y(pr) + Y(e)) / 2 - (Math.abs(dx) < 2 ? 0 : L * 0.2), { size: L, c: onPath.has(e.i) ? 'c3' : 'mute', anchor: side < 0 ? 'end' : 'start', a: pa });
+            S.val('p:' + e.id, (X(pr) + X(e)) / 2 + side * brOff, (Y(pr) + Y(e)) / 2 - (Math.abs(dx) < 2 ? 0 : L * 0.2), { size: L, c: onPath.has(e.i) ? 'c3' : 'mute', anchor: side < 0 ? 'end' : 'start', a: pa });
           }
         }
         if (pn <= 0) return;
         S.g({ live: live(e.i) }, () => {
-          if (tag.has(e.i)) S.tag(X(e), Y(e), e.name, { c: onPath.has(e.i) ? 'c3' : main, size: L, rot: e.i % 2 ? 2 : -2, a: pn });
-          else S.circle(X(e), Y(e), 17, { c: 'ink', fc: onPath.has(e.i) ? 'c3' : main, fill: 'solid', w: 3, a: pn });
+          // Straight (rot 0) pastel pills; untagged nodes are organic pips, never flat discs.
+          const tagOpts = { c: onPath.has(e.i) ? 'c3' : main, size: L, rot: 0, a: pn };
+          if (m.sc < 0.9) { tagOpts.padX = m.tagPadX; tagOpts.padY = m.tagPadY; }
+          if (tag.has(e.i)) S.tag(X(e), Y(e), e.name, tagOpts);
+          else pip(S, X(e), Y(e), rNode, onPath.has(e.i) ? 'c3' : main, pn);
         });
-        if (g.path.includes(e.i)) mark(e.i, Math.max(box.x + 48, Math.min(box.x + box.w - 48, X(e) - (tag.has(e.i) ? e.name.length * 0.34 * L + 66 : 68))), Y(e));
+        // No 1-2-3 step badges: the c3 path already shows the order (and the badge disc broke registration).
       });
       leaves.forEach((e, k) => {
         const id = 'leaf:' + e.name;
@@ -246,7 +266,7 @@
         const p = P(e.i);
         if (p <= 0) return;
         S.g({ live: live(e.i) }, () => {
-          if (!e.kids.length) return S.circle(X(e), base - 24, 15, { c: 'ink', fc: col(e), fill: 'solid', w: 3, a: p });
+          if (!e.kids.length) return pip(S, X(e), base - 24, 15, col(e), p);
           const [a, b] = e.kids.map((k) => nodes[k]);
           S.line(X(a), Y(e.h), X(b), Y(e.h), { c: col(e), w: wd(e), draw: p });
           e.kids.forEach((k) => riser(k, e.h, { draw: p }));
@@ -294,13 +314,22 @@
     compute(data, params, variant) { const nums = {}; return variant === 'dendrogram' ? dendrogram(data, params, nums) : topdown(data, nums); },
     draw(S, box, fig, state) {
       const c = state.computed, items = c.items, n = items.length, g = c.geom;
-      const L = Math.max(44, fig.ctx.minFont), main = state.role === 'b' ? 'c2' : 'c1';
+      const compScale = (state && state.compScale) || (fig && fig.spec && fig.spec.fit && fig.spec.fit.scale);
+      const bm = Ink.boxMetrics ? Ink.boxMetrics(box, fig.ctx, { scale: compScale }) : {
+        sc: 1, L: Math.max(44, fig.ctx.minFont), lerp: (_a, b) => b, pip: (r) => r, w: (k) => k, tagPadX: 24, tagPadY: 10,
+      };
+      const L = state.variant === 'dendrogram' ? Math.max(44, fig.ctx.minFont) : bm.L;
+      const main = state.role === 'b' ? 'c2' : 'c1';
       const idx = (e) => items.indexOf(e.id);   // node i -> its place in reveal order
       const P = (i) => Ink.itemP(state.reveal, idx(g.nodes[i]), n);
       const fi = state.focus == null ? -1 : g.nodes.findIndex((e) => e.id === state.focus || idx(e) === state.focus);
       const live = (i) => (i === fi ? (state.liveP != null ? state.liveP : 1) : undefined);
       const mark = (i, x, y) => { if (state.mark) state.mark(idx(g.nodes[i]), x, y); };
-      DRAW[state.variant](S, box, g, state.data, L, main, P, live, mark, fi, fig.ctx.minFont, fig, state);
+      // V4 lock: the tree stands on Soft Pastel stock (S.plotBox), arriving with the root.
+      // The content sits 18 px (scaled down smoothly in small boxes) inside the ground on every side.
+      const ground = Math.min(1, Math.max(0, state.reveal) * n * 2), gb = groundBox(box, fig), inner = insetBox(gb, Math.round(bm.lerp(10, 18)));
+      if (has(S, 'plotBox') && ground > 0.002 && gb.w > 40 && gb.h > 40) S.plotBox(gb.x, gb.y, gb.w, gb.h, { a: ground });
+      DRAW[state.variant](S, inner, g, state.data, L, main, P, live, mark, fi, fig.ctx.minFont, fig, state, bm);
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

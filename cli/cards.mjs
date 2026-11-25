@@ -187,6 +187,7 @@ export function renderSlotCard() {
     '- detailed insides: wrap in `S.g({ reg: true }, () => ...)` (lines 1-3 px, wobble <= 0.3, feature >= 12 px); frames/dots/counts keep offset',
     '- `Ink.detail.*(S, box, opts)`: `image`, `overlay`, `mask`, `map`, `encoder`, `decoder`, `unet`, `vector`, `tokens`, `grid`, `net`, `layer`, `field`, `attention`, `helix`, `strand`, `chain`, `cell`',
     '- inspect helper opts: `ink catalog --inspect detail:<name>` (or `ink parts --all`); clear label spots: `Ink.spot({ at, w, h, dirs, lines, within: box })`',
+    '- focus: `S.focus({ style: "neon", dim: 0.45 })` / `S.g({ live, dim })` / `S.focusGlow(target)` (soft glow + dim fade; never circle); drafting marks: `Ink.micro.{cell, label, leader, marker, dimLine, scaleBar, bluntArrow}`; flagship comps: `Ink.comp.render(S, id, box, { size, state, focus })` (`ink catalog --list comps`)',
     '- labels: <= 3, 1-2 short words, aligned on one baseline, >= 1/3 height gap, within 1 height of target; never touch lines/dots (`textOnLine`)',
     'check & build: `ink check figs/<id>.json && ink catalog --budget-check figs/<id>.json && ink build figs/<id>.json --format <f> --out <dir>`',
   ].join('\n');
@@ -223,9 +224,12 @@ export function renderIndexCard(kit) {
   const parts = (kit.partsMeta || []).map((p) => p.name);
   const stickers = (kit.stickersMeta || []).map((s) => s.name);
   const details = kit.Ink.detail && typeof kit.Ink.detail === 'object' ? Object.keys(kit.Ink.detail).sort() : [];
+  const comps = kit.Ink.comp && typeof kit.Ink.comp.list === 'function'
+    ? kit.Ink.comp.list().map((c) => (typeof c === 'string' ? c : c && c.id)).filter(Boolean).sort()
+    : [];
   const lines = [
     '# inkpress catalog index',
-    'cli: `ink catalog --intent "<q>" [--compact]` | `--list <parts|tiles|cuts|fx|forms|patterns|lessons|details|all>` | `--inspect <target>` | `--scaffold <slot|film> --name <id>` | `--budget-check <file>`',
+    'cli: `ink catalog --intent "<q>" [--compact]` | `--list <parts|tiles|cuts|fx|forms|patterns|lessons|details|comps|cues|all>` | `--inspect <target>` | `--scaffold <slot|film> --name <id>` | `--budget-check <file>`',
     `patterns (${patterns.length}): ${patterns.join(', ')}`,
     'forms:',
   ];
@@ -241,6 +245,7 @@ export function renderIndexCard(kit) {
   if (parts.length) lines.push(`parts (${parts.length}): ${parts.join(', ')}`);
   if (stickers.length) lines.push(`stickers (${stickers.length}): ${stickers.join(', ')}`);
   if (details.length) lines.push(`details (${details.length}): ${details.join(', ')}`);
+  if (comps.length) lines.push(`comps (${comps.length}): ${comps.join(', ')} — \`Ink.comp.render(S, id, box, { size, state, focus })\`, \`--inspect comp:<id>\``);
   lines.push('special: `slot` (rung 3 custom draw inside box), `tour` (overview + 1..4 stops <= 90s)');
   lines.push('film cuts (v8): wide, dive, rise, hero, dock, meet, close, pull, focus, stage');
   lines.push('film ops (lmath): matvec, add, sub, mul, div, map, sum, dot, pick');

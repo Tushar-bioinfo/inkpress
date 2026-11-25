@@ -72,8 +72,9 @@
   }
 
   // Column widths from widest cell or header + >= 1.2 x font gap; table uses box width inside safe padding.
-  function layoutFor(box, d, g, L, H) {
-    const padX = box.x <= 126 ? 20 : 12, padY = 14, innerW = box.w - 2 * padX, innerH = box.h - 2 * padY;
+  function layoutFor(box, d, g, L, H, bm) {
+    const pFn = bm ? bm.pad : (v) => v;
+    const padX = box.x <= 146 ? pFn(42) : pFn(20), padY = box.y + box.h >= 930 ? pFn(22) : pFn(16), innerW = box.w - 2 * padX, innerH = box.h - 2 * padY;
     const n = d.rows.length, headH = H * 1.65, rowH = Math.min(L * 4.2, (innerH - headH) / n);
     const chipS = Math.min(L * 0.78, rowH * 0.28), gapMin = Math.max(1.22 * H, 1.22 * L);
     const need = d.cols.map((c, j) => {
@@ -93,11 +94,11 @@
     const top = box.y + padY + (innerH - headH - rowH * n) / 2;
     return { H, L, chipS, need, gapMin, xs, w, headH, rowH, top, x0: xs[0], x1: x, fits: minTot <= innerW + 0.5 && rowH >= L * 1.9 };
   }
-  function layout(box, d, g, mf) {
+  function layout(box, d, g, mf, bm) {
     let best = null;
     for (let L = Math.max(72, mf); L >= mf; L -= 1) {
       for (const H of [Math.min(80, Math.round(L * 1.15)), L]) {
-        const Lo = layoutFor(box, d, g, L, H);
+        const Lo = layoutFor(box, d, g, L, H, bm);
         best = Lo;
         if (Lo.fits) return Lo;
       }
@@ -106,30 +107,71 @@
   }
 
   const CHIP = ['cat1', 'cat2', 'cat3', 'cat4'];   // category shades
+  // V5 helpers; every V4 primitive is guarded so recording stand-ins for S still draw.
+  const has = (S, k) => S && typeof S[k] === 'function';
+  function rrPts(x, y, w, h, r) {
+    const q = Math.max(0.5, Math.min(r, w / 2, h / 2)), out = [];
+    const arc = (cx, cy, a0) => { for (let k = 0; k <= 4; k++) { const t = (a0 + k * 22.5) * Math.PI / 180; out.push([cx + q * Math.cos(t), cy + q * Math.sin(t)]); } };
+    arc(x + w - q, y + q, -90); arc(x + w - q, y + h - q, 0); arc(x + q, y + h - q, 90); arc(x + q, y + q, 180);
+    return out;
+  }
   function cell(S, type, v, id, x, y, w, h, L, cg, o) {
     const a = o.a, live = o.live;
     if (type === 'number') {
       const VL = Math.min(72, Math.round(L * 1.15)), bh = Math.max(10, h * 0.09);
       S.val(id, x, y - h * 0.1, { size: VL, anchor: 'start', a, live, c: o.c || 'ink' });
       const bw = Math.max(0, w - L * 0.6) * Math.abs(v) / cg.max;
-      if (bw > 2) S.rect(x, y + h * 0.26 - bh / 2, bw, bh, { c: 'ink', fc: o.c || 'c1', fill: v < 0 ? 'hatch' : 'solid', w: 'guide', r: 4, a: a * o.p });
+      // V5: a wax bar sized by the value (no track); a negative value is a c2 bar.
+      if (bw > 2 && has(S, 'bar')) S.bar(x, y + h * 0.26 - bh / 2, Math.max(8, bw), Math.max(14, Math.min(20, h * 0.14)), 1, { c: v < 0 ? 'c2' : (o.c || 'c1'), ticks: false, a: a * o.p });
+      else if (bw > 2) S.rect(x, y + h * 0.26 - bh / 2, bw, bh, { c: 'ink', fc: o.c || 'c1', fill: v < 0 ? 'hatch' : 'solid', w: 'guide', r: 4, a: a * o.p });
     } else if (type === 'category') {
       const k = cg.cat[v], s = o.chipS != null ? o.chipS : Math.min(L * 0.78, h * 0.28);
-      S.rect(x, y - s / 2, s, s, { c: 'ink', fc: k < 4 ? CHIP[k] : 'ink', fill: k < 4 ? 'solid' : 'hatch', w: 3, r: 6, a, id: `chip${k}-${id}` });
+      // V5: the category chip is a riso pip (hollow ink past the 4 shades), never a flat square.
+      if (has(S, 'pip')) S.pip(x + s / 2, y, s * 0.46, { c: k < 4 ? CHIP[k] : 'ink', filled: k < 4, a, seed: 200 + k });
+      else S.rect(x, y - s / 2, s, s, { c: 'ink', fc: k < 4 ? CHIP[k] : 'ink', fill: k < 4 ? 'solid' : 'hatch', w: 3, r: 6, a, id: `chip${k}-${id}` });
       if (o.catName(id, v) && o.fit(v, w - s - 12 - L * 0.4)) S.label(x + s + 12, y, v, { size: L, anchor: 'start', a, live, _kind: 'cell' });
     } else if (type === 'text') {
-      if (o.fit(v, w - L * 0.4)) S.label(x, y, v, { size: L, anchor: 'start', a, live, font: 'hand', _kind: 'cell' });
+      // V4 lock: never an inline slash fraction; "3/4" is stacked as \dfrac{3}{4}.
+      const fr = /^\s*(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(v);
+      if (fr && typeof S.math === 'function') S.math(x, y, `\\dfrac{${fr[1]}}{${fr[2]}}`, { size: Math.round(L * 0.9), anchor: 'start', a, live });
+      else if (o.fit(v, w - L * 0.4)) S.label(x, y, v, { size: L, anchor: 'start', a, live, font: 'hand', _kind: 'cell' });
     } else if (type === 'bool') {
       const r = Math.min(L * 0.65, h * 0.22), cx = x + r;
       if (v) S.path([[cx - r, y], [cx - r * 0.25, y + r * 0.7], [cx + r, y - r * 0.85]], { c: 'c3', w: 'hero', a, draw: o.p, live });
-      else S.poly([[-1, -0.6], [-0.6, -1], [0, -0.4], [0.6, -1], [1, -0.6], [0.4, 0], [1, 0.6], [0.6, 1], [0, 0.4], [-0.6, 1], [-1, 0.6], [-0.4, 0]]
-        .map(([px, py]) => [cx + px * r, y + py * r]), { c: 'ink', fc: 'mute', fill: 'hatch', w: 3, sharp: true, closed: true, a, live });
+      else {
+        // V5: false is a quiet two-stroke mute cross (no hatched body).
+        const q = r * 0.7;
+        S.line(cx - q, y - q, cx + q, y + q, { c: 'mute', w: 'mark', a, live });
+        S.line(cx - q, y + q, cx + q, y - q, { c: 'mute', w: 'mark', a, live });
+      }
     } else {
-      const sw = Math.min(w - L * 0.6, L * 3.4), sh = h * 0.5, span = cg.hi - cg.lo || 1;
-      const pts = v.map((u, i) => [x + (sw * i) / (v.length - 1), y + sh / 2 - ((u - cg.lo) / span) * sh]);
-      S.path(pts, { c: o.c || 'c1', w: 'mark', draw: o.p, a, live });
-      const e = pts[pts.length - 1];
-      if (o.p > 0.9) S.circle(e[0], e[1], Math.max(7, h * 0.05), { c: 'ink', fc: o.c || 'c1', fill: 'solid', w: 2, a });
+      // V4 series (Set 8 PRICE): each row's sparkline is centred on its own start value v0 on a dashed start
+      // baseline; the change from v0 is coloured in crayon by direction (up c4, down c3, flat mute), a hollow pip
+      // marks the start, a filled pip the end, and a cue (up / down chevron, flat =) sits past the end.
+      const all = cg.hi - cg.lo || 1, v0 = v[0], dev = Math.max(...v.map((u) => Math.abs(u - v0)));
+      const span = Math.max(2 * dev, 0.25 * all), SPH = h * 0.62;
+      const sw = Math.max(L * 0.8, Math.min(w - L * 1.4, L * 3.4));
+      const pts = v.map((u, i) => [x + (sw * i) / (v.length - 1), y - ((u - v0) / span) * SPH]);
+      const dl = v[v.length - 1] - v0, thr = 0.04 * all;
+      const dir = dl > thr ? 'up' : dl < -thr ? 'down' : 'flat';
+      const hue = o.hit ? 'c3' : { up: 'c4', down: 'c3', flat: 'mute' }[dir];
+      const r0 = Math.max(6, h * 0.045), e = pts[pts.length - 1];
+      S.line(x - 10, y, x + sw + 10, y, { c: 'ink', w: 'guide', dash: true, wobble: 0, a: a * 0.4 });
+      if (o.p > 0.6 && dev > 1e-9 && typeof S.crayon === 'function') {
+        S.crayon(pts.concat([[x + sw, y], [x, y]]), { c: hue, fa: 0.24, op: 0.34, gap: 4, mis: 2, a: a * Math.min(1, (o.p - 0.6) / 0.4), n: 'delta' });
+      }
+      S.path(pts, { c: hue, w: 'mark', draw: o.p, a, live });
+      const pip = (px, py, r, filled) => (typeof S.pip === 'function'
+        ? S.pip(px, py, r, { c: hue, filled, a })
+        : S.circle(px, py, r, { c: 'ink', fc: filled ? hue : 'paper', fill: 'solid', w: 2, a }));
+      pip(pts[0][0], pts[0][1], r0, false);
+      if (o.p > 0.9) {
+        pip(e[0], e[1], r0 * 1.2, true);
+        const cx = x + sw + L * 0.55, cw = L * 0.22, ch = L * 0.13;
+        if (dir === 'up') S.path([[cx - cw, e[1] + ch], [cx, e[1] - ch], [cx + cw, e[1] + ch]], { c: hue, w: 'mark', a, wobble: 0 });
+        else if (dir === 'down') S.path([[cx - cw, e[1] - ch], [cx, e[1] + ch], [cx + cw, e[1] - ch]], { c: hue, w: 'mark', a, wobble: 0 });
+        else { S.line(cx - cw, e[1] - ch * 0.7, cx + cw, e[1] - ch * 0.7, { c: hue, w: 'mark', a, wobble: 0 }); S.line(cx - cw, e[1] + ch * 0.7, cx + cw, e[1] + ch * 0.7, { c: hue, w: 'mark', a, wobble: 0 }); }
+      }
     }
   }
 
@@ -149,7 +191,9 @@
     compute,
     draw(S, box, fig, state) {
       const c = state.computed, g = c.geom, d = state.data, n = c.items.length, mf = fig.ctx.minFont;
-      const Lo = layout(box, d, g, mf), L = Lo.L;
+      const compScale = (state && state.compScale) || (fig && fig.spec && fig.spec.fit && fig.spec.fit.scale);
+      const bm = Ink.boxMetrics ? Ink.boxMetrics(box, fig.ctx, { scale: compScale }) : null;
+      const Lo = layout(box, d, g, mf, bm), L = Lo.L;
       if (!Lo.fits) {
         let used = 0, maxCols = 0;
         for (let j = 0; j < Lo.need.length; j++) {
@@ -159,6 +203,20 @@
         S.issue(`table: ${d.cols.length} columns do not fit with room at this width`, `at most ${Math.max(1, maxCols)} columns at this width, or shorten headers and cells`);
       }
       const main = state.role === 'b' ? 'c2' : 'c1', hit = g.hit || [null, null];
+      // V4 lock: the table stands on Soft Pastel stock (plate shadow + stock + soft 4B edges).
+      const ground = Math.min(1, Math.max(0, state.reveal) * n * 2);
+      if (typeof S.plotBox === 'function' && ground > 0.002) {
+        const safe = fig.ctx.look === 'plate' ? Ink.tokens.safe.plate : Ink.tokens.safe.margin;
+        const minX = Math.max(box.x + 14, safe + 24);
+        const minY = Math.max(box.y + 12, safe + 24);
+        const maxX = Math.min(box.x + box.w - 18, Ink.tokens.stage.w - safe - 32);
+        const maxY = Math.min(box.y + box.h - 18, Ink.tokens.stage.h - safe - 32);
+        const gx = Math.max(minX, Lo.x0 - 18);
+        const gy = Math.max(minY, Lo.top - 12);
+        const gx2 = Math.min(maxX, Lo.x1 + 20);
+        const gy2 = Math.min(maxY, Lo.top + Lo.headH + Lo.rowH * n + (state.variant === 'calc' ? 34 : 14));
+        if (gx2 > gx + 20 && gy2 > gy + 20) S.plotBox(gx, gy, gx2 - gx, gy2 - gy, { a: ground });
+      }
       const fit = (str, w) => String(str).length * 0.68 * L <= w + 2;
       const focusRow = typeof state.focus === 'number' ? state.focus : typeof state.focus === 'string' ? c.items.indexOf(state.focus) : -1;
       const yRow = (i) => Lo.top + Lo.headH + Lo.rowH * (i + 0.5);
@@ -168,15 +226,32 @@
         const p = Ink.itemP(state.reveal, i, n);
         if (p > 0.002) rowsReach = i + p;
       }
-      // Pale bands (no outline, no offset) under the looked-up row and column; stay inside box safe padding.
-      const band = (x, y, w, h, id, a) => S.rect(x, y, w, h, { c: 'c3', fc: 'c3', fill: 'solid', w: 0, off: false, a, id, wobble: 0.3 });
+      // V5 (no flat 0.16 bands): the ledger rules come from S.table (4B header rule + mute row rules, only between
+      // rows already drawn). calc lays a very light c3 crayon wash on its column; lookup frames the looked-up row in
+      // a thin mute 4B pencil and underlines the column header in c4 wax. Ids band-col / band-row are kept.
+      const keepLit = (fn) => (has(S, 'dim') ? S.dim(false, fn) : fn());
+      const drawn = d.rows.reduce((k, _r, i) => k + (Ink.itemP(state.reveal, i, n) > 0.002 ? 1 : 0), 0);
+      const tx = Lo.x0 - 12, tw = Lo.x1 - Lo.x0 + 24;
+      if (head > 0.002) {
+        if (has(S, 'table')) S.table({ x: tx, y: Lo.top + Lo.headH - Lo.rowH, rows: 1 + drawn, cols: 1, colW: tw, rowH: Lo.rowH, header: true, rowTok: false, ground: false, a: head, seed: 77 });
+        else S.line(Lo.x0, Lo.top + Lo.headH - 6, Lo.x1, Lo.top + Lo.headH - 6, { w: 'mark', draw: head });
+      }
       const bPad = 4;
-      if (hit[1] != null && rowsReach > 0 && head > 0.002) {
-        band(Lo.xs[hit[1]] - bPad, Lo.top + 4, Math.max(12, Lo.w[hit[1]] - (hit[1] < d.cols.length - 1 ? Lo.gapMin * 0.45 : 0)), Lo.headH + Lo.rowH * rowsReach - 4, 'band-col', 0.16 * head);
+      if (state.variant === 'calc' && hit[1] != null && rowsReach > 0 && head > 0.002) {
+        const bx = Lo.xs[hit[1]] - 14, bw = Math.max(12, Lo.w[hit[1]] - (hit[1] < d.cols.length - 1 ? Lo.gapMin * 0.45 : 0)) + 20;
+        const by = Lo.top + 4, bh = Lo.headH + Lo.rowH * rowsReach - 4;
+        keepLit(() => {
+          if (has(S, 'crayon')) S.crayon(rrPts(bx, by, bw, bh, 16), { c: 'c3', fa: 0.05, op: 0.07, seed: 501, a: head });
+          else S.rect(bx, by, bw, bh, { c: 'c3', w: 1, r: 16, a: head, id: 'band-col' });
+        });
       }
       const pHit = hit[0] != null ? Ink.itemP(state.reveal, hit[0], n) : 0;
-      if (hit[0] != null && pHit > 0.002) {
-        band(Lo.x0 - bPad, yRow(hit[0]) - Lo.rowH * 0.46, Lo.x1 - Lo.x0 + 2 * bPad, Lo.rowH * 0.92, 'band-row', 0.16 * Math.min(1, pHit * 1.6));
+      if (state.variant === 'lookup' && hit[0] != null && pHit > 0.002) {
+        // a hollow 4B outline (S.cell), not a stroked S.rect: the engine counts text inside an unfilled rect as boxed
+        const fx = Lo.x0 - 14, fy = yRow(hit[0]) - Lo.rowH * 0.46, fw = Lo.x1 - Lo.x0 + 28, fh = Lo.rowH * 0.92, fa = Math.min(1, pHit * 1.6);
+        keepLit(() => (has(S, 'cell')
+          ? S.cell(rrPts(fx, fy, fw, fh, 14), { hollow: true, fillAlpha: 0, lc: 'mute', w: 1.8, a: fa, live: 0 })
+          : S.rect(fx, fy, fw, fh, { c: 'mute', w: 'guide', r: 14, a: fa, id: 'band-row' })));
       }
       const lit = (i, j) => hit[0] === i || hit[1] === j;
       // A category is named on its first row only (the chip colour carries it after). Cells are data, not prose:
@@ -190,25 +265,45 @@
         const u = (Lo.xs[j] - Lo.x0) / span;
         const hj = head >= 0.999 ? 1 : Math.max(0, Math.min(1, (head - u) / Math.max(0.05, Math.min(0.15, 1 - u))));
         if (hj <= 0.002) return;
-        const hy = Lo.top + Lo.headH * 0.45, dimH = hit[1] != null && hit[1] !== j && state.variant === 'lookup';
-        if (String(col.name).length * 0.68 * Lo.H <= Lo.w[j]) S.label(Lo.xs[j], hy, col.name, { size: Lo.H, font: 'display', anchor: 'start', a: hj * (dimH ? 0.4 : 1), c: hit[1] === j ? 'c3' : 'ink' });
+        const hy = Lo.top + Lo.headH * 0.45;
+        if (String(col.name).length * 0.68 * Lo.H <= Lo.w[j]) {
+          const lb = S.label(Lo.xs[j], hy, col.name, { size: Lo.H, font: 'display', anchor: 'start', a: hj, c: 'ink' });
+          if (state.variant === 'lookup' && hit[1] === j) {
+            // c4 wax underline laid on the header rule under the looked-up column's name
+            const uw = (lb && lb.w > 0 ? lb.w : String(col.name).length * 0.5 * Lo.H) + 12, uy = Lo.top + Lo.headH - 8;
+            keepLit(() => {
+              if (has(S, 'cell')) S.cell(rrPts(Lo.xs[j] - 6, uy - 4, uw, 9, 4), { c: 'c4', fillAlpha: 0.9, lc: 'c4', w: 1.1, a: hj, live: 0 });
+              else S.line(Lo.xs[j] - 6, uy, Lo.xs[j] - 6 + uw, uy, { c: 'c4', w: 'mark', a: hj });
+            });
+          }
+        }
       });
-      if (head > 0.002) S.line(Lo.x0, Lo.top + Lo.headH - 6, Lo.x1, Lo.top + Lo.headH - 6, { w: 'mark', draw: head });
       d.rows.forEach((r, i) => {
         const p = Ink.itemP(state.reveal, i, n);
         if (p <= 0.002) return;
         const y = yRow(i), focused = focusRow === i, lp = focused ? (state.liveP != null ? state.liveP : 1) : undefined;
         const drawRow = () => {
           r.forEach((v, j) => {
-            const a = Math.min(1, p * 1.6) * (state.variant === 'lookup' && !lit(i, j) ? 0.35 : 1);
-            const isHit = hit[0] === i && hit[1] === j;
+            const a = Math.min(1, p * 1.6) * (state.variant === 'lookup' && !lit(i, j) ? 0.45 : 1);
+            const isHit = hit[0] === i && hit[1] === j && state.variant === 'lookup';
+            if (isHit) {
+              // the crossing: one paper-stock tile with a c3 rim (C1 glow while its row is the live focus)
+              const tb = { x: Lo.xs[j] - 14, y: y - Lo.rowH * 0.4, w: Math.max(40, Lo.w[j] - Lo.gapMin * 0.3 + 8), h: Lo.rowH * 0.8 };
+              if (Ink.micro && typeof Ink.micro.cell === 'function' && has(S, 'cell')) Ink.micro.cell(S, tb, 0, { signed: false, showVal: false, borderC: 'c3', a });
+              if (lp > 0 && has(S, 'focusGlow')) S.focusGlow({ ...tb, r: 14 }, { tok: 'c3', live: lp });
+            }
             cell(S, d.cols[j].type, v, `n${i}${j}`, Lo.xs[j], y, Lo.w[j], Lo.rowH, L, g.cols[j],
-              { a, p, fit, catName, chipS: Lo.chipS, live: j === 0 ? lp : undefined, c: isHit ? 'c3' : (d.cols[j].type === 'number' || d.cols[j].type === 'series') && hit[1] === j ? 'c3' : (d.cols[j].type === 'series' ? main : undefined) });
+              { a, p, fit, catName, chipS: Lo.chipS, live: j === 0 ? lp : undefined, hit: d.cols[j].type === 'series' && hit[1] === j && state.variant === 'lookup', c: d.cols[j].type === 'series' ? main : 'c1' });
           });
-          if (i < n - 1) S.line(Lo.x0, y + Lo.rowH / 2, Lo.x0 + (Lo.x1 - Lo.x0) * p, y + Lo.rowH / 2, { c: 'mute', w: 'guide', a: 0.55 });
+          if (i < n - 1 && !has(S, 'table')) S.line(Lo.x0, y + Lo.rowH / 2, Lo.x0 + (Lo.x1 - Lo.x0) * p, y + Lo.rowH / 2, { c: 'mute', w: 'guide', a: 0.55 });
         };
         if (focused) S.dim(false, drawRow); else drawRow();
       });
+      if (state.variant === 'calc' && hit[1] != null && rowsReach >= n - 0.02) {
+        // ledger double rule under the column: the total is drawn under it by the pattern's readout
+        const yb = Lo.top + Lo.headH + Lo.rowH * n, x0 = Lo.xs[hit[1]] - 6, x1 = x0 + Math.max(40, Lo.w[hit[1]] - Lo.gapMin * 0.3);
+        if (yb + 22 <= box.y + box.h) keepLit(() => { S.line(x0, yb + 8, x1, yb + 8, { w: 'mark' }); S.line(x0, yb + 18, x1, yb + 18, { w: 'mark' }); });
+      }
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

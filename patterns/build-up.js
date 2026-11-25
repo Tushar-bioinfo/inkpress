@@ -2,6 +2,7 @@
   'use strict';
   // build-up: the form draws on item by item (computed.items), then the readout lands.
   // static: the finished state, the order marked 1-2-3 where the form marks it, the readout docked.
+  // Focus is the frame's neon glow + 0.45 dim of the rest (W3-C pick A): no ring or circling marks.
   const Ink = global.Ink;
 
   const badge = Ink.badge;
@@ -45,8 +46,11 @@
         draw(S, t) {
           if (fig.comp === 'static') {
             const marks = [];
-            Ink.formIn(S, fig, sl.hero, state(1, null, 1, 0, (i, x, y) => marks.push({ i, x, y })));
-            if (marks.length >= 2) marks.sort((p, q) => p.i - q.i).forEach((m, k) => badge(S, k + 1, m.x, m.y, fs));
+            const top = fig.spec.title ? Math.max(sl.hero.y, 192) : sl.hero.y;
+            const hBox = top === sl.hero.y ? sl.hero : { x: sl.hero.x, y: top, w: sl.hero.w, h: sl.hero.y + sl.hero.h - top };
+            Ink.formIn(S, fig, hBox, state(1, null, 1, 0, (i, x, y) => marks.push({ i, x, y })));
+            // the badge disc is a small registered shape: inside a reg group it never trips small-shape-offset
+            if (marks.length >= 2) marks.sort((p, q) => p.i - q.i).forEach((m, k) => S.g({ reg: true }, () => badge(S, k + 1, m.x, m.y, fs)));
             readout(S, 1);
             return;
           }

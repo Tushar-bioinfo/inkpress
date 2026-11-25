@@ -204,7 +204,7 @@ function makeEngineEnv({ withDom = false } = {}) {
 }
 
 test('tools/chrome.mjs: timeout resolution, Linux socket guards, max-browser defaults, semaphore & CDP deadline', async () => {
-  assert.equal(resolveCdpTimeoutMs(), 30_000);
+  assert.equal(resolveCdpTimeoutMs({}, {}), 30_000);
   assert.equal(resolveCdpTimeoutMs({}, { INKPRESS_CDP_TIMEOUT_MS: '12500' }), 12_500);
   assert.equal(resolveCdpTimeoutMs({ cdpTimeoutMs: 4200 }, { INKPRESS_CDP_TIMEOUT_MS: '12500' }), 4200);
 

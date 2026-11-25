@@ -160,6 +160,34 @@ check('slots wide uses full safe margin and build-up/follow-one opt in only when
   return true;
 });
 
+check('responsive box helpers: boxScale, boxMetrics, fitBox, layoutBoxes, and spec.fit validation', () => {
+  const full = { x: 110, y: 130, w: 1060, h: 820 };
+  const small = { x: 128, y: 186, w: 530, h: 490 };
+  if (Math.abs(Ink.boxScale(full) - 1) > 1e-9) return `full scale got ${Ink.boxScale(full)}`;
+  const scS = Ink.boxScale(small);
+  if (!(scS > 0.5 && scS < 0.6)) return `small scale got ${scS}`;
+  const bmFull = Ink.boxMetrics(full, { minFont: 34 });
+  const bmSmall = Ink.boxMetrics(small, { minFont: 34 });
+  if (bmFull.sc !== 1 || bmFull.L < 44 || bmFull.pip(16) !== 16) return `bmFull mismatch: ${JSON.stringify(bmFull)}`;
+  if (bmSmall.L < 34 || bmSmall.L >= bmFull.L || bmSmall.pip(16) >= 16) return `bmSmall did not scale cleanly: ${JSON.stringify(bmSmall)}`;
+
+  const fitted = Ink.fitBox({ x: 0, y: 0, w: 1000, h: 500 }, { aspect: 1, pad: 20 });
+  if (Math.abs(fitted.w - 460) > 1e-6 || Math.abs(fitted.h - 460) > 1e-6 || Math.abs(fitted.x - 270) > 1e-6) return `fitBox wrong: ${JSON.stringify(fitted)}`;
+
+  const cells = Ink.layoutBoxes({ x: 100, y: 100, w: 900, h: 400 }, 3, { cols: 3, gap: 30, aspect: 1 });
+  if (cells.length !== 3 || Math.abs(cells[0].w - 280) > 1e-6 || Math.abs(cells[0].h - 280) > 1e-6 || cells[1].x <= cells[0].x + cells[0].w) return `layoutBoxes grid wrong: ${JSON.stringify(cells)}`;
+  const wCells = Ink.layoutBoxes({ x: 0, y: 0, w: 1000, h: 300 }, 2, { cols: 2, gap: 40, ratios: [1, 3] });
+  if (Math.abs(wCells[0].w - 240) > 1e-6 || Math.abs(wCells[1].w - 720) > 1e-6) return `layoutBoxes ratios wrong: ${JSON.stringify(wCells)}`;
+
+  const fitSpec = Ink.resolve({ ...specOr(recipe), fit: { aspect: 1.25, scale: 0.9, pad: 12 } }, { comp: 'static' });
+  if (!fitSpec.ok) return `valid fit failed: ${fitSpec.errors[0]}`;
+  const badFit = firstErr({ ...recipe, fit: { aspect: 99 } });
+  if (!badFit.startsWith('fit.aspect:')) return `bad fit.aspect: ${badFit}`;
+  return true;
+});
+
+function specOr(r) { return { ...r, id: 'fit-ok' }; }
+
 const failed = results.filter((r) => r[1]);
 for (const [name, msg] of failed) console.log(`FAIL ${name}: ${msg}`);
 console.log(`${failed.length ? 'FAIL' : 'PASS'} story (${results.length - failed.length}/${results.length})`);

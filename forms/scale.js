@@ -155,7 +155,9 @@
         S.issue(`scale: only ${fitT} of ${d.thresholds.length} threshold names fit horizontally on one line`, `use at most ${Math.max(1, fitT)} thresholds at this width, or shorten names`);
       }
 
-      const R = Math.max(16, L * 0.42), stem = Math.max(L * 1.15, Math.min(box.h * 0.28, box.h - lv.textH - 4));
+      const compScale = (state && state.compScale) || (fig && fig.spec && fig.spec.fit && fig.spec.fit.scale);
+      const bm = Ink.boxMetrics ? Ink.boxMetrics(box, fig.ctx, { scale: compScale }) : { lerp: (_a, b) => b };
+      const R = Math.max(Math.round(bm.lerp(11, 16)), L * 0.42), stem = Math.max(L * 1.15, Math.min(box.h * 0.28, box.h - lv.textH - 4));
       const H = lv.textH - padEdgeB + stem, top = box.y + Math.max(12, (box.h - padEdgeB - H) / 2);
       const yLine = top + lv.nameH + R + stem;
       const yTick = yLine + kTick * L, yVal = yLine + kVal * L, yTh = yLine + kTh * L;

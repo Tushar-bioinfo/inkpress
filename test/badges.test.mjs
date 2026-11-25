@@ -153,15 +153,20 @@ try {
     return true;
   });
 
-  // 3. Non-ordered build-up/follow-one figures still keep their step badges (and latent-code stays unordered).
-  check('non-ordered build-up figures keep their step badges and latent-code is unordered', () => {
+  // 3. Wave 3 locked plot/line still keeps its static step badges, while plot/scatter and plot/projections
+  //    intentionally stay quiet (0 badges) in static frames (and latent-code stays unordered).
+  check('plot/line keeps static step badges while scatter/projections stay quiet and latent-code is unordered', () => {
     const vmKit = instrumentedKit();
     const lat = JSON.parse(read('recipes/latent-code.json'));
     const rLat = vmKit.Ink.resolve(lat, { comp: 'static', target: 'still' });
     assert(rLat.ok, `latent-code resolve: ${rLat.errors[0]}`);
     assert(vmKit.Ink.ordered(rLat.fig) === false, 'latent-code (plot build-up) must not be ordered');
 
-    for (const rel of ['examples/plot-projections.json', 'examples/plot-scatter.json', 'examples/plot-line.json']) {
+    for (const [rel, wantMin, wantMax] of [
+      ['examples/plot-projections.json', 0, 0],
+      ['examples/plot-scatter.json', 0, 0],
+      ['examples/plot-line.json', 2, Infinity],
+    ]) {
       const raw = JSON.parse(read(rel));
       const r = vmKit.Ink.resolve(raw, { comp: 'static', target: 'still' });
       assert(r.ok, `${rel}: ${r.errors[0]}`);
@@ -169,7 +174,8 @@ try {
       const built = vmKit.Ink.pattern(r.fig.spec.pattern).build(r.fig);
       vmKit.resetBadgeCalls();
       built.draw(makeProbeS(), 0);
-      assert(vmKit.getBadgeCalls() >= 2, `${rel} lost step badges: got ${vmKit.getBadgeCalls()}`);
+      const got = vmKit.getBadgeCalls();
+      assert(got >= wantMin && got <= wantMax, `${rel} static step badges: got ${got}, expected [${wantMin}, ${wantMax}]`);
     }
     return true;
   });

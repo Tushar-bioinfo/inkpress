@@ -188,6 +188,7 @@ export function loadKit({ root = ROOT, libraryDir = null, includeParts = false, 
   const stickersMeta = [];
 
   run('engine/tokens.js');
+  run('engine/riso.js');   // V4 riso core: Ink.riso (canvas parts are skipped in the vm)
   run('engine/story.js');
   run('engine/tour.js');
   run('kit.index.js');
@@ -212,7 +213,8 @@ export function loadKit({ root = ROOT, libraryDir = null, includeParts = false, 
   }
 
   // Inkpress V2 precision micro-kit, declarative cue engine, and 3-LOD reusable component registry.
-  for (const f of ['micro.js', 'cue.js', 'comp.js']) {
+  // fx.js after comp.js (same order as fig.html) so Ink.fx / Ink.motion exist in kit calls; it only registers, never draws here.
+  for (const f of ['micro.js', 'cue.js', 'comp.js', 'fx.js']) {
     const vf = path.join(root, 'engine', f);
     if (fs.existsSync(vf)) run(path.join('engine', f));
   }

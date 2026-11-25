@@ -145,7 +145,7 @@ test('cards.mjs & cards/: tour, index, synced slot, concise flow/blocks', () => 
   const indexCard = runInk(['card', 'index']);
   assert.equal(indexCard.status, 0);
   assert.ok(indexCard.stdout.trim().split('\n').length <= 40);
-  assert.match(indexCard.stdout, /details \(18\):/);
+  assert.match(indexCard.stdout, /details \(23\):/);
 
   const flowCard = runInk(['card', 'flow']);
   assert.equal(flowCard.status, 0);
@@ -173,6 +173,45 @@ test('cards.mjs & cards/: tour, index, synced slot, concise flow/blocks', () => 
   for (const f of files) {
     const lines = fs.readFileSync(path.join(outCards, f), 'utf8').trimEnd().split('\n').length;
     assert.ok(lines <= 40, `${f} has ${lines} lines > 40`);
+  }
+});
+
+test('V5 comps in catalog & cards: 10 flagships incl. attentionScores + attentionMap, inspect with .card.md, index lists comps', () => {
+  const FLAGSHIPS = ['attentionGeometry', 'attentionMap', 'attentionScores', 'basisWarp', 'bayesPopulation', 'convWindow',
+    'phasePortrait', 'rocLinked', 'tissueSpecimen', 'toggleSwitch'];
+  const list = runInk(['catalog', '--list', 'comps', '--compact']);
+  assert.equal(list.status, 0, list.stdout + list.stderr);
+  const listed = JSON.parse(list.stdout);
+  assert.equal(listed.ok, true);
+  assert.equal(listed.count, 10);
+  assert.deepEqual(listed.items.map((c) => c.id).sort(), FLAGSHIPS);
+
+  for (const id of ['attentionScores', 'attentionMap']) {
+    const res = runInk(['catalog', '--inspect', `comp:${id}`, '--compact']);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const info = JSON.parse(res.stdout);
+    assert.equal(info.ok, true);
+    assert.equal(info.kind, 'comp');
+    assert.equal(info.id, id);
+    assert.ok(Array.isArray(info.parts) && info.parts.length > 0, `${id} lists parts`);
+    assert.match(info.cardPath, new RegExp(`engine/comps/dl/attention-${id === 'attentionMap' ? 'map' : 'scores'}\\.card\\.md$`));
+    assert.match(info.card, new RegExp(`^# ${id} \\(\`dl\`\\)`));
+  }
+
+  const outCards = path.join(TMP, 'cards-v5');
+  const writeRes = runInk(['cards', '--write', '--out', outCards]);
+  assert.equal(writeRes.status, 0, writeRes.stdout);
+  const index = fs.readFileSync(path.join(outCards, 'index.md'), 'utf8').trimEnd();
+  assert.ok(index.split('\n').length <= 40, 'index.md <= 40 lines');
+  assert.match(index, /details \(23\):/);
+  assert.match(index, /--list <[^>]*\|comps\|cues\|all>/);
+  const compsLine = index.split('\n').find((l) => l.startsWith('comps (10): '));
+  assert.ok(compsLine, 'index.md lists comps (10):');
+  for (const id of FLAGSHIPS) assert.ok(compsLine.includes(id), `comps line missing ${id}`);
+  const slot = fs.readFileSync(path.join(outCards, 'slot.md'), 'utf8').trimEnd();
+  assert.ok(slot.split('\n').length <= 40);
+  for (const tok of ['Ink.detail', 'Ink.spot', 'S.g({ reg: true', 'state.reveal', 'cat1..cat4', 'true:he', 'S.focus(', 'Ink.micro.', 'Ink.comp.render']) {
+    assert.ok(slot.includes(tok), `generated slot card missing ${tok}`);
   }
 });
 
@@ -247,6 +286,11 @@ test('catalog.mjs: zero gemini-v1 refs, all 5 modes, scaffold --ops pick,mul,map
 
   const intentMean = JSON.parse(runInk(['catalog', '--intent', 'sample mean', '--compact']).stdout);
   assert.equal(intentMean.top.id, 'mean-by-hand');
+
+  const intentOpt = JSON.parse(runInk(['catalog', '--intent', 'how does optical density absorption work', '--compact']).stdout);
+  assert.equal(intentOpt.ok, true);
+  assert.equal(intentOpt.intent.surface, 'film');
+  assert.equal(intentOpt.intent.op, 'sequence');
 
   for (const cat of ['parts', 'tiles', 'cuts', 'fx', 'forms', 'patterns', 'lessons', 'details', 'all']) {
     const r = runInk(['catalog', '--list', cat, '--compact']);

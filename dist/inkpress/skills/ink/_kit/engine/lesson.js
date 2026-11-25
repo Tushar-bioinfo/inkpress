@@ -65,6 +65,7 @@
     const archPose = {};
     for (const a of archIds) archPose[a] = solveLayout({ layout: 'hero', show: [a] }, objs, V0, les).at[a];
 
+    const audioTimings = spec.audioTimings || (typeof window !== 'undefined' && window.__inkAudioTimings && window.__inkAudioTimings[spec.id]) || null;
     let t = 0;
     les.beats = spec.beats.map((b, k) => {
       if (words(b.q) > 8) les.warnings.push(`beat ${k + 1}: question has ${words(b.q)} words (max 8)`);
@@ -87,6 +88,10 @@
         s = st.t1 + st.hold;
       }
       beat.t1 = s + P.end - HOLD * 0.5;
+      const atMin = audioTimings && audioTimings[k] && audioTimings[k].minDur;
+      if (typeof atMin === 'number' && beat.t1 - beat.t0 < atMin) {
+        beat.t1 = beat.t0 + atMin;
+      }
       t = beat.t1;
       const th = beat.steps.find((x) => x.verb === 'think');
       beat.pauses = th ? [th.t0 + 1.0] : [];
@@ -992,6 +997,7 @@
     const V0 = les.values(les.data);
     const nIn = V0[lay.x] ? V0[lay.x].length : 3;
 
+    const audioTimings = spec.audioTimings || (typeof window !== 'undefined' && window.__inkAudioTimings && window.__inkAudioTimings[spec.id]) || null;
     let t = 0, prevB = null;
     les.fills = [];
     les.beats = spec.beats.map((b, k) => {
@@ -1044,6 +1050,11 @@
       if (lastLine && beat.level === 'inner') beat.settle = { t: lastLine.t1 + SETTLE.lead, cam: settleCam(beat, objs, V0) };
       // a closing question waits until the camera has settled (a bubble is placed against a still frame)
       if (beat.settle && b.q) { const late = beat.settle.t + SETTLE.dur - FQ.lead - beat.qAt; if (late > 0) { beat.qAt += late; beat.t1 += late; t = beat.t1; } }
+      const atMin = audioTimings && audioTimings[k] && audioTimings[k].minDur;
+      if (typeof atMin === 'number' && beat.t1 - beat.t0 < atMin) {
+        beat.t1 = beat.t0 + atMin;
+        t = beat.t1;
+      }
       prevB = beat;
       // a shot with a camera pan ends in a different place: the next shot starts from there
       if (beat.pan) { beat.posesEnd = {}; for (const id in beat.poses) beat.posesEnd[id] = { ...beat.poses[id], a: beat.pan.a[id] != null ? beat.pan.a[id] : beat.poses[id].a }; }

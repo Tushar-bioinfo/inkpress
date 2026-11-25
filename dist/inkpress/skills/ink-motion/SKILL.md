@@ -52,4 +52,4 @@ Instead of memorizing full tables or boilerplate, run `ink catalog`:
 
 ## 4. Under another skill (`video`, `class`, `deck`)
 
-`ink-motion` builds the MP4 (`--format video`) or motion HTML (`--format play` / `--format page`). The host skill owns narration, prose, and page layout, and embeds the output.
+`ink-motion` builds the MP4 (`--format video`) or motion HTML (`--format play` / `--format page`). Pass `--audio` (via `ink-audio`, defaults to local `kokoro` `af_heart` + subtle Riso earcons) for beat-synced narration. The host skill owns prose and page layout, and embeds the output.

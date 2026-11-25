@@ -62,4 +62,5 @@ Never run `memory.py` unless updating shared history; never raise `knows` withou
 ## Token rules
 
 - Max **8 tool calls** per lesson; use `ink catalog --compact` instead of opening `engine/`, `forms/`, `patterns/`, or single-figure cards.
+- Add `--audio` to `ink lesson build` (see `ink-audio`) for beat-synced narration in `video`, `page`, `play`, or `class` outputs.
 - Reply in `<= 5` lines: output path, toy + depth, check status, and next question.

@@ -166,6 +166,107 @@
     var segOf = function (tt) { for (var i = 0; i < segs.length; i++) if (tt < segs[i].b - 1e-5) return i; return segs.length - 1; };
     var sayEl = document.getElementById('say');
     var notesEl = document.getElementById('notes');
+    var SILENT_WAV = 'data:audio/wav;base64,UklGRmQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    var audioClips = Array.isArray(window.__inkAudioClips) ? window.__inkAudioClips : null;
+    var hasAudioClips = Boolean(audioClips && audioClips.some(function (c) { return c && c.dataUri; }));
+    var voiceOn = hasAudioClips && q.get('voice') !== '0';
+    var audioPlayer = hasAudioClips ? new Audio() : null;
+    var activeAudioBeat = -1;
+    var audioUnlocked = false;
+    var audioBlocked = false;
+    var playPending = false;
+    var audioReqId = 0;
+    var voiceSyncBtns = [];
+    function syncVoiceControls() {
+      voiceSyncBtns.forEach(function (fn) { try { fn(); } catch (e) {} });
+    }
+    function unlockAudio(retrySync) {
+      if (!audioPlayer || !voiceOn) return;
+      if (retrySync && audioBlocked) {
+        audioBlocked = false;
+        syncVoiceControls();
+      }
+      var curK = beatOf(t);
+      var curClip = audioClips[curK];
+      var curOff = curClip ? (t - beats[curK].t0 - (curClip.lead || 0)) : -1;
+      var inClipNow = Boolean(playing && curClip && curClip.dataUri && curOff >= -0.02 && curOff < (curClip.dur || 0) - 0.05);
+      if (!audioUnlocked && !inClipNow) {
+        try {
+          if (activeAudioBeat < 0 || !audioPlayer.src) audioPlayer.src = SILENT_WAV;
+          var req = ++audioReqId;
+          var pr = audioPlayer.play();
+          if (pr && pr.then) {
+            pr.then(function () {
+              audioUnlocked = true;
+              if (audioBlocked) { audioBlocked = false; syncVoiceControls(); }
+              if (req === audioReqId && !playing && activeAudioBeat < 0) try { audioPlayer.pause(); } catch (e) {}
+              if (retrySync && playing) syncVoice(beatOf(t), false);
+            }).catch(function () {
+              if (req === audioReqId) audioUnlocked = false;
+            });
+          } else {
+            audioUnlocked = true;
+          }
+        } catch (e) {}
+        return;
+      }
+      if (retrySync && playing) syncVoice(curK, false);
+    }
+    if (hasAudioClips) {
+      document.addEventListener('pointerdown', function () { unlockAudio(true); }, { passive: true });
+      document.addEventListener('keydown', function () { unlockAudio(true); }, { passive: true });
+    }
+    function stopVoice() {
+      if (!audioPlayer) return;
+      playPending = false;
+      ++audioReqId;
+      try { audioPlayer.pause(); } catch (e) {}
+      activeAudioBeat = -1;
+    }
+    function syncVoice(k, forcePlay) {
+      if (!audioPlayer || !voiceOn || (!playing && !forcePlay)) return;
+      var clip = audioClips[k];
+      if (!clip || !clip.dataUri) { stopVoice(); return; }
+      var lead = clip.lead || 0;
+      var offset = t - beats[k].t0 - lead;
+      if (offset < -0.02 || offset >= (clip.dur || 0) - 0.05) {
+        if (activeAudioBeat >= 0 && !audioPlayer.paused) { try { audioPlayer.pause(); } catch (e) {} }
+        return;
+      }
+      var switched = false;
+      if (activeAudioBeat !== k) {
+        activeAudioBeat = k;
+        audioPlayer.src = clip.dataUri;
+        audioPlayer.currentTime = Math.max(0, offset);
+        switched = true;
+        playPending = false;
+      } else if (Math.abs((audioPlayer.currentTime || 0) - offset) > 0.35) {
+        try { audioPlayer.currentTime = Math.max(0, Math.min(clip.dur || 0, offset)); } catch (e) {}
+      }
+      if (!switched && (!audioPlayer.paused || playPending)) return;
+      var req = ++audioReqId;
+      playPending = true;
+      var playPromise = audioPlayer.play();
+      if (playPromise && playPromise.then) {
+        playPromise.then(function () {
+          if (req === audioReqId) playPending = false;
+          audioUnlocked = true;
+          if (audioBlocked) { audioBlocked = false; syncVoiceControls(); }
+        }).catch(function (err) {
+          if (req === audioReqId) playPending = false;
+          if (req !== audioReqId) return;
+          activeAudioBeat = -1;
+          if (err && err.name === 'NotAllowedError') {
+            audioBlocked = true;
+            audioUnlocked = false;
+            syncVoiceControls();
+          }
+        });
+      } else {
+        playPending = false;
+        audioUnlocked = true;
+      }
+    }
 
     function show(tt) {
       t = Math.max(0, Math.min(les.dur, tt));
@@ -185,12 +286,12 @@
       if (!playing) return;
       var dt = last ? Math.min(0.1, (ts - last) / 1000) : 0; last = ts;
       var nt = t + dt;
-      if (nt >= stopAt) { nt = stopAt - 1e-4; playing = false; }
+      if (nt >= stopAt) { nt = stopAt - 1e-4; playing = false; stopVoice(); }
       show(nt);
-      if (playing) raf = requestAnimationFrame(tick);
+      if (playing) { syncVoice(beatOf(t), false); raf = requestAnimationFrame(tick); }
     }
-    function play(until) { stopAt = until; if (t >= stopAt - 0.01) return; playing = true; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); show(t); }
-    function pause() { playing = false; cancelAnimationFrame(raf); show(t); }
+    function play(until) { stopAt = until; if (t >= stopAt - 0.01) return; playing = true; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); unlockAudio(false); show(t); syncVoice(beatOf(t), false); }
+    function pause() { playing = false; cancelAnimationFrame(raf); stopVoice(); show(t); }
     function goSeg(i) {
       i = Math.max(0, Math.min(segs.length - 1, i));
       pause(); show(segs[i].a); play(segs[i].b);
@@ -242,6 +343,34 @@
       tThink.onclick = function () { setThink(); };
       tNotes.onclick = function () { setNotes(); };
       tBar.onclick = function () { setBar(false); };
+      if (hasAudioClips) {
+        var tVoice = document.createElement('button');
+        tVoice.className = 'btn';
+        tVoice.id = 'tVoice';
+        tVoice.title = 'voice narration on / off (v)';
+        var syncVoiceBtn = function () {
+          tVoice.classList.toggle('on', voiceOn && !audioBlocked);
+          tVoice.textContent = audioBlocked ? 'voice: click' : (voiceOn ? 'voice: on' : 'voice: off');
+        };
+        voiceSyncBtns.push(syncVoiceBtn);
+        tVoice.onclick = function () {
+          if (audioBlocked) {
+            voiceOn = true;
+            unlockAudio(true);
+            syncVoice(beatOf(t), true);
+            return;
+          }
+          voiceOn = !voiceOn;
+          if (!voiceOn) stopVoice();
+          else {
+            unlockAudio(false);
+            syncVoice(beatOf(t), true);
+          }
+          syncVoiceBtn();
+        };
+        syncVoiceBtn();
+        document.getElementById('tog').appendChild(tVoice);
+      }
       document.getElementById('bchip').onclick = function () { setBar(true); };
       var kEl = document.getElementById('knobs');
       les.knobs.forEach(function (k) {
@@ -270,6 +399,10 @@
         else if (ev.key === 't' || ev.key === 'T') setThink();
         else if (ev.key === 'h' || ev.key === 'H') setBar();
         else if (ev.key === 'n' || ev.key === 'N') setNotes();
+        else if ((ev.key === 'v' || ev.key === 'V') && hasAudioClips) {
+          var vb = document.getElementById('tVoice');
+          if (vb) vb.click();
+        }
         else if (ev.key === 'Escape') setNotes(false);
       });
     }
@@ -284,7 +417,32 @@
         say: mode === 'step' ? sayEl.textContent : (b.say || ''), bar: !body.classList.contains('nobar'), notes: body.classList.contains('notes'),
         ready: ctrl.frameReady, pending: ctrl.pendingAssets };
     }
-    window.__lesson = { les: les, show: show, seek: seek, state: state, goBeat: goBeat, beats: beats.map(function (b) { return { name: b.name, t0: b.t0, t1: b.t1, pauses: b.pauses, say: b.say, mid: b.mid }; }), segs: segs, goSeg: goSeg, setThink: setThink, setBar: setBar, setNotes: setNotes, warnings: les.warnings, get t() { return t; } };
+    if (mode !== 'step' && q.get('ui') !== '0' && hasAudioClips) {
+      var pVoice = document.createElement('button');
+      pVoice.className = 'btn';
+      pVoice.id = 'pVoice';
+      pVoice.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:20;font-size:12px;opacity:0.9;';
+      var syncPV = function () { pVoice.textContent = audioBlocked ? 'voice: click' : (voiceOn ? 'voice: on' : 'voice: off'); pVoice.classList.toggle('on', voiceOn && !audioBlocked); };
+      voiceSyncBtns.push(syncPV);
+      pVoice.onclick = function () {
+        if (audioBlocked) {
+          voiceOn = true;
+          unlockAudio(true);
+          syncVoice(beatOf(t), true);
+          return;
+        }
+        voiceOn = !voiceOn;
+        if (!voiceOn) stopVoice();
+        else {
+          unlockAudio(false);
+          syncVoice(beatOf(t), true);
+        }
+        syncPV();
+      };
+      syncPV();
+      document.body.appendChild(pVoice);
+    }
+    window.__lesson = { les: les, show: show, seek: seek, state: state, goBeat: goBeat, beats: beats.map(function (b) { return { name: b.name, t0: b.t0, t1: b.t1, pauses: b.pauses, say: b.say, mid: b.mid }; }), segs: segs, goSeg: goSeg, setThink: setThink, setBar: setBar, setNotes: setNotes, warnings: les.warnings, audioState: function () { return { hasAudio: hasAudioClips, voiceOn: voiceOn, blocked: audioBlocked, unlocked: audioUnlocked, activeBeat: activeAudioBeat, playing: playing }; }, get t() { return t; } };
     ctrl.ready.then(function () {
       if (tParam != null) { show(parseFloat(tParam)); return; }
       if (mode === 'step') goBeat(+(q.get('beat') || 1) - 1);

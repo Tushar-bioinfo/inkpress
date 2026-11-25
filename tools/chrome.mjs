@@ -541,11 +541,12 @@ export async function withBrowser(fn, opts = {}) {
 
           const sendSession = (method, params = {}, timeoutMs = cmdTimeout) => conn.send(method, params, sessionId, timeoutMs);
 
-          const evalExpr = async (expr, timeoutMs = cmdTimeout) => {
+          const evalExpr = async (expr, timeoutMs = cmdTimeout, userGesture = false) => {
             const out = await sendSession('Runtime.evaluate', {
               expression: String(expr),
               awaitPromise: true,
               returnByValue: true,
+              ...(userGesture ? { userGesture: true } : {}),
             }, timeoutMs);
             if (out.exceptionDetails) {
               throw new Error(`Page JS error: ${formatException(out.exceptionDetails)}`);
@@ -599,7 +600,7 @@ export async function withBrowser(fn, opts = {}) {
             errors,
             async eval(expr, evalOpts) {
               frameFlushed = false;
-              return evalExpr(expr, evalOpts?.timeoutMs);
+              return evalExpr(expr, evalOpts?.timeoutMs, Boolean(evalOpts?.userGesture));
             },
             async seek(t) {
               await evalExpr(
@@ -624,6 +625,17 @@ export async function withBrowser(fn, opts = {}) {
               }
               frameFlushed = false;
               const shot = await sendSession('Page.captureScreenshot', { format: 'png', fromSurface: true }, timeoutMs);
+              return Buffer.from(shot.data, 'base64');
+            },
+            async jpeg({ quality = 92, skipRaf = false, timeoutMs } = {}) {
+              if (!skipRaf || !frameFlushed) {
+                await evalExpr(
+                  `(async () => { const hadPending = Boolean(window.__ink && window.__ink.pendingAssets > 0); if (window.__ink && window.__ink.frameReady) await window.__ink.frameReady; if (${!skipRaf} || hadPending) await new Promise((r) => requestAnimationFrame(() => r(true))); return true; })()`,
+                  timeoutMs,
+                );
+              }
+              frameFlushed = false;
+              const shot = await sendSession('Page.captureScreenshot', { format: 'jpeg', quality, fromSurface: true }, timeoutMs);
               return Buffer.from(shot.data, 'base64');
             },
             close: closePage,

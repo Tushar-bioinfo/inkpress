@@ -1,6 +1,7 @@
 import cp from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
@@ -10,6 +11,7 @@ import { checkNumbers, formatNum } from '../tools/numbers.mjs';
 import { writePptx } from '../tools/pptx.mjs';
 import { buildHtmlBundle, buildPageBundle } from './bundle.mjs';
 import { resolveTour } from './tour.mjs';
+import { muxVideoWithAudio, sidecarPath, synthesizeSpeechToFile } from './audio.mjs';
 import {
   ALLOWED_FORMATS,
   ALLOWED_MODES,
@@ -289,7 +291,7 @@ async function encodeVideo({ page, dur, fps, outPath }) {
   const totalFrames = Math.max(1, Math.round((dur || 1) * fps));
   const ff = cp.spawn('ffmpeg', [
     '-y', '-loglevel', 'error',
-    '-f', 'image2pipe', '-vcodec', 'png', '-r', String(fps),
+    '-f', 'image2pipe', '-vcodec', 'mjpeg', '-r', String(fps),
     '-i', 'pipe:0',
     '-c:v', 'libx264',
     '-profile:v', 'high',
@@ -316,11 +318,18 @@ async function encodeVideo({ page, dur, fps, outPath }) {
   };
 
   try {
+    let lastProgressAt = Date.now();
     for (let f = 0; f < totalFrames; f++) {
       await page.seek(f / fps);
-      const png = await page.png({ skipRaf: true });
-      if (!ff.stdin.write(png)) {
+      const jpeg = await page.jpeg({ skipRaf: true, quality: 92, timeoutMs: 120000 });
+      if (!ff.stdin.write(jpeg)) {
         await new Promise((r) => ff.stdin.once('drain', r));
+      }
+      const now = Date.now();
+      if (now - lastProgressAt >= 10000 && f + 1 < totalFrames) {
+        lastProgressAt = now;
+        const pct = Math.round(((f + 1) / totalFrames) * 100);
+        process.stderr.write(`render ${path.basename(outPath)}: frame ${f + 1}/${totalFrames} (${pct}%)\n`);
       }
     }
   } catch (err) {
@@ -371,7 +380,7 @@ export async function runBuild(pos, flags) {
 
   const target = flags.target || format;
   const comp = flags.comp || (['still', 'slide'].includes(format) ? 'static' : 'timed');
-  const fps = Math.max(1, Number(flags.fps) || 30);
+  const fps = Math.max(1, Number(flags.fps) || 24);
   const varyOutDir = out.dir || path.dirname(out.file);
 
   const items = [];
@@ -1013,7 +1022,7 @@ export async function runBuild(pos, flags) {
           await page.close();
         }
       }
-    });
+    }, format === 'video' ? { cdpTimeoutMs: 120000 } : {});
     } finally {
       fs.rmSync(runDir, { recursive: true, force: true });   // only this build's own generated scripts
     }
@@ -1060,6 +1069,38 @@ export async function runBuild(pos, flags) {
     fs.mkdirSync(path.dirname(sharedOut), { recursive: true });
     fs.writeFileSync(sharedOut, html, 'utf8');
     for (const it of okItems) it.outPath = sharedOut;
+  } else if (okItems.length > 0 && format === 'video' && (flags.audio || flags.narration)) {
+    const tmpAudioDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-build-audio-'));
+    try {
+      for (const it of okItems) {
+        if (!it.outPath || !fs.existsSync(it.outPath)) continue;
+        const rawAns = it.spec?.answer != null && String(it.spec.answer).trim() !== ''
+          ? fillAnswerPlaceholders(it.spec.answer, it.fig)
+          : '';
+        const text = String(flags.narration || it.spec?.narration || rawAns || it.spec?.question || it.spec?.title || it.id).trim();
+        if (!text) continue;
+        const wavPath = path.join(tmpAudioDir, `${it.id}.wav`);
+        const synth = await synthesizeSpeechToFile({
+          text,
+          pronounce: it.spec?.pronounce || {},
+          engine: flags.engine || profile.audioEngine || 'auto',
+          voice: flags.voice || profile.audioVoice || 'tutor',
+          rate: Number(flags.rate || profile.audioRate || 1.0) || 1.0,
+          sfx: flags.sfx,
+          offline: Boolean(flags.offline),
+          format: 'wav',
+          normalize: true,
+          outPath: wavPath,
+          captions: Boolean(flags.captions),
+          captionOutPath: sidecarPath(it.outPath, '.vtt'),
+          profile,
+        });
+        if (synth.fallbackWarn) console.log(`WARN audio | ${synth.fallbackWarn}`);
+        muxVideoWithAudio({ videoPath: it.outPath, audioPath: wavPath, outPath: it.outPath, fit: 'pad' });
+      }
+    } finally {
+      fs.rmSync(tmpAudioDir, { recursive: true, force: true });
+    }
   }
 
   fs.mkdirSync(stateDir, { recursive: true });

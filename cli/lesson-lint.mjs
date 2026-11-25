@@ -9,7 +9,7 @@ const lmath = require('../engine/lmath.js');
 
 // Single key/schema table: sync this table when engine/lesson.js adds fields or verbs.
 export const LESSON_KEYS = Object.freeze({
-  topLevel: ['id', 'seed', 'title', 'topic', 'concept', 'qStyle', 'data', 'layer', 'ops', 'knobs', 'objects', 'beats', 'series', 'next'],
+  topLevel: ['id', 'seed', 'title', 'topic', 'concept', 'qStyle', 'data', 'layer', 'ops', 'knobs', 'objects', 'beats', 'series', 'next', 'audio', 'pronounce'],
   layer: ['x', 'W', 'b', 'z', 'h', 'act', 'pad'],
   knob: ['id', 'bind', 'min', 'max', 'step', 'tex', 'label'],
   objectKinds: ['tensor', 'pixels', 'arch', 'neuron', 'plot', 'plane', 'eq', 'input-map', 'table', 'bars'],
@@ -17,7 +17,7 @@ export const LESSON_KEYS = Object.freeze({
   shots: ['wide', 'dive', 'rise', 'hero', 'dock', 'meet', 'close', 'pull', 'focus', 'stage'],
   calcStyles: ['each', 'chip', 'curve', 'sum', 'dot', 'rows', 'pick'],
   qStyles: ['bubble', 'pause'],
-  beatKeys: ['name', 'id', 'title', 'q', 'qStyle', 'say', 'why', 'think', 'shot', 'layout', 'show', 'below', 'side', 'hero', 'row', 'at', 'do', 'knobs', 'hold', 'role', 'kind'],
+  beatKeys: ['name', 'id', 'title', 'q', 'qStyle', 'say', 'narration', 'audioLead', 'audioHold', 'voice', 'why', 'think', 'shot', 'layout', 'show', 'below', 'side', 'hero', 'row', 'at', 'do', 'knobs', 'hold', 'role', 'kind'],
   layoutSlotKeys: ['items', 'row', 'left', 'right', 'main', 'side', 'below', 'above', 'center', 'top', 'bottom', 'stage', 'show', 'objects'],
   verbs: {
     enter: { idsArg: 0 },
@@ -923,6 +923,12 @@ export function lintLesson(spec, opts = {}) {
       }
       for (const hit of collectTypedDerivedNumbers(sayText, derived)) {
         fails.push({ field: `${bp}.say`, msg: `typed derived number ${hit.raw} (computed as ${hit.label})`, fix: `replace ${hit.raw} with a {{placeholder}} or remove the computed number` });
+      }
+    }
+
+    if (typeof b.narration === 'string') {
+      for (const hit of collectTypedDerivedNumbers(b.narration, derived)) {
+        fails.push({ field: `${bp}.narration`, msg: `typed derived number ${hit.raw} (computed as ${hit.label})`, fix: `replace ${hit.raw} with a {{placeholder}} or remove the computed number` });
       }
     }
 

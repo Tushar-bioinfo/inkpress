@@ -6,6 +6,7 @@
 //         skills/ink/{SKILL.md, HOSTS.md, bin/ink, _kit/<everything the command needs>}
 //         skills/ink-lesson/{SKILL.md, TEACH.md, lesson/README.md, bin/ink} (shares ../ink/_kit)
 //         skills/ink-motion/{SKILL.md, lesson/README.md, bin/ink} (shares ../ink/_kit)
+//         skills/ink-audio/{SKILL.md, AUDIO-GUIDE.md, bin/ink} (shares ../ink/_kit)
 // The target gets a marker file (.packed-by-inkpress). When the target already has it, files this run did not
 // write (left over from an older pack, or state some build put there) are removed. A folder without the marker
 // is never pruned. No out/ folder is ever copied.
@@ -73,6 +74,9 @@ if (!args.includes('--skip-cards')) {
 // The kit: only what `ink` reads at run time.
 for (const d of ['cli', 'engine', 'forms', 'patterns', 'recipes', 'examples', 'lessons', 'cards', 'stickers']) copy(path.join(ROOT, d), path.join(KIT, d));
 for (const f of ['chrome', 'lint', 'numbers', 'zip', 'pptx', 'index']) copy(path.join(ROOT, 'tools', f + '.mjs'), path.join(KIT, 'tools', f + '.mjs'));
+if (fs.existsSync(path.join(ROOT, 'tools', 'kokoro_synth.py'))) {
+  copy(path.join(ROOT, 'tools', 'kokoro_synth.py'), path.join(KIT, 'tools', 'kokoro_synth.py'));
+}
 for (const f of ['fig.html', 'lesson.html', 'kit.index.js', 'kit.pairs.json', 'VERSION']) copy(path.join(ROOT, f), path.join(KIT, f));
 copy(path.join(ROOT, 'lesson', 'shots.mjs'), path.join(KIT, 'lesson', 'shots.mjs'));
 for (const f of ['ENGINE.md', 'DESIGN.md']) copy(path.join(ROOT, f), path.join(KIT, 'docs', f));   // rung 4 (premium) only
@@ -111,10 +115,22 @@ if (!motionLauncher.includes("'../../ink/_kit/cli/main.mjs'")) {
 }
 write(path.join(MOTION_SKILL, 'bin', 'ink'), motionLauncher, 0o755);
 
+// Fourth skill: ink-audio shares ../ink/_kit via relative launcher import (zero duplicate engine copy).
+const AUDIO_SKILL = path.join(DIST, 'skills', 'ink-audio');
+const audioDir = path.join(ROOT, 'plugin-audio');
+for (const f of fs.readdirSync(audioDir)) {
+  if (f.endsWith('.md')) copy(path.join(audioDir, f), path.join(AUDIO_SKILL, f));
+}
+const audioLauncher = fs.readFileSync(path.join(ROOT, 'bin', 'ink'), 'utf8').replace(/'\.\.\/cli\//g, "'../../ink/_kit/cli/");
+if (!audioLauncher.includes("'../../ink/_kit/cli/main.mjs'")) {
+  throw new Error('launcher rewrite failed: ink-audio bin/ink no longer imports ../../ink/_kit/cli/main.mjs');
+}
+write(path.join(AUDIO_SKILL, 'bin', 'ink'), audioLauncher, 0o755);
+
 // Manifests.
 write(path.join(DIST, '.claude-plugin', 'plugin.json'), JSON.stringify({
   name: 'inkpress', version, description: DESC, author: { name: 'Tushar Singh' },
-  keywords: ['design-system', 'teaching', 'figures', 'slides', 'video', 'riso'],
+  keywords: ['design-system', 'teaching', 'figures', 'slides', 'video', 'audio', 'riso'],
 }, null, 2) + '\n');
 write(path.join(DIST, 'gemini-extension.json'), JSON.stringify({ name: 'inkpress', version, description: DESC }, null, 2) + '\n');
 
@@ -134,6 +150,12 @@ if (!/^name: ink-motion$/m.test(motionSkill) || !motionDesc || motionDesc.length
   throw new Error(`plugin-motion/SKILL.md frontmatter: name must be ink-motion and description under 350 characters (now ${motionDesc.length})`);
 }
 
+const audioSkill = fs.readFileSync(path.join(AUDIO_SKILL, 'SKILL.md'), 'utf8');
+const audioDesc = (audioSkill.match(/^description: (.*)$/m) || [])[1] || '';
+if (!/^name: ink-audio$/m.test(audioSkill) || !audioDesc || audioDesc.length >= 350) {
+  throw new Error(`plugin-audio/SKILL.md frontmatter: name must be ink-audio and description under 350 characters (now ${audioDesc.length})`);
+}
+
 if (!foreign) fs.writeFileSync(MARKER, `packed by tools/pack.mjs, inkpress ${version}. Files here that a pack did not write are removed by the next pack.\n`);
 const removed = canPrune ? prune(DIST) : 0;
 const rel = path.relative(ROOT, DIST);
@@ -142,3 +164,4 @@ console.log(`packed inkpress ${version}: ${files} files, ${(bytes / 1e6).toFixed
 console.log(`skill folder (link this): ${SKILL}`);
 console.log(`lesson skill folder (link this): ${LESSON_SKILL}`);
 console.log(`motion skill folder (link this): ${MOTION_SKILL}`);
+console.log(`audio skill folder (link this): ${AUDIO_SKILL}`);

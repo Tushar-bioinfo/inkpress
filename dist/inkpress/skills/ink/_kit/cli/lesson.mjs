@@ -9,6 +9,8 @@ import { withBrowser } from '../tools/chrome.mjs';
 import { LOCKED_LOOK_FONTS } from './bundle.mjs';
 import { ALLOWED_LOOKS, ALLOWED_PALS, ROOT, loadKit, loadProfile } from './kit.mjs';
 import { formatLintLines, lintLesson, loadLessonInput, runLessonLint } from './lesson-lint.mjs';
+import { buildLessonTimelineAudio, synthesizeLessonAudio } from './audio.mjs';
+import { formatVtt } from './audio-text.mjs';
 
 const LESSON_FORMATS = Object.freeze(['page', 'play', 'still', 'video', 'class']);
 const LESSON_TOYS = Object.freeze(['dense', 'cosine', 'blank']);
@@ -126,7 +128,7 @@ function inlineLocalAssets(html, { cache = new Map(), allowedFontFamilies = null
   return html;
 }
 
-export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mode = 'step', pruneTour }) {
+export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mode = 'step', pruneTour, audioTimings = null, audioClips = null }) {
   const templatePath = path.join(ROOT, 'lesson.html');
   let html = fs.readFileSync(templatePath, 'utf8');
   const cache = new Map();
@@ -144,6 +146,7 @@ export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mod
 
   // Patch URLSearchParams(location.search) defaults while keeping explicit query parameters authoritative.
   const defaults = { lesson: spec.id, look, pal, mode };
+  const audioInject = `${audioTimings ? `window.__inkAudioTimings = window.__inkAudioTimings || {}; window.__inkAudioTimings[${JSON.stringify(spec.id)}] = ${JSON.stringify(audioTimings)};\n  ` : ''}${audioClips ? `window.__inkAudioClips = ${JSON.stringify(audioClips)};\n  ` : ''}`;
   const defaultsShim = `<script>
 (function () {
   var DEFAULTS = ${JSON.stringify(defaults)};
@@ -159,6 +162,7 @@ export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mod
   }
   PatchedUSP.prototype = NativeUSP.prototype;
   window.URLSearchParams = PatchedUSP;
+  ${audioInject.trim()}
 })();
   </script>`;
 
@@ -192,15 +196,59 @@ export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mod
 // its pause until "Show answer", Next or scrolling past; knobs become the slider rows under the figure; the symbols table is
 // the closing "Keep this" scene. Everything is inlined, like --format page.
 const CLASS_ENGINE = Object.freeze(['engine/vendor/katex/katex.min.js', 'engine/tokens.js', 'engine/riso.js', 'engine/ink.js', 'engine/looks.js', 'engine/parts.js', 'engine/tour.js', 'engine/lmath.js', 'engine/lesson.js', 'engine/class-shell.js']);
-export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', title } = {}) {
+export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', title, audioTimings = null, audioClips = null } = {}) {
   const cache = new Map();
   const hasLegacyBoard = !Array.isArray(spec?.beats) || !spec.beats.some((b) => b && b.shot);
   const allowedFontFamilies = ALLOWED_LOOKS.includes(look) ? LOCKED_LOOK_FONTS : null;
   const scripts = CLASS_ENGINE.filter((src) => hasLegacyBoard || src !== 'engine/tour.js');
   const opts = { lesson: spec.id, look, pal, title: title || spec.title || null };
+  const classAudioSetup = `${audioTimings ? `window.__inkAudioTimings = window.__inkAudioTimings || {}; window.__inkAudioTimings[${JSON.stringify(spec.id)}] = ${JSON.stringify(audioTimings)};\n  ` : ''}${audioClips ? `window.__inkAudioClips = ${JSON.stringify(audioClips)};\n  ` : ''}`;
+  const classVoiceHook = audioClips ? `
+  var classAudio = Array.isArray(window.__inkAudioClips) ? window.__inkAudioClips : [];
+  if (classAudio.some(function (c) { return c && c.dataUri; })) {
+    var voicePlayer = new Audio();
+    var voiceAuto = false;
+    var lastBeatVoice = -1;
+    var voiceBar = document.createElement('div');
+    voiceBar.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:40;display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--paper);border:2px solid var(--ink);border-radius:12px 8px 13px 7px;box-shadow:4px 4px 0 var(--c1s);font:700 13px Space Mono,monospace;';
+    voiceBar.innerHTML = '<button type="button" id="iclsListen" class="sb" style="padding:4px 12px;font-size:13px;">&#9654; Listen</button><button type="button" id="iclsAutoVoice" class="sb" style="padding:4px 10px;font-size:12px;">auto: off</button>';
+    document.body.appendChild(voiceBar);
+    var listenBtn = document.getElementById('iclsListen');
+    var autoBtn = document.getElementById('iclsAutoVoice');
+    function activeBeatIdx() {
+      var st = shell.STEPS.find(function (s) { return s.id === shell.active; });
+      return st && st.beat != null ? st.beat : Math.max(0, (shell.ST.step || 1) - 1);
+    }
+    function playBeatVoice(k) {
+      var c = classAudio[k];
+      if (!c || !c.dataUri) { voicePlayer.pause(); return; }
+      if (lastBeatVoice !== k || voicePlayer.src !== c.dataUri) {
+        lastBeatVoice = k;
+        voicePlayer.src = c.dataUri;
+        voicePlayer.currentTime = 0;
+      }
+      voicePlayer.play().catch(function () {});
+      listenBtn.innerHTML = '&#10074;&#10074; Pause';
+    }
+    listenBtn.onclick = function () {
+      if (!voicePlayer.paused) { voicePlayer.pause(); listenBtn.innerHTML = '&#9654; Listen'; }
+      else playBeatVoice(activeBeatIdx());
+    };
+    autoBtn.onclick = function () {
+      voiceAuto = !voiceAuto;
+      autoBtn.textContent = voiceAuto ? 'auto: on' : 'auto: off';
+      if (voiceAuto) playBeatVoice(activeBeatIdx());
+    };
+    voicePlayer.addEventListener('ended', function () { listenBtn.innerHTML = '&#9654; Listen'; });
+    addEventListener('scroll', function () {
+      if (!voiceAuto) return;
+      var k = activeBeatIdx();
+      if (k !== lastBeatVoice) playBeatVoice(k);
+    }, { passive: true });
+  }` : '';
   const boot = `(function () {
   'use strict';
-  var OPT = ${JSON.stringify(opts)};
+  ${classAudioSetup}var OPT = ${JSON.stringify(opts)};
   var q = new URLSearchParams(location.search);
   var les = Ink.lesson(OPT.lesson);
   var lookId = Ink.look(q.get('look') || OPT.look).id, palId = Ink.palette(q.get('pal') || OPT.pal).id, pal = Ink.palette(palId);
@@ -254,7 +302,7 @@ export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', titl
   window.__lesson.les = les;
   window.__lesson.beats = B.map(function (x) { var b = x.b; return { name: b.name, t0: b.t0, t1: b.t1, pauses: b.pauses, say: b.say, mid: b.mid }; });
   window.__lesson.warnings = les.warnings.concat(shell.warnings);
-  window.__lesson.state = function () { return { mode: 'class', active: shell.active, step: shell.ST.step, paused: shell.ST.paused, t: lastT, split: shell.split, revealed: Array.from(shell.revealed) }; };
+  window.__lesson.state = function () { return { mode: 'class', active: shell.active, step: shell.ST.step, paused: shell.ST.paused, t: lastT, split: shell.split, revealed: Array.from(shell.revealed) }; };${classVoiceHook}
 })();`;
   let html = `<!DOCTYPE html>
 <html lang="en">
@@ -598,19 +646,31 @@ async function runLessonBuild(pos, flags) {
     return 1;
   }
 
+  const wantsAudio = Boolean(flags.audio || spec.audio === true || spec.audio?.enabled);
+  let lessonAudio = null;
+  if (wantsAudio && format !== 'still') {
+    lessonAudio = await synthesizeLessonAudio(spec, {
+      ...flags,
+      embedDataUri: ['page', 'play', 'class'].includes(format),
+    });
+    if (lessonAudio.fallbackWarn) console.log(`WARN audio | ${lessonAudio.fallbackWarn}`);
+  }
+  const audioTimings = lessonAudio ? lessonAudio.timings : null;
+  const audioClips = lessonAudio ? lessonAudio.beatClips.map(({ k, lead, dur, dataUri }) => ({ k, lead, dur, dataUri })) : null;
+
   if (format === 'page' || format === 'play') {
-    const html = buildLessonHtml({ spec, jsSrc: loaded.jsSrc, look, pal, mode: format === 'play' ? 'play' : 'step' });
+    const html = buildLessonHtml({ spec, jsSrc: loaded.jsSrc, look, pal, mode: format === 'play' ? 'play' : 'step', audioTimings, audioClips });
     fs.mkdirSync(path.dirname(out.file), { recursive: true });
     fs.writeFileSync(out.file, html, 'utf8');
-    console.log(`OK   ${spec.id} ${format} ${relDisplay(out.file)}`);
+    console.log(`OK   ${spec.id} ${format} ${relDisplay(out.file)}${lessonAudio ? ` (audio:${lessonAudio.engine})` : ''}`);
     return 0;
   }
 
   if (format === 'class') {
-    const html = buildClassHtml({ spec, jsSrc: loaded.jsSrc, look, pal });
+    const html = buildClassHtml({ spec, jsSrc: loaded.jsSrc, look, pal, audioTimings, audioClips });
     fs.mkdirSync(path.dirname(out.file), { recursive: true });
     fs.writeFileSync(out.file, html, 'utf8');
-    console.log(`OK   ${spec.id} class ${relDisplay(out.file)}`);
+    console.log(`OK   ${spec.id} class ${relDisplay(out.file)}${lessonAudio ? ` (audio:${lessonAudio.engine})` : ''}`);
     return 0;
   }
 
@@ -624,7 +684,7 @@ async function runLessonBuild(pos, flags) {
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-lesson-build-'));
   const bundlePath = path.join(tmpDir, `${spec.id}.html`);
-  fs.writeFileSync(bundlePath, buildLessonHtml({ spec, jsSrc: loaded.jsSrc, look, pal, mode: 'play' }), 'utf8');
+  fs.writeFileSync(bundlePath, buildLessonHtml({ spec, jsSrc: loaded.jsSrc, look, pal, mode: 'play', audioTimings }), 'utf8');
 
   try {
     const url = pathToFileURL(bundlePath);
@@ -704,29 +764,51 @@ async function runLessonBuild(pos, flags) {
     }
 
     // format === 'video'
-    const fps = Math.max(1, Number(flags.fps) || 30);
+    const fps = Math.max(1, Number(flags.fps) || 24);
     fs.mkdirSync(path.dirname(out.file), { recursive: true });
     let totalFrames = 0;
     let dur = 0;
 
     await withBrowser(async (browser) => {
-      const page = await browser.page(url);
+      const page = await browser.page(url, { cdpTimeoutMs: 120000 });
       try {
         dur = await page.eval('(window.__lesson && window.__lesson.les && window.__lesson.les.dur) || (window.__lesson && window.__lesson.beats && window.__lesson.beats.length ? window.__lesson.beats[window.__lesson.beats.length - 1].t1 : 0) || (window.__ink && window.__ink.dur) || 0');
         totalFrames = Math.max(1, Math.round(dur * fps));
 
-        const ff = cp.spawn('ffmpeg', [
+        let audioWavPath = null;
+        if (lessonAudio) {
+          const chromeBeats = await page.eval('(window.__lesson && window.__lesson.beats) || []');
+          const tl = buildLessonTimelineAudio(chromeBeats, lessonAudio, { sfxMode: lessonAudio.sfxMode });
+          audioWavPath = path.join(tmpDir, 'episode.wav');
+          fs.writeFileSync(audioWavPath, tl.wavBuffer);
+          if (flags.captions) {
+            const p = path.parse(path.resolve(out.file));
+            fs.writeFileSync(path.join(p.dir, `${p.name}.vtt`), formatVtt(tl.cues), 'utf8');
+          }
+        }
+
+        const ffArgs = [
           '-y', '-loglevel', 'error',
-          '-f', 'image2pipe', '-vcodec', 'png', '-r', String(fps),
+          '-f', 'image2pipe', '-vcodec', 'mjpeg', '-r', String(fps),
           '-i', 'pipe:0',
+        ];
+        if (audioWavPath) {
+          ffArgs.push('-i', audioWavPath);
+        }
+        ffArgs.push(
           '-c:v', 'libx264',
           '-profile:v', 'high',
           '-crf', '18',
           '-preset', 'fast',
           '-pix_fmt', 'yuv420p',
-          '-movflags', '+faststart',
-          out.file,
-        ], { stdio: ['pipe', 'ignore', 'pipe'] });
+        );
+        if (audioWavPath) {
+          if (dur >= 0.6) ffArgs.push('-af', 'loudnorm=I=-16:TP=-1.5:LRA=11');
+          ffArgs.push('-c:a', 'aac', '-ar', '48000', '-ac', '1', '-b:a', '96k', '-shortest');
+        }
+        ffArgs.push('-movflags', '+faststart', out.file);
+
+        const ff = cp.spawn('ffmpeg', ffArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
 
         let ffErr = '';
         ff.stderr.on('data', (d) => { ffErr += d.toString(); });
@@ -744,16 +826,25 @@ async function runLessonBuild(pos, flags) {
         };
 
         try {
+          let lastProgressAt = Date.now();
           for (let f = 0; f < totalFrames; f++) {
             const tt = f / fps;
-            await page.eval(`(function () {
+            await page.eval(`(async function () {
               if (window.__lesson && typeof window.__lesson.show === 'function') window.__lesson.show(${tt});
               else if (window.__ink && typeof window.__ink.seek === 'function') window.__ink.seek(${tt});
-              return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
-            })()`);
-            const png = await page.png({ skipRaf: true });
-            if (!ff.stdin.write(png)) {
+              if (window.__ink && window.__ink.frameReady) await window.__ink.frameReady;
+              await new Promise(function (r) { requestAnimationFrame(r); });
+              return true;
+            })()`, { timeoutMs: 120000 });
+            const jpg = await page.jpeg({ skipRaf: true, quality: 92, timeoutMs: 120000 });
+            if (!ff.stdin.write(jpg)) {
               await new Promise((r) => ff.stdin.once('drain', r));
+            }
+            const now = Date.now();
+            if (now - lastProgressAt >= 10000 && f + 1 < totalFrames) {
+              lastProgressAt = now;
+              const pct = Math.round(((f + 1) / totalFrames) * 100);
+              process.stderr.write(`render ${spec.id}: frame ${f + 1}/${totalFrames} (${pct}%)\n`);
             }
           }
           const runtimeWarnings = await page.eval('(window.__lesson && Array.isArray(window.__lesson.warnings)) ? window.__lesson.warnings : []');
@@ -774,9 +865,9 @@ async function runLessonBuild(pos, flags) {
       } finally {
         await page.close();
       }
-    });
+    }, { cdpTimeoutMs: 120000 });
 
-    console.log(`OK   ${spec.id} video ${relDisplay(out.file)} (${totalFrames} frames, ${dur.toFixed(1)}s)`);
+    console.log(`OK   ${spec.id} video ${relDisplay(out.file)} (${totalFrames} frames, ${dur.toFixed(1)}s${lessonAudio ? `, audio:${lessonAudio.engine}` : ''})`);
     return 0;
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}

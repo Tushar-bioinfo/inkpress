@@ -65,6 +65,9 @@ export function loadProfile() {
   }
 }
 
+export const ALLOWED_AUDIO_ENGINES = Object.freeze(['auto', 'kokoro', 'edge', 'piper', 'say', 'gemini', 'openai', 'elevenlabs', 'espeak']);
+export const ALLOWED_AUDIO_SFX = Object.freeze(['off', 'subtle']);
+
 export function validateProfilePatch(patch) {
   const checks = {
     mode: ALLOWED_MODES,
@@ -72,14 +75,25 @@ export function validateProfilePatch(patch) {
     pal: ALLOWED_PALS,
     darkPal: ALLOWED_PALS,
     motion: ALLOWED_MOTIONS,
+    audioEngine: ALLOWED_AUDIO_ENGINES,
+    audioSfx: ALLOWED_AUDIO_SFX,
   };
   for (const [k, v] of Object.entries(patch)) {
     if (k === 'library') {
       if (typeof v !== 'string' || !v.trim()) return 'profile.library: expected a non-empty folder path';
       continue;
     }
+    if (k === 'audioVoice') {
+      if (typeof v !== 'string' || !v.trim()) return 'profile.audioVoice: expected a non-empty voice preset or ID';
+      continue;
+    }
+    if (k === 'audioRate') {
+      const r = Number(v);
+      if (!Number.isFinite(r) || r < 0.5 || r > 2.0) return 'profile.audioRate: expected a number between 0.5 and 2.0';
+      continue;
+    }
     if (!checks[k]) {
-      return `profile.${k}: unknown key; allowed: mode, look, pal, darkPal, motion, library`;
+      return `profile.${k}: unknown key; allowed: mode, look, pal, darkPal, motion, library, audioEngine, audioVoice, audioRate, audioSfx`;
     }
     if (!checks[k].includes(v)) {
       return `profile.${k}: expected one of ${checks[k].join(', ')}, got ${JSON.stringify(v)}`;

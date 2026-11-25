@@ -6,4 +6,4 @@ Hand-drawn riso-print teaching visuals (`still` PNG, `slide` PPTX, live `html`, 
 - **Core commands:** `ink pick` -> `ink card <name>` -> `ink init` (`--form`, `--recipe`, `--slot`, `--tour`) -> `ink check` -> `ink build` -> `ink keep`.
 - **Looks & palettes:** `plate` (paper sheet) and `poster` (full bleed) in `rose` (light) or `night` (dark). Set defaults with `ink profile --set mode=eco|standard|premium look=... pal=...`.
 - **Forms (11):** `plot`, `tree`, `flow`, `dist`, `table`, `matrix`, `vectors`, `equation`, `scale`, `whole`, `blocks`.
-- **Host embedding:** see `skills/ink/HOSTS.md` (and `ink-lesson` / `ink-motion` for interactive/animated lessons).
+- **Host embedding:** see `skills/ink/HOSTS.md` (and `ink-lesson` / `ink-motion` for interactive/animated lessons, or `ink-audio` / `--audio` for voice narration and audio summaries).

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runBuild } from './build.mjs';
+import { runAudio } from './audio.mjs';
 import { runCatalog } from './catalog.mjs';
 import { getStateDir } from './kit.mjs';
 import { runCard, runCards } from './cards.mjs';
@@ -10,7 +11,7 @@ import { runCheck, runKeep, runParts, runProfile, runTokens } from './meta.mjs';
 import { runPick } from './pick.mjs';
 import { runLesson } from './lesson.mjs';
 
-const BOOL_FLAGS = new Set(['write', 'why', 'help', 'force', 'tour', 'slot', 'close', 'compact', 'json', 'strict-v8', 'all']);
+const BOOL_FLAGS = new Set(['write', 'why', 'help', 'force', 'tour', 'slot', 'close', 'compact', 'json', 'strict-v8', 'all', 'audio', 'offline', 'dialogue', 'captions', 'caption', 'manifest']);
 const MULTI_FLAGS = new Set(['set', 'block']);
 
 export function parseArgs(argv) {
@@ -58,10 +59,11 @@ export function parseArgs(argv) {
     }
     pos.push(a);
   }
+  if (flags.caption && flags.captions == null) flags.captions = true;
   return { pos, flags };
 }
 
-const USAGE = 'usage: ink <pick|catalog|init|build|check|card|cards|parts|tokens|keep|profile|lesson> [args]';
+const USAGE = 'usage: ink <pick|catalog|init|build|check|card|cards|parts|tokens|keep|profile|lesson|audio> [args]';
 
 // What to do about an error nobody caught: one plain fix, never a stack trace (that goes to crash.log).
 function fixFor(err) {
@@ -156,6 +158,8 @@ async function dispatch(argv) {
         return runLessonLint(pos[1], flags);
       }
       return await runLesson(pos, flags);
+    case 'audio':
+      return await runAudio(pos, flags);
     default:
       console.log(`unknown command ${JSON.stringify(cmd)} | fix: ${USAGE}`);
       return 1;

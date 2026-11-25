@@ -137,18 +137,15 @@
     return { x: right ? b.x + b.w + 70 : b.x - 70, y: b.y + b.h * 0.5 };
   }
 
-  function drawSeenTick(S, mx, my, fs, isDark) {
+  // A seen stop beside a badge: a thick crayon check (V4: no flat disc behind it), c3 like the name-side tick.
+  function drawSeenTick(S, mx, my, fs) {
     const R = fs * 0.72;
-    const tr = Math.max(12, Math.round(R * 0.48));
+    const s = Math.max(14, Math.round(R * 0.62));
     const stageW = (Ink.tokens && Ink.tokens.stage && Ink.tokens.stage.w) || 1920;
-    const rightX = mx + R + tr + 4;
-    const tx = rightX + tr <= stageW - 70 ? rightX : (mx - R - tr - 4);
-    const ty = my;
-    const fc = isDark ? 'c1' : 'c4';
-    S.circle(tx, ty, tr, { c: 'ink', fc, fill: 'solid', w: 2.5, off: false, overshoot: 0 });
-    const s = tr * 0.52;
-    S.path([[tx - s * 0.85, ty + s * 0.05], [tx - s * 0.12, ty + s * 0.74], [tx + s * 0.90, ty - s * 0.70]], {
-      c: 'paper', w: 3.5, wobble: 0.2,
+    const rightX = mx + R + 10;
+    const x0 = rightX + 2 * s <= stageW - 70 ? rightX : (mx - R - 10 - 2 * s);
+    S.path([[x0, my + s * 0.06], [x0 + s * 0.7, my + s * 0.8], [x0 + 2 * s, my - s * 0.8]], {
+      c: 'c3', w: Math.max(5.5, fs * 0.13), wobble: 0.25,
     });
   }
 
@@ -164,6 +161,83 @@
       [[x0, cy + h * 0.06], [x0 + w * 0.34, cy + h * 0.46], [x0 + w, cy - h * 0.46]],
       { c: 'c3', w: Math.max(5.5, sz * 0.13), wobble: 0.25 },
     );
+  }
+
+  // The camera's next target (follow-one B language): a lit c3 wire runs from the last seen stop into the focused
+  // one along the line between their bodies (on a flow figure: over the form's own arrow), a lit bead at its head,
+  // and a crisp editorial corner strip ("1/2", "2/2") top-right with progress pips and wax underline.
+  const ROUTE_GLOW = 0.55;
+  function rrPts(x, y, w, h, r) {
+    const q = Math.max(0.5, Math.min(r, w / 2, h / 2)), out = [];
+    const arc = (cx, cy, a0) => { for (let k = 0; k <= 4; k++) { const t = (a0 + k * 22.5) * Math.PI / 180; out.push([cx + q * Math.cos(t), cy + q * Math.sin(t)]); } };
+    arc(x + w - q, y + q, -90); arc(x + w - q, y + h - q, 0); arc(x + q, y + h - q, 90); arc(x + q, y + q, 180);
+    return out;
+  }
+  function drawStepStrip(S, h, cur, total, fs) {
+    if (typeof S.label !== 'function') return;
+    const sz = Math.max(40, fs || 40);
+    const y = h.y + 42, xR = h.x + h.w - 18;
+    const txt = `${cur}/${total}`;
+    const lb = S.label(xR, y, txt, {
+      size: sz, font: 'num', c: 'c3', anchor: 'end', preserveCase: true, _kind: 'counter',
+    });
+    const textLeft = lb && Number.isFinite(lb.x) ? lb.x : (xR - txt.length * 0.58 * sz);
+    const stripX = textLeft - 4;
+    const stripW = Math.max(24, xR - textLeft + 8);
+    const stripY = y + Math.round(sz * 0.66);
+    if (typeof S.cell === 'function') {
+      const run = () => S.cell(rrPts(stripX, stripY, stripW, 5, 2.5), { c: 'c3', fillAlpha: 0.85, lc: 'c3', w: 1, live: 0 });
+      if (typeof S.g === 'function') S.g({ reg: false, live: 0 }, run); else run();
+    } else if (typeof S.line === 'function') {
+      S.line(stripX, stripY + 2, stripX + stripW, stripY + 2, { c: 'c3', w: 'mark' });
+    }
+  }
+  function bodyBox(part, nb) {
+    const b = part && part.box;
+    if (!b) return null;
+    if (!nb || nb.y + nb.h >= b.y + b.h - 24 || nb.y > b.y + 6) return b;
+    const top = nb.y + nb.h + 6;
+    return { x: b.x, y: top, w: b.w, h: b.y + b.h - top };
+  }
+  function edgeOut(b, from, to, pad) {
+    // where the segment from -> to leaves box b (grown by pad)
+    const x0 = b.x - pad, x1 = b.x + b.w + pad, y0 = b.y - pad, y1 = b.y + b.h + pad;
+    const dx = to[0] - from[0], dy = to[1] - from[1];
+    let t = 1;
+    if (dx > 1e-9) t = Math.min(t, (x1 - from[0]) / dx); else if (dx < -1e-9) t = Math.min(t, (x0 - from[0]) / dx);
+    if (dy > 1e-9) t = Math.min(t, (y1 - from[1]) / dy); else if (dy < -1e-9) t = Math.min(t, (y0 - from[1]) / dy);
+    t = clamp(t, 0, 1);
+    return [from[0] + dx * t, from[1] + dy * t];
+  }
+  function drawRoute(S, cfg, parts, marks, nameBoxes, focusIdx, stageW, ordered) {
+    const seen = cfg.seenSet ? Array.from(cfg.seenSet) : [];
+    const prevIdx = seen.length ? seen[seen.length - 1] : null;
+    const nbOf = (i) => nameBoxes[i] || (parts[i] && parts[i].nameBox) || null;
+    const bF = bodyBox(parts[focusIdx], nbOf(focusIdx));
+    const bP = prevIdx != null && prevIdx !== focusIdx ? bodyBox(parts[prevIdx], nbOf(prevIdx)) : null;
+    let head = null, tail = null;
+    if (bF && bP) {
+      const cP = [bP.x + bP.w / 2, bP.y + bP.h / 2], cF = [bF.x + bF.w / 2, bF.y + bF.h / 2];
+      tail = edgeOut(bP, cP, cF, 6);
+      head = edgeOut(bF, cF, cP, 16);
+      if (Math.hypot(head[0] - tail[0], head[1] - tail[1]) < 24) tail = null;
+    }
+    if (!head) {
+      const m = marks[focusIdx] || spotPos(parts[focusIdx], stageW, ordered);
+      if (m) head = [m.x, m.y];
+    }
+    if (!head) return;
+    const lit = (fn) => (typeof S.g === 'function' ? S.g({ live: ROUTE_GLOW }, fn) : fn());
+    S.dim(false, () => {
+      if (tail) lit(() => S.path([tail, head], { c: 'c3', w: 'hero', wobble: 0, id: 'route' }));
+      if (typeof S.pip === 'function') {
+        const pip = () => lit(() => S.pip(head[0], head[1], 18, { c: 'c3', seed: 64, id: 'token' }));
+        if (typeof S.g === 'function') S.g({ reg: true }, pip); else pip();
+      }
+      if (cfg.stopCount > 1 && cfg.sl && cfg.sl.hero) {
+        drawStepStrip(S, cfg.sl.hero, seen.length + 1, cfg.stopCount, cfg.fs);
+      }
+    });
   }
 
   function drawOverviewReadout(S, sl, c, a) {
@@ -182,8 +256,6 @@
     const c = overviewFig.computed;
     const ctx = overviewFig.ctx;
     const fs = Math.max(40, ctx.minFont);
-    const pal = Ink.tokens && Ink.tokens.palettes && Ink.tokens.palettes[ctx.pal];
-    const isDark = Boolean(pal && pal.dark);
     const ordered = Ink.ordered(overviewFig);
     const useBadges = showBadges !== undefined ? Boolean(showBadges) : !ordered;
     const stageW = (Ink.tokens && Ink.tokens.stage && Ink.tokens.stage.w) || 1920;
@@ -238,9 +310,11 @@
         if (hasFocus && showFollow && i === focusIdx) continue;
         const m = marks[i] || spotPos(parts[i], stageW, ordered);
         if (!m) continue;
-        Ink.badge(S, i + 1, m.x, m.y, fs);
+        // the badge's disc is a small registered shape: keep it in a reg group (no small-shape-offset)
+        if (typeof S.g === 'function') S.g({ reg: true }, () => Ink.badge(S, i + 1, m.x, m.y, fs));
+        else Ink.badge(S, i + 1, m.x, m.y, fs);
         if (seenSet && seenSet.has(i)) {
-          drawSeenTick(S, m.x, m.y, fs, isDark);
+          drawSeenTick(S, m.x, m.y, fs);
         }
       }
     } else if (seenSet && seenSet.size > 0) {
@@ -251,17 +325,12 @@
           drawNameSeenTick(S, nb, stageW);
         } else {
           const m = marks[i] || spotPos(parts[i], stageW, ordered);
-          if (m) drawSeenTick(S, m.x, m.y, fs, isDark);
+          if (m) drawSeenTick(S, m.x, m.y, fs);
         }
       }
     }
 
-    if (hasFocus && showFollow) {
-      const m = marks[focusIdx] || spotPos(parts[focusIdx], stageW, ordered);
-      if (m) {
-        S.dim(false, () => S.circle(m.x, m.y, 22, { c: 'ink', fc: 'c3', fill: 'solid', w: 3, id: 'token' }));
-      }
-    }
+    if (hasFocus && showFollow) drawRoute(S, { ...cfg, fs }, parts, marks, nameBoxes, focusIdx, stageW, ordered);
 
     drawOverviewReadout(S, sl, c, 1);
   }
@@ -629,7 +698,7 @@
             dimAlpha: 0.35,
             cacheKey: `ov-focus-${k}`,
             draw: (S) => drawOverviewState(S, {
-              overviewFig, sl, parts, reveal: 1, focusIdx: st.partIndex, seenSet: seenBefore, showBadges, showFollow: true, liveP: 1,
+              overviewFig, sl, parts, reveal: 1, focusIdx: st.partIndex, seenSet: seenBefore, showBadges, showFollow: true, liveP: 1, stopCount: stops.length,
             }),
           },
         };
@@ -826,6 +895,7 @@
             showBadges,
             showFollow: focusIdx != null,
             liveP: 1,
+            stopCount: (payload.stops || []).length,
           }),
         },
       }),
@@ -840,6 +910,7 @@
           showBadges,
           showFollow: focusIdx != null,
           liveP: 1,
+          stopCount: (payload.stops || []).length,
         });
       },
     });

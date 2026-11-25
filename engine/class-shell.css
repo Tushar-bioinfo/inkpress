@@ -1,0 +1,147 @@
+/* Inkpress class shell (V4 Set 7, locked): the Class reading mode of a lesson.
+   A pinned left column (the V4 figure, its slider rows, then Back / a dot per move / Next) beside one 19 px reading column,
+   split by the class kit's 20 px 70 / 30 drag divider. Cream paper throughout (--paper / --paper2, never bright white).
+   Every colour is a token that InkClassShell.mount() writes on :root from the palette; the fallbacks below are the rose
+   palette so the sheet still reads before the script runs. Pair with engine/class-shell.js. */
+@font-face { font-family: 'Inter Read'; src: url('vendor/fonts/inter-tight.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+
+:root {
+  --paper: #F4ECDD; --paper2: #EADFCB; --ink: #2B1A4F;
+  --c1: #EE4C8B; --c2: #6A4BA8; --c3: #D4276F; --c4: #4E3A9E;
+  --cz: var(--c1); --ce: var(--c2); --cs: #9A3189; --cp: var(--c3);
+  --soft: #6E5F80; --accent: var(--c1); --card: #EEE4D3; --line: #DACFC6;
+  --c1s: #EE4C8B55; --c1t: #EE4C8B2a; --c3t: #F2E6D9;
+  --page-w: min(1400px, calc(100vw - 64px)); --m-hover: 180ms; --ease: cubic-bezier(.2, .7, .2, 1);
+  --chrome-h: 175px;
+}
+html.icls-page, html.icls-page body { margin: 0; background: var(--paper); }
+html.icls-page body { color: var(--ink); font: 430 19px/1.65 'Inter Read', 'Inter Tight', system-ui, sans-serif; letter-spacing: .003em; -webkit-font-smoothing: antialiased; }
+.icls { width: var(--page-w); margin: 0 auto; padding: 40px 0 120px; color: var(--ink); font: 430 19px/1.65 'Inter Read', 'Inter Tight', system-ui, sans-serif; }
+.icls .eq { white-space: nowrap; line-height: 1; color: var(--ink); }
+.icls .eq .katex { font-size: 1em !important; line-height: 1.2 !important; }
+.icls .eq .katex-display { margin: 0 !important; text-align: left; }
+.icls .eq .katex-display > .katex { display: inline-block; text-align: left; }
+
+/* ---------- cover ---------- */
+.icls .cover { margin: 0 0 40px; max-width: 980px; }
+.icls .kick { font: 700 13px 'Space Mono', monospace; letter-spacing: .18em; text-transform: uppercase; color: var(--c3); }
+.icls .cover h1 { margin: 10px 0 12px; font: 800 46px/1.12 'Bricolage Grotesque', sans-serif; letter-spacing: -.01em; color: var(--ink); }
+.icls .cover p { margin: 0; font-size: 21px; color: var(--ink); max-width: 760px; }
+.icls .legend { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 20px; font-size: 16px; color: var(--ink); }
+.icls .legend span { display: inline-flex; align-items: center; gap: 8px; }
+.icls .legend i { width: 12px; height: 12px; border-radius: 50% 44% 52% 46%; background: var(--c); display: inline-block; }
+
+/* ---------- the block: figure beside its text (70 / 30, gap 20 px) ---------- */
+.icls .fb { position: relative; display: grid; grid-template-columns: var(--fig, 70%) minmax(0, 1fr); gap: 20px; align-items: start; }
+.icls .ffig { position: sticky; top: 24px; align-self: start; min-width: 0; }
+.icls .fside { min-width: 0; padding-left: 16px; }
+/* room after the last step, so the reader can scroll the closing notes up to the reading line */
+.icls .fside::after { content: ""; display: block; height: max(0px, calc(45vh - 120px)); }
+.icls .fb:not(.beside) { display: flex; flex-direction: column; gap: 28px; }
+.icls .fb:not(.beside) .ffig, .icls .fb.unpin .ffig { position: static; }
+.icls .fb:not(.beside) > .ffig, .icls .fb:not(.beside) > .fside { align-self: stretch; }
+/* the split: a handle in the 20 px gap, its grip held mid-window; past either end the wider side covers the other */
+.icls .fsplit { display: none; }
+.icls .fb.beside > .fsplit { display: block; position: absolute; top: 0; bottom: 0; width: 20px; z-index: 3; cursor: col-resize; touch-action: none; }
+.icls .fsplit::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: 0; transition: opacity var(--m-hover) var(--ease); }
+.icls .fsplit .fgrip { position: sticky; top: calc(50vh - 22px); display: block; margin: 0 auto; width: 6px; height: 44px; border-radius: 3px; background: var(--line); transition: background var(--m-hover) var(--ease); }
+.icls .fsplit:hover::before, .icls .fsplit.on::before, .icls .fsplit:focus-visible::before { opacity: .45; }
+.icls .fsplit:hover .fgrip, .icls .fsplit.on .fgrip, .icls .fsplit:focus-visible .fgrip { background: var(--accent); }
+.icls .fsplit:focus { outline: none; }
+html.splitting, html.splitting * { cursor: col-resize !important; user-select: none !important; }
+.icls .fb.beside.cover-fig > .ffig { grid-column: 1 / -1; grid-row: 1; z-index: 2; background: var(--paper); }
+.icls .fb.beside.cover-fig > .fside, .icls .fb.beside.cover-text > .ffig { grid-row: 1; grid-column: 2; }
+.icls .fb.beside.cover-text > .ffig { grid-column: 1; }
+.icls .fb.beside.cover-text > .fside { grid-row: 1; grid-column: 1 / -1; z-index: 2; background: var(--paper); padding-left: 28px; }
+.icls .fb.beside.cover-text > .fside > * { max-width: 780px; }
+.icls .fb.beside.cover-fig > .fside, .icls .fb.beside.cover-text > .ffig { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) { .icls .fb.beside.cover-fig > .ffig, .icls .fb.beside.cover-text > .fside { animation: icls-sheet var(--m-hover) var(--ease) both; } }
+@keyframes icls-sheet { from { opacity: .6; } to { opacity: 1; } }
+
+/* ---------- the figure plate: V4 ink border, wobbly radii, plate shadow, cream inside ---------- */
+.icls .plate { border: 2.5px solid var(--ink); border-radius: 14px 9px 15px 8px / 9px 15px 8px 14px; box-shadow: 6px 6px 0 var(--c1s); padding: 10px; background: var(--paper); }
+.icls .stagebox { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 4px; background: var(--paper); }
+.icls .stagebox canvas, .icls .stagebox svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+/* the figure, its sliders and its bar are one column the figure's width, sized so all three stay on screen while pinned;
+   --chrome-h is the measured height of the sliders + bar (the script keeps it current), 25 px the plate's padding + border */
+.icls .fg { display: flex; flex-direction: column; align-items: stretch; width: min(100%, max(360px, calc((100vh - 48px - var(--chrome-h)) * 16 / 9 + 25px))); margin: 0 auto; }
+.icls .fg > .controls { margin-top: 14px; }
+.icls .fg > .controls + .stage { margin-top: 8px; }
+.icls .fg > .controls:empty { display: none; }
+/* boxless 3-column slider rows: symbol | one aligned filled track | mono value */
+.icls .controls { display: grid; grid-template-columns: [lab] max-content [trk] minmax(50px, 1fr) [val] minmax(5ch, max-content) [end]; column-gap: 12px; row-gap: 2px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; min-width: 0; }
+.icls .ctl { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-width: 0; padding: 1px 0; }
+.icls .ctl > .clab { grid-column: lab; font: 400 16px 'Inter Read', sans-serif; white-space: nowrap; color: var(--kc, var(--cz)); }
+.icls .ctl > .clab .katex { font-size: 1.45em; }
+.icls .ctl > input { grid-column: trk; }
+.icls .ctl > output { grid-column: val; text-align: right; font: 700 17px 'Space Mono', monospace; color: var(--accent); }
+.icls .ctl input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; min-width: 50px; height: 24px; margin: 0; background: transparent; cursor: pointer; }
+.icls .ctl input[type=range]::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(90deg, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%)); }
+.icls .ctl input[type=range]::-moz-range-track { height: 3px; background: linear-gradient(90deg, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%)); }
+.icls .ctl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 20px; height: 20px; margin-top: -8.5px; background: var(--paper); border: 3px solid var(--accent); border-radius: 50%; }
+.icls .ctl input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 20px; height: 20px; background: var(--paper); border: 3px solid var(--accent); border-radius: 50%; }
+.icls .ctl input[type=range]:focus { outline: none; }
+.icls .ctl input[type=range]:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* Back, a dot per move, Next */
+.icls .stage { display: flex; align-items: center; gap: 24px; border-top: 1px solid var(--line); padding-top: 10px; }
+.icls .sb { flex: none; font: 650 17px 'Inter Read', sans-serif; color: var(--ink); background: transparent; border: 0; box-shadow: 3px 3px 0 var(--line); padding: 4px 16px; cursor: pointer; }
+.icls .sb.next { color: var(--accent); border: 1.5px solid var(--accent); }
+.icls .sb:disabled { opacity: .38; box-shadow: none; cursor: default; }
+.icls .sb:focus { outline: none; } .icls .sb:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.icls .dots { flex: 1; display: flex; gap: 6px; min-width: 96px; }
+.icls .sdot { flex: 1 1 0; min-width: 0; box-sizing: content-box; height: 3px; padding: 10px 0; background: var(--line) content-box; border: 0; cursor: pointer; }
+.icls .sdot.on { background-color: var(--soft); }
+.icls .sdot.now { background-color: var(--accent); }
+
+/* ---------- reading column: scenes 64 px apart, steps 30 px apart; the step on the reading line gets a coloured margin bar.
+   No step is ever dimmed or greyed: every line keeps full ink. ---------- */
+.icls .scene { margin: 0 0 64px; }
+.icls .scene h2 { margin: 0 0 22px; font: 700 13px 'Space Mono', monospace; letter-spacing: .18em; text-transform: uppercase; color: var(--c3); }
+.icls .scene h2 b { display: block; margin-top: 6px; font: 800 28px/1.2 'Bricolage Grotesque', sans-serif; letter-spacing: -.005em; text-transform: none; color: var(--ink); }
+.icls .st { position: relative; margin: 0 0 30px; color: var(--ink); opacity: 1; }
+.icls .st::before { content: ""; position: absolute; left: -16px; top: 2px; bottom: 2px; width: 4px; border-radius: 2px; background: transparent; transition: background .25s var(--ease); }
+.icls .st.now::before { background: var(--c1); }
+.icls .st.think.now::before { background: var(--c3); }
+.icls .say { margin: 0; }
+.icls .say b { font-weight: 650; }
+.icls .say .katex { font-size: 1.1em; }
+/* keyed symbols keep one colour in the text, the maths and the figure */
+.icls .z { color: var(--cz); font-weight: 650; } .icls .e { color: var(--ce); font-weight: 650; }
+.icls .s { color: var(--cs); font-weight: 650; } .icls .p { color: var(--cp); font-weight: 650; }
+.icls .k { color: var(--kc, var(--ink)); font-weight: 650; }
+.icls .mk { background: linear-gradient(transparent 58%, var(--c1t) 58%); padding: 0 2px; }
+/* padded cream equation cards: centred, generous padding and line gaps (our numbers -> the formula -> terms) */
+.icls .mb { margin: 18px 0 4px; padding: 20px 18px; background: var(--card); border-radius: 12px 8px 13px 7px / 8px 13px 7px 12px; text-align: center; overflow-x: auto; }
+.icls .mb .katex-display { margin: 0; }
+.icls .mb .katex { font-size: 1.28em; }
+.icls .mb.sm .katex { font-size: 1.16em; }
+.icls .mb .cap { display: block; margin: 0 0 10px; font: 700 11px 'Space Mono', monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--soft); text-align: left; }
+.icls .mb .cap:not(:first-child) { margin-top: 18px; }
+.icls .terms { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 16px 0 0; align-items: baseline; font-size: 17.5px; }
+.icls .terms dt { text-align: right; } .icls .terms dd { margin: 0; color: var(--ink); }
+.icls .terms .katex { font-size: 1.15em; }
+/* think stop: the word Think, the question, a button; the answer takes no room until pressed */
+.icls .tag { display: block; margin-bottom: 6px; font: 700 12px 'Space Mono', monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--c3); }
+.icls .tb { margin-top: 12px; font: 650 15px 'Inter Read', sans-serif; color: var(--c3); background: transparent; border: 1.5px solid var(--c3);
+  border-radius: 10px 6px 11px 5px; padding: 6px 14px; cursor: pointer; transition: background var(--m-hover) var(--ease); }
+.icls .tb:hover { background: var(--c3t); }
+.icls .ta { display: none; margin-top: 12px; padding: 12px 16px; border-left: 3px solid var(--c3); background: var(--c3t); border-radius: 2px 10px 10px 2px; }
+.icls .ta .mb { background: var(--paper); margin: 10px 0 0; }
+.icls .think.open .ta { display: block; } .icls .think.open .tb { display: none; }
+/* the one control the text holds: put the sliders back */
+.icls .rs { font: 600 15px 'Inter Read', sans-serif; color: var(--ink); background: none; border: 0; padding: 0; margin-top: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* notes: the last scene of the reading column, "Keep this" */
+.icls .notes table { width: 100%; border-collapse: collapse; font-size: 16.5px; margin-top: 22px; }
+.icls .notes th { text-align: left; font: 700 11px 'Space Mono', monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--soft); padding: 0 8px 8px; border-bottom: 1.5px solid var(--ink); }
+.icls .notes th.r { text-align: right; }
+.icls .notes td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: baseline; line-height: 1.4; }
+.icls .notes td.sym { white-space: nowrap; text-align: center; } .icls .notes td.sym .katex { font-size: 1.15em; }
+.icls .notes td.now { font: 700 13px 'Space Mono', monospace; white-space: nowrap; text-align: right; color: var(--ink); }
+.icls .moves { display: grid; gap: 10px; margin-top: 18px; }
+.icls .moves div { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 12px; padding: 12px 14px; background: var(--card); border-radius: 11px 7px 12px 6px; }
+.icls .moves b { font: 700 12px 'Space Mono', monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--c3); }
+.icls .moves .katex { font-size: 1.15em; }
+.icls .nextl { margin-top: 10px; padding: 16px 18px; border: 1.5px dashed var(--soft); border-radius: 12px 8px 13px 7px; color: var(--ink); }
+.icls .nextl b { color: var(--ink); }
+/* capture (?still=1): every fade and sheet animation lands at once */
+html.icls-still .icls *, html.icls-still .icls *::before { transition: none !important; animation: none !important; }

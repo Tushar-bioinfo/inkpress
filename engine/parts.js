@@ -302,9 +302,21 @@
     S.line(X - t, top, X + lip, top, { c: 'ink', w: 'hero', wobble: 0.3, a: a * seg(draw, 0.55, 0.75) });
   });
 
-  // ---------- wheel {angle, c, spokes} ----------
-  // Thick tyre ring (shade), rim, spokes, hub in c, and a marked spoke + valve dot in c3 so the
-  // rotation is visible. angle: screen degrees.
+  // ---------- wheel {angle, c, spokes, tyre, tread, sheen} ----------
+  // Rubber tyre ring (solid, dark-aware), mute sheen arc, rim, spokes, hub in c, and a marked spoke + valve
+  // dot in c3 so the rotation is visible. angle: screen degrees. tyre: colour token (default 'rubber', the
+  // palette-derived tyre colour; never 'ink', which is cream on dark palettes). tread: true adds 40 tread
+  // ticks that turn with angle. sheen: false drops the sidewall arc.
+  // Tyre token: 'rubber' once Ink.resolveColor knows it; until then the same colour as a data token,
+  // derived from the palette (dark: paper2 toward DEEP; light: ink toward paper2).
+  function tyreToken(S, tok) {
+    try { Ink.resolveColor(S.pal, tok); return tok; } catch (e) { /* not registered yet */ }
+    const pal = S.pal || {};
+    const mixH = Ink.riso && Ink.riso.mixHex;
+    if (!mixH || !pal.paper2 || typeof S.data !== 'function') return 'ink';
+    const hex = pal.dark ? mixH(pal.paper2, Ink.riso.DEEP || pal.paper, 0.55) : mixH(pal.ink, pal.paper2, 0.18);
+    return S.data(hex);
+  }
   Ink.part('wheel', function (S, p, size) {
     const R = (size || 220) / 2;
     const ang = p.angle || 0;
@@ -312,7 +324,17 @@
     const c = p.c || 'c4';
     const { a, draw } = common(p);
     const ring = (r) => arcPts(r, 0, 360).slice(0, -1);
-    S.poly([...ring(0.96 * R), ring(0.96 * R)[0], ring(0.76 * R)[0], ...ring(0.76 * R).reverse()], { w: 0, fill: 'shade', fc: 'ink', a: a * seg(draw, 0.4, 0.8), wobble: 0.4 });
+    const tyre = tyreToken(S, p.tyre || 'rubber');
+    S.poly([...ring(0.96 * R), ring(0.96 * R)[0], ring(0.76 * R)[0], ...ring(0.76 * R).reverse()], { w: 0, fill: 'solid', fc: tyre, fillAlpha: 0.94, a: a * seg(draw, 0.4, 0.8), wobble: 0.4 });
+    if (p.tread) {
+      for (let k = 0; k < 40; k++) {
+        const th = ang + (360 * k) / 40;
+        const [t0x, t0y] = pol(0.90 * R, th);
+        const [t1x, t1y] = pol(0.955 * R, th + 2);
+        S.line(t0x, t0y, t1x, t1y, { c: 'mute', w: 3, wobble: 0, off: false, a: 0.55 * a * seg(draw, 0.5, 0.9) });
+      }
+    }
+    if (p.sheen !== false) S.path(arcPts(0.87 * R, 200, 290), { c: 'mute', w: 5, a: 0.7 * a * seg(draw, 0.5, 0.9), wobble: 0.2 });
     S.circle(0, 0, 0.96 * R, { c: 'ink', w: 'hero', a, draw: seg(draw, 0, 0.5), overshoot: 8 });
     S.circle(0, 0, 0.76 * R, { c: 'ink', w: 'mark', a, draw: seg(draw, 0.1, 0.6), overshoot: 0 });
     S.circle(0, 0, 0.66 * R, { c: 'ink', w: 'mark', a, draw: seg(draw, 0.2, 0.7), overshoot: 0 });

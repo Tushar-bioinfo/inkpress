@@ -137,6 +137,16 @@
       pal: { enum: ['rose', 'night'] }, seed: { type: 'number', int: true, min: 0 },
       vary: { type: 'number', int: true, min: 0 }, motion: { enum: ['calm', 'step', 'teach'] },
       op: STR(32), in: ANY, use: STR(200), tour: ANY,
+      fit: {
+        type: 'object',
+        opt: {
+          aspect: { type: 'number', min: 0.4, max: 3.5 },
+          minAspect: { type: 'number', min: 0.4, max: 3.5 },
+          maxAspect: { type: 'number', min: 0.4, max: 3.5 },
+          scale: { type: 'number', min: 0.5, max: 1.35 },
+          pad: { type: 'number', min: 0, max: 140 },
+        },
+      },
     },
   };
   const TOUR_SPEC = {
@@ -287,6 +297,11 @@
         bgSeed: vary > 0 ? 1 + Math.floor(Ink.hash01('bg:' + vary, seed) * 9999) : seed,
         pick: vary > 0 ? Ink.hash01('pick:' + vary, seed) : 0,
       };
+      // V5 W5 proportions: a form may ask for a wider solo hero for one variant (plot/bar: 1400 px). F.soloW is a
+      // number or (data, variant) => number | null; Ink.slots('solo', ctx) then centres the hero at that width.
+      // Every pattern passes fig.ctx to Ink.slots, so the solo hero, partBoxes and tours all see the same slot.
+      const soloW = typeof F.soloW === 'function' ? F.soloW(data, variant) : F.soloW;
+      if (Number.isFinite(soloW) && soloW > 0) ctx.soloW = soloW;
 
       const run = (d, p, label) => {
         try {
@@ -331,7 +346,8 @@
   };
 
   // ---------- slots (DESIGN.md section 7) ----------
-  // solo: hero x 330-1590, y 130-950, a readout docks top-right. wide: hero x m..W-m, y 130-950.
+  // solo: hero x 330-1590, y 130-950, a readout docks top-right; ctx.soloW (set by resolve from form.soloW) widens
+  // it, centred and kept inside the margins (plot/bar: 1400 px, x 260-1660). wide: hero x m..W-m, y 130-950.
   // hero+read: hero in the left 62 %, the live readout in the right 38 %. pair (compare-two): A | link | B.
   // split: cause left half, effect right half. ctx.mirror flips left and right (not for pair).
   Ink.slots = function (layout, ctx) {
@@ -351,13 +367,126 @@
       const w = (W - 2 * m - 40) / 2;
       s = { a: { x: m, y, w, h }, b: { x: W - m - w, y, w, h }, hero: { x: m, y, w: W - 2 * m, h } };
     } else {
-      s = { hero: { x: 330, y, w: 1260, h }, read: { x: W - m - 380, y, w: 380, h: 260 } };
+      const sw = ctx && ctx.soloW > 0 ? Math.min(W - 2 * m, Math.round(ctx.soloW)) : 0;
+      const hero = sw ? { x: Math.round((W - sw) / 2), y, w: sw, h } : { x: 330, y, w: 1260, h };
+      s = { hero, read: { x: W - m - 380, y, w: 380, h: 260 } };
     }
     s.ctrl = { x: m, y: H - m - 280, w: 300, h: 280 };
     if (ctx && ctx.mirror && layout !== 'pair') {
       for (const k of Object.keys(s)) s[k] = { ...s[k], x: W - s[k].x - s[k].w };
     }
     return s;
+  };
+
+  // ---------- responsive sizing & layout helpers for smaller windows and multi-figure strips ----------
+  Ink.boxScale = function (box, opts) {
+    const o = opts || {};
+    const refW = o.refW || 960, refH = o.refH || 680;
+    const min = o.min != null ? o.min : 0.42, max = o.max != null ? o.max : 1;
+    const bw = box && box.w > 0 ? box.w : refW;
+    const bh = box && box.h > 0 ? box.h : refH;
+    const base = Math.min(1, bw / refW, bh / refH);
+    if (o.scale != null) {
+      const sc = base * Number(o.scale);
+      return Math.max(min, Math.min(o.max != null ? o.max : 1.35, sc));
+    }
+    return Math.max(min, Math.min(max, base));
+  };
+
+  Ink.boxMetrics = function (box, ctx, opts) {
+    const o = opts || {};
+    const sc = Ink.boxScale(box, o);
+    const scC = Math.min(1, sc);
+    const mf = (ctx && ctx.minFont) || 34;
+    const bw = box && box.w > 0 ? box.w : 960;
+    const bh = box && box.h > 0 ? box.h : 680;
+    const minSide = Math.min(bw, bh);
+    const floorL = scC >= 0.9 ? 44 : 36;
+    let L = Math.max(mf, floorL, Math.min(58, Math.round(minSide * 0.066)));
+    if (o.scale != null) {
+      L = Math.max(mf, Math.round(L * Math.min(1.2, Math.max(0.75, Number(o.scale)))));
+    }
+    const lerp = (lo, hi) => lo + (hi - lo) * scC;
+    const pip = (rFull) => Math.max(4.5, +(rFull * (0.35 + 0.65 * scC)).toFixed(1));
+    const pad = (pFull) => Math.round(pFull * (0.42 + 0.58 * scC));
+    const w = (kind) => {
+      if (scC >= 0.92 && o.scale == null) return kind;
+      const f = 0.58 + 0.42 * scC;
+      if (kind === 'hero') return +(9 * f).toFixed(1);
+      if (kind === 'mark') return +(6 * f).toFixed(1);
+      if (kind === 'guide') return +(3 * (0.68 + 0.32 * scC)).toFixed(1);
+      const n = Number(kind);
+      return Number.isFinite(n) ? +(n * (0.6 + 0.4 * scC)).toFixed(1) : kind;
+    };
+    return {
+      sc,
+      mf,
+      L,
+      lerp,
+      pip,
+      pad,
+      w,
+      tagPadX: Math.round(lerp(13, 22)),
+      tagPadY: Math.round(lerp(6, 10)),
+    };
+  };
+
+  Ink.fitBox = function (box, opts) {
+    if (!box) return box;
+    const o = opts || {};
+    const px = o.padX != null ? o.padX : (o.pad != null ? o.pad : 0);
+    const py = o.padY != null ? o.padY : (o.pad != null ? o.pad : 0);
+    const bx = box.x + px, by = box.y + py;
+    const bw = Math.max(40, box.w - 2 * px), bh = Math.max(40, box.h - 2 * py);
+    let targetAspect = null;
+    if (o.aspect != null) targetAspect = Number(o.aspect);
+    else if (o.minAspect != null || o.maxAspect != null) {
+      const cur = bw / bh;
+      const lo = o.minAspect != null ? Number(o.minAspect) : 0;
+      const hi = o.maxAspect != null ? Number(o.maxAspect) : Infinity;
+      if (cur < lo) targetAspect = lo;
+      else if (cur > hi) targetAspect = hi;
+    }
+    let fw = bw, fh = bh;
+    if (targetAspect && targetAspect > 0) {
+      if (bw / bh > targetAspect) fw = bh * targetAspect;
+      else fh = bw / targetAspect;
+    }
+    const ax = o.alignX === 'start' ? 0 : o.alignX === 'end' ? 1 : 0.5;
+    const ay = o.alignY === 'start' ? 0 : o.alignY === 'end' ? 1 : 0.5;
+    return {
+      x: bx + (bw - fw) * ax,
+      y: by + (bh - fh) * ay,
+      w: fw,
+      h: fh,
+    };
+  };
+
+  Ink.layoutBoxes = function (box, n, opts) {
+    if (!box || !(n > 0)) return [];
+    const o = opts || {};
+    const gapDefault = Math.round(Ink.boxMetrics(box).lerp(18, 36));
+    const gapX = o.gapX != null ? o.gapX : (o.gap != null ? o.gap : gapDefault);
+    const gapY = o.gapY != null ? o.gapY : (o.gap != null ? o.gap : gapDefault);
+    const cols = Math.max(1, Math.min(n, o.cols != null ? o.cols : n));
+    const rows = o.rows != null ? Math.max(1, o.rows) : Math.ceil(n / cols);
+    const cellH = (box.h - Math.max(0, rows - 1) * gapY) / rows;
+    const ratios = Array.isArray(o.ratios) && o.ratios.length === cols ? o.ratios : null;
+    const sumR = ratios ? (ratios.reduce((a, b) => a + b, 0) || 1) : cols;
+    const colWs = ratios
+      ? ratios.map((r) => ((box.w - Math.max(0, cols - 1) * gapX) * r) / sumR)
+      : Array.from({ length: cols }, () => (box.w - Math.max(0, cols - 1) * gapX) / cols);
+    const hasCellFit = o.aspect != null || o.minAspect != null || o.maxAspect != null || o.pad != null || o.padX != null || o.padY != null;
+    const cellFit = hasCellFit ? { aspect: o.aspect, minAspect: o.minAspect, maxAspect: o.maxAspect, pad: o.pad, padX: o.padX, padY: o.padY } : null;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const r = Math.floor(i / cols), c = i % cols;
+      let cx = box.x;
+      for (let j = 0; j < c; j++) cx += colWs[j] + gapX;
+      const raw = { x: cx, y: box.y + r * (cellH + gapY), w: colWs[c], h: cellH };
+      out.push(cellFit ? Ink.fitBox(raw, cellFit) : raw);
+    }
+    return out;
   };
 
   // ---------- helpers for forms and patterns ----------
@@ -410,7 +539,11 @@
   // The pattern's call around a form: hero mark, clip to the slot, the form's numbers.
   Ink.formIn = function (S, fig, box, state) {
     if (S && typeof S._onFormState === 'function') S._onFormState(fig, state);
-    S.hero(() => S.clip(box, () => S.withNums(state.computed, () => fig.form.draw(S, box, fig, state))));
+    const fitCfg = state && state.fit === false
+      ? null
+      : (state && state.fit ? state.fit : (fig && fig.spec && fig.spec.fit ? fig.spec.fit : (fig && fig.form && fig.form.aspect ? fig.form.aspect : null)));
+    const targetBox = fitCfg ? Ink.fitBox(box, typeof fitCfg === 'number' ? { aspect: fitCfg } : fitCfg) : box;
+    S.hero(() => S.clip(targetBox, () => S.withNums(state.computed, () => fig.form.draw(S, targetBox, fig, state))));
   };
 
   // Record where each part (computed.items[i]) is drawn when focused, without editing forms.
@@ -422,7 +555,9 @@
     const n = items.length;
     if (!n) return [];
     const layoutName = fig.form.stage === 'wide' && !c.readout ? 'wide' : (c.readout ? 'hero+read' : 'solo');
-    const box = boxIn || Ink.slots(layoutName, fig.ctx).hero;
+    let box = boxIn || Ink.slots(layoutName, fig.ctx).hero;
+    if (fig.spec && fig.spec.fit) box = Ink.fitBox(box, fig.spec.fit);
+    else if (fig.form && fig.form.aspect) box = Ink.fitBox(box, typeof fig.form.aspect === 'number' ? { aspect: fig.form.aspect } : fig.form.aspect);
     const recFig = fig.spec && fig.spec.pattern !== 'follow-one'
       ? { ...fig, spec: { ...fig.spec, pattern: 'follow-one' } }
       : fig;
@@ -452,20 +587,21 @@
         if (onLive) bLive = expand(bLive, X, Y);
         if (onAll) bAll = expand(bAll, X, Y);
       };
-      const text = (x, y, str, o, isLbl) => {
-        const sz = (o && o.size) || 44, w = 0.68 * sz * String(str).length, an = (o && o.anchor) || 'middle';
-        const x0 = an === 'start' ? x : an === 'end' ? x - w : x - w / 2;
-        add(x0, y - sz / 2, o); add(x0 + w, y + sz / 2, o);
+      const text = (x, y, str, o, isLbl, px, py) => {
+        const sz = (o && o.size) || 44, pX = px || 0, pY = py || 0;
+        const w = 0.68 * sz * String(str).length + 2 * pX, h = sz + 2 * pY, an = (o && o.anchor) || 'middle';
+        const x0 = an === 'start' ? x - pX : an === 'end' ? x - w + pX : x - w / 2;
+        add(x0, y - h / 2, o); add(x0 + w, y + h / 2, o);
         if (isLbl && isVis(o) && (!o || !o._kind)) {
           const itemLive = Boolean(o && typeof o === 'object' && o.live);
           if ((live || itemLive || dimOff) && String(str).trim().toLowerCase() === String(nm).trim().toLowerCase()) {
             const sc = Math.hypot(M[0], M[1]) || 1;
-            const X0 = M[0] * x0 + M[2] * (y - sz / 2) + M[4];
-            const Y0 = M[1] * x0 + M[3] * (y - sz / 2) + M[5];
-            nameBox = { x: X0, y: Y0, w: w * sc, h: sz * sc, size: sz * sc };
+            const X0 = M[0] * x0 + M[2] * (y - h / 2) + M[4];
+            const Y0 = M[1] * x0 + M[3] * (y - h / 2) + M[5];
+            nameBox = { x: X0, y: Y0, w: w * sc, h: h * sc, size: sz * sc };
           }
         }
-        return { x: x0, y: y - sz / 2, w, h: sz };
+        return { x: x0, y: y - h / 2, w, h };
       };
       const disc = (x, y, r, st) => { add(x - r, y - r, st); add(x + r, y + r, st); };
       const palObj = (Ink.tokens && Ink.tokens.palettes && Ink.tokens.palettes[fig.ctx.pal]) || { dark: false };
@@ -504,7 +640,7 @@
         part: (nm, x, y, sz, p) => disc(x, y, (sz || 200) / 2, p && p.live ? { live: p.live } : p),
         sticker: (nm, x, y, sz, st) => disc(x, y, (sz || 200) / 2, st),
         label: (x, y, s, o) => text(x, y, s, o, true),
-        tag: (x, y, s, o) => text(x, y, s, o, false),
+        tag: (x, y, s, o) => text(x, y, s, o, false, o && o.padX != null ? o.padX : 24, o && o.padY != null ? o.padY : 10),
         note: (x, y, s, o) => text(x, y, s, o, false),
         math: (x, y, s, o) => text(x, y, String(s).replace(/\\[a-z]+|[{}^_]/g, ''), o),
         num: (x, y, v, o) => text(x, y, String(v), o),

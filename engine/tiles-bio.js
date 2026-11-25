@@ -1306,4 +1306,620 @@
       });
     },
   });
+  // =====================================================================================
+  // V4 Set 5 biological specimens and machines: Ink.detail.mito / receptor / synapse / ribosome / transcribeBubble.
+  // Each drawer is authored in a fixed reference window (the V4 specimen coordinates) and mapped uniformly into
+  // `box`, so geometry is seeded and organic but never re-rolls between frames. Palette tokens only; every filled
+  // interior sits inside S.g({ reg: true }) with zero print offset. q = 0 draws nothing, q = 1 draws everything.
+  // Small bodies (pips, vesicles, heads, beads) use Ink.riso.cell when the riso kit is loaded, else a seeded blob.
+  // Motion knobs (dock, slide, open, release, active) take Ink.motion poses when available.
+  // =====================================================================================
+  function specFrame(box, ref) {
+    const b = box || { x: ref.x, y: ref.y, w: ref.w, h: ref.h };
+    const k = Math.min(b.w / ref.w, b.h / ref.h);
+    const ox = b.x + (b.w - ref.w * k) / 2;
+    const oy = b.y + (b.h - ref.h * k) / 2;
+    const T = (p) => [ox + (p[0] - ref.x) * k, oy + (p[1] - ref.y) * k];
+    return { b, k, T, TP: (pts) => pts.map(T), sMin: Math.min(b.w, b.h) };
+  }
+
+  // Catmull-Rom through P, n samples per span
+  function spline(P, n) {
+    const out = [];
+    for (let i = 0; i < P.length - 1; i++) {
+      const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)];
+      for (let k = 0; k < n; k++) {
+        const t = k / n, t2 = t * t, t3 = t2 * t;
+        out.push([0, 1].map((j) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)));
+      }
+    }
+    out.push(P[P.length - 1].slice());
+    return out;
+  }
+
+  // Seeded organic blob: an ellipse whose radius carries two low harmonics with seeded phases.
+  function organic(cx, cy, rx, ry, n, rnd, amp, rot) {
+    const a2 = amp == null ? 0.05 : amp;
+    const ph1 = rnd ? rnd() * TAU : 0.4, ph2 = rnd ? rnd() * TAU : 2.1;
+    const cr = Math.cos(rot || 0), sr = Math.sin(rot || 0), out = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU;
+      const kk = 1 + a2 * Math.sin(2 * a + ph1) + a2 * 0.5 * Math.sin(5 * a + ph2);
+      const x = rx * kk * Math.cos(a), y = ry * kk * Math.sin(a);
+      out.push([cx + x * cr - y * sr, cy + x * sr + y * cr]);
+    }
+    return out;
+  }
+
+  function ptsBox(pts) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of pts) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  function partOf(kind, pts, extra) {
+    const b = ptsBox(pts);
+    return Object.assign({ kind, cx: b.x + b.w / 2, cy: b.y + b.h / 2, box: b }, extra || {});
+  }
+  function partPt(kind, x, y, r, extra) {
+    return Object.assign({ kind, cx: x, cy: y, r, box: { x: x - r, y: y - r, w: 2 * r, h: 2 * r } }, extra || {});
+  }
+  const pid = (stem, i) => `${stem}-${String(i + 1).padStart(2, '0')}`;
+
+  function motionApi() { return Ink.motion && typeof Ink.motion.dock === 'function' ? Ink.motion : null; }
+
+  // A filled body: paper underlay + tinted solid fill + ink outline, registered. Uses S.cell (Ink.riso) when present.
+  function body(S, pts, tok, o) {
+    const oo = o || {};
+    const a = oo.a == null ? 1 : oo.a;
+    const draw = oo.draw == null ? 1 : oo.draw;
+    if (a <= 0.002 || draw <= 0.002 || pts.length < 3) return;
+    if (typeof S.cell === 'function' && oo.riso !== false && draw >= 0.99) {
+      S.cell(pts, { c: tok, a, fillAlpha: oo.fillAlpha, w: oo.w, lc: oo.line || 'ink', seed: oo.seed, n: oo.n || 'bio' });
+      return;
+    }
+    S.poly(pts, {
+      c: oo.line || 'ink', w: oo.w == null ? 2.4 : oo.w, fill: 'solid', fc: tok,
+      fillAlpha: (oo.fillAlpha == null ? 0.32 : oo.fillAlpha) * a, wobble: oo.wobble == null ? 0.22 : oo.wobble,
+      a, draw, reg: true,
+    });
+  }
+  // A small seeded body (ribosome, pore, head, bead, transmitter) of radius r.
+  function pip(S, cx, cy, r, tok, filled, rnd, a, k) {
+    if ((a == null ? 1 : a) <= 0.002) return;
+    const pts = organic(cx, cy, r, r * 0.94, 9, rnd, 0.06, 0);
+    body(S, pts, tok, {
+      a, line: r < 8 ? tok : 'ink', w: clamp(r * 0.32 * (k || 1), 1.1, 2.6),
+      fillAlpha: filled ? (r < 8 ? 0.86 : 0.62) : 0.12, wobble: 0.12,
+    });
+  }
+
+  function bar(p, u, len, w) {
+    const nx = -u[1] * w / 2, ny = u[0] * w / 2;
+    return [[p[0] + nx, p[1] + ny], [p[0] + u[0] * len + nx, p[1] + u[1] * len + ny], [p[0] + u[0] * len - nx, p[1] + u[1] * len - ny], [p[0] - nx, p[1] - ny]];
+  }
+  function rectPts(x, y, w, h) { return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]; }
+  function tube(a, b, r) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, nx = -uy, ny = ux, out = [];
+    for (let i = 0; i <= 8; i++) { const t = -Math.PI / 2 + (Math.PI * i) / 8; out.push([b[0] + (ux * Math.cos(t) + nx * Math.sin(t)) * r, b[1] + (uy * Math.cos(t) + ny * Math.sin(t)) * r]); }
+    for (let i = 0; i <= 8; i++) { const t = Math.PI / 2 + (Math.PI * i) / 8; out.push([a[0] + (ux * Math.cos(t) + nx * Math.sin(t)) * r, a[1] + (uy * Math.cos(t) + ny * Math.sin(t)) * r]); }
+    return out;
+  }
+
+  // ---------- mitochondrion: bean outline, inner membrane, folded cristae ----------
+  function mitoGeom(cx, cy, L, W, rot, bend) {
+    const cr = Math.cos(rot), sr = Math.sin(rot), T = (x, y) => [cx + x * cr - y * sr, cy + x * sr + y * cr];
+    const bendAt = (x) => -bend * (1 - Math.pow((2 * x) / L, 2));
+    const outer = [], inner = [], cris = [];
+    for (let i = 0; i < 40; i++) { const a = (i / 40) * TAU, x = (L / 2) * Math.cos(a); outer.push(T(x, (W / 2) * Math.sin(a) + bendAt(x))); }
+    for (let i = 0; i < 40; i++) { const a = (i / 40) * TAU, x = (L / 2) * 0.86 * Math.cos(a); inner.push(T(x, (W / 2) * 0.72 * Math.sin(a) + bendAt(x))); }
+    for (let k = 0; k <= 7; k++) { const x = -L * 0.35 + (L * 0.7 * k) / 7; cris.push(T(x, (k % 2 ? 1 : -1) * (W / 2) * 0.62 + bendAt(x))); }
+    return { outer, inner, cris: spline(cris, 3) };
+  }
+  function drawMitoBody(S, m, q, sMin) {
+    const qO = seg(q, 0, 0.5), qI = seg(q, 0.3, 0.8), qC = seg(q, 0.5, 1);
+    body(S, m.outer, 'c1', { fillAlpha: 0.30, w: clamp(sMin * 0.014, 2.2, 3.6), draw: qO, wobble: 0.2 });
+    if (qI > 0.005) S.poly(m.inner, { c: 'c3', w: clamp(sMin * 0.008, 1.4, 2.2), a: 0.7, wobble: 0.15, draw: qI, reg: true });
+    if (qC > 0.005) S.path(m.cris, { c: 'c3', w: clamp(sMin * 0.01, 1.6, 2.6), wobble: 0.1, draw: qC, reg: true });
+  }
+
+  /** Mitochondrion specimen: bent bean, inner membrane, cristae, matrix granules; o.rot, o.bend, o.seed, o.q. */
+  Ink.detail.mito = function drawMito(S, box, opts) {
+    const o = opts || {};
+    const b = box || { x: 0, y: 0, w: 240, h: 120 };
+    const rnd = makeRng(o.seed != null ? o.seed : 11);
+    const q = clamp(o.q == null ? 1 : o.q, 0, 1);
+    const rot = o.rot != null ? Number(o.rot) : 0;
+    const L = Math.min(b.w * 0.88, b.h * 2.6 * 0.88);
+    const W = Math.min(b.h * 0.62, L * 0.42);
+    const bend = o.bend != null ? Number(o.bend) : (rnd() - 0.5) * W * 0.3;
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    const m = mitoGeom(cx, cy, L, W, rot, bend);
+    const gran = [];
+    for (let i = 0; i < 5; i++) {
+      const t = -0.55 + (1.1 * i) / 4 + (rnd() - 0.5) * 0.06, x = (t * L) / 2;
+      const y = (i % 2 ? 0.22 : -0.22) * W * 0.5 - bend * (1 - Math.pow(2 * x / L, 2));
+      gran.push([cx + x * Math.cos(rot) - y * Math.sin(rot), cy + x * Math.sin(rot) + y * Math.cos(rot)]);
+    }
+    const sMin = Math.min(b.w, b.h);
+    const parts = {
+      mito: partOf('mito', m.outer, { r: L / 2 }),
+      'mito/outer': partOf('membrane', m.outer),
+      'mito/inner': partOf('membrane', m.inner),
+      'mito/cristae': partOf('cristae', m.cris),
+      'mito/matrix': partPt('matrix', cx, cy, W * 0.3),
+    };
+    if (q <= 0.002) return { parts };
+    S.g({ reg: true }, () => {
+      drawMitoBody(S, m, q, sMin);
+      const qg = seg(q, 0.75, 1);
+      if (qg > 0.01) gran.forEach(([x, y]) => S.dot(x, y, clamp(sMin * 0.018, 1.6, 3.2), { c: 'c4', a: qg }));
+    });
+    return { parts };
+  };
+
+  // ---------- receptor: lipid bilayer window + transmembrane receptor + ligand that docks ----------
+  const REC_REF = { x: 1290, y: 230, w: 520, h: 440 };
+  function receptorGeom(box, o) {
+    const F = specFrame(box, REC_REF), T = F.T, k = F.k, rnd = makeRng(o.seed != null ? o.seed : 611);
+    const { x, y, w, h } = REC_REF, RX = 1550, YM = 500;
+    const heads = [], tails = [];
+    for (let hx = x + 18; hx <= x + w - 16; hx += 21) {
+      if (Math.abs(hx - RX) < 60) continue;
+      [[YM - 48, 1], [YM + 48, -1]].forEach(([hy, dir]) => {
+        [-4, 4].forEach((dx, kk) => {
+          const tl = [];
+          for (let t = 0; t <= 6; t++) tl.push(T([hx + dx + 2.4 * Math.sin(t * 1.4 + hx * 0.13 + kk * 2), hy + dir * (10 + t * 6.2)]));
+          tails.push(tl);
+        });
+        heads.push(T([hx + (rnd() - 0.5) * 1.6, hy + (rnd() - 0.5) * 2]));
+      });
+    }
+    const core = F.TP(rectPts(x + 3, 466, w - 6, 68));
+    const cyto = F.TP(rectPts(x + 3, 566, w - 6, h - (566 - y) - 3));
+    const capsule = (cx) => {
+      const pts = [];
+      for (let i = 0; i < 40; i++) {
+        const a = (i / 40) * TAU, kk = 1 / Math.pow(Math.pow(Math.abs(Math.cos(a)), 4) + Math.pow(Math.abs(Math.sin(a)), 4), 0.25);
+        pts.push(T([cx + 17 * kk * Math.cos(a), 501 + 74 * kk * Math.sin(a)]));
+      }
+      return pts;
+    };
+    const head = F.TP(spline([[1512, 440], [1508, 392], [1470, 320], [1462, 292], [1490, 280], [1530, 348], [1550, 372], [1570, 348], [1610, 280], [1638, 292], [1630, 320], [1592, 392], [1588, 440]], 5));
+    const lobes = [F.TP(organic(1530, 608, 42, 30, 32, rnd, 0.05)), F.TP(organic(1582, 612, 38, 28, 32, rnd, 0.05))];
+    const helices = [capsule(1530), capsule(1572)];
+    const wedgeAt = (c, ww, hh, r) => {
+      const cr = Math.cos(r), sr = Math.sin(r);
+      return [[-ww / 2, -hh / 2], [ww / 2, -hh / 2], [ww * 0.06, hh / 2], [-ww * 0.06, hh / 2]].map(([px, py]) => [c[0] + px * cr - py * sr, c[1] + px * sr + py * cr]);
+    };
+    const cleft = T([1550, 321]);
+    const freeAt = T([1712, 300]);
+    const drift = T([1376, 312]);
+    return { F, k, heads, tails, core, cyto, head, lobes, helices, wedgeAt, cleft, freeAt, drift, phos: T([1641, 600]), rnd };
+  }
+
+  // Colour roles -> palette tokens. Light palettes keep the original roles; dark palettes get the V5 night map
+  // (gold ligand + phosphate, rose receptor, teal sparks, violet kinase). o.roles overrides any role.
+  const REC_ROLES = {
+    light: { cyto: 'c1', core: 'mute', tails: 'c4', heads: 'c1', kinase: 'c4', receptor: 'c2', ligand: 'c1', spark: 'c3', phos: 'c1', auraOuter: 'c3', auraInner: 'c1', ripple: 'c1', rippleMid: 'c3' },
+    dark: { cyto: 'c3', core: 'mute', tails: 'c4', heads: 'c3', kinase: 'c4', receptor: 'c2', ligand: 'c3', spark: 'c1', phos: 'c3', auraOuter: 'c3', auraInner: 'c3', ripple: 'c3', rippleMid: 'c1' },
+  };
+  const SYN_ROLES = {
+    light: { dendrite: 'c4', bulb: 'c2', vesicle: 'c2', cargo: 'c1', channel: 'c2', ion: 'c3', transmitter: 'c1' },
+    dark: { dendrite: 'c4', bulb: 'c1', vesicle: 'c1', cargo: 'c3', channel: 'c1', ion: 'c2', transmitter: 'c3' },
+  };
+  function rolesFor(S, table, over) {
+    const base = S && S.pal && S.pal.dark ? table.dark : table.light;
+    return Object.assign({}, base, over || {});
+  }
+
+  // Activation burst at the phosphate: dual crayon aura (outer faint, inner strong) + crisp ripple arcs that run
+  // down into the cytoplasm. burst: false turns it off; {rings} sets the ripple count (default 3).
+  function receptorBurst(S, px, py, sk, rl, burst, a) {
+    const dark = Boolean(S.pal && S.pal.dark);
+    const R = Ink.riso;
+    if (typeof S.crayon === 'function' && R && typeof R.blobPts === 'function') {
+      S.crayon(R.blobPts(px, py, 58 * sk, 31, 16), { c: rl.auraOuter, fa: dark ? 0.09 : 0.14, op: dark ? 0.12 : 0.18, seed: 31, a });
+      S.crayon(R.blobPts(px, py, 30 * sk, 37, 12), { c: rl.auraInner, fa: dark ? 0.36 : 0.32, op: 0.34, seed: 37, a });
+    }
+    const radii = [64, 88, 114, 140, 166].slice(0, clamp(burst.rings == null ? 3 : burst.rings, 0, 5));
+    S.g({ reg: true }, () => {
+      radii.forEach((r, i) => {
+        const pts = [];
+        for (let d = 25; d <= 155; d += 5) {
+          const th = (d * Math.PI) / 180;
+          pts.push([px + r * sk * Math.cos(th), py + r * sk * 0.62 * Math.sin(th)]);
+        }
+        S.path(pts, { c: i === 1 ? rl.rippleMid : rl.ripple, w: clamp((3.4 - i * 0.6) * sk, 1.2, 4), a: a * Math.max(0.3, 0.85 - i * 0.22), wobble: 0, reg: true });
+      });
+    });
+  }
+
+  /** Receptor specimen: bilayer, Y-shaped receptor with cleft, kinase lobes; o.dock 0..1 flies the ligand in, o.q,
+   *  o.active, o.roles ({role: token}, see REC_ROLES), o.burst (false | {rings}). */
+  Ink.detail.receptor = function drawReceptor(S, box, opts) {
+    const o = opts || {};
+    const g = receptorGeom(box, o);
+    const rl = rolesFor(S, REC_ROLES, o.roles);
+    const burst = o.burst === false ? null : Object.assign({}, o.burst || {});
+    const q = clamp(o.q == null ? 1 : o.q, 0, 1);
+    const dockP = clamp(o.dock == null ? 1 : o.dock, 0, 1);
+    const Mo = motionApi();
+    const pose = Mo
+      ? Mo.dock(dockP, { from: g.freeAt, to: g.cleft, s0: 0.52, r0: 0.42, lift: 70 * g.k })
+      : { x: mix(g.freeAt[0], g.cleft[0], dockP), y: mix(g.freeAt[1], g.cleft[1], dockP), s: mix(0.52, 1, dockP), r: mix(0.42, 0, dockP) };
+    const docked = dockP >= 0.999;
+    const active = o.active != null ? Boolean(o.active) : docked;
+    const lig = g.wedgeAt([pose.x, pose.y], 100 * g.k * pose.s, 82 * g.k * pose.s, pose.r);
+    const parts = {
+      membrane: partOf('membrane', g.core.concat(g.heads)),
+      'membrane/core': partOf('core', g.core),
+      receptor: partOf('receptor', g.head.concat(g.helices[0], g.helices[1])),
+      'receptor/cleft': partPt('site', g.cleft[0], g.cleft[1], 20 * g.k),
+      'receptor/helix-1': partOf('helix', g.helices[0]),
+      'receptor/helix-2': partOf('helix', g.helices[1]),
+      'kinase-1': partOf('kinase', g.lobes[0]),
+      'kinase-2': partOf('kinase', g.lobes[1]),
+      ligand: partOf('ligand', lig, { docked }),
+      phosphate: partPt('marker', g.phos[0], g.phos[1], 9 * g.k, { on: active }),
+    };
+    if (q <= 0.002) return { parts };
+    const sk = g.k;
+    const qM = seg(q, 0, 0.35), qR = seg(q, 0.25, 0.7), qL = seg(q, 0.55, 0.9), qP = seg(q, 0.85, 1);
+    S.g({ reg: true }, () => {
+      if (qM > 0.005) {
+        S.poly(g.cyto, { w: 0, fill: 'solid', fc: rl.cyto, fillAlpha: 0.1 * qM, wobble: 0, reg: true });
+        S.poly(g.core, { w: 0, fill: 'solid', fc: rl.core, fillAlpha: 0.12 * qM, wobble: 0, reg: true });
+        g.tails.forEach((tl, i) => {
+          const pt = seg(qM, (i / g.tails.length) * 0.4, (i / g.tails.length) * 0.4 + 0.6);
+          if (pt > 0.005) S.path(tl, { c: rl.tails, w: clamp(2 * sk, 1.1, 2.4), a: 0.7, wobble: 0, draw: pt, reg: true });
+        });
+        const ha = seg(qM, 0.3, 1);
+        if (ha > 0.005) g.heads.forEach(([hx, hy]) => pip(S, hx, hy, 8.6 * sk, rl.heads, true, g.rnd, ha));
+      }
+      if (qR > 0.005) {
+        g.lobes.forEach((l) => body(S, l, rl.kinase, { fillAlpha: 0.3, w: clamp(3.2 * sk, 1.6, 3.4), draw: qR }));
+        g.helices.forEach((c) => body(S, c, rl.receptor, { fillAlpha: 0.36, w: clamp(3.4 * sk, 1.6, 3.6), draw: qR }));
+        body(S, g.head, rl.receptor, { fillAlpha: 0.34, w: clamp(4 * sk, 1.8, 4.2), draw: qR });
+      }
+      if (qL > 0.005) {
+        body(S, lig, rl.ligand, { fillAlpha: 0.62, w: clamp(3.6 * sk, 1.6, 3.8), a: qL });
+        if (docked && qL >= 0.999) {
+          [[[1488, 266], [1474, 252]], [[1612, 266], [1626, 252]], [[1550, 262], [1550, 244]]].forEach(([a0, b0]) => {
+            const A = g.F.T(a0), B = g.F.T(b0);
+            S.line(A[0], A[1], B[0], B[1], { c: rl.spark, w: clamp(3 * sk, 1.4, 3), wobble: 0, reg: true });
+          });
+        }
+        const dl = g.wedgeAt(g.drift, 44 * sk, 36 * sk, -0.5);
+        body(S, dl, rl.ligand, { fillAlpha: 0.5, w: clamp(3 * sk, 1.4, 3), a: qL });
+      }
+      if (active && qP > 0.005) {
+        if (burst) receptorBurst(S, g.phos[0], g.phos[1], sk, rl, burst, qP);
+        pip(S, g.phos[0], g.phos[1], 9 * sk, rl.phos, true, g.rnd, qP);
+      }
+    });
+    return { parts };
+  };
+
+  // ---------- synapse: presynaptic bulb, vesicles, fusing omega, transmitter, receptor channels ----------
+  const SYN_REF = { x: 1290, y: 230, w: 520, h: 440 };
+  function synapseGeom(box, o) {
+    const F = specFrame(box, SYN_REF), T = F.T, rnd = makeRng(o.seed != null ? o.seed : 5150);
+    const { x, y, w, h } = SYN_REF;
+    const postY = (px) => 516 + 10 * Math.sin((Math.PI * (px - x)) / w);
+    const postR = [];
+    for (let px = x + 2; px <= x + w - 2; px += 8) postR.push([px, postY(px)]);
+    const bulbR = spline([[1505, y + 2], [1500, 262], [1420, 292], [1362, 334], [1346, 400], [1380, 458], [1460, 476], [1550, 480], [1640, 476], [1720, 458], [1754, 400], [1738, 334], [1680, 292], [1600, 262], [1595, y + 2]], 8);
+    const bulbY = (qx) => {
+      let best = null;
+      for (let i = 1; i < bulbR.length; i++) {
+        const a = bulbR[i - 1], b = bulbR[i];
+        if (a[1] > 430 && (a[0] - qx) * (b[0] - qx) <= 0 && a[0] !== b[0]) {
+          const yy = a[1] + ((b[1] - a[1]) * (qx - a[0])) / (b[0] - a[0]);
+          if (best === null || yy > best) best = yy;
+        }
+      }
+      return best == null ? 470 : best;
+    };
+    const VES = [[1535, 296], [1490, 345], [1585, 335], [1652, 352], [1540, 382], [1610, 400], [1462, 405], [1694, 412], [1410, 430]];
+    const DOCK = [1462, 1604, 1672].map((dx) => [dx, bulbY(dx) - 16]);
+    const FX = 1530, fy = bulbY(FX), FR = 17, FC = [FX, fy - 12], half = Math.sqrt(FR * FR - 144);
+    let iL = bulbR.findIndex((qq) => qq[1] > 430 && qq[0] >= FX - half);
+    if (iL < 1) iL = Math.floor(bulbR.length / 2);
+    let iR = bulbR.findIndex((qq, i) => i > iL && qq[0] > FX + half);
+    if (iR < 0) iR = iL + 1;
+    const om = [];
+    for (let a = 135; a <= 405; a += 9) { const r = (a * Math.PI) / 180; om.push([FC[0] + FR * Math.cos(r), FC[1] + FR * Math.sin(r)]); }
+    const membraneR = bulbR.slice(0, iL).concat(om, bulbR.slice(iR));
+    const NT_REST = [[FX - 5, fy - 16], [FX + 5, fy - 10], [FX, fy - 2], [1522, 488], [1536, 494], [1514, 500], [1548, 486], [1562, 498], [1500, 492], [1572, 504]];
+    const CH = [1410, 1480, 1550, 1620, 1690].map((rx) => [rx, postY(rx)]);
+    const NT_BOUND = [[1471, CH[1][1] - 24], [1489, CH[1][1] - 24], [1541, CH[2][1] - 24], [1559, CH[2][1] - 24]];
+    return {
+      F, k: F.k, rnd, T,
+      post: F.TP(postR),
+      dend: F.TP(postR.concat([[x + w - 3, y + h - 3], [x + 3, y + h - 3]])),
+      bulb: F.TP(bulbR), membrane: F.TP(membraneR),
+      ves: VES.map(T), dock: DOCK.map(T), fuse: T(FC),
+      ntRest: NT_REST.map(T), ntBound: NT_BOUND.map(T), ch: CH.map(T),
+      mito: mitoGeom(T([1420, 350])[0], T([1420, 350])[1], 78 * F.k, 30 * F.k, 0.35, 4 * F.k),
+    };
+  }
+
+  /** Synapse specimen: bulb, vesicles, fusion omega, transmitter, channels; o.release 0..1 moves transmitter, o.q,
+   *  o.roles ({role: token}, see SYN_ROLES). */
+  Ink.detail.synapse = function drawSynapse(S, box, opts) {
+    const o = opts || {};
+    const g = synapseGeom(box, o);
+    const rl = rolesFor(S, SYN_ROLES, o.roles);
+    const q = clamp(o.q == null ? 1 : o.q, 0, 1);
+    const rel = clamp(o.release == null ? 1 : o.release, 0, 1);
+    const sk = g.k;
+    const parts = {
+      terminal: partOf('terminal', g.bulb),
+      'terminal/mito': partOf('mito', g.mito.outer),
+      'fusion-pore': partPt('site', g.fuse[0], g.fuse[1], 17 * sk),
+      cleft: partOf('cleft', g.ntRest),
+      postsynaptic: partOf('membrane', g.post),
+    };
+    g.ves.forEach(([vx, vy], i) => { parts[pid('vesicle', i)] = partPt('vesicle', vx, vy, 14 * sk); });
+    g.dock.forEach(([vx, vy], i) => { parts[pid('docked', i)] = partPt('vesicle', vx, vy, 14 * sk, { docked: true }); });
+    g.ch.forEach(([cx, cy], i) => { parts[pid('channel', i)] = partPt('channel', cx, cy, 14 * sk, { open: i === 1 || i === 2 }); });
+    if (q <= 0.002) return { parts };
+    const qB = seg(q, 0, 0.35), qV = seg(q, 0.25, 0.65), qC = seg(q, 0.45, 0.8), qN = seg(q, 0.7, 1);
+    const Mo = motionApi();
+    S.g({ reg: true }, () => {
+      if (qB > 0.005) {
+        S.poly(g.dend, { w: 0, fill: 'solid', fc: rl.dendrite, fillAlpha: 0.1 * qB, wobble: 0, reg: true });
+        S.poly(g.bulb, { w: 0, fill: 'solid', fc: rl.bulb, fillAlpha: 0.14 * qB, wobble: 0, reg: true });
+        drawMitoBody(S, g.mito, qB, 160 * sk);
+        S.path(g.membrane, { c: 'ink', w: clamp(4.2 * sk, 1.8, 4.4), wobble: 0.15, draw: qB, reg: true });
+      }
+      if (qV > 0.005) {
+        g.ves.concat(g.dock).forEach(([vx, vy], i, all) => {
+          const pv = seg(qV, (i / all.length) * 0.5, (i / all.length) * 0.5 + 0.5);
+          if (pv <= 0.005) return;
+          pip(S, vx, vy, 14 * sk, rl.vesicle, false, g.rnd, pv);
+          [[-5, -3], [4, -5], [1, 5]].forEach(([dx, dy]) => pip(S, vx + dx * sk, vy + dy * sk, 2.6 * sk, rl.cargo, true, g.rnd, pv));
+        });
+      }
+      if (qC > 0.005) {
+        g.ch.forEach(([rx, ry], i) => {
+          const open = i === 1 || i === 2, gap = (open ? 5 : 2) * sk;
+          [-1, 1].forEach((sd) => {
+            const t = tube([rx + sd * (gap + 6 * sk), ry - 14 * sk], [rx + sd * (gap + 6 * sk), ry + 14 * sk], 5.5 * sk);
+            body(S, t, rl.channel, { fillAlpha: 0.5, w: clamp(2.4 * sk, 1.1, 2.6), draw: qC });
+          });
+          if (open && qC >= 0.999 && rel >= 0.999) {
+            [[0, 30], [-4, 48], [3, 64]].forEach(([dx, dy]) => pip(S, rx + dx * sk, ry + dy * sk, 3.2 * sk, rl.ion, true, g.rnd, 1));
+          }
+        });
+        S.path(g.post, { c: 'ink', w: clamp(4 * sk, 1.8, 4.2), wobble: 0.15, draw: qC, reg: true });
+      }
+      if (qN > 0.005) {
+        g.ntRest.forEach((p0, i) => {
+          const tgt = i < g.ntBound.length ? g.ntBound[i] : null;
+          let pt = p0;
+          if (tgt) {
+            const pp = seg(rel, i * 0.08, i * 0.08 + 0.7);
+            pt = Mo ? (() => { const ps = Mo.travel(pp, { from: p0, to: tgt }); return [ps.x, ps.y]; })() : [mix(p0[0], tgt[0], pp), mix(p0[1], tgt[1], pp)];
+          }
+          pip(S, pt[0], pt[1], 2.8 * sk, rl.transmitter, true, g.rnd, qN);
+        });
+      }
+    });
+    return { parts };
+  };
+
+  // ---------- ribosome: two subunits on mRNA, P/A-site tRNAs, growing peptide, codon teeth ----------
+  const RIB_REF = { x: 700, y: 250, w: 560, h: 380 };
+  const MSEQ = 'GCAUGGCUAGCAUGUUCGAAGGCUACUGAGC';
+  const ANTI = { A: 'U', U: 'A', G: 'C', C: 'G' };
+  function ribosomeGeom(box, o) {
+    const F = specFrame(box, RIB_REF), T = F.T, k = F.k, rnd = makeRng(o.seed != null ? o.seed : 1212);
+    const RB = { y: 510, x0: 722, x1: 1210, step: 16, first: 728 };
+    const shift = clamp(o.slide == null ? 0 : Number(o.slide), 0, 1);
+    const Mo = motionApi();
+    const dx = (Mo ? Mo.slide(shift, 0, 3) : 3 * shift) * RB.step;
+    const baseX = (i) => RB.first + i * RB.step;
+    const teeth = [];
+    for (let i = 0; baseX(i) <= RB.x1 - 4; i++) {
+      const b = MSEQ[i % MSEQ.length];
+      teeth.push({ base: b, pts: F.TP(rectPts(baseX(i) - 3.5, RB.y - 20, 7, 14)) });
+    }
+    const mrna = [];
+    for (let x = RB.x0; x <= RB.x1; x += 6) mrna.push(T([x, RB.y + 1.6 * Math.sin(x / 37)]));
+    const small = F.TP(organic(960 + dx, 556, 122, 50, 60, rnd, 0.04));
+    const large = F.TP(organic(962 + dx, 390, 136, 94, 64, rnd, 0.05));
+    const rot = (c, a) => { const cr = Math.cos(a), sr = Math.sin(a); return ([px, py]) => T([c[0] + px * cr - py * sr, c[1] + px * sr + py * cr]); };
+    const trna = (cx, by, a, codonIdx, bead) => {
+      const R = rot([cx, by], a);
+      const stem = [[-20, 0], [20, 0], [20, -10], [8, -16], [8, -78], [-8, -78], [-8, -16], [-20, -10]].map(R);
+      const loops = [[-15, -90], [0, -104], [15, -90]].map((p) => R(p));
+      const down = [-Math.sin(a), Math.cos(a)];
+      const anti = [-14, 0, 14].map((xx, kk) => {
+        const b = MSEQ[(codonIdx + kk) % MSEQ.length];
+        const p = R([xx, 2]);
+        return { base: ANTI[b], pts: bar(p, down, 12 * k, 7 * k) };
+      });
+      return { stem, loops, anti, bead, tip: R([0, -128]), neck: R([0, -116]) };
+    };
+    const P = trna(baseX(12) + dx, RB.y - 35, -0.17, 11, null);
+    const A = trna(baseX(15) + dx, RB.y - 35, 0.17, 14, 'c4');
+    const inbound = trna(1150, 462, 0.38, 17, 'c1');
+    const tipRef = [baseX(12) + dx + 118 * Math.sin(-0.17), RB.y - 35 - 118 * Math.cos(-0.17)];
+    const chainRef = [tipRef, [888 + dx, 330], [873 + dx, 302], [852 + dx, 281], [826 + dx, 268], [798 + dx, 266], [772 + dx, 277], [753 + dx, 298]];
+    const nAA = clamp(o.chain == null ? chainRef.length : Math.round(o.chain), 1, chainRef.length);
+    const chain = chainRef.slice(0, nAA).map(T);
+    return { F, k, rnd, teeth, mrna, cap: T([RB.x0 - 4, RB.y]), small, large, P, A, inbound, chain, shift };
+  }
+  function drawTRNA(S, t, k, rnd, a) {
+    if (a <= 0.005) return;
+    body(S, t.stem, 'c3', { fillAlpha: 0.36, w: clamp(2.6 * k, 1.2, 2.8), a });
+    t.loops.forEach(([lx, ly]) => body(S, organic(lx, ly, 12 * k, 12 * k, 10, rnd, 0.06), 'c3', { fillAlpha: 0.4, w: clamp(2.2 * k, 1.1, 2.4), a }));
+    t.anti.forEach((an) => S.poly(an.pts, { w: 0, fill: 'solid', fc: baseStyle(an.base).tok, fillAlpha: 0.75 * a, wobble: 0, reg: true }));
+    if (t.bead) {
+      S.line(t.neck[0], t.neck[1], t.tip[0], t.tip[1], { c: 'ink', w: clamp(2.2 * k, 1.1, 2.4), wobble: 0, a, reg: true });
+      pip(S, t.tip[0], t.tip[1], 9 * k, t.bead, true, rnd, a);
+    }
+  }
+
+  /** Ribosome machine: subunits on mRNA, P/A tRNAs, peptide; o.slide 0..1 steps one codon, o.chain beads, o.q. */
+  Ink.detail.ribosome = function drawRibosome(S, box, opts) {
+    const o = opts || {};
+    const g = ribosomeGeom(box, o);
+    const q = clamp(o.q == null ? 1 : o.q, 0, 1);
+    const k = g.k;
+    const parts = {
+      ribosome: partOf('machine', g.large.concat(g.small)),
+      'ribosome/large': partOf('subunit', g.large),
+      'ribosome/small': partOf('subunit', g.small),
+      mrna: partOf('strand', g.mrna),
+      'site-p': partOf('site', g.P.stem),
+      'site-a': partOf('site', g.A.stem),
+      'trna-in': partOf('trna', g.inbound.stem),
+      peptide: partOf('chain', g.chain.length > 1 ? g.chain : g.chain.concat([[g.chain[0][0] + 1, g.chain[0][1] + 1]])),
+    };
+    g.teeth.forEach((t, i) => { parts[pid('codon', i)] = partOf('base', t.pts, { base: t.base }); });
+    if (q <= 0.002) return { parts };
+    const qS = seg(q, 0, 0.35), qM = seg(q, 0.15, 0.5), qT = seg(q, 0.45, 0.8), qC = seg(q, 0.7, 1);
+    S.g({ reg: true }, () => {
+      if (qS > 0.005) {
+        body(S, g.small, 'c4', { fillAlpha: 0.2, w: clamp(4 * k, 1.8, 4.2), draw: qS });
+        S.poly(g.large, { w: 0, fill: 'solid', fc: 'c2', fillAlpha: 0.16 * qS, wobble: 0, reg: true });
+      }
+      if (qM > 0.005) {
+        g.teeth.forEach((t, i) => {
+          const pt = seg(qM, (i / g.teeth.length) * 0.6, (i / g.teeth.length) * 0.6 + 0.4);
+          if (pt > 0.005) S.poly(t.pts, { w: 0, fill: 'solid', fc: baseStyle(t.base).tok, fillAlpha: 0.75 * pt, wobble: 0, reg: true });
+        });
+        S.path(g.mrna, { c: 'c1', w: clamp(6 * k, 2.4, 6.2), wobble: 0.12, draw: qM, reg: true });
+        pip(S, g.cap[0], g.cap[1], 8.5 * k, 'c3', true, g.rnd, seg(qM, 0.6, 1));
+      }
+      if (qT > 0.005) {
+        drawTRNA(S, g.P, k, g.rnd, qT);
+        drawTRNA(S, g.A, k, g.rnd, qT);
+        drawTRNA(S, g.inbound, k, g.rnd, seg(qT, 0.4, 1));
+      }
+      if (qC > 0.005) {
+        const AA = ['c1', 'c3', 'c2', 'c4'];
+        if (g.chain.length > 1) S.path(spline(g.chain, 6), { c: 'ink', w: clamp(2.4 * k, 1.2, 2.6), wobble: 0, draw: qC, reg: true });
+        g.chain.forEach(([cx, cy], i) => pip(S, cx, cy, (i ? 9 : 8) * k, AA[i % AA.length], true, g.rnd, seg(qC, i * 0.08, Math.min(1, i * 0.08 + 0.4))));
+      }
+      if (qS > 0.005) S.poly(g.large, { c: 'ink', w: clamp(4.2 * k, 1.8, 4.4), wobble: 0.15, draw: qS, reg: true });
+    });
+    return { parts };
+  };
+
+  // ---------- transcription bubble: DNA helix opened by RNA polymerase, mRNA leaving below ----------
+  const TXB_REF = { x: 715, y: 260, w: 500, h: 370 };
+  function bubbleGeom(box, o) {
+    const F = specFrame(box, TXB_REF), T = F.T, k = F.k, rnd = makeRng(o.seed != null ? o.seed : 919);
+    const open = clamp(o.open == null ? 1 : Number(o.open), 0, 1);
+    const D = { y: 400, A: 60, x0: 730, x1: 1200, b0: 930, b1: 1100, bMax: mix(60, 105, open) };
+    const phi = (x) => -Math.PI / 2 + (TAU * (x - (x < D.b0 ? D.b0 : D.b1))) / 200;
+    const inB = (x) => open > 0.001 && x > D.b0 && x < D.b1;
+    const strandY = (x, s) => {
+      if (inB(x)) { const bb = Math.pow(Math.sin((Math.PI * (x - D.b0)) / (D.b1 - D.b0)), 1.5); return D.y - s * (D.A + (D.bMax - D.A) * bb); }
+      return D.y + s * D.A * Math.sin(phi(x));
+    };
+    const isFront = (x, s) => inB(x) || s * Math.cos(phi(x)) > 0;
+    const runsOf = (s) => {
+      const runs = [];
+      let cur = null, prev = null;
+      for (let x = D.x0; x <= D.x1 + 0.1; x += 3) {
+        const p = [x, strandY(x, s)], fr = isFront(x, s);
+        if (!cur || cur.fr !== fr) { cur = { fr, pts: prev ? [prev, p] : [p] }; runs.push(cur); } else cur.pts.push(p);
+        prev = p;
+      }
+      return runs.filter((r) => r.pts.length >= 2).map((r) => ({ fr: r.fr, pts: F.TP(r.pts) }));
+    };
+    const SEQ = String(o.seq || 'ATGCGTACCGATTGCAGTCAATGCCGTAGCTTAGGCATCGATGCA').toUpperCase().replace(/[^ACGT]/g, '') || 'ATGC';
+    const PAIRB = { A: 'T', T: 'A', G: 'C', C: 'G' };
+    const RNAB = { A: 'U', T: 'A', G: 'C', C: 'G' };
+    const rungs = [];
+    let bi = 0;
+    for (let x = D.x0 + 12; x <= D.x1 - 6; x += 16) {
+      if (inB(x + 8) || inB(x - 8)) continue;
+      const yT = strandY(x, 1), yC = strandY(x, -1);
+      if (Math.abs(yT - yC) < 20) { bi++; continue; }
+      const b = SEQ[bi++ % SEQ.length], dir = Math.sign(yC - yT), ym = (yT + yC) / 2;
+      rungs.push({ base: b, pts: F.TP(rectPts(x - 4, Math.min(yT + dir * 5, ym), 8, Math.abs(ym - yT) - 5)) });
+      rungs.push({ base: PAIRB[b], pts: F.TP(rectPts(x - 4, Math.min(ym, yC - dir * 5), 8, Math.abs(yC - ym) - 5)) });
+    }
+    const HY0 = 1000, HY1 = 1064, OFF = 40;
+    const bubbleBases = [];
+    if (open > 0.001) {
+      for (let x = D.b0 + 12; x <= D.b1 - 10; x += 16) {
+        const b = SEQ[(bi + Math.round(x / 16)) % SEQ.length], yT = strandY(x, 1), yB = strandY(x, -1);
+        bubbleBases.push({ base: PAIRB[b], pts: F.TP(rectPts(x - 4, yT + 5, 8, 15)), side: 'coding' });
+        if (x >= HY0 - 4 && x <= HY1 + 4) {
+          const yR = yB - OFF, ym = (yB + yR) / 2;
+          bubbleBases.push({ base: b, pts: F.TP(rectPts(x - 4, ym, 8, yB - 5 - ym)), side: 'template' });
+          bubbleBases.push({ base: RNAB[b], pts: F.TP(rectPts(x - 4, yR + 5, 8, ym - yR - 5)), side: 'rna' });
+        } else if (x > 992) bubbleBases.push({ base: b, pts: F.TP(rectPts(x - 4, yB - 20, 8, 15)), side: 'template' });
+      }
+    }
+    const hyb = [];
+    for (let x = HY1; x >= HY0; x -= 6) hyb.push([x, strandY(x, -1) - OFF]);
+    const h0 = hyb[hyb.length - 1];
+    const tail = spline([h0, [h0[0] - 20, h0[1] + 22], [964, 516], [978, 560], [1030, 590], [1104, 600], [1160, 588], [1188, 568]], 10);
+    const rnaRef = hyb.concat(tail.slice(1));
+    const polRef = organic(1015, 402, 128, 126, 60, rnd, 0.05);
+    return {
+      F, k, rnd, open,
+      pol: F.TP(polRef), top: runsOf(1), bottom: runsOf(-1), rungs, bubbleBases,
+      rna: F.TP(rnaRef), cap: T([rnaRef[rnaRef.length - 1][0] + 4, rnaRef[rnaRef.length - 1][1] - 2]),
+      bubbleC: T([(D.b0 + D.b1) / 2, D.y]),
+    };
+  }
+
+  /** Transcription bubble: helix opened by polymerase, template paired to mRNA; o.open 0..1, o.grow 0..1, o.q. */
+  Ink.detail.transcribeBubble = function drawTranscribeBubble(S, box, opts) {
+    const o = opts || {};
+    const g = bubbleGeom(box, o);
+    const q = clamp(o.q == null ? 1 : o.q, 0, 1);
+    const growP = clamp(o.grow == null ? 1 : Number(o.grow), 0, 1) * (g.open > 0.001 ? 1 : 0);
+    const k = g.k;
+    const Mo = motionApi();
+    const parts = {
+      polymerase: partOf('machine', g.pol),
+      bubble: partPt('site', g.bubbleC[0], g.bubbleC[1], 50 * k, { open: g.open }),
+      'dna/template': partOf('strand', g.bottom.reduce((a, r) => a.concat(r.pts), [])),
+      'dna/coding': partOf('strand', g.top.reduce((a, r) => a.concat(r.pts), [])),
+      mrna: partOf('strand', g.rna),
+      'mrna/cap': partPt('cap', g.cap[0], g.cap[1], 9 * k),
+    };
+    g.rungs.forEach((r, i) => { if (i % 2 === 0) parts[pid('pair', i / 2)] = partOf('pair', r.pts.concat(g.rungs[i + 1].pts), { base: r.base }); });
+    if (q <= 0.002) return { parts };
+    const qP = seg(q, 0, 0.3), qD = seg(q, 0.15, 0.6), qB = seg(q, 0.4, 0.8), qR = seg(q, 0.6, 1);
+    const w6 = clamp(6 * k, 2.4, 6.2), w44 = clamp(4.4 * k, 1.8, 4.6);
+    S.g({ reg: true }, () => {
+      if (qP > 0.005) body(S, g.pol, 'c2', { fillAlpha: 0.09, line: 'c2', w: clamp(2.4 * k, 1.2, 2.6), a: 0.55 + 0.45 * qP, draw: qP });
+      if (qD > 0.005) {
+        [g.top, g.bottom].forEach((runs, si) => runs.forEach((r) => {
+          if (!r.fr) S.path(r.pts, { c: si ? 'c4' : 'c2', w: w44, a: 0.5, wobble: 0.1, draw: qD, reg: true });
+        }));
+      }
+      if (qB > 0.005) {
+        g.rungs.forEach((r, i) => {
+          const pr = seg(qB, (i / g.rungs.length) * 0.6, (i / g.rungs.length) * 0.6 + 0.4);
+          if (pr > 0.005) S.poly(r.pts, { w: 0, fill: 'solid', fc: baseStyle(r.base).tok, fillAlpha: 0.72 * pr, wobble: 0, reg: true });
+        });
+        g.bubbleBases.forEach((r) => {
+          const pr = r.side === 'rna' ? seg(qB, 0.3, 1) * (growP > 0.05 ? 1 : 0) : qB;
+          if (pr > 0.005) S.poly(r.pts, { w: 0, fill: 'solid', fc: baseStyle(r.base).tok, fillAlpha: 0.72 * pr, wobble: 0, reg: true });
+        });
+      }
+      if (qR > 0.005 && growP > 0.002) {
+        const rnaPts = Mo ? Mo.grow(g.rna, growP) : g.rna.slice(0, Math.max(2, Math.round(g.rna.length * growP)));
+        if (rnaPts.length >= 2) S.path(rnaPts, { c: 'c1', w: w6, wobble: 0.1, draw: qR, reg: true });
+        if (growP >= 0.999) pip(S, g.cap[0], g.cap[1], 9 * k, 'c3', true, g.rnd, seg(qR, 0.6, 1));
+      }
+      if (qD > 0.005) {
+        [g.top, g.bottom].forEach((runs, si) => runs.forEach((r) => {
+          if (r.fr) S.path(r.pts, { c: si ? 'c4' : 'c2', w: w6, wobble: 0.1, draw: qD, reg: true });
+        }));
+      }
+    });
+    return { parts };
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

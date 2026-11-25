@@ -730,10 +730,49 @@
     return { parts };
   };
 
+  /** True when S is the real V4 riso stage (Ink.micro.cell draws stock cells); false on pure-Node mocks. */
+  function v4Stage(S) {
+    return Boolean(Ink.micro && typeof Ink.micro.isRiso === 'function' && Ink.micro.isRiso(S));
+  }
+  /** Conservative S.tag pill width for a word (0.68 em per char + pill padding), so pills never touch. */
+  const pillW = (str, size) => Math.max(2, String(str).length) * 0.68 * size + 60;
+  /** A signed one-decimal value in [-0.9, 0.9], never 0, from a deterministic hash. */
+  function signedVal(S, key, seed) {
+    let v = Math.round((det01(S, key, seed) * 2 - 1) * 9) / 10;
+    if (Math.abs(v) < 0.1) v = det01(S, key + '~', seed) > 0.5 ? 0.2 : -0.2;
+    return v;
+  }
   /**
-   * Detailed tokens column: word S.tag paired with a vertically aligned embedding strip
-   * (registered row of cells tinted from a deterministic hash of each word).
-   * Registers IDs `token-<i>` and `token-<i>/strip`.
+   * Place pills of widths ws centred at xs (clamped to [x0, x1]) on 1 or 2 tiers: a pill goes to tier 1 only when
+   * it would touch the previous tier-0 pill. Returns { cx: [], tier: [], tiers }.
+   */
+  function tierPills(xs, ws, x0, x1, gap, maxTiers) {
+    const T = Math.max(1, maxTiers || 3);
+    const cx = xs.map((x, i) => clamp(x, x0 + ws[i] / 2, Math.max(x0 + ws[i] / 2, x1 - ws[i] / 2)));
+    const tier = [];
+    const lastR = Array.from({ length: T }, () => -Infinity);
+    cx.forEach((x, i) => {
+      const l = x - ws[i] / 2;
+      let t = lastR.findIndex((r) => l >= r + gap);
+      if (t < 0) {
+        // no tier is free: take the tier whose last pill ends first and slide right just enough to clear it
+        t = lastR.indexOf(Math.min(...lastR));
+        cx[i] = Math.min(x1 - ws[i] / 2, lastR[t] + gap + ws[i] / 2);
+      }
+      tier.push(t);
+      lastR[t] = cx[i] + ws[i] / 2;
+    });
+    return { cx, tier, tiers: Math.max(...tier) + 1 };
+  }
+
+  /**
+   * Detailed tokens (V5 locked B · token columns): each word is a Soft Pastel S.tag pill (rot 0) and drops a
+   * vertical vector of signed values (Ink.micro.cell stock cells: crayon tint + polarity pip, digits when they fit).
+   * Narrow boxes fall back to rows (pill left, horizontal strip right). Focus (`live`, optional `focused` index)
+   * lights the pill + a C1 glow around its vector; the rest dims with the stage focus.
+   * opts: { names|words, dims (4), values ([[...]] per word), focused, live, main|c (c1, positive), altC (c4,
+   * negative / every other pill), fontSize, layout ('auto'|'columns'|'rows'), showValues (auto), stripGap, stripW,
+   * preserveCase (true), q, seed }. Registers `token-<i>` (the pill) and `token-<i>/strip` (its vector).
    */
   Ink.detail.tokens = function tokens(S, box, opts) {
     const o = opts || {};
@@ -746,69 +785,114 @@
     const altC = o.altC || 'c4';
     const fontSz = o.fontSize || clamp(Math.round(box.h * 0.2), 34, 42);
     const seed = o.seed != null ? o.seed : 3;
-    const stripCells = o.dims || 4;
+    const dims = Math.max(1, Math.round(o.dims || 4));
     const parts = {};
+    const valOf = (i, k) => {
+      const row = Array.isArray(o.values) ? o.values[i] : null;
+      const v = row && Number.isFinite(Number(row[k])) ? Number(row[k]) : signedVal(S, `tok-${names[i]}-${k}`, seed);
+      return v;
+    };
+    const maxAbs = Math.max(1e-6, ...names.flatMap((_, i) => Array.from({ length: dims }, (__, k) => Math.abs(valOf(i, k)))));
+    const tagWs = names.map((w) => pillW(w, fontSz));
+    const tagH = fontSz * 1.5;
 
-    const step = box.h / Math.max(1, n);
-    const row0Y = box.y + step / 2;
+    // ---- layout: columns when every pill fits its column (on 1 or 2 tiers), else rows ----
+    const colW = box.w / Math.max(1, n);
+    let layout = o.layout === 'columns' || o.layout === 'rows' ? o.layout : (o.stripW ? 'rows' : 'auto');
+    const colXs = names.map((_, i) => box.x + colW * (i + 0.5));
+    const tp0 = tierPills(colXs, tagWs, box.x, box.x + box.w, 10, 2);
+    const tierOK = tp0.tiers === 1 || tagWs.every((w) => w <= colW * 2 - 14);
+    const cellGap = 8;
+    const headH = tagH * tp0.tiers + 14;
+    const colCellH = (box.h - headH - cellGap * (dims - 1)) / dims;
+    if (layout === 'auto') layout = tierOK && colCellH >= 14 && colW >= 30 ? 'columns' : 'rows';
 
-    // Match real S.tag swatch width (0.68 * size * chars + 60) so tags never touch aligned strips.
-    const maxLen = Math.max(2, ...names.map((w) => String(w).length));
-    const tagW = maxLen * 0.68 * fontSz + 60;
-    const stripGap = o.stripGap != null ? o.stripGap : 14;
-    const cellW = o.stripW
-      ? o.stripW / stripCells
-      : clamp(Math.floor((box.w - tagW - stripGap - 4) / stripCells), 12, 18);
-    const stripW = cellW * stripCells;
-    const stripH = clamp(step * 0.44, 14, 24);
-    const unitW = tagW + stripGap + stripW;
-    const unitX = box.x + (box.w - unitW) / 2;
-    const tagCx = unitX + tagW / 2;
-    const stripX = unitX + tagW + stripGap;
-
-    for (let i = 0; i < n; i++) {
-      const cy = row0Y + i * step;
-      addPart(parts, `token-${i}`, 'token', unitX, cy - step * 0.36, tagW, step * 0.72);
-      addPart(parts, `token-${i}/strip`, 'strip', stripX, cy - stripH / 2, stripW, stripH);
+    let geo;
+    if (layout === 'columns') {
+      const cw = clamp(Math.min(colW * 0.78, 140), 14, 140);
+      const ch = clamp(colCellH, 12, 100);
+      const y0 = box.y + headH;
+      geo = names.map((_, i) => {
+        const cx = tp0.cx[i];
+        const tagCy = box.y + tagH * (tp0.tiers - tp0.tier[i] - 0.5);
+        return {
+          tag: [cx, tagCy],
+          cells: Array.from({ length: dims }, (__, k) => ({ x: colXs[i] - cw / 2, y: y0 + k * (ch + cellGap), w: cw, h: ch })),
+          strip: { x: colXs[i] - cw / 2, y: y0, w: cw, h: dims * ch + (dims - 1) * cellGap },
+        };
+      });
+    } else {
+      // rows (the pre-V5 geometry, kept so small block tiles and pure-Node tests stay identical)
+      const step = box.h / Math.max(1, n);
+      const maxLen = Math.max(2, ...names.map((w) => String(w).length));
+      const tagW = maxLen * 0.68 * fontSz + 60;
+      const stripGap = o.stripGap != null ? o.stripGap : 14;
+      const cellW = o.stripW ? o.stripW / dims : clamp(Math.floor((box.w - tagW - stripGap - 4) / dims), 12, 18);
+      const stripW = cellW * dims;
+      const stripH = clamp(step * 0.44, 14, 24);
+      const unitX = box.x + (box.w - (tagW + stripGap + stripW)) / 2;
+      const stripX = unitX + tagW + stripGap;
+      geo = names.map((_, i) => {
+        const cy = box.y + step * (i + 0.5);
+        return {
+          tag: [unitX + tagW / 2, cy],
+          tagBox: { x: unitX, y: cy - step * 0.36, w: tagW, h: step * 0.72 },
+          cells: Array.from({ length: dims }, (__, k) => ({ x: stripX + k * cellW, y: cy - stripH / 2, w: cellW, h: stripH })),
+          strip: { x: stripX, y: cy - stripH / 2, w: stripW, h: stripH },
+        };
+      });
     }
+
+    geo.forEach((g, i) => {
+      const tb = g.tagBox || { x: g.tag[0] - tagWs[i] / 2, y: g.tag[1] - tagH / 2, w: tagWs[i], h: tagH };
+      addPart(parts, `token-${i}`, 'token', tb.x, tb.y, tb.w, tb.h);
+      addPart(parts, `token-${i}/strip`, 'strip', g.strip.x, g.strip.y, Math.max(1, g.strip.w), Math.max(1, g.strip.h));
+    });
 
     if (q <= 0.002) return { parts };
 
+    const v4 = v4Stage(S);
+    const c0 = geo[0].cells[0];
+    const showVals = o.showValues != null ? Boolean(o.showValues) : layout === 'columns' && c0.w >= 88 && c0.h >= 44;
+    const valSize = clamp(Math.round(Math.min(c0.w * 0.34, c0.h * 0.6)), 34, 40);
+
     for (let i = 0; i < n; i++) {
-      const cy = row0Y + i * step;
       const word = String(names[i]);
       const tp = seg(q, (i / Math.max(1, n)) * 0.42, Math.min(1, (i / Math.max(1, n)) * 0.42 + 0.45));
       if (tp <= 0.01) continue;
       const alpha = easeOut(tp);
-      const liveI = o.live && typeof o.focused === 'number' ? o.focused === i : o.live;
-
-      S.tag(tagCx, cy, word, {
-        c: i % 2 === 0 ? mainC : altC,
-        size: fontSz,
-        rot: i % 2 === 0 ? -1.5 : 1.5,
-        a: alpha,
-        live: liveI,
-      });
-
-      const sy0 = cy - stripH / 2;
-      withReg(S, () => {
-        for (let k = 0; k < stripCells; k++) {
-          const v = det01(S, `tok-${word}-${k}`, seed);
-          S.rect(stripX + k * cellW, sy0, cellW, stripH, {
-            w: 0, fill: 'solid', fc: mainC, fillAlpha: mix(0.08, 0.84, v) * alpha,
-            wobble: 0, a: alpha,
-          });
-        }
-        for (let k = 1; k < stripCells; k++) {
-          const lx = stripX + k * cellW;
-          S.line(lx, sy0 + 0.5, lx, sy0 + stripH - 0.5, {
-            c: 'ink', w: 1.0, a: 0.38 * alpha, wobble: 0,
-          });
-        }
-        S.rect(stripX, sy0, stripW, stripH, {
-          c: 'ink', fill: null, w: 1.6, wobble: 0.15, a: alpha,
+      const liveI = o.live && typeof o.focused === 'number' ? o.focused === i : Boolean(o.live);
+      const g = geo[i];
+      const draw = () => {
+        const pill = () => S.tag(g.tag[0], g.tag[1], word, {
+          c: i % 2 === 0 ? mainC : altC, size: fontSz, rot: 0, a: alpha, live: liveI || undefined,
+          preserveCase: o.preserveCase !== false,
         });
-      });
+        if (liveI && v4) S.g({ live: true }, pill); else pill();
+        if (v4) {
+          const cells = () => g.cells.forEach((cb, k) => Ink.micro.cell(S, cb, valOf(i, k), {
+            maxAbs, posC: mainC, negC: altC, a: alpha, active: liveI, showVal: showVals, dec: 1, size: valSize,
+            r: Math.min(14, Math.min(cb.w, cb.h) * 0.22),
+          }));
+          if (liveI) S.g({ dim: false }, cells); else cells();
+          if (liveI && typeof S.focusGlow === 'function') {
+            const sb = g.strip, pad = 8;
+            S.focusGlow({ x: sb.x - pad, y: sb.y - pad, w: sb.w + pad * 2, h: sb.h + pad * 2, r: Math.min(22, (sb.w + pad * 2) / 2) }, { tok: 'c3', live: 1, a: alpha });
+          }
+        } else {
+          withReg(S, () => {
+            g.cells.forEach((cb, k) => {
+              const v = valOf(i, k);
+              S.rect(cb.x, cb.y, cb.w, cb.h, {
+                w: 0, fill: 'solid', fc: v >= 0 ? mainC : altC, fillAlpha: mix(0.12, 0.8, Math.abs(v) / maxAbs) * alpha,
+                wobble: 0, a: alpha,
+              });
+            });
+            S.rect(g.strip.x, g.strip.y, g.strip.w, g.strip.h, { c: liveI ? 'c3' : 'ink', fill: null, w: liveI ? 2.4 : 1.6, wobble: 0.15, a: alpha });
+          });
+        }
+      };
+      draw();
     }
 
     return { parts };
@@ -1014,9 +1098,15 @@
   };
 
   /**
-   * Slot-only attention view (`Ink.detail.attention(S, box, { words, query, weights })`).
-   * Vertical embedding strips above word labels; parabolic c3 arcs from the query strip's
-   * near top corners scaled in width and alpha by weight, plus a small self-loop on query.
+   * Attention weights (V5 locked B · softmax split bar). The query word is a pill on top; ONE bar of length 1 is
+   * split into a share per key word (share width = its normalised weight); each key pill sits over its own share
+   * (2 tiers when shares are narrow) with a guide tick; the weight is printed under each share and a dim line
+   * reads "sum = 1.00". The heaviest key (pill + share + number) is lit; the rest stays calm.
+   * opts: { words, query (index | word), weights (normalised here), main|c (c1), altC (c4), arcC (c3: query +
+   * highlight), colors, prompt (optional mute line above the query), showPrompt, showSum, fontSize, top (index to
+   * light; default argmax, false = none), preserveCase (true), q, seed }.
+   * Registers `token-<i>` (key pill), `token-<i>/strip` (its share of the bar), `arc-<qIdx>-<i>` (pill-to-share
+   * link), plus `query`, `bar`.
    */
   Ink.detail.attention = function attention(S, box, opts) {
     const o = opts || {};
@@ -1038,132 +1128,119 @@
     const weights = wSum > 1e-6 ? rawW.map((v) => v / wSum) : rawW.map(() => 1 / n);
 
     const mainC = o.main || o.c || 'c1';
+    const altC = o.altC || 'c4';
     const arcC = o.arcC || 'c3';
-    const seed = o.seed != null ? o.seed : 11;
+    const cyc = (Array.isArray(o.colors) && o.colors.length ? o.colors : [mainC, altC, 'c2']).filter((c) => c !== arcC);
+    const cycle = cyc.length ? cyc : [mainC];
+    let ci = 0;
+    const segC = words.map((_, i) => (i === qIdx ? arcC : cycle[ci++ % cycle.length]));
+    let top = -1;
+    if (o.top !== false) {
+      top = typeof o.top === 'number' ? clamp(Math.round(o.top), 0, n - 1) : weights.reduce((b, v, i) => (v > weights[b] ? i : b), 0);
+    }
     const parts = {};
 
-    const fontSize = o.fontSize || clamp(Math.round(box.h * 0.13), 34, 42);
-    const padX = clamp(box.w * 0.14, 46, 200);
-    const colSpan = Math.max(40, box.w - padX * 2);
+    const fs = o.fontSize || clamp(Math.round(box.h * 0.13), 34, 42);
+    const numSz = Math.max(34, fs - 2);
+    const tagH = fs * 1.5 + 8;
+    const padX = clamp(box.w * 0.05, 10, 80);
+    const bx = box.x + padX, bw = Math.max(40, box.w - padX * 2);
+    const segX = [];
+    let acc = 0;
+    weights.forEach((w) => { segX.push(bx + bw * acc); acc += w; });
+    const mids = weights.map((w, i) => segX[i] + (bw * w) / 2);
+    const tagWs = words.map((w) => pillW(w, fs));
+    const tp = tierPills(mids, tagWs, box.x, box.x + box.w, 10);
+    const numW = numSz * 0.6 * 4 + 8;
+    const np = tierPills(mids, mids.map(() => numW), box.x, box.x + box.w, 6);
 
-    const stripCells = 6;
-    const cellH = clamp(Math.floor((box.h * 0.30) / stripCells), 12, 26);
-    const stripW = clamp(colSpan / (n * 3.4), 14, 56);
-    const stripH = cellH * stripCells;
-    const arcZone = clamp(box.h * 0.44, 68, 260);
-    const contentH = arcZone + stripH + 14 + fontSize;
-    const contentTop = box.y + Math.max(6, (box.h - contentH) / 2);
-    const stripTopY = contentTop + arcZone;
-    const stripBotY = stripTopY + stripH;
-    const labelY = stripBotY + 14 + fontSize * 0.5;
+    // ---- vertical budget: query, key tiers, tick, bar, number tiers, [sum], [prompt]; drop prompt, then sum ----
+    const tick = 18;
+    const barH = clamp(box.h * 0.1, 24, 64);
+    const numH = numSz * 1.25;
+    const sumH = 58;
+    const promptH = 34 * 1.3;
+    const core = tagH + 10 + tagH * tp.tiers + tick + barH + 10 + numH * np.tiers;
+    let showPrompt = Boolean(o.prompt) && o.showPrompt !== false;
+    let showSum = o.showSum !== false;
+    if (core + (showSum ? sumH : 0) + (showPrompt ? promptH : 0) > box.h) showPrompt = false;
+    if (core + (showSum ? sumH : 0) > box.h) showSum = o.showSum === true;
+    const total = core + (showSum ? sumH : 0) + (showPrompt ? promptH : 0);
+    // spare height: half opens the gaps (query -> keys, tick, bar -> numbers, numbers -> sum), half centres the stack
+    const gap = Math.min(70, Math.max(0, box.h - total) / 8);
+    let y = box.y + Math.max(0, (box.h - total - gap * 4) / 2);
+    const promptY = y + promptH / 2;
+    if (showPrompt) y += promptH;
+    const qCy = y + tagH / 2;
+    y += tagH + 10 + gap;
+    const keyTop = y;
+    const keyCy = (i) => keyTop + tagH * (tp.tiers - tp.tier[i] - 0.5);
+    y += tagH * tp.tiers + tick + gap;
+    const barY = y;
+    y += barH + 10 + gap;
+    const numTop = y;
+    const numCy = (i) => numTop + numH * (np.tier[i] + 0.5);
+    y += numH * np.tiers + gap;
+    const sumY = y + sumH * 0.45;
 
-    const colCx = words.map((_, i) => box.x + padX + (n === 1 ? colSpan / 2 : (colSpan * i) / (n - 1)));
-
-    words.forEach((word, i) => {
-      const cx = colCx[i];
-      addPart(parts, `token-${i}`, 'token', cx - stripW, labelY - fontSize * 0.5, stripW * 2, fontSize);
-      addPart(parts, `token-${i}/strip`, 'strip', cx - stripW / 2, stripTopY, stripW, stripH);
+    const qW = pillW(words[qIdx], fs + 4);
+    addPart(parts, 'query', 'query', box.x + box.w / 2 - qW / 2, qCy - tagH / 2, qW, tagH);
+    addPart(parts, 'bar', 'bar', bx, barY, bw, barH);
+    words.forEach((_, i) => {
+      const kc = keyCy(i);
+      addPart(parts, `token-${i}`, 'token', tp.cx[i] - tagWs[i] / 2, kc - tagH / 2, tagWs[i], tagH);
+      addPart(parts, `token-${i}/strip`, 'strip', segX[i], barY, Math.max(1, bw * weights[i]), barH);
+      addPart(parts, `arc-${qIdx}-${i}`, i === qIdx ? 'self' : 'link', Math.min(tp.cx[i], mids[i]) - 1, kc + tagH / 2,
+        Math.max(2, Math.abs(tp.cx[i] - mids[i]) + 2), Math.max(2, barY - (kc + tagH / 2)));
     });
-
-    const maxArcLift = Math.max(24, arcZone - 12);
-    const qx = colCx[qIdx];
-
-    for (let i = 0; i < n; i++) {
-      if (i === qIdx) {
-        const lh = Math.min(maxArcLift, clamp(stripW * 1.4, 22, 34));
-        addPart(parts, `arc-${qIdx}-${i}`, 'self-loop', qx - stripW * 0.4, stripTopY - lh - 3, stripW * 0.8, lh);
-      } else {
-        const tx = colCx[i];
-        const xMin = Math.min(qx, tx);
-        const span = Math.abs(tx - qx);
-        const lift = clamp(span * 0.36 + weights[i] * 36, 26, maxArcLift);
-        addPart(parts, `arc-${qIdx}-${i}`, 'arc', xMin, stripTopY - lift, Math.max(4, span), lift);
-      }
-    }
 
     if (q <= 0.002) return { parts };
 
+    const v4 = v4Stage(S) && typeof S.bar === 'function';
     const baseP = easeOut(seg(q, 0, 0.45));
-    const arcP = seg(q, 0.25, 0.96);
+    const barP = easeOut(seg(q, 0.25, 0.96));
+    const pc = o.preserveCase !== false;
 
-    // Draw vertical embedding strips & word labels.
     if (baseP > 0.01) {
-      withReg(S, () => {
-        words.forEach((word, i) => {
-          const cx = colCx[i];
-          const sx = cx - stripW / 2;
-          const isQ = i === qIdx;
-          for (let r = 0; r < stripCells; r++) {
-            const v = det01(S, `att-${word}-${r}`, seed);
-            S.rect(sx, stripTopY + r * cellH, stripW, cellH, {
-              w: 0, fill: 'solid', fc: isQ ? arcC : mainC,
-              fillAlpha: mix(0.1, 0.84, v) * baseP, wobble: 0, a: baseP,
-            });
-          }
-          for (let r = 1; r < stripCells; r++) {
-            const ly = stripTopY + r * cellH;
-            S.line(sx + 0.5, ly, sx + stripW - 0.5, ly, {
-              c: 'ink', w: 1.0, a: 0.4 * baseP, wobble: 0,
-            });
-          }
-          S.rect(sx, stripTopY, stripW, stripH, {
-            c: isQ ? arcC : 'ink', fill: null, w: isQ ? 2.6 : 1.8, wobble: 0.2, a: baseP,
-          });
-        });
-      });
-
-      words.forEach((word, i) => {
-        S.label(colCx[i], labelY, word, {
-          size: fontSize, c: i === qIdx ? arcC : 'ink', a: baseP,
-        });
-      });
+      if (showPrompt) S.label(box.x + box.w / 2, promptY, String(o.prompt), { size: 34, c: 'mute', a: baseP, preserveCase: true });
+      S.tag(box.x + box.w / 2, qCy, words[qIdx], { c: arcC, size: fs + 4, rot: 0, a: baseP, preserveCase: pc });
     }
 
-    // Draw parabolic arcs from near top corners of the query strip + self loop.
-    if (arcP > 0.01) {
-      const sampleQuad = (p0, cp, p1, steps = 16) => {
-        const pts = [];
-        for (let s = 0; s <= steps; s++) {
-          const t = s / steps;
-          const omt = 1 - t;
-          pts.push([
-            omt * omt * p0[0] + 2 * omt * t * cp[0] + t * t * p1[0],
-            omt * omt * p0[1] + 2 * omt * t * cp[1] + t * t * p1[1],
-          ]);
-        }
-        return pts;
+    if (barP > 0.01) {
+      if (v4) {
+        S.bar(bx, barY, bw, barH, weights.map((w, i) => ({ frac: w * barP, c: segC[i], live: i === top ? 1 : undefined })), { ticks: false, a: baseP });
+      } else {
+        withReg(S, () => {
+          weights.forEach((w, i) => {
+            if (w * barP * bw < 0.5) return;
+            S.rect(segX[i] * 1, barY, bw * w * barP, barH, { w: 0, fill: 'solid', fc: segC[i], fillAlpha: 0.8, wobble: 0, a: baseP });
+          });
+          S.rect(bx, barY, bw, barH, { c: 'ink', fill: null, w: 1.8, wobble: 0.15, a: baseP });
+        });
+      }
+    }
+
+    words.forEach((word, i) => {
+      const ap = easeOut(seg(barP, (i / n) * 0.3, Math.min(1, (i / n) * 0.3 + 0.65)));
+      if (ap <= 0.01) return;
+      const lit = i === top;
+      const draw = () => {
+        const kc = keyCy(i);
+        S.tag(tp.cx[i], kc, word, { c: segC[i], size: fs, rot: 0, a: ap, live: lit || undefined, preserveCase: pc });
+        S.line(mids[i], kc + tagH / 2 + 2, mids[i], barY - 4, { c: 'mute', w: 2, a: ap, wobble: 0, noCut: true });
+        S.label(np.cx[i], numCy(i), weights[i].toFixed(2), { size: numSz, font: 'num', c: lit ? arcC : 'ink', a: ap, preserveCase: true });
       };
+      if (lit && v4) S.g({ live: true }, draw);
+      else draw();
+    });
 
-      for (let i = 0; i < n; i++) {
-        const w = weights[i];
-        const ap = easeOut(seg(arcP, (i / n) * 0.3, Math.min(1, (i / n) * 0.3 + 0.65)));
-        if (ap <= 0.01) continue;
-        const sw = 2 + 12 * w;
-        const aa = (0.35 + 0.65 * w) * ap;
-
-        if (i === qIdx) {
-          const loopSpan = Math.max(12, stripW * 0.72);
-          const lx0 = qx - loopSpan / 2;
-          const lx1 = qx + loopSpan / 2;
-          const sy = stripTopY - 3;
-          const lh = Math.min(maxArcLift, clamp(stripW * 1.45, 22, 34));
-          const pts = sampleQuad([lx0, sy], [qx, sy - lh * 1.9], [lx1, sy], 14);
-          S.path(pts, { c: arcC, w: sw, a: aa, draw: ap, wobble: 0.15 });
-          S.dot(lx1, sy - 2, clamp(2.8 + 3.2 * w, 3, 6), { c: arcC, a: aa });
-          continue;
-        }
-
-        const goLeft = colCx[i] < qx;
-        const startX = goLeft ? qx - stripW / 2 + 1 : qx + stripW / 2 - 1;
-        const endX = colCx[i];
-        const sy = stripTopY - 4;
-        const ey = stripTopY - 8;
-        const span = Math.abs(endX - startX);
-        const lift = clamp(span * 0.36 + w * 40, 26, maxArcLift);
-        const cp = [(startX + endX) / 2, sy - lift * 1.85];
-        const pts = sampleQuad([startX, sy], cp, [endX, ey], 18);
-        S.path(pts, { c: arcC, w: sw, a: aa, draw: ap, wobble: 0.2 });
-        S.dot(endX, ey, clamp(3 + 3.5 * w, 3, 6.5), { c: arcC, a: aa });
+    if (showSum && barP > 0.98) {
+      const label = `sum = ${weights.reduce((s, v) => s + v, 0).toFixed(2)}`;
+      if (v4 && typeof Ink.micro.dimLine === 'function') {
+        Ink.micro.dimLine(S, bx, sumY, bx + bw, sumY, { label, witness: true, noCut: true });
+      } else {
+        S.line(bx, sumY, bx + bw, sumY, { c: 'mute', w: 2, wobble: 0 });
+        S.label(bx + bw / 2, sumY + 26, label, { size: 34, c: 'mute', preserveCase: true });
       }
     }
 

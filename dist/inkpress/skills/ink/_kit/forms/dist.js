@@ -80,32 +80,34 @@
     const px = (v) => x0 + ((v - g.lo) / (g.hi - g.lo || 1)) * (x1 - x0);
     return { x0, x1, px, h, gap, ax: [0, 1].slice(0, g.groups).map((k) => box.y + 16 + h + k * (h + gap)) };
   }
-  function axis(S, g, Ln, L, p) {
-    Ln.ax.forEach((y) => S.line(Ln.x0, y, Ln.x1, y, { w: 'mark', draw: p }));
+  function axis(S, g, Ln, L, p, bm) {
+    const tkHalf = Math.round(bm.lerp(7, 10));
+    Ln.ax.forEach((y) => S.line(Ln.x0, y, Ln.x1, y, { w: bm.w('mark'), draw: p }));
     const yb = Ln.ax[Ln.ax.length - 1];
     for (const t of g.xt) {
-      S.line(Ln.px(t.v), yb - 10, Ln.px(t.v), yb + 10, { w: 'guide', a: p });
+      S.line(Ln.px(t.v), yb - tkHalf, Ln.px(t.v), yb + tkHalf, { w: bm.w('guide'), a: p });
       S.val(t.id, Ln.px(t.v), yb + L * 1.25, { size: L, c: 'mute', a: p });
     }
   }
   // The balance point of each group: a fulcrum under its line, a dashed riser just past its pile (rise[k] px).
-  function means(S, g, Ln, L, cols, pm, rise) {
+  function means(S, g, Ln, L, cols, pm, rise, bm) {
     if (pm <= 0) return;
     const two = g.groups === 2, y2 = Ln.ax[0] + Ln.gap * 0.62;
+    const riser = Math.round(bm.lerp(18, 30)), fw = Math.round(bm.lerp(12, 19)), fh = Math.round(bm.lerp(20, 30));
     g.means.forEach((m, k) => {
-      const x = Ln.px(m), y = Ln.ax[k], top = y - rise[k] - 30;
-      S.line(x, y, x, k && two ? y2 : top, { c: cols[k], w: 'guide', dash: true, draw: pm });
-      S.poly([[x, y + 3], [x - 19, y + 33], [x + 19, y + 33]], { sharp: true, c: 'ink', fc: cols[k], fill: 'solid', w: 3, a: pm });
+      const x = Ln.px(m), y = Ln.ax[k], top = y - rise[k] - riser;
+      S.line(x, y, x, k && two ? y2 : top, { c: cols[k], w: bm.w('guide'), dash: true, draw: pm });
+      S.poly([[x, y + 3], [x - fw, y + 3 + fh], [x + fw, y + 3 + fh]], { sharp: true, c: 'ink', fc: cols[k], fill: 'solid', w: 3, a: pm });
       if (two) {
         const right = m >= g.means[1 - k];
-        S.val(k ? 'meanB' : 'mean', x + (right ? 16 : -16), top + L * 0.1, { size: L, c: cols[k], anchor: right ? 'start' : 'end', a: pm });
+        S.val(k ? 'meanB' : 'mean', x + (right ? Math.round(bm.lerp(10, 16)) : -Math.round(bm.lerp(10, 16))), top + L * 0.1, { size: L, c: cols[k], anchor: right ? 'start' : 'end', a: pm });
       }
     });
-    if (two && Math.abs(Ln.px(g.means[1]) - Ln.px(g.means[0])) > 40) S.arrow(Ln.px(g.means[0]), y2, Ln.px(g.means[1]), y2, { c: 'c3', w: 'mark', draw: pm });   // A travels to B
+    if (two && Math.abs(Ln.px(g.means[1]) - Ln.px(g.means[0])) > 40) S.arrow(Ln.px(g.means[0]), y2, Ln.px(g.means[1]), y2, { c: 'c3', w: bm.w('mark'), draw: pm });   // A travels to B
   }
 
   const DRAW = {
-    dots(S, box, g, L, cols, P, live) {
+    dots(S, box, g, L, cols, P, live, _on, _fig, _st, bm) {
       const Ln = lanes(box, g, L), n = g.dots.length, span = Ln.px(g.dhi) - Ln.px(g.dlo);
       // Stack into the column count that gives the largest dots that fit the lane both ways.
       const stackFor = (nc) => { const step = (g.dhi - g.dlo) / (nc - 1) || 1, h = [{}, {}];
@@ -114,28 +116,29 @@
         return { at, tops, r: Math.min(span ? (span / (nc - 1)) * 0.5 : 60, 60, (Ln.h - L * 1.9) / (2 * Math.max(...tops))) }; };
       let best = stackFor(6);
       for (let nc = 7; nc <= 30; nc++) { const s2 = stackFor(nc); if (s2.r > best.r * 1.03) best = s2; }
-      const r = Math.max(6, best.r * 0.97);
-      axis(S, g, Ln, L, Math.min(1, P(0) * 3));
+      const r = Math.max(5, best.r * 0.97);
+      axis(S, g, Ln, L, Math.min(1, P(0) * 3), bm);
       g.dots.forEach((d, i) => {
         const q = P(i);
         if (q <= 0) return;
         const x = Ln.px(best.at[i].x), y = Ln.ax[d.g] - r - 5 - (best.at[i].stack - 1) * 2 * r * 0.98;
         S.g({ live: live(i) }, () => S.circle(x, y, r * (0.5 + 0.5 * q), { c: 'ink', fc: cols[d.g], fill: 'solid', w: 3, a: Math.min(1, q * 1.6) }));
       });
-      means(S, g, Ln, L, cols, P(n - 1), best.tops.map((t) => t * 2 * r * 0.98 + 5));
+      means(S, g, Ln, L, cols, P(n - 1), best.tops.map((t) => t * 2 * r * 0.98 + 5), bm);
     },
-    hist(S, box, g, L, cols, P, live) {
-      const Ln = lanes(box, g, L), n = g.bars.length, hMax = Ln.h - L * 1.8;
-      axis(S, g, Ln, L, Math.min(1, P(0) * 3));
+    hist(S, box, g, L, cols, P, live, _on, _fig, _st, bm) {
+      // V5 W5 proportions: the tallest bin is at most 0.46 x the axis span (no tower in a tall slot).
+      const Ln = lanes(box, g, L), n = g.bars.length, hMax = Math.min(Ln.h - L * 1.8, 0.46 * (Ln.x1 - Ln.x0)), hPad = Math.round(bm.lerp(2.5, 5));
+      axis(S, g, Ln, L, Math.min(1, P(0) * 3), bm);
       g.bars.forEach((b, i) => {
         const q = P(i);
         if (q <= 0) return;
-        const x0 = Ln.px(b.x0) + 5, w = Ln.px(b.x1) - Ln.px(b.x0) - 10, h = hMax * (b.count / g.top) * (1 - Math.pow(1 - q, 3));
-        if (h > 3) S.g({ live: live(i) }, () => S.rect(x0, Ln.ax[b.g] - h, w, h, { c: 'ink', fc: cols[b.g], fill: 'shade', w: 'mark', r: 5 }));
+        const x0 = Ln.px(b.x0) + hPad, w = Ln.px(b.x1) - Ln.px(b.x0) - 2 * hPad, h = hMax * (b.count / g.top) * (1 - Math.pow(1 - q, 3));
+        if (h > 3) S.g({ live: live(i) }, () => S.rect(x0, Ln.ax[b.g] - h, w, h, { c: 'ink', fc: cols[b.g], fill: 'shade', w: bm.w('mark'), r: 5 }));
       });
-      means(S, g, Ln, L, cols, P(n - 1), g.tops.map((t) => hMax * (t / g.top)));
+      means(S, g, Ln, L, cols, P(n - 1), g.tops.map((t) => hMax * (t / g.top)), bm);
     },
-    curve(S, box, g, L, cols, P, live, on, fig, state) {
+    curve(S, box, g, L, cols, P, live, on, fig, state, bm) {
       const hexRgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
       const mixRgb = (fg, bg, a) => fg.map((v, i) => v * a + bg[i] * (1 - a));
       const apcaAbs = (txt, bg) => {
@@ -172,7 +175,11 @@
       const lo = Math.min(g.lo, ...trStates.map((s) => s.lo)), hi = Math.max(g.hi, ...trStates.map((s) => s.hi));
       const maxPeak = Math.max(1 / g.sd, ...trStates.map((s) => 1 / s.sd));
 
-      const x0 = box.x + L * 0.8, x1 = box.x + box.w - L * 0.8, ay = box.y + box.h - L * 2, top = box.y + L * 1.7;
+      const x0 = box.x + L * 0.8, x1 = box.x + box.w - L * 0.8;
+      // V5 W5 proportions: the bell is at most 0.46 x the axis span tall; height it does not use is split above and
+      // below, so the cut label, bell and axis row stay centred in the slot.
+      const free0 = box.h - L * 3.7 - 30, free = Math.max(0, free0 - Math.min(free0, 0.46 * (x1 - x0))) / 2;
+      const ay = box.y + box.h - L * 2 - free, top = box.y + L * 1.7 + free;
       const px = (v) => x0 + ((v - lo) / (hi - lo || 1)) * (x1 - x0);
       const pyOf = (mu, sd) => (v) => ay - ((1 / sd) / maxPeak) * Math.exp(-0.5 * ((v - mu) / sd) ** 2) * (ay - top - 30);
       const ptsOf = (a, b, k, mu, sd) => {
@@ -182,18 +189,18 @@
 
       on('tail', 3, (p) => {
         const c = Math.max(g.cut, lo);
-        if (c < hi) S.poly([...ptsOf(c, hi, 60, g.mu, g.sd), [px(hi), ay], [px(c), ay]], { c: 'c3', fc: 'c3', fill: 'tone3', w: 'guide', a: p });
+        if (c < hi) S.poly([...ptsOf(c, hi, 60, g.mu, g.sd), [px(hi), ay], [px(c), ay]], { c: 'c3', fc: 'c3', fill: 'tone3', w: bm.w('guide'), a: p });
         trStates.forEach((tr) => {
           if (Math.abs(tr.mu - g.mu) <= 1e-6 && Math.abs(tr.sd - g.sd) <= 1e-6) return;
-          S.path(ptsOf(lo, hi, 120, tr.mu, tr.sd), { c: tr.c, w: 'mark', a: tr.a * p });
+          S.path(ptsOf(lo, hi, 120, tr.mu, tr.sd), { c: tr.c, w: bm.w('mark'), a: tr.a * p });
         });
       });
       on('curve', 1, (p) => {
         S.poly([...ptsOf(lo, hi, 120, g.mu, g.sd), [px(hi), ay], [px(lo), ay]], { c: cols[0], fc: cols[0], fill: 'tone1', w: 0, off: false, a: 0.7 * p });
-        S.path(ptsOf(lo, hi, 120, g.mu, g.sd), { c: cols[0], w: 'hero', draw: p });
+        S.path(ptsOf(lo, hi, 120, g.mu, g.sd), { c: cols[0], w: bm.w('hero'), draw: p });
       });
       on('line', 0, (p) => {
-        S.line(x0, ay, x1, ay, { w: 'mark', draw: p });
+        S.line(x0, ay, x1, ay, { w: bm.w('mark'), draw: p });
         const muEntries = [];
         const addMu = (val, id, isHero, col, a, label, computed) => {
           if (muEntries.some((m) => Math.abs(m.val - val) <= 1e-6)) return;
@@ -275,12 +282,17 @@
     compute,
     draw(S, box, fig, state) {
       const c = state.computed, items = c.items, n = items.length;
-      const L = Math.max(44, fig.ctx.minFont, Math.min(64, box.h * 0.066));   // the floor is a floor: grow with the box
+      const compScale = (state && state.compScale) || (fig && fig.spec && fig.spec.fit && fig.spec.fit.scale);
+      const bm = Ink.boxMetrics ? Ink.boxMetrics(box, fig.ctx, { scale: compScale }) : {
+        sc: 1, L: Math.max(44, fig.ctx.minFont, Math.min(64, box.h * 0.066)),
+        lerp: (_a, b) => b, w: (k) => k,
+      };
+      const L = bm.sc >= 0.9 && compScale == null ? Math.max(bm.L, Math.min(64, box.h * 0.066)) : bm.L;   // the floor is a floor: grow with the box
       const main = state.role === 'b' ? 'c2' : 'c1', cols = [main, main === 'c1' ? 'c2' : 'c1'];
       const P = (i) => Ink.itemP(state.reveal, i, n);
       const live = (i) => (state.focus != null && (state.focus === items[i] || state.focus === i) ? (state.liveP != null ? state.liveP : 1) : undefined);
       const on = (name, i, fn) => { const p = P(i); if (p > 0) S.g({ live: live(i) }, () => fn(p)); };
-      DRAW[state.variant](S, box, c.geom, L, cols, P, live, on, fig, state);
+      DRAW[state.variant](S, box, c.geom, L, cols, P, live, on, fig, state, bm);
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

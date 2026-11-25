@@ -32,18 +32,26 @@ If > 3 new ideas or > 10 beats, split into a What / How / Why series and confirm
 ```bash
 ink catalog --scaffold film --name <slug> --ops <fn1,fn2,...> --out lessons/<slug>.js --compact
 ```
-For exact shot/op syntax, run `ink catalog --list cuts --compact` / `--list fx --compact` or consult `lesson/README.md` (single authoritative v8 schema). Never use retired v2 keys (`layout`, `show`, `rows`, `rowRole`, `dotUnroll`, `addBias`, `fanOut`).
+Run `ink catalog --list cuts|comps|cues|fx --compact` or `lesson/README.md`. Follow `STORY_PLAN` (1 focal idea/beat, 5-year-old clarity), `title` `null`/`hold: 'solo'`, never halftone dots behind body text/table digits (engine hero stamps are automatic), no retired v2 keys (`layout`, `show`, `rows`, `rowRole`, `dotUnroll`, `addBias`, `fanOut`).
 
 ## 3. Pre-check, build, look once
 
 ```bash
 ink catalog --budget-check lessons/<slug>.js --compact && ink lesson lint lessons/<slug>.js --strict-v8
 ink lesson build lessons/<slug>.js --format still --out out/<slug>/shots
-ink lesson build lessons/<slug>.js --format page --out out/<slug>   # add --format play or video if motion requested
+ink lesson build lessons/<slug>.js --format class --out out/<slug>-class.html   # or --format page, play, video (sliders use knobs)
 ```
 Open `out/<slug>/shots/sheet.png` **once** (type legibility, shape chips, partial-product flow, sign/decision flip). Fix once and rebuild once; on a second `FAIL`/`STOP`, hand back that line.
 
-## 4. Record to series memory
+## 4. V4 lesson look (locked; `DESIGN.md` section 11)
+
+- **Two modes:** **Class Shell** (`engine/class-shell.js` + `.css`): pinned V4 figure + boxless slider rows + `Back / dots / Next` bar on the left, one 19 px reading column on the right, 20 px 70/30 drag divider; the reading line alone sets the step; think stops show `?` until answered; notes close in "Keep this". **Step-player** (`lesson.html`): `#say` / `#bar`, `t` / `h` / `n` toggles.
+- **Chrome:** cream paper (`PAL.paper` / `PAL.paper2`, never bright white), keyed symbol colours, padded cream equation cards.
+- **Figure:** oil-pastel plate, Soft Pastel plot ground (`shadowBox` + `RisoPens.plotFill` + `edges`), `RisoPens.cell()` small bodies, hand notes Shantell Sans 600 at 36-38 px pencilized; KaTeX 60-72 px beside tables/plots, mono 34-36 px outside them; golden centering between boundaries.
+- **Math:** stacked fractions only. Every `tex` / `sym` / `rowTex` field uses `\frac` / `\dfrac`; `ink lesson lint` fails `a / b` (a stage operator item `'/'` is fine).
+- **V5 engine (automatic, `ENGINE.md` "V5 engine contracts"):** cuts render in the `Ink.lessonCutFrame` viewfinder; think stops use the cloud `?` (`Ink.fx.qMark`) on a stock card (`bubble`) or a deep 0.80 scrim (`pause`, rest dims to 0.30); focus is the Hybrid glow + fade (0.38 `rose`, 0.42 `night`), never a ring. For a richer figure inside a lesson, the comps (`attentionScores`, `attentionMap`, `convWindow`, `bayesPopulation`, `rocLinked`, ...) take `parts` and custom labels.
+
+## 5. Record to series memory
 
 ```bash
 ink lesson series add <slug> --part <N> --question "<opening question>" --path lessons/<slug>.js --concepts "<c1,c2>" --toy "<toy>" --block "<concept>=<beat>"

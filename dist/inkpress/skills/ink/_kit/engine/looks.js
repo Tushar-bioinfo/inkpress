@@ -36,14 +36,14 @@
       paper2: '#1F1A3D',
       ink: '#F5EAD3',
       mute: '#9D94BC',
-      c1: '#45D9C8',
-      c2: '#FF5C9A',
-      c3: '#FFD23F',
-      c4: '#A58BFF',
-      cat1: '#45D9C8',
-      cat2: '#FF5C9A',
-      cat3: '#FFD23F',
-      cat4: '#A58BFF',
+      c1: '#6880F1',
+      c2: '#4CC9F0',
+      c3: '#F8348D',
+      c4: '#B95AF7',
+      cat1: '#F8348D',
+      cat2: '#6880F1',
+      cat3: '#4CC9F0',
+      cat4: '#B95AF7',
     },
   };
   // engine/tokens.json is the single source for these colours: when engine/tokens.js is loaded
@@ -238,21 +238,63 @@
     const o = opts || {};
     const look = S.look;
     const str = look.capsDisplay ? String(text).toUpperCase() : String(text);
+    const a = o.a != null ? o.a : 1;
+    if (o.solo) {
+      const x = o.x != null ? o.x : 960;
+      const y = o.y != null ? o.y : 520;
+      const size = Math.max(64, o.size || 88);
+      // Exclusive centered V3 title: crisp 2-pass display type with +3,+3 tint shadow,
+      // no heroPatch halftone dots, and a thin centered 120px c3 rule 44px below baseline.
+      S.label(x, y, str, {
+        size,
+        c: o.c || 'ink',
+        anchor: o.anchor || 'middle',
+        font: 'display',
+        tracking: look.fonts.displayTracking || '0em',
+        a,
+        live: o.live,
+        hero: false,
+        shadow: true,
+        shadowOff: 3,
+        _kind: 'title',
+        _soloTitle: true,
+      });
+      const ruleY = y + Math.round(size * 0.36) + 44;
+      S.line(x - 60, ruleY, x + 60, ruleY, {
+        c: 'c3',
+        w: 3,
+        wobble: 0,
+        off: false,
+        reg: true,
+        a,
+        _isTitleDecor: true,
+      });
+      return;
+    }
     const x = o.x != null ? o.x : 960;
     const y = o.y != null ? o.y : 120;
     const size = Math.max(56, o.size || 72);
-    // Hero word: the hero number's three layers (patch, tint copy, front).
-    S.label(x, y, str, {
+    // V5 (gemini-v1/v5-redesign/reviews/w1-a/DECISION.md section 2): accent 'pill' (default) = crisp display type
+    // with the +3,+3 tint copy and a 220 px c3 Soft Pastel pill bar (padY 7) centred 22 px under the title box.
+    // accent false = the V4 hero word (the hero number's three layers: patch, tint copy, front).
+    const accent = o.accent === false || o.accent === 'none' || typeof S.tagBody !== 'function' ? false : 'pill';
+    const box = S.label(x, y, str, {
       size,
       c: o.c || 'ink',
       anchor: o.anchor || 'middle',
       font: 'display',
       tracking: look.fonts.displayTracking || '0em',
-      a: o.a != null ? o.a : 1,
+      a,
       live: o.live,
-      hero: true,
+      hero: !accent,
+      shadow: Boolean(accent),
+      shadowOff: accent ? 3 : undefined,
       _kind: 'title',
     });
+    if (accent && box) {
+      const cx = box.x + box.w / 2;
+      S.tagBody({ x: cx - 110, y: box.y + box.h + 22, w: 220, h: 0 }, { c: o.accentC || 'c3', padX: 0, padY: 7, a, _isTitleDecor: true, id: 'title-accent' });
+    }
   }
 
   const LOOKS = {
@@ -266,6 +308,7 @@
         num: "'Big Shoulders Display', sans-serif",
         hand: "'Shantell Sans', cursive, sans-serif",
         mono: "'Space Mono', monospace",
+        handWeight: 600, // fonts.css ships Shantell Sans 600 only; 700 would be faux-bold
         displayWeight: 700,
         labelWeight: 700,
         numWeight: 900,
@@ -277,39 +320,22 @@
       capsLabel: true,
       capsDisplay: true,
       safeMargin: 110,
-      usesInkBox: false, // LOZENGE is false below; plate.bg never reads opts.inkBox
+      usesInkBox: false, // plate.bg never reads opts.inkBox (it reads opts.figs, the plot boxes)
       screen: { pitch: 14, angle: 18 },
+      // V4 lock (gemini-v1/v4-pilot/HANDOFF-v4-style.md): oil-pastel ONLY, no page-wide dot screen. The sky
+      // thins near the figure / plot boxes (opts.figs, from S.plotBox) and a cream calm band sits behind them only;
+      // bare text and equations keep the normal pastel behind them. opts.quiet === true: paper and tooth only.
+      pastel: true,
       bg(ctx, pal, rnd, opts) {
+        const o = opts || {};
+        const R = Ink.riso;
+        if (R && typeof R.paintPastelBg === 'function') {
+          const seed = o.seed != null ? (o.seed | 0) : 0;
+          R.paintPastelBg(ctx, pal, { figs: o.figs || [], seed, pi: o.pi != null ? o.pi : 0.6, quiet: o.quiet === true });
+          return;
+        }
+        // No engine/riso.js (or no canvas, e.g. a Node VM): plain paper and tooth.
         paintPaperAndGrain(ctx, pal, rnd);
-        if (isQuietBg(opts)) return;
-
-        // Even fine dot screen in c1 at tone1 over the whole plate interior
-        // (seeded screen phase, so two seeds never print the exact same plate).
-        const ph = rnd('platePhase') * 14;
-        paintHalftoneGrid(ctx, {
-          x0: 50 - ph, y0: 50 - ph * 0.6, x1: 1870 - ph, y1: 1030 - ph * 0.6,
-          pitch: 14, angleDeg: 18,
-          color: pal.c1,
-          alpha: pal.dark ? 0.15 : 0.24,
-          dotRadiusFn() { return 1.8; },
-        });
-
-        // Tone lozenge (plate look): a hand-drawn stadium (fully round ends, slightly irregular edge)
-        // hugging the scene's foreground ink box, padded ~70 px, clamped inside the frame.
-        // Flat c1 at ~10 % (optical-density-target.webp row lozenges).
-        // Only when the hero is compact: an ink box covering 45 % of the stage or more gets
-        // no lozenge (the dot screen is enough; a stage-sized stadium reads as a blob).
-        const box = (opts && opts.inkBox) || { x: 330, y: 130, w: 1260, h: 820 };
-        // Retired: next to the pale hero-number patch the lozenge read as a blob. Set to true to bring it back.
-        const LOZENGE = false;
-        if (!LOZENGE || (box.w * box.h) / (1920 * 1080) >= 0.45) return;
-        const pad = 70;
-        const fx0 = 64, fy0 = 64, fx1 = 1856, fy1 = 1016;
-        const x0 = Math.max(fx0, box.x - pad);
-        const y0 = Math.max(fy0, box.y - pad);
-        const x1 = Math.min(fx1, box.x + box.w + pad);
-        const y1 = Math.min(fy1, box.y + box.h + pad);
-        paintStadium(ctx, x0, y0, x1, y1, rnd, hexToRgba(pal.c1, pal.dark ? 0.12 : 0.10));
       },
       ornament(S) {
         // Thick outer hand-drawn frame inset 36 px
@@ -352,6 +378,7 @@
         num: "'Big Shoulders Display', sans-serif",
         hand: "'Shantell Sans', cursive, sans-serif",
         mono: "'Space Mono', monospace",
+        handWeight: 600,
         displayWeight: 900,
         labelWeight: 600,
         numWeight: 900,

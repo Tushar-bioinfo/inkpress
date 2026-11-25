@@ -1,5 +1,5 @@
 # inkpress catalog index
-cli: `ink catalog --intent "<q>" [--compact]` | `--list <parts|tiles|cuts|fx|forms|patterns|lessons|details|all>` | `--inspect <target>` | `--scaffold <slot|film> --name <id>` | `--budget-check <file>`
+cli: `ink catalog --intent "<q>" [--compact]` | `--list <parts|tiles|cuts|fx|forms|patterns|lessons|details|comps|cues|all>` | `--inspect <target>` | `--scaffold <slot|film> --name <id>` | `--budget-check <file>`
 patterns (7): break-it, build-up, compare-two, follow-one, one-driver, worked-calc, tour
 forms:
 - blocks: ops(sequence/transform) in(steps/parts)
@@ -16,7 +16,8 @@ forms:
 tiles (11): core[table, tally, curve, vessel, graph, doc, line] bio[helix, strand, chain, cell]
 parts (9): medallion, lamp, photon, atom, dial, gauge, cuvette, wheel, ladder
 stickers (4): crow_negative, fox_anchor, fox_positive, owl_negative
-details (18): attention, cell, chain, decoder, encoder, field, grid, helix, image, layer, map, mask, net, overlay, strand, tokens, unet, vector
+details (23): attention, cell, chain, decoder, encoder, field, grid, helix, image, layer, map, mask, mito, net, overlay, receptor, ribosome, strand, synapse, tokens, transcribeBubble, unet, vector
+comps (10): attentionGeometry, attentionMap, attentionScores, basisWarp, bayesPopulation, convWindow, phasePortrait, rocLinked, tissueSpecimen, toggleSwitch — `Ink.comp.render(S, id, box, { size, state, focus })`, `--inspect comp:<id>`
 special: `slot` (rung 3 custom draw inside box), `tour` (overview + 1..4 stops <= 90s)
 film cuts (v8): wide, dive, rise, hero, dock, meet, close, pull, focus, stage
 film ops (lmath): matvec, add, sub, mul, div, map, sum, dot, pick

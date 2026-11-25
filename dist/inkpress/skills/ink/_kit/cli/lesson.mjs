@@ -10,7 +10,7 @@ import { LOCKED_LOOK_FONTS } from './bundle.mjs';
 import { ALLOWED_LOOKS, ALLOWED_PALS, ROOT, loadKit, loadProfile } from './kit.mjs';
 import { formatLintLines, lintLesson, loadLessonInput, runLessonLint } from './lesson-lint.mjs';
 
-const LESSON_FORMATS = Object.freeze(['page', 'play', 'still', 'video']);
+const LESSON_FORMATS = Object.freeze(['page', 'play', 'still', 'video', 'class']);
 const LESSON_TOYS = Object.freeze(['dense', 'cosine', 'blank']);
 
 const MIME_BY_EXT = {
@@ -102,6 +102,30 @@ export function pickBeatStillTime(b) {
   return Math.max(b.t0, Math.min(b.t1 - 0.02, b.t0 + (b.t1 - b.t0) * 0.995));
 }
 
+// Inline every local <link rel=stylesheet> (plus its fonts and images) and every local <script src>, in document order.
+function inlineLocalAssets(html, { cache = new Map(), allowedFontFamilies = null, skipScript = () => false } = {}) {
+  // Discover stylesheets dynamically from the template and inline them + their font/asset URLs.
+  html = html.replace(/<link\b([^>]*)>/gi, (full, attrs) => {
+    const rel = readAttr(attrs, 'rel');
+    const href = readAttr(attrs, 'href');
+    if (rel.toLowerCase() !== 'stylesheet' || !href || /^(data:|https?:|blob:)/i.test(href)) return full;
+    const cssPath = path.resolve(ROOT, href);
+    if (!fs.existsSync(cssPath)) throw new Error(`Stylesheet not found: ${cssPath}`);
+    const allowedFamilies = path.basename(cssPath) === 'fonts.css' ? allowedFontFamilies : null;
+    return `<style>\n${inlineCssAssets(cssPath, cache, { allowedFamilies })}\n  </style>`;
+  });
+  // Discover script tags dynamically from the template in exact load order and inline each file.
+  html = html.replace(/<script\b([^>]*)>\s*<\/script>/gi, (full, attrs) => {
+    const src = readAttr(attrs, 'src');
+    if (!src || /^(data:|https?:|blob:)/i.test(src)) return full;
+    if (skipScript(src)) return '';
+    const jsPath = path.resolve(ROOT, src);
+    if (!fs.existsSync(jsPath)) throw new Error(`Script referenced by lesson.html not found: ${jsPath}`);
+    return `<script>\n${escapeScriptBody(fs.readFileSync(jsPath, 'utf8'))}\n  </script>`;
+  });
+  return html;
+}
+
 export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mode = 'step', pruneTour }) {
   const templatePath = path.join(ROOT, 'lesson.html');
   let html = fs.readFileSync(templatePath, 'utf8');
@@ -152,26 +176,7 @@ export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mod
     return full;
   });
 
-  // Discover stylesheets dynamically from lesson.html and inline them + their font/asset URLs.
-  html = html.replace(/<link\b([^>]*)>/gi, (full, attrs) => {
-    const rel = readAttr(attrs, 'rel');
-    const href = readAttr(attrs, 'href');
-    if (rel.toLowerCase() !== 'stylesheet' || !href || /^(data:|https?:|blob:)/i.test(href)) return full;
-    const cssPath = path.resolve(ROOT, href);
-    if (!fs.existsSync(cssPath)) throw new Error(`Stylesheet not found: ${cssPath}`);
-    const allowedFamilies = path.basename(cssPath) === 'fonts.css' ? allowedFontFamilies : null;
-    return `<style>\n${inlineCssAssets(cssPath, cache, { allowedFamilies })}\n  </style>`;
-  });
-
-  // Discover script tags dynamically from lesson.html in exact load order and inline each file.
-  html = html.replace(/<script\b([^>]*)>\s*<\/script>/gi, (full, attrs) => {
-    const src = readAttr(attrs, 'src');
-    if (!src || /^(data:|https?:|blob:)/i.test(src)) return full;
-    if (!hasLegacyBoard && shouldPruneTour && src === 'engine/tour.js') return '';
-    const jsPath = path.resolve(ROOT, src);
-    if (!fs.existsSync(jsPath)) throw new Error(`Script referenced by lesson.html not found: ${jsPath}`);
-    return `<script>\n${escapeScriptBody(fs.readFileSync(jsPath, 'utf8'))}\n  </script>`;
-  });
+  html = inlineLocalAssets(html, { cache, allowedFontFamilies, skipScript: (src) => !hasLegacyBoard && shouldPruneTour && src === 'engine/tour.js' });
 
   if (!replacedLoader) {
     if (/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, `  ${injected}\n</head>`);
@@ -179,6 +184,99 @@ export function buildLessonHtml({ spec, jsSrc, look = 'plate', pal = 'rose', mod
   }
 
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>Inkpress Lesson — ${escapeHtml(spec.id)}</title>`);
+  return html;
+}
+
+// Class reading mode (V4 Set 7 lock): the lesson's stage pinned in the class shell (engine/class-shell.{css,js}) beside one
+// reading column built from its beats. Each beat is one step (its figure move = the beat); a think stop holds the figure at
+// its pause until "Show answer", Next or scrolling past; knobs become the slider rows under the figure; the symbols table is
+// the closing "Keep this" scene. Everything is inlined, like --format page.
+const CLASS_ENGINE = Object.freeze(['engine/vendor/katex/katex.min.js', 'engine/tokens.js', 'engine/riso.js', 'engine/ink.js', 'engine/looks.js', 'engine/parts.js', 'engine/tour.js', 'engine/lmath.js', 'engine/lesson.js', 'engine/class-shell.js']);
+export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', title } = {}) {
+  const cache = new Map();
+  const hasLegacyBoard = !Array.isArray(spec?.beats) || !spec.beats.some((b) => b && b.shot);
+  const allowedFontFamilies = ALLOWED_LOOKS.includes(look) ? LOCKED_LOOK_FONTS : null;
+  const scripts = CLASS_ENGINE.filter((src) => hasLegacyBoard || src !== 'engine/tour.js');
+  const opts = { lesson: spec.id, look, pal, title: title || spec.title || null };
+  const boot = `(function () {
+  'use strict';
+  var OPT = ${JSON.stringify(opts)};
+  var q = new URLSearchParams(location.search);
+  var les = Ink.lesson(OPT.lesson);
+  var lookId = Ink.look(q.get('look') || OPT.look).id, palId = Ink.palette(q.get('pal') || OPT.pal).id, pal = Ink.palette(palId);
+  les.dark = !!pal.dark;
+  var pickBeatStillTime = ${pickBeatStillTime.toString()};
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var B = les.beats.map(function (b) {
+    var th = b.spec && b.spec.think;
+    var info = { t0: b.t0, t1: b.t1, pauses: b.pauses || [], q: b.q, qAt: b.qAt, hasThink: !!th };
+    return { b: b, th: th, end: pickBeatStillTime(info), stop: (b.pauses && b.pauses.length) ? b.pauses[0] - 1e-4 : null };
+  });
+  var slug = function (s, k) { return (String(s || 'beat').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'beat') + '-' + (k + 1); };
+  var scenes = [], cur = null;
+  B.forEach(function (x, k) {
+    var b = x.b, id = slug(b.name, k);
+    if (!cur || (b.title && k > 0)) { cur = { kick: 'Part ' + (scenes.length + 1), title: esc(b.title || b.name), steps: [] }; scenes.push(cur); }
+    if (x.th && x.stop != null) cur.steps.push({ id: id + '-think', fig: k + 1, hold: true, beat: k,
+      think: { q: esc(x.th.q), a: 'The figure answers it: ' + esc(b.say || b.name) + '.' } });
+    cur.steps.push({ id: id, fig: k + 1, beat: k, say: esc(b.say || b.name) + (b.q ? ' <b>' + esc(b.q) + '</b>' : '') });
+  });
+  var objs = (les.spec && les.spec.objects) || {};
+  var colorOf = function (c) { return c && c !== 'ink' && pal[c] ? c : null; };
+  var knobs = les.knobs.map(function (k) { var o = objs[k.path[0]] || {}; return { id: k.id, tex: k.tex || k.id, min: k.min, max: k.max, step: k.step || 0.05, value: k.base, color: colorOf(o.c), digits: 2 }; });
+  if (knobs.length) scenes.push({ kick: 'Try it', title: 'Move a slider, watch it follow', steps: [{ id: 'knob', fig: B.length, knobs: true,
+    say: 'Drag the sliders under the figure. Every number in the figure follows them.' }] });
+  var rows = [], seen = {};
+  Object.keys(objs).forEach(function (id) { var o = objs[id]; if (o && o.sym && o.role && !seen[o.sym]) { seen[o.sym] = 1; var c = colorOf(o.c); rows.push([c ? '\\\\textcolor{' + pal[c] + '}{' + o.sym + '}' : o.sym, esc(o.role)]); } });
+  var legend = [], lseen = {};
+  Object.keys(objs).forEach(function (id) { var o = objs[id], c = o && colorOf(o.c); if (o && o.sym && c && !lseen[o.sym]) { lseen[o.sym] = 1; legend.push([c, esc(o.sym), esc(o.role || '')]); } });
+  var ctrl = null, lastT = -1;
+  var shell = InkClassShell.mount({
+    root: '#lesson', pal: pal,
+    cover: { kick: 'A lesson', title: esc(OPT.title || les.id), lead: esc((les.beats[0] && les.beats[0].say) || ''), legend: legend.length ? legend : null },
+    scenes: scenes, moves: B.length, formulaStep: null,
+    notes: { fig: B.length, lead: 'Keep this: ' + B.length + ' moves, one figure. Every number was computed from the inputs.', rows: rows },
+    knobs: knobs,
+    onKnob: function (id, v) { les.setKnob(id, v); lastT = -1; },
+    onReset: function () { les.resetKnobs(); lastT = -1; },
+    animDur: function (fig) { var x = B[fig - 1]; return x ? Math.min(4, Math.max(0.3, x.end - x.b.t0)) : 0.9; },
+    stage: {
+      mount: function (el) { ctrl = Ink.mount(el, { scene: les.scene, look: lookId, pal: palId, t: 0, ui: false }); this.ready = ctrl.ready; },
+      draw: function (ST) {
+        var x = B[ST.step - 1]; if (!x || !ctrl) return;
+        var target = ST.paused && x.stop != null ? x.stop : x.end;
+        var tt = ST.u >= 1 ? target : x.b.t0 + (target - x.b.t0) * ST.u;
+        if (Math.abs(tt - lastT) < 1e-6) return; lastT = tt; ctrl.seek(tt);
+      },
+    },
+  });
+  // the step player's names, so lesson/shots.mjs and the CLI drive both modes the same way
+  window.__lesson.les = les;
+  window.__lesson.beats = B.map(function (x) { var b = x.b; return { name: b.name, t0: b.t0, t1: b.t1, pauses: b.pauses, say: b.say, mid: b.mid }; });
+  window.__lesson.warnings = les.warnings.concat(shell.warnings);
+  window.__lesson.state = function () { return { mode: 'class', active: shell.active, step: shell.ST.step, paused: shell.ST.paused, t: lastT, split: shell.split, revealed: Array.from(shell.revealed) }; };
+})();`;
+  let html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inkpress Class — ${escapeHtml(spec.id)}</title>
+  <link rel="stylesheet" href="engine/vendor/fonts.css">
+  <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="engine/class-shell.css">
+${scripts.map((src) => `  <script src="${src}"></script>`).join('\n')}
+  <script>\n${escapeScriptBody(jsSrc)}\n  </script>
+</head>
+<body>
+<main id="lesson"></main>
+<script>
+${escapeScriptBody(boot)}
+</script>
+</body>
+</html>
+`;
+  html = inlineLocalAssets(html, { cache, allowedFontFamilies });
   return html;
 }
 
@@ -401,7 +499,7 @@ function resolveLessonOut(outFlag, format, id) {
     return { dir: abs };
   }
   const ext = format === 'video' ? 'mp4' : 'html';
-  const defName = format === 'play' ? `${id}-play.html` : `${id}.${ext}`;
+  const defName = format === 'play' ? `${id}-play.html` : format === 'class' ? `${id}-class.html` : `${id}.${ext}`;
   if (!outFlag) return { file: path.join(defaultOutDir(), defName) };
   const abs = path.resolve(outFlag);
   if (outFlag.endsWith('/') || outFlag.endsWith(path.sep) || (fs.existsSync(abs) && fs.statSync(abs).isDirectory())) {
@@ -460,12 +558,12 @@ window.__ink = {
 async function runLessonBuild(pos, flags) {
   const fileArg = pos[0];
   if (!fileArg) {
-    console.log('usage: ink lesson build <lesson.js|lesson.json> --format page|play|still|video [--look plate|poster] [--pal rose|night] [--out DIR|FILE] [--fps N]');
+    console.log('usage: ink lesson build <lesson.js|lesson.json> --format page|play|still|video|class [--look plate|poster] [--pal rose|night] [--out DIR|FILE] [--fps N]');
     return 1;
   }
   const format = flags.format || 'page';
   if (!LESSON_FORMATS.includes(format)) {
-    console.log(`FAIL --format | expected one of ${LESSON_FORMATS.join(', ')}, got ${JSON.stringify(format)} | fix: pass --format page|play|still|video`);
+    console.log(`FAIL --format | expected one of ${LESSON_FORMATS.join(', ')}, got ${JSON.stringify(format)} | fix: pass --format page|play|still|video|class`);
     return 1;
   }
   const profile = loadProfile();
@@ -505,6 +603,14 @@ async function runLessonBuild(pos, flags) {
     fs.mkdirSync(path.dirname(out.file), { recursive: true });
     fs.writeFileSync(out.file, html, 'utf8');
     console.log(`OK   ${spec.id} ${format} ${relDisplay(out.file)}`);
+    return 0;
+  }
+
+  if (format === 'class') {
+    const html = buildClassHtml({ spec, jsSrc: loaded.jsSrc, look, pal });
+    fs.mkdirSync(path.dirname(out.file), { recursive: true });
+    fs.writeFileSync(out.file, html, 'utf8');
+    console.log(`OK   ${spec.id} class ${relDisplay(out.file)}`);
     return 0;
   }
 
@@ -696,7 +802,7 @@ export async function runLesson(pos, flags) {
     console.log('  ink lesson series show|add|loop <slug> ...');
     console.log('  ink lesson init <id> [--toy dense|cosine|blank] [--out FILE] [--force]');
     console.log('  ink lesson lint <lesson.js|lesson.json>');
-    console.log('  ink lesson build <lesson.js|lesson.json> --format page|play|still|video [--look plate|poster] [--pal rose|night] [--out DIR|FILE] [--fps N]');
+    console.log('  ink lesson build <lesson.js|lesson.json> --format page|play|still|video|class [--look plate|poster] [--pal rose|night] [--out DIR|FILE] [--fps N]');
     return flags.help ? 0 : 1;
   }
   switch (sub) {

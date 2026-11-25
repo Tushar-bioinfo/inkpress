@@ -26,14 +26,15 @@ Instead of memorizing full tables or boilerplate, run `ink catalog`:
 2. **Discover available cuts, ops, and calc styles on demand:**
    ```bash
    ink catalog --list cuts --compact     # 10 v8 shots: wide, dive, rise, hero, dock, meet, close, pull, focus, stage
-   ink catalog --list fx --compact       # 9 lmath ops, 7 activations, 7 calcStyles, 6 v8 doVerbs, qStyles
+   ink catalog --list comps|cues|fx --compact  # comps, cues, Ink.fx, ops, calcStyles, qStyles
    ink catalog --inspect cut:stage --compact
    ```
-   Full authoritative spec & shot contract: read `lesson/README.md` once when needed.
+   Full shot contract: `lesson/README.md`.
 3. **Edit ONLY `data`, `ops`, `objects`, `beats[*].say`, `beats[*].q`**, keeping:
    - Colour = identity (`x c1`, `W c4`, `b c2`, answer/shares `c3`, intermediates `ink`).
    - Hard caps: `q <= 8` words (use on last beat), `say <= 14` words, `think.q <= 12` words, `<= 2` knobs/beat, vectors `<= 6` cells, matrices `<= 4x4`, `s >= 0.54`.
-   - Zero typed derived numbers; zero deprecated v2 keys (`rows`/`rowRole`/`layout`/`show`/`dotUnroll`/`fanOut`).
+   - Zero typed derived numbers or retired v2 keys (`rows`/`rowRole`/`layout`/`show`/`dotUnroll`/`fanOut`).
+   - `STORY_PLAN` (1 focal idea/beat, 5-year-old clarity); `title` `null`/`hold: 'solo'`; never place halftone dots behind digits/pips.
 4. **Pre-check, lint, stills, video:**
    ```bash
    ink catalog --budget-check lessons/<id>.js --compact && ink lesson lint lessons/<id>.js --strict-v8
@@ -41,6 +42,14 @@ Instead of memorizing full tables or boilerplate, run `ink catalog`:
    ink lesson build lessons/<id>.js --format video --out out/<id>         # or --format play / --format page
    ```
 
-## 3. Under another skill (`video`, `class`, `deck`)
+## 3. V4 look and FX (locked; `DESIGN.md` section 11)
+
+- Oil-pastel plate with no page-wide dot screen; cream band behind figure/plot boxes only; every plot box on Soft Pastel stock (`shadowBox` + `RisoPens.plotFill` + `edges`); small bodies via `RisoPens.cell()`.
+- Type: KaTeX 60-72 px beside tables/plots (80-100 alone), mono 34-36 px outside them, Shantell Sans 600 hand notes 36-38 px pencilized. Stacked fractions only (`\dfrac`), never `a / b`. Golden centering between boundaries.
+- Motion FX: `Ink.fx` `trace`, `sweep`, `travel`, `pulse`, `pop`, `gridWarp` (a plot grid carried by a 2x2 matrix) + the `focus` cue; a Beat 0 title plays alone. Dark = Tokens Night (`night`). Every keyframe must lint to 0.
+- V5 FX contracts (`ENGINE.md` "V5 engine contracts"): `travel` is edge-trimmed with a `carry` pill; `pulse` ripples a box or point; `bluntArrow` draws, snaps, recoils (`{ from, to }`, `route: 'elbow'`); `dualSync` fills twin `gauges`; `basisShear` (0.36x, `shape: 'F'`, det tag) and `gridWarp` (0.27x zoom, identity ghost) for linear maps; `ponder` + `Ink.fx.qMark` cloud `?` for think stops; `Ink.motion.E.spring` for one settle overshoot.
+- Focus = Hybrid glow on the target + fade on the rest: 0.38 on `rose`, 0.42 on `night` (`glow`, `focus` cues); `spotlight` fades to 0.45. Never a felt ring or circle. Cue `travel` defaults to `dur: 1.4` (lit wire + paper flag); `annotate` = pastel tag + bounded leader.
+
+## 4. Under another skill (`video`, `class`, `deck`)
 
 `ink-motion` builds the MP4 (`--format video`) or motion HTML (`--format play` / `--format page`). The host skill owns narration, prose, and page layout, and embeds the output.

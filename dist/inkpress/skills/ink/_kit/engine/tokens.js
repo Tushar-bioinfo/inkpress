@@ -28,14 +28,14 @@
         "paper2": "#1F1A3D",
         "ink": "#F5EAD3",
         "mute": "#9D94BC",
-        "c1": "#45D9C8",
-        "c2": "#FF5C9A",
-        "c3": "#FFD23F",
-        "c4": "#A58BFF",
-        "cat1": "#45D9C8",
-        "cat2": "#FF5C9A",
-        "cat3": "#FFD23F",
-        "cat4": "#A58BFF"
+        "c1": "#6880F1",
+        "c2": "#4CC9F0",
+        "c3": "#F8348D",
+        "c4": "#B95AF7",
+        "cat1": "#F8348D",
+        "cat2": "#6880F1",
+        "cat3": "#4CC9F0",
+        "cat4": "#B95AF7"
       }
     },
     "stage": {
@@ -52,6 +52,18 @@
       "equation": [
         80,
         120
+      ],
+      "companionEq": [
+        60,
+        72
+      ],
+      "outsideLabel": [
+        34,
+        36
+      ],
+      "handNote": [
+        36,
+        38
       ],
       "hero": [
         140,

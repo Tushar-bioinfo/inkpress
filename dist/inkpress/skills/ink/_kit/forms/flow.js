@@ -16,6 +16,8 @@
             value: { type: 'number' },
             part: { enum: PARTS },
             tile: { desc: '{ kind, ...fields }' },
+            via: { type: 'string', max: 14 },     // optional verb on the arrow INTO this stage (row / snake)
+            result: { type: 'string', max: 16 },  // optional caption under the stage (overrides the derived one)
           },
         },
       },
@@ -23,6 +25,8 @@
     opt: {
       subject: { desc: '{ dna?, ... }' },
       unit: { type: 'string' },
+      showSteps: { type: 'bool' },     // "1 · name" stage numbers (default: snake on, row / cycle off)
+      showResults: { type: 'bool' },   // derived result under each stage (default: snake on, row / cycle off)
     },
   };
 
@@ -81,7 +85,35 @@
     return { kind: 'none', tile: null, fields: null, part: null, wt: 1, ht: 1, printsValue: false, valMap: {}, valStr: '' };
   }
 
-  function compute(data) {
+  // What each stage hands on, read from its own tile fields (no domain words): table rows kept, tally lit of
+  // total, curve first -> last, line mark. A caller `result` string wins. Value stages already print their value.
+  const fmtN = (v, d) => Number(v).toFixed(d);
+  function stageResult(s, sg, i, nums, hasValue) {
+    if (s.result != null) return { text: s.result, w: s.result };
+    if (hasValue || sg.kind !== 'tile' || !sg.fields) return null;
+    const f = sg.fields;
+    if (sg.tile === 'table' && Array.isArray(f.rows) && f.rows.length) {
+      const n = f.rows.length, k = new Set((Array.isArray(f.cut) ? f.cut : []).filter((r) => r >= 0 && r < n)).size;
+      const text = k ? `${n - k} rows kept` : `${n} rows`;
+      return { text, w: text };
+    }
+    if (sg.tile === 'tally' && f.lit > 0 && sg.valMap.total) {
+      const pre = `${Math.min(f.lit, f.total)} of`;
+      return { pre, num: sg.valMap.total, w: `${pre} ${f.total}` };
+    }
+    if (sg.tile === 'curve' && Array.isArray(f.y) && f.y.length >= 2) {
+      const d = decOf(f.y), a = fmtN(f.y[0], d), b = fmtN(f.y[f.y.length - 1], d);
+      return { math: `${a} \\to ${b}`, plain: `${a} \u2192 ${b}`, w: `${a} > ${b}` };
+    }
+    if (sg.tile === 'line' && Array.isArray(f.marks) && f.marks.length) {
+      const m = f.marks[f.marks.length - 1], id = 'r' + i;
+      nums[id] = { value: m, dec: decOf([m]), shown: true };
+      return { num: id, w: fmtN(m, decOf([m])) };
+    }
+    return null;
+  }
+
+  function compute(data, params, variant) {
     if (data.subject != null && (typeof data.subject !== 'object' || Array.isArray(data.subject))) {
       throw new Error('data.subject: expected an object');
     }
@@ -137,6 +169,9 @@
       }
       return sg;
     });
+    // Results are drawn only where they are shown (snake by default), so their numbers are registered only then.
+    const showRes = data.showResults != null ? Boolean(data.showResults) : variant === 'snake';
+    const results = st.map((s, i) => (showRes ? stageResult(s, stages[i], i, nums, has[i]) : null));
     return {
       nums,
       readout,
@@ -144,7 +179,7 @@
       steps: items.map((id, i) => ({ focus: id, num: has[0] ? 'v' + i : null })),
       broken: false,
       items,
-      geom: { stages },
+      geom: { stages, results },
     };
   }
 
@@ -336,8 +371,14 @@
     }));
   }
 
-  function layout(variant, stagesIn, box, names, hasValIn, mf) {
+  // extra (optional): { hopW: [px], minVL }. hopW[i] = the width of the verb pill on the hop INTO stage i
+  // (0 / missing: none): straight hops then keep a column gap that holds the pill, the U-turn hop keeps room for it
+  // right of the turn. minVL: under-stage numbers never print smaller than this (captions never shrink numbers).
+  function layout(variant, stagesIn, box, names, hasValIn, mf, extra) {
     const stages = normStages(stagesIn);
+    const hopW = (extra && Array.isArray(extra.hopW)) ? extra.hopW : [];
+    const minVL = (extra && extra.minVL) || 0;
+    const valSizeOf = (L, m) => Math.max(m, Math.round(0.8 * L), minVL);
     const n = stages.length;
     const hasVal = Array.isArray(hasValIn) ? hasValIn : Array.from({ length: n }, () => Boolean(hasValIn));
     const showValUnder = hasVal.map((hv, i) => Boolean(hv && !stages[i].printsValue));
@@ -564,11 +605,13 @@
           colW[c] = it.w;
         });
       }
-      let minColGap = MIN_GAP * T;
+      const turnHop = twoRows ? sp : -1;
+      const viaGap = Math.max(0, ...hopW.map((w, i) => (i > 0 && i !== turnHop && w > 0 ? w + 28 : 0)));
+      let minColGap = Math.max(MIN_GAP * T, viaGap);
       if (brick) {
         const r1Ord = byRow[1].ordered;
         for (let j = 1; j < r1Ord.length; j++) {
-          const needGap = 0.5 * (r1Ord[j - 1].w + r1Ord[j].w) + MIN_GAP * T - colW[j];
+          const needGap = 0.5 * (r1Ord[j - 1].w + r1Ord[j].w) + Math.max(MIN_GAP * T, viaGap) - colW[j];
           if (needGap > minColGap) minColGap = needGap;
         }
       }
@@ -577,7 +620,8 @@
 
       const leftReach = (it) => Math.max(it.w / 2 + 4, nw(it.si, L) / 2, showValUnder[it.si] ? vw(it.si, VL) / 2 : 0);
       const rightReach = (it) => Math.max(it.w / 2, nw(it.si, L) / 2, showValUnder[it.si] ? vw(it.si, VL) / 2 : 0);
-      const turnW = twoRows ? ((brick ? 0.40 : 0.50) * T + 8) : 0;
+      const turnPill = twoRows && hopW[turnHop] > 0 ? (brick ? 0.40 : 0.50) * T + 22 + hopW[turnHop] : 0;
+      const turnW = twoRows ? Math.max((brick ? 0.40 : 0.50) * T + 8, turnPill) : 0;
       let padL, padR;
       if (!brick) {
         padL = Math.max(4, ...byRow.map((r) => leftReach(r.ordered[0]) - colW[0] / 2));
@@ -601,7 +645,7 @@
       const extra = Math.max(0, availBody - minBodyW);
       const ng = minColGaps.length;
       const maxSingleGap = allowWideGap ? Infinity : MAX_GAP * T;
-      const colGaps = minColGaps.map((g) => Math.min(maxSingleGap, g + (ng ? extra / ng : 0)));
+      const colGaps = minColGaps.map((g) => Math.max(g, Math.min(maxSingleGap, g + (ng ? extra / ng : 0))));
       const bodyW = colW.reduce((s, w) => s + w, 0) + colGaps.reduce((s, g) => s + g, 0);
       const x0 = inner.x + (inner.w - bodyW - padL - padR) / 2 + padL;
 
@@ -804,16 +848,41 @@
     layout,
     compute,
     draw(S, box, fig, state) {
-      const c = state.computed, items = c.items, n = items.length, st = state.data.steps, v = state.variant;
+      const c = state.computed, items = c.items, n = items.length, st = state.data.steps, v = state.variant, d = state.data;
       const stages = (c.geom && c.geom.stages) || st.map((s) => resolveStage(s, 0, false, 0));
+      const results = (c.geom && c.geom.results) || [];
       const main = state.role === 'b' ? 'c2' : 'c1';
       const mf = fig.ctx.minFont;
-      const G = layout(v, stages, box, st.map((s) => s.name), st.map((s) => s.value != null), mf);
+      // Stage numbers ("1 · name") and the verb pills are layout input, so the solver keeps room for them.
+      const numbered = d.showSteps != null ? Boolean(d.showSteps) : (v === 'snake' && !c.readout);   // value flows read by their numbers
+      const shown = st.map((s, i) => (numbered ? `${i + 1} · ${s.name}` : s.name));
+      const pillSize = Math.max(mf, 38);
+      const pillW = (str) => 0.64 * pillSize * String(str).length + 56;
+      const hopW = v === 'cycle' ? [] : st.map((s, i) => (i > 0 && s.via ? pillW(s.via) : 0));
+      const hasRes = results.map((r, i) => Boolean(r) && st[i].value == null);
+      const layStages = stages.map((sg, i) => (hasRes[i] ? { ...sg, printsValue: false, valStr: results[i].w } : sg));
+      const hasVal = st.map((s) => s.value != null);
+      const annotated = numbered || hasRes.some(Boolean) || hopW.some((w) => w > 0);
+      const minVL = annotated ? layout(v, stages, box, st.map((s) => s.name), hasVal, mf).VL : 0;
+      const G = layout(v, layStages, box, shown, hasVal.map((h, i) => h || hasRes[i]), mf, { hopW, minVL });
       const L = G.L, VL = G.VL;
       const pen = Math.max(4, Math.min(10, G.T * 0.03));
       const fi = state.focus == null ? -1 : typeof state.focus === 'number' ? state.focus : items.indexOf(state.focus);
       const emitIssue = (what, fix) => { if (typeof S.issue === 'function') S.issue(what, fix); };
       const St = typeof S.issue === 'function' ? S : Object.assign(Object.create(S), { issue: () => {} });
+      // Stage pictures print registered: the small filled units of a tile (tally dots, vessel liquid, line heads)
+      // sit exactly in their outlines, never on the print offset that reads as a misprint at this size.
+      const Sreg = Object.create(St);
+      ['circle', 'dot', 'poly', 'rect', 'path', 'line', 'wedge'].forEach((k) => {
+        if (typeof St[k] !== 'function') return;
+        Sreg[k] = (...args) => {
+          const last = args[args.length - 1];
+          if (last && typeof last === 'object' && !Array.isArray(last)) {
+            args[args.length - 1] = { ...last, off: false, offX: undefined, offY: undefined };
+          }
+          return St[k](...args);
+        };
+      });
 
       stages.forEach((sg, i) => {
         if (sg.kind === 'none') {
@@ -829,12 +898,51 @@
 
       let budget = 11;
       const cw = CW * L;
-      const showName = st.map((s) => {
+      const showName = shown.map((nm) => {
         if (v !== 'cycle') return !G.tight;
-        const ok = !G.tight && s.name.length * cw + 24 <= box.w * 0.4 && words(s.name) <= budget;
-        if (ok) budget -= words(s.name);
+        const ok = !G.tight && nm.length * cw + 24 <= box.w * 0.4 && words(nm) <= budget;
+        if (ok) budget -= words(nm);
         return ok;
       });
+
+      // The verb pill on the hop into stage i: above the arrow in the gap, or right of the U-turn.
+      const drawVia = (i, a, live) => {
+        const A = G.at[i - 1], B = G.at[i], str = st[i].via;
+        const ay = A.arrowY != null ? A.arrowY : A.y, by = B.arrowY != null ? B.arrowY : B.y;
+        let x, y;
+        if (A.row === B.row) {
+          const dd = Math.sign(B.x - A.x) || 1;
+          const aHalf = A.inkW != null ? Math.max(A.inkW / 2, 0.16 * (G.tileT || G.T)) : A.w / 2;
+          const bHalf = B.inkW != null ? Math.max(B.inkW / 2, 0.16 * (G.tileT || G.T)) : B.w / 2;
+          x = ((A.x + dd * aHalf) + (B.x - dd * bHalf)) / 2;
+          y = (A.h === B.h ? ay : by) - (0.62 * pillSize + 20);
+        } else {
+          const pad = 0.06 * G.T, aEdge = A.inkW != null ? A.inkW / 2 : A.w / 2, bEdge = B.inkW != null ? B.inkW / 2 : B.w / 2;
+          const turnOff = G.tileT ? 0.14 * G.tileT : (G.brick ? 0.34 : 0.44) * G.T;
+          x = Math.max(A.x + aEdge + pad, B.x + bEdge + pad) + turnOff + 14 + pillW(str) / 2;
+          y = (ay + by) / 2;
+        }
+        const o = { c: live ? 'c3' : main, size: pillSize, preserveCase: true, a, live };
+        if (typeof S.tag === 'function') S.tag(x, y, str, o);
+        else S.label(x, y, str, { size: pillSize, preserveCase: true, a, live });
+      };
+      // The stage's result on its row's value line: words in hand, numbers through S.val, the last stage in c3.
+      const drawResult = (i, g, a, live) => {
+        const r = results[i], last = i === n - 1, cTok = last ? 'c3' : 'ink';
+        const o = { size: VL, anchor: 'middle', a, live };
+        if (r.text != null) return S.label(g.valX, g.valY, r.text, { ...o, font: 'hand', preserveCase: true, c: cTok });
+        if (r.math) {
+          if (typeof S.math === 'function') return S.math(g.valX, g.valY, r.math, { size: VL, c: cTok, a, live });
+          return S.label(g.valX, g.valY, r.plain, { ...o, font: 'hand', preserveCase: true, c: cTok });
+        }
+        if (r.pre) {
+          const nv = c.nums[r.num], digits = nv ? fmtN(nv.value, nv.dec || 0).length : 2;
+          const lw = 0.5 * VL * r.pre.length, vw = 0.56 * VL * digits, gap = 0.3 * VL, x0 = g.valX - (lw + gap + vw) / 2;
+          S.label(x0, g.valY, r.pre, { ...o, anchor: 'start', font: 'hand', preserveCase: true, c: cTok });
+          return S.val(r.num, x0 + lw + gap, g.valY, { ...o, anchor: 'start', c: cTok });
+        }
+        return S.val(r.num, g.valX, g.valY, { ...o, size: last ? Math.round(VL * 1.15) : VL, c: cTok });
+      };
 
       if (v === 'cycle') {
         ringArrow(S, G, n - 1, 0, { c: 'ink', w: pen, draw: Ink.itemP(state.reveal, n - 1, n) });
@@ -843,35 +951,44 @@
         const p = Ink.itemP(state.reveal, i, n);
         if (p <= 0) return;
         const pa = Math.min(1, p * 2), pn = Math.max(0, p * 2 - 1);
+        const liveVal = fi === i ? (state.liveP != null ? state.liveP : 1) : undefined;
         if (i > 0) linkArrow(S, G, v, i, { c: 'ink', w: pen, draw: pa });
+        if (i > 0 && hopW[i] > 0 && pa > 0.6) drawVia(i, Math.min(1, (pa - 0.6) / 0.4), liveVal);
         const q = i === 0 ? p : pn;
         const sg = stages[i];
-        const liveVal = fi === i ? (state.liveP != null ? state.liveP : 1) : undefined;
         if (sg.kind === 'tile') {
           const def = Ink.tile(sg.tile);
           const tileMinFont = (sg.tile === 'tally' || sg.tile === 'line') ? VL : mf;
+          const ownTotal = hasRes[i] && results[i].pre;   // the result line prints "lit of total" instead
           const tileCtx = {
-            subject: state.data.subject || null,
+            subject: d.subject || null,
             main,
             minFont: tileMinFont,
             index: i,
-            val: (id, vx, vy, vo) => S.val(sg.valMap[id] || `t${i}_${id}`, vx, vy, vo),
+            val: (id, vx, vy, vo) => (ownTotal && id === 'total' ? null : S.val(sg.valMap[id] || `t${i}_${id}`, vx, vy, vo)),
           };
-          const drawTile = () => S.g({ x: g.x, y: g.y + (g.tileDy || 0) }, () => def.draw(St, sg.fields, G.tileT || G.T, q, tileCtx));
+          const drawTile = () => S.g({ x: g.x, y: g.y + (g.tileDy || 0) }, () => def.draw(Sreg, sg.fields, G.tileT || G.T, q, tileCtx));
           if (liveVal) S.dim(false, drawTile);
           else drawTile();
         } else if (sg.kind === 'part') {
           // A photon's own default is a flat ray; as a stage icon it fills the stage's height like the others,
           // so its name on the shared name line sits next to it.
           const fit = sg.part === 'photon' ? { amp: G.T * 0.34, lambda: G.T / 2.6 } : {};
-          S.part(sg.part, g.x, g.y, G.T, { c: main, draw: q, ...fit, ...(liveVal ? { live: liveVal } : {}) });
+          const pp = { c: main, draw: q, ...fit, ...(liveVal ? { live: liveVal } : {}) };
+          // A settled part prints registered too (the gauge sweep is a small offset wedge); a live part keeps
+          // S.part so its glow stays one unit.
+          const pfn = !liveVal && Ink._parts && Ink._parts[sg.part];
+          if (pfn && typeof S.g === 'function') S.g({ x: g.x, y: g.y }, () => pfn(Sreg, pp, G.T));
+          else S.part(sg.part, g.x, g.y, G.T, pp);
         }
         const na = q <= 0.65 ? 0 : Math.min(1, (q - 0.65) / 0.35);
         if (showName[i] && na > 0.01) {
-          S.g({ live: liveVal }, () => S.label(g.nameX, g.nameY, st[i].name, { size: L, anchor: g.nameAnchor, a: na }));
+          S.g({ live: liveVal }, () => S.label(g.nameX, g.nameY, shown[i], { size: L, anchor: g.nameAnchor, a: na }));
         }
         if (c.nums['v' + i] && !sg.printsValue) {
           S.val('v' + i, g.valX, g.valY, { size: VL, c: main, anchor: g.valAnchor, a: q });
+        } else if (hasRes[i] && g.valY != null && na > 0.01) {
+          drawResult(i, g, na, liveVal);
         }
       });
     },

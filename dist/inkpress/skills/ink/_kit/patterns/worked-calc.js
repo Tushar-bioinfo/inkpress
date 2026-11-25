@@ -5,7 +5,12 @@
   // each cell's products appear term by term on a line under the operands, then the sum (and optional
   // bias), then the value flies into its output cell. `motion: "teach"` slows moves and extends holds;
   // duration follows the number of steps.
+  // Colour roles on the calc line (W3-C pick C): A factors c1, B factors c4, bias c2, the result c3; each
+  // coloured number also stands on a coloured underline bar. The result flies to its cell on a lit c3 pill.
   const Ink = global.Ink;
+  // A coloured factor on its own underline bar of the same colour (the macro wraps the underline, so the rule
+  // takes the colour too).
+  const bar = (mac, s) => `${mac}{\\underline{${mac}{${s}}}}`;
 
   function fmtPlain(v, dec) {
     const d = dec != null ? dec : 2;
@@ -36,7 +41,7 @@
       const aStr = fmtFactor(tm.aVal, tm.aDec);
       const bStr = fmtFactor(tm.bVal, tm.bDec);
       const raw = `${j > 0 ? '+ ' : ''}${aStr}\\cdot ${bStr}`;
-      const col = `${j > 0 ? '\\mu{+} ' : ''}\\ca{${aStr}}\\mu{\\cdot}\\cd{${bStr}}`;
+      const col = `${j > 0 ? '\\mu{+} ' : ''}${bar('\\ca', aStr)}\\mu{\\cdot}${bar('\\cd', bStr)}`;
       totalChars += (j > 0 ? 3 : 0) + aStr.length + bStr.length + 3;
       if (j < termsShown) visParts.push(col);
       else hidParts.push(raw);
@@ -51,25 +56,26 @@
       if (showDot) visParts.push(`\\mu{=} ${dotStr}`);
       else hidParts.push(`= ${dotStr}`);
 
-      if (showBias) visParts.push(`\\mu{+} \\cb{${bStr}}`);
+      if (showBias) visParts.push(`\\mu{+} ${bar('\\cb', bStr)}`);
       else hidParts.push(`+ ${bStr}`);
 
-      if (showTotal) visParts.push(`\\mu{=} \\cc{${totStr}}`);
+      if (showTotal) visParts.push(`\\mu{=} ${bar('\\cc', totStr)}`);
       else hidParts.push(`= ${totStr}`);
     } else {
       const totStr = fmtPlain(step.total, step.dec);
       totalChars += 3 + totStr.length;
-      if (showTotal) visParts.push(`\\mu{=} \\cc{${totStr}}`);
+      if (showTotal) visParts.push(`\\mu{=} ${bar('\\cc', totStr)}`);
       else hidParts.push(`= ${totStr}`);
     }
 
     const eqS = Math.max(minFont, Math.min(54, Math.floor((box.w * 0.88) / Math.max(8, totalChars * 0.62))));
-    const latex = visParts.join(' ') + (hidParts.length ? ` \\phantom{${hidParts.join(' ')}}` : '');
+    // the underline strut keeps the line's depth fixed as parts reveal (no vertical jump)
+    const latex = visParts.join(' ') + (hidParts.length ? ` \\phantom{${hidParts.join(' ')}}` : '') + ' \\vphantom{\\underline{(0)}}';
     const cx = box.x + box.w / 2;
     const cy = box.y + box.h - Math.max(46, Math.round(eqS * 0.96));
-    S.hero(() => {
+    S.dim(false, () => S.hero(() => {
       S.math(cx, cy, latex, { size: eqS, a, id: 'calc-line' });
-    });
+    }));
 
     // Approximate launch coordinates at the right end (where the final sum appears).
     const estW = totalChars * 0.56 * eqS;
@@ -282,10 +288,11 @@
                 const pillH = Math.round(flyS * 1.24);
                 const pillA = p < 0.06 ? S.tw(p, 0, 0.06) : p > 0.94 ? 1 - S.tw(p, 0.94, 1) : 1;
                 if (pillA > 0.05) {
-                  S.rect(fx - pillW / 2, fy - pillH / 2, pillW, pillH, {
-                    c: 'c3', fc: 'c3', fill: 'solid', w: 0, off: false, r: 10, a: pillA,
-                  });
-                  S.withNums(c, () => S.val(w.num, fx, fy, { size: flyS, c: 'paper', a: pillA }));
+                  // a lit c3 Soft Pastel pill (no flat solid card) carrying the result in ink
+                  const pb = { x: fx - pillW / 2 + 12, y: fy - pillH / 2 + 4, w: pillW - 24, h: pillH - 8 };
+                  if (typeof S.tagBody === 'function') S.tagBody(pb, { c: 'c3', a: pillA, live: pillA, id: 'wc-fly' });
+                  else S.rect(pb.x, pb.y, pb.w, pb.h, { c: 'c3', fill: null, w: 3, r: 10, a: pillA });
+                  S.withNums(c, () => S.val(w.num, fx, fy, { size: flyS, c: 'ink', a: pillA }));
                 }
               }
             }

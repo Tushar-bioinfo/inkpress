@@ -15,5 +15,6 @@ draw(S, box, fig, state):
 - detailed insides: wrap in `S.g({ reg: true }, () => ...)` (lines 1-3 px, wobble <= 0.3, feature >= 12 px); frames/dots/counts keep offset
 - `Ink.detail.*(S, box, opts)`: `image`, `overlay`, `mask`, `map`, `encoder`, `decoder`, `unet`, `vector`, `tokens`, `grid`, `net`, `layer`, `field`, `attention`, `helix`, `strand`, `chain`, `cell`
 - inspect helper opts: `ink catalog --inspect detail:<name>` (or `ink parts --all`); clear label spots: `Ink.spot({ at, w, h, dirs, lines, within: box })`
+- focus: `S.focus({ style: "neon", dim: 0.45 })` / `S.g({ live, dim })` / `S.focusGlow(target)` (soft glow + dim fade; never circle); drafting marks: `Ink.micro.{cell, label, leader, marker, dimLine, scaleBar, bluntArrow}`; flagship comps: `Ink.comp.render(S, id, box, { size, state, focus })` (`ink catalog --list comps`)
 - labels: <= 3, 1-2 short words, aligned on one baseline, >= 1/3 height gap, within 1 height of target; never touch lines/dots (`textOnLine`)
 check & build: `ink check figs/<id>.json && ink catalog --budget-check figs/<id>.json && ink build figs/<id>.json --format <f> --out <dir>`

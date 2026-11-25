@@ -208,7 +208,8 @@ function analyzeRawColours(rawSrc) {
   const clean = noComments.replace(dataCall, '');
   const hexMatches = clean.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
   const fnMatches = clean.match(/\b(?:rgb|rgba|hsl|hsla)\s*\(/gi) || [];
-  const matches = [...hexMatches, ...fnMatches];
+  const fromCharMatches = clean.match(/\bString\.fromCharCode\s*\(\s*(?:35|0x23)\s*(?:,[^)]*)?\)/gi) || [];
+  const matches = [...hexMatches, ...fnMatches, ...fromCharMatches];
   return {
     rawColour: matches.length,
     dataColours: dataMatches.length,
@@ -225,6 +226,45 @@ function normalizeSamples(samples) {
       const t = entry.t != null ? Number(entry.t) : (probe.t != null ? Number(probe.t) : idx * 0.5);
       return { t, probe };
     });
+}
+
+// Inline slash fractions (a/b, e^z / \\sum e^z) inside math/TeX. V4 locks stacked fractions only:
+// \\frac / \\dfrac (or {a \\over b}). URLs, file paths, \\text{...} prose and TeX's italic
+// correction \\/ are ignored. Kept in sync with cli/lesson-lint.mjs.
+export function findInlineSlashFractions(src) {
+  if (typeof src !== 'string' || !src.includes('/')) return [];
+  const s = src
+    .replace(/\\(?:text|textrm|textsf|texttt|textbf|textit|mbox|url|href)\s*\{[^{}]*\}/g, ' ')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')
+    .replace(/(?:\.{0,2}\/)?(?:[\w.-]+\/)+[\w.-]+\.[a-z][a-z0-9]{0,4}\b/gi, ' ')
+    .replace(/(?:^|\s)\.{1,2}\/\S*/g, ' ');
+  const re = /(?:\\[A-Za-z]+|[A-Za-z0-9]+|[}\)\]|'])\s*\/\s*(?:\\[A-Za-z]+|[A-Za-z0-9]+|[({\[|]|[-+]\s*(?:\\[A-Za-z]+|[A-Za-z0-9]+|[({]))/g;
+  return [...s.matchAll(re)].map((m) => m[0].replace(/\s+/g, ' ').trim());
+}
+
+// Probe boxes are stage-relative (1920x1080). A probe that reports viewport boxes instead must also
+// carry stageRect (the stage's viewport rect); map them back so a stacked figure scrolled or scaled
+// off screen is never reported as leaving the safe frame. it.stageBox, when given, wins.
+function toStageBox(it, probe, lim) {
+  if (it?.stageBox && it.stageBox.w > 0 && it.stageBox.h > 0) return it.stageBox;
+  const b = it?.box;
+  const sr = probe?.stageRect;
+  if (!b || !sr || it?.space === 'stage') return b;
+  const sx = Number(sr.x ?? sr.left ?? 0), sy = Number(sr.y ?? sr.top ?? 0);
+  const sw = Number(sr.w ?? sr.width ?? 0), sh = Number(sr.h ?? sr.height ?? 0);
+  if (!(sw > 0 && sh > 0)) return b;
+  const kx = lim.stageW / sw, ky = lim.stageH / sh;
+  return { x: (b.x - sx) * kx, y: (b.y - sy) * ky, w: b.w * kx, h: b.h * ky };
+}
+
+function v4Count(v) {
+  if (Array.isArray(v)) return v.length;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function v4Examples(v) {
+  return Array.isArray(v) ? v.slice(0, 3).map((x) => singleLine(typeof x === 'string' ? x : JSON.stringify(x))).join('; ') : '';
 }
 
 function addFail(fails, check, at, body, fix) {
@@ -526,10 +566,12 @@ export function evaluate(samples, opts = {}) {
   for (const { t, probe } of norm) {
     const items = Array.isArray(probe.items) ? probe.items : [];
     let frameOut = 0;
+    let measured = 0;
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
-      const b = it?.box;
+      const b = toStageBox(it, probe, lim);
       if (!b || !(b.w > 0 && b.h > 0)) continue;
+      measured += 1;
       const leftGap = margin - b.x;
       const topGap = margin - b.y;
       const rightGap = (b.x + b.w) - (lim.stageW - margin);
@@ -555,7 +597,8 @@ export function evaluate(samples, opts = {}) {
         }
       }
     }
-    if (frameOut === 0 && probe.outOfSafe > 0) {
+    // the probe's own count is a fallback only when no item box could be checked in stage space
+    if (frameOut === 0 && measured === 0 && probe.outOfSafe > 0) {
       frameOut = Number(probe.outOfSafe);
       if (!seenOutOfSafe.has('probe:outOfSafe')) {
         seenOutOfSafe.add('probe:outOfSafe');
@@ -802,6 +845,178 @@ export function evaluate(samples, opts = {}) {
     }
   }
 
+  // 10. V3 guardrails (trigger only when relevant probe/opts fields are present/exceed thresholds)
+  let totalToneBehindText = 0;
+  const seenToneBehindText = new Set();
+  for (const { t, probe } of norm) {
+    if (!Array.isArray(probe.toneBehindText) || probe.toneBehindText.length === 0) continue;
+    for (const q of probe.toneBehindText) {
+      totalToneBehindText += 1;
+      const name = itemName(q, q?.i ?? totalToneBehindText);
+      const fillKind = singleLine(q?.fillKind || 'tone');
+      const key = `${name}:${fillKind}`;
+      if (seenToneBehindText.has(key)) continue;
+      seenToneBehindText.add(key);
+      addFail(
+        fails,
+        'toneBehindText',
+        fmtT(t),
+        `toneBehindText at t=${fmtT(t)}: ${name} ${fmtBox(q?.box)} sits on ${fillKind} pattern`,
+        'use Ink.micro.cell or a solid low-alpha tint / paper knockout pill instead of halftone or hatch behind text',
+      );
+    }
+  }
+
+  let firstGlowLeak = null;
+  for (const { t, probe } of norm) {
+    const gc = probe.glowCount != null ? Number(probe.glowCount) : 0;
+    const gaf = probe.glowAreaFrac != null ? Number(probe.glowAreaFrac) : 0;
+    if ((Number.isFinite(gc) && gc > 12) || (Number.isFinite(gaf) && gaf > 0.12)) {
+      if (!firstGlowLeak) {
+        firstGlowLeak = {
+          t,
+          glowCount: Number.isFinite(gc) ? gc : 0,
+          glowAreaFrac: Number.isFinite(gaf) ? Number(gaf.toFixed(3)) : 0,
+          box: probe.inkBox,
+        };
+      }
+    }
+  }
+  if (firstGlowLeak) {
+    addFail(
+      fails,
+      'glowLeak',
+      fmtT(firstGlowLeak.t),
+      `glowLeak at t=${fmtT(firstGlowLeak.t)}: glowCount=${firstGlowLeak.glowCount} (> 12) or glowAreaFrac=${firstGlowLeak.glowAreaFrac} (> 0.12) in ${fmtBox(firstGlowLeak.box)}`,
+      'target glow only on active focal marks/digits (<= 12 elements, <= 12% stage area); never glow frames or containers',
+    );
+  }
+
+  let firstTitleConflict = null;
+  for (const { t, probe } of norm) {
+    if (probe.titleConflict === true && !firstTitleConflict) {
+      firstTitleConflict = { t, box: probe.inkBox };
+    }
+  }
+  if (firstTitleConflict) {
+    addFail(
+      fails,
+      'titleExclusive',
+      fmtT(firstTitleConflict.t),
+      `titleExclusive at t=${fmtT(firstTitleConflict.t)}: title is visible alongside non-title foreground items ${fmtBox(firstTitleConflict.box)}`,
+      "use hold: 'solo' so the centered opening title exits completely before scene drawing starts",
+    );
+  }
+
+  let maxTitleWords = 0;
+  let firstTitleWordsFail = null;
+  for (const { t, probe } of norm) {
+    if (probe.titleWords == null) continue;
+    const tw = Number(probe.titleWords);
+    if (!Number.isFinite(tw)) continue;
+    if (tw > maxTitleWords) maxTitleWords = tw;
+    if (tw > 4 && !firstTitleWordsFail) {
+      firstTitleWordsFail = { t, words: tw, box: probe.inkBox };
+    }
+  }
+  if (firstTitleWordsFail) {
+    const gap = firstTitleWordsFail.words - 4;
+    addFail(
+      fails,
+      'titleWords',
+      fmtT(firstTitleWordsFail.t),
+      `titleWords at t=${fmtT(firstTitleWordsFail.t)}: scene title has ${firstTitleWordsFail.words} words (max 4, over by ${gap})`,
+      `shorten title by ${gap} word${gap === 1 ? '' : 's'} to <= 4 words`,
+    );
+  }
+
+  let totalRegViolations = 0;
+  const seenRegViolations = new Set();
+  for (const { t, probe } of norm) {
+    if (!Array.isArray(probe.regViolations)) continue;
+    for (const v of probe.regViolations) {
+      if (!v || v.kind !== 'reg-violation') continue;
+      totalRegViolations += 1;
+      const what = singleLine(v.what || 'instrument-register mark');
+      const key = `${what}:${fmtBox(v.box)}`;
+      if (seenRegViolations.has(key)) continue;
+      seenRegViolations.add(key);
+      addFail(
+        fails,
+        'regViolation',
+        fmtT(t),
+        `regViolation at t=${fmtT(t)}: ${what} ${fmtBox(v.box)}`,
+        'draw instrument-register data/anatomy inside S.g({ reg: true }) with off: false and wobble: 0',
+      );
+    }
+  }
+
+  // 11. V4 riso craft (gemini-v1/v4-pilot/ann-check.js fields; enforced only when present, all must be 0).
+  // opts.annCheck (a __annCheck() result) counts as one more probe.
+  const V4_CHECKS = [
+    ['flatBodies', 'flat digital body (flat fill or hairline stroke on a small shape)', 'draw cells, nuclei, pips, dots and particles with RisoPens.cell() + RisoPens.blobPts() (crayon + soft 4B pencil)'],
+    ['flatCards', 'flat white/paper plot card', 'ground the box with shadowBox() + RisoPens.plotFill() Soft Pastel stock + edges(), never a flat PAL.paper rect'],
+    ['unpenciledHand', 'unpenciled hand note', 'set hand notes in Shantell Sans 600 and call RisoPens.pencilizeHandText(fg, PAL) inside window.__ink.ready'],
+    ['ungroundedPlots', 'ungrounded plot (open axes straight on the oil-pastel plate)', 'every plot/figure box needs shadowBox() + RisoPens.plotFill() Soft Pastel stock + edges()'],
+    ['inlineSlashFraction', 'inline slash fraction in math', 'stack the fraction: \\frac{a}{b} or \\dfrac{a}{b}, never a / b'],
+  ];
+  const v4Samples = norm.slice();
+  if (opts.annCheck && typeof opts.annCheck === 'object') v4Samples.push({ t: null, probe: opts.annCheck });
+  const v4Totals = {};
+  for (const [key, what, fix] of V4_CHECKS) {
+    let peak = null;
+    let first = null;
+    for (const { t, probe } of v4Samples) {
+      let v = probe[key] != null ? probe[key] : (key === 'inlineSlashFraction' ? probe.inlineSlashFractions : undefined);
+      if (key === 'inlineSlashFraction') {
+        // math items carry their raw LaTeX in str; flag inline slashes even when the probe did not count them
+        const hits = [];
+        for (const it of Array.isArray(probe.items) ? probe.items : []) {
+          if (!it || (it.kind !== 'math' && it.kind !== 'tex' && typeof it.tex !== 'string')) continue;
+          for (const h of findInlineSlashFractions(typeof it.tex === 'string' ? it.tex : String(it.str ?? ''))) hits.push(h);
+        }
+        if (hits.length) {
+          if (Array.isArray(v)) v = [...v, ...hits];
+          else if (hits.length >= v4Count(v)) v = hits;
+        }
+      }
+      if (v == null) continue;
+      const n = v4Count(v);
+      if (peak == null || n > peak) peak = n;
+      if (n > 0 && !first) first = { t, n, v };
+    }
+    if (peak == null) continue;
+    v4Totals[key] = peak;
+    if (first) {
+      const at = first.t == null ? null : fmtT(first.t);
+      const eg = v4Examples(first.v);
+      addFail(
+        fails,
+        key,
+        at,
+        `${key}${at == null ? '' : ` at t=${at}`}: ${first.n} ${what}${eg ? ` (e.g. ${eg})` : ''}`,
+        fix,
+      );
+    }
+  }
+
+  const domTextCutList = Array.isArray(opts.domTextCut) ? opts.domTextCut : [];
+  const seenDomCut = new Set();
+  for (const d of domTextCutList) {
+    const sel = singleLine(d?.selector || d?.id || 'DOM element');
+    const over = Math.max(1, Math.ceil(Number(d?.overflowPx ?? ((d?.scrollWidth || 0) - (d?.clientWidth || 0))) || 1));
+    const key = `${sel}:${over}`;
+    if (seenDomCut.has(key)) continue;
+    seenDomCut.add(key);
+    addFail(
+      fails,
+      'domTextCut',
+      null,
+      `domTextCut: ${sel} overflows horizontally by ${over} px`,
+      'allow text wrapping or shorten UI text so scrollWidth <= clientWidth',
+    );
+  }
+
   return {
     pass: fails.length === 0,
     checks: {
@@ -820,6 +1035,13 @@ export function evaluate(samples, opts = {}) {
       rawColour,
       dataColours,
       consoleErrors: consoleErrorCount,
+      toneBehindText: totalToneBehindText,
+      glowLeak: Boolean(firstGlowLeak),
+      titleExclusive: !firstTitleConflict,
+      titleWords: maxTitleWords,
+      regViolation: totalRegViolations,
+      domTextCut: domTextCutList.length,
+      ...v4Totals,
     },
     fails,
   };
@@ -852,6 +1074,33 @@ export async function runLint(page, opts = {}) {
     }
   }
 
+  let domTextCut = opts.domTextCut;
+  if (domTextCut === undefined && typeof page.eval === 'function') {
+    try {
+      const found = await page.eval(`(() => {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return [];
+        const sels = ['#say', '.btn', '.dot', '.knob'];
+        const out = [];
+        for (const sel of sels) {
+          const nodes = document.querySelectorAll(sel);
+          for (let idx = 0; idx < nodes.length; idx++) {
+            const el = nodes[idx];
+            if (!el || el.offsetParent === null) continue;
+            const over = el.scrollWidth - el.clientWidth;
+            if (over > 1) {
+              const label = el.id ? '#' + el.id : sel + (nodes.length > 1 ? '[' + idx + ']' : '');
+              out.push({ selector: label, overflowPx: Math.ceil(over), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
+            }
+          }
+        }
+        return out;
+      })()`);
+      domTextCut = Array.isArray(found) ? found : [];
+    } catch {
+      domTextCut = [];
+    }
+  }
+
   return evaluate(samples, {
     ...opts,
     comp,
@@ -859,6 +1108,7 @@ export async function runLint(page, opts = {}) {
     dur,
     holds,
     motion,
+    domTextCut,
     errors: page.errors || [],
   });
 }
@@ -905,6 +1155,16 @@ async function runCli() {
     const fromRoot = path.join(ROOT, 'scenes', `${args.scene}.js`);
     const sceneFile = fs.existsSync(beside) ? beside : (fs.existsSync(fromRoot) ? fromRoot : null);
     if (sceneFile) rawSrc = fs.readFileSync(sceneFile, 'utf8');
+  }
+  if (rawSrc == null && absPage.toLowerCase().endsWith('.html') && fs.existsSync(absPage)) {
+    const html = fs.readFileSync(absPage, 'utf8');
+    const inlineBodies = [];
+    for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (/\bsrc\s*=/i.test(m[1] || '')) continue;
+      const body = (m[2] || '').trim();
+      if (body) inlineBodies.push(body);
+    }
+    if (inlineBodies.length > 0) rawSrc = inlineBodies.join('\n');
   }
 
   const report = await withBrowser(async (browser) => {

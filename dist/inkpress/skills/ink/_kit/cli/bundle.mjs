@@ -279,6 +279,7 @@ function buildCoreScripts(items, kitFiles) {
   const list = [
     'engine/vendor/katex/katex.min.js',
     'engine/tokens.js',
+    'engine/riso.js',
     'engine/ink.js',
     'engine/looks.js',
     'engine/parts.js',
@@ -289,6 +290,33 @@ function buildCoreScripts(items, kitFiles) {
   // Detailed drawings: same load order as fig.html and cli/kit.mjs when needed or full-asset mode.
   if (feats.needsDetailNet) list.push('engine/detail-net.js');
   if (feats.needsDetailTissue) list.push('engine/detail-tissue.js');
+  if (!feats.keepFullAssets) {
+    // Pruned bundles: forms/patterns/details that call Ink.micro.* / Ink.fx.* (matrix & table cells, detail-net token
+    // columns, follow-one's ? cloud + pulse) only draw their V4 marks when those modules are present, as in fig.html.
+    const users = [...list, ...feats.selectedKitFiles].map((rel) => readScriptSafe(rel));
+    const needsFx = users.some((src) => /\bInk\.fx\b/.test(src));
+    const needsMicro = needsFx || users.some((src) => /\bInk\.micro\b/.test(src));
+    if (needsMicro) list.push('engine/micro.js');
+    if (needsFx) list.push('engine/fx.js');
+  }
+  if (feats.keepFullAssets) {
+    list.push(
+      'engine/micro.js',
+      'engine/cue.js',
+      'engine/comp.js',
+      'engine/fx.js',
+      'engine/comps/stats/roc-linked.js',
+      'engine/comps/stats/bayes-population.js',
+      'engine/comps/dl/conv-window.js',
+      'engine/comps/dl/attention-scores.js',
+      'engine/comps/dl/attention-map.js',
+      'engine/comps/dl/attention-geometry.js',
+      'engine/comps/math/basis-warp.js',
+      'engine/comps/bio/tissue-specimen.js',
+      'engine/comps/bio/toggle-switch.js',
+      'engine/comps/bio/phase-portrait.js',
+    );
+  }
   if (feats.needsStickers) list.push('stickers/stickers.js');
   list.push('engine/story.js');
   if (feats.needsTour) list.push('engine/tour.js');

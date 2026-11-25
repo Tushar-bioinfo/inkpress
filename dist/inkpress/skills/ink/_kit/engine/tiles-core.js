@@ -64,6 +64,7 @@
       opt: {
         lit: { type: 'number', int: true, min: 0, max: 4 },
         cut: { type: 'array', max: 5, of: { type: 'number', int: true, min: 0, max: 4 } },
+        hl: { enum: ['plate', 'band', 'ledger'] },
       },
     },
     nums(p) {
@@ -92,6 +93,7 @@
       const nr = rows.length;
       const cutSet = new Set(Array.isArray(p.cut) ? p.cut : []);
       const litIdx = p.lit != null ? p.lit : -1;
+      const hl = p.hl === 'band' || p.hl === 'ledger' ? p.hl : 'plate';
 
       const colDec = cols.map((_, j) => decOf(rows.map((r) => r[j])));
       const colNumeric = cols.map((_, j) => rows.every((r) => isNum(r[j])));
@@ -181,23 +183,37 @@
         const isLit = i === litIdx;
         const isCut = cutSet.has(i);
 
+        // Ledger: alternating paper / paper2 row tint (solid, no stroke: never a card, never a pattern).
+        if (hl === 'ledger') {
+          S.rect(xLeft, ryTop + 1, xRight - xLeft, rowH - 2, {
+            fc: i % 2 ? 'paper2' : 'paper', fill: 'solid', fillAlpha: 0.6, w: 0, off: false, a: rp,
+          });
+        }
+        // Lit row, V4 (no tone / dots / hatch under text): 'plate' = Soft Pastel mini-plate + solid c3 bar,
+        // 'band' = crayon wash + c3 underline, 'ledger' = c3 pip + c3 underline.
         if (isLit) {
-          const bandPad = Math.max(2, T * 0.012);
-          const bx0 = xLeft - bandPad;
-          const bx1 = xRight + bandPad;
-          const by0 = ryTop + 1;
-          const by1 = ryTop + rowH - 1;
-          S.poly(
-            [[bx0 + 2, by0], [bx1, by0 - 1], [bx1 - 2, by1], [bx0, by1 + 1]],
-            { c: 'c3', fc: 'c3', fill: 'dots1', w: 0, off: false, wobble: 1.0, a: 0.85 * rp }
-          );
-          const spillW = Math.max(10, T * 0.05);
-          S.rect(bx1 - 2, by0, spillW, by1 - by0, {
-            c: 'c3', fc: 'c3', fill: 'dots2', w: 0, off: false, a: 0.9 * rp,
-          });
-          S.rect(bx0, by0, Math.max(4, T * 0.018), by1 - by0, {
-            c: 'c3', fc: 'c3', fill: 'solid', w: 0, off: false, a: rp,
-          });
+          const inset = Math.max(4, Math.min(10, rowH * 0.08));
+          const by0 = ryTop + inset;
+          const bh = rowH - 2 * inset;
+          const barW = clamp(T * 0.03, 6, 14);
+          if (hl === 'plate') {
+            const px = xLeft - barW;
+            const pw = xRight - xLeft + 2 * barW;
+            if (typeof S.plotBox === 'function') {
+              S.plotBox(px, by0, pw, bh, { seed: 41 + i, a: rp });
+            } else {
+              S.rect(px, by0, pw, bh, { c: 'ink', w: 'guide', off: false, a: rp });
+            }
+            S.rect(px, by0, barW, bh, { c: 'c3', fc: 'c3', fill: 'solid', w: 0, off: false, a: rp });
+          } else if (hl === 'band') {
+            const band = [[xLeft - barW, by0 + 3], [xRight + barW * 0.6, by0 - 2], [xRight + barW, by0 + bh + 2], [xLeft - barW * 0.6, by0 + bh + 4]];
+            if (typeof S.crayon === 'function') S.crayon(band, { c: 'c3', fa: 0.22, op: 0.26, seed: 77 + i, a: rp });
+            S.line(xLeft - barW, by0 + bh + 5, xRight + barW, by0 + bh + 3, { c: 'c3', w: clamp(T * 0.012, 2.5, 4), wobble: 0.6, a: rp });
+          } else {
+            const pr = clamp(rowH * 0.13, 6, 15);
+            if (typeof S.pip === 'function') S.pip(xLeft - pr * 0.6, ry, pr, { c: 'c3', a: rp });
+            S.line(colX[0], ry + rowH * 0.3, cx, ry + rowH * 0.3, { c: 'c3', w: clamp(T * 0.012, 2.5, 4), wobble: 0.5, a: rp });
+          }
         }
 
         const cellA = (isCut ? 0.52 : 1) * rp;

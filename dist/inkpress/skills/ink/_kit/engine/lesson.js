@@ -276,6 +276,7 @@
 
   // ---------- frame ----------
   function drawFrame(S, t, les) {
+    if (typeof S.focus === 'function') S.focus({ dim: 1 });
     const beat = les.beatAt(t);
     const u = t - beat.t0;
     const prevBeat = beat.k > 0 ? les.beats[beat.k - 1] : null;
@@ -1256,6 +1257,7 @@
 
   // ---------- film frame ----------
   function drawFilm(S, t, les) {
+    if (typeof S.focus === 'function') S.focus({ dim: 1 });   // V5: glows light, never dim; the film owns its fades
     const beat = les.beatAt(t);
     const prevBeat = beat.k > 0 ? les.beats[beat.k - 1] : null;
     const u = t - beat.t0;
@@ -1418,11 +1420,31 @@
     const G = tensorGeo(o, v), lb = LAB[mode] || {};
     return G.by + (o.colTex && lb.col ? 70 : 0);
   }
+  function symEm(s) {
+    if (!s) return 0;
+    const raw = String(s).trim();
+    const frac = /\\d?frac\s*\{([^}]*)\}\s*\{([^}]*)\}/.exec(raw);
+    if (frac) {
+      const rest = raw.replace(frac[0], '');
+      return Math.max(symEm(frac[1]), symEm(frac[2])) * 0.85 + 0.3 + symEm(rest);
+    }
+    const subSup = (raw.match(/[_^](?:\{[^}]*\}|.)/g) || []).join('');
+    const main = raw
+      .replace(/[_^](?:\{[^}]*\}|.)/g, '')
+      .replace(/\\(?:cdot|times|div|pm|mp|to|rightarrow)\b/g, '*')
+      .replace(/\\(?:vec|hat|bar|tilde|mathbf|mathrm|text|ca|cb|cc|cd|mu)\s*\{([^}]*)\}/g, '$1')
+      .replace(/\\[a-zA-Z]+/g, 'x')
+      .replace(/[{}\\]/g, '')
+      .replace(/\s+/g, '');
+    const subClean = subSup.replace(/[_^{}\\]/g, '').replace(/\s+/g, '');
+    const em = main.length * 0.56 + subClean.length * 0.34;
+    return Math.max(0.62, em);
+  }
   function tensorBox(o, v, mode, p) {
     const G = tensorGeo(o, v), lb = LAB[mode] || {};
     const top = (p && p.rowTop) || tensorTopOf(o, v, mode);
     return {
-      l: G.bx + (lb.sym ? 30 + lb.sym * 0.62 : 0),
+      l: G.bx + (lb.sym && o.sym ? 30 + lb.sym * symEm(o.sym) : (lb.sym ? 30 + lb.sym * 0.62 : 0)),
       r: G.bx + (lb.side && o.rowTex ? 130 : 0),
       t: top + (lb.name ? lb.name * 1.3 : 0) + (lb.symTop ? lb.symTop * 1.05 : 0),
       b: ((p && p.rowBot) || G.by) + 8 + (lb.chip ? lb.chip * 1.5 : 0),
@@ -1432,7 +1454,7 @@
     if (o.kind === 'tensor') return tensorBox(o, V[o.of], mode, p);
     if (isPic(o)) { const w = (o.n || 12) * IMG.cell; return { l: w / 2, r: w / 2, t: w / 2, b: w / 2 + 110 }; }
     if (o.kind === 'plot' || o.kind === 'plane') { const w = o.w || 440, hh = o.h || 330; return { l: w / 2 + 30, r: w / 2 + 90, t: hh / 2 + 80, b: hh / 2 + 50 }; }
-    if (o.kind === 'bars') { const G = barsGeo(o, L.flat(V[o.of])); return { l: G.w / 2 + 40 + (o.sym ? 160 : 0), r: G.w / 2 + 40, t: G.H / 2 + 150, b: G.H / 2 + (o.rowTex ? 100 : 40) }; }
+    if (o.kind === 'bars') { const G = barsGeo(o, L.flat(V[o.of])); return { l: G.w / 2 + 40 + (o.sym ? Math.max(160, 70 + 130 * symEm(o.sym)) : 0), r: G.w / 2 + 40, t: G.H / 2 + 150, b: G.H / 2 + (o.rowTex ? 100 : 40) }; }
     return { l: 200, r: 200, t: 200, b: 200 };
   }
   // the picture's line under it: NAME + size chip, centred on x
@@ -1751,17 +1773,31 @@
     return { bump: Math.exp(-k * 7) * Math.sin(k * 16) * 1.4, flash: 1 - k / 0.7 };
   }
 
-  // value flying with a fading felt trail (3 echoes)
+  // value flying along a subtle dashed arc with ONE crisp moving digit backed by a borderless paper pill
   // `out` (calc flights): the copy shows only once it has cleared its source cell, so the two numbers never stack
   function flyTrail(S, a, b, p, str, c, size, lift, out) {
     if (!a || !b || p <= 0 || p >= 1) return;
     const show = out ? seg(ease(p), 0.06, 0.16) : seg(p, 0, 0.08);
-    for (let k = 2; k >= 0; k--) {
-      const q = p - k * 0.035;
-      if (q <= 0) continue;
-      const e = ease(q), sz = Array.isArray(size) ? lerp(size[0], size[1], e) : size;
-      S.label(lerp(a[0], b[0], e), lerp(a[1], b[1], e) - Math.sin(Math.PI * e) * (lift || 60), str, { font: 'num', size: sz, c, a: (k ? [0, 0.16, 0.06][k] : 1) * show, preserveCase: true });
-    }
+    if (show <= 0.005) return;
+    const h = lift || 60;
+    const e = ease(p);
+    const ptAt = (u) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u) - Math.sin(Math.PI * u) * h];
+    const arcPts = [];
+    for (let i = 0; i <= 16; i++) arcPts.push(ptAt(i / 16));
+    S.path(arcPts, { c, w: 2, dash: [6, 5], a: 0.45 * show, wobble: 0, off: false, reg: true });
+    const [cx, cy] = ptAt(e);
+    const sz = Array.isArray(size) ? lerp(size[0], size[1], e) : size;
+    const sTxt = String(str);
+    const estW = Math.max(sz * 0.9, sTxt.length * sz * 0.62);
+    const estH = sz * 0.94;
+    const padX = 10, padY = 4;
+    S.poly([
+      [cx - estW * 0.5 - padX, cy - estH * 0.5 - padY],
+      [cx + estW * 0.5 + padX, cy - estH * 0.5 - padY],
+      [cx + estW * 0.5 + padX, cy + estH * 0.5 + padY],
+      [cx - estW * 0.5 - padX, cy + estH * 0.5 + padY],
+    ], { c: 'paper', fc: 'paper', fill: 'solid', fillAlpha: 0.92, w: 0, sharp: true, wobble: 0, off: false, reg: true, a: show });
+    S.label(cx, cy, sTxt, { font: 'num', size: sz, c, a: show, preserveCase: true });
   }
   function cellAt(ctx, id, i, j) {
     const o = ctx.objs[id], p = ctx.pose[id];
@@ -2156,7 +2192,7 @@
     if (a <= 0.01) return;
     S.g({ x: X, y: Y, scale: sc, a }, () => {
       const by = (n * th) / 2 + 6, bx = tw / 2 + 10;
-      S.rect(-bx - 6, -by - 6, 2 * bx + 12, 2 * by + 12, { w: 0, fill: 'solid', fc: 'paper', fillAlpha: 0.92, off: false, r: 10 });
+      S.plotBox(-bx - 6, -by - 6, 2 * bx + 12, 2 * by + 12, { seed: 31 + k });
       for (let i = 0; i < n; i++) {
         const y = (i - (n - 1) / 2) * th;
         tile(S, 0, y, tw, th, bc, c, 1);
@@ -2177,9 +2213,7 @@
       if (a <= 0.01) return;
       // the block the data is about to enter: a soft glow behind it (the same light as a focused object)
       if (glow && glow.k === k && glow.a > 0.01) {
-        const rx = w / 2 + 90, ry = AH / 2 + 70, per = ctx.dark ? FOCUS.night : FOCUS.day;
-        [1, 0.85, 0.7, 0.55].forEach((f) => S.path(Array.from({ length: 64 }, (_, i) => { const q = (i / 64) * Math.PI * 2; return [cx + rx * f * Math.cos(q), AY + ry * f * Math.sin(q)]; }),
-          { closed: true, c: 'c3', fc: 'c3', fill: 'solid', w: 0, off: false, a: per * 2.2 * glow.a }));
+        softGlow(S, { x: cx - w / 2 - 24, y: AY - AH / 2 - 24, w: w + 48, h: AH + 48, r: 28 }, 'c3', glow.a, ctx.dark ? FOCUS.night : FOCUS.day);
       }
       S.g({ a }, () => {
         (ABLOCK[b.icon] || (() => {}))(S, cx, AY, w, ctx, b, d);
@@ -2295,12 +2329,17 @@
     },
     // any function from lmath.act on small axes (the block's own fn, else its inner plot's)
     curve(S, cx, cy, w, ctx, b, d) {
-      const io = ctx.objs[b.inner] || {}, fn = b.fn || io.fn || 'relu', xr = io.xr || [-1.2, 1.2], yr = io.yr || [-0.3, 1.2];
+      const io = (ctx.objs && ctx.objs[b.inner]) || {}, fn = b.fn || io.fn || 'relu';
+      // cold-test guard: degenerate / missing ranges fall back to the defaults; an unknown fn falls back to relu
+      const okR = (r) => Array.isArray(r) && r.length === 2 && Number.isFinite(r[0]) && Number.isFinite(r[1]) && Math.abs(r[1] - r[0]) >= 1e-6;
+      const xr = okR(io.xr) ? io.xr : [-1.2, 1.2], yr = okR(io.yr) ? io.yr : [-0.3, 1.2];
+      const f = (L.act && L.act[fn]) || (L.act && L.act.relu);
+      if (!(w > 24) || typeof f !== 'function') return;
       const s = w / 2 - 10, X = (xv) => cx - s + ((xv - xr[0]) / (xr[1] - xr[0])) * 2 * s, Y = (yv) => cy + s * 0.75 - ((yv - yr[0]) / (yr[1] - yr[0])) * 1.75 * s;
       const y0 = Math.max(cy - s, Math.min(cy + s * 0.75, Y(0))), x0 = Math.max(cx - s, Math.min(cx + s, X(0)));
       S.arrow(cx - s, y0, cx + s, y0, { c: 'ink', w: 'guide', draw: d });
       S.arrow(x0, cy + s * 0.75, x0, cy - s, { c: 'ink', w: 'guide', draw: d });
-      for (const pts of curvePts(L.act[fn], xr, yr, X, Y)) S.path(pts, { c: 'c3', w: 'hero', draw: d });
+      for (const pts of curvePts(f, xr, yr, X, Y)) S.path(pts.filter((q) => Number.isFinite(q[0]) && Number.isFinite(q[1])), { c: 'c3', w: 'hero', draw: d });
     },
     // a vector as small bars (the same picture as the bars object)
     bars(S, cx, cy, w, ctx, b, d) {
@@ -2351,7 +2390,9 @@
     },
     // the output column (the kit's vector: thin brackets, separators, ink numbers, tint by size)
     vector(S, cx, cy, w, ctx, b, d) {
-      const v = L.flat(ctx.V[b.of || ctx.lay.h || 'h']), n = v.length, ch = 96, h = n * ch, x0 = cx - w / 2, y0 = cy - h / 2, mx = Math.max(1e-6, ...v.map(Math.abs));
+      const raw = ctx.V[b.of || b.out || b.in || b.id || (ctx.lay && ctx.lay.h) || 'h'];
+      if (raw == null) return;
+      const v = L.flat(raw), n = v.length, ch = 96, h = n * ch, x0 = cx - w / 2, y0 = cy - h / 2, mx = Math.max(1e-6, ...v.map(Math.abs));
       v.forEach((val, j) => {
         S.rect(x0 + 8, y0 + j * ch, w - 16, ch, { w: 0, fill: 'solid', fc: 'c3', fillAlpha: (0.08 + 0.36 * Math.abs(val) / mx) * d, off: false });
         if (j > 0) S.line(x0 + 10, y0 + j * ch, x0 + w - 10, y0 + j * ch, { c: 'ink', w: 1.2, a: 0.4 * d, wobble: 0 });
@@ -2390,8 +2431,11 @@
   // faint ones a halftone. Then z = W x + b with the toy shapes under each symbol. `fade` = drawn by the next shot.
   const FAN = { XI: 330, XN: 930, XZ: 1420, CY: 380, tw: 210, th: 80 };
   FOVER.fanWave = function (S, st, p, ctx, fade) {
-    const { lay, V, t } = ctx, z = lay.z || 'z';
-    const N = st.n, real = V[lay.W].length, nI = V[lay.W][0].length, seed = ctx.les.spec.seed || 7;
+    const lay = ctx.lay || {}, V = ctx.V || {}, t = ctx.t, z = lay.z || 'z';
+    // cold-test guard: a fan needs W (rows x inputs), z and x; anything missing draws nothing instead of throwing
+    const Wm = lay.W != null ? V[lay.W] : null;
+    if (!Array.isArray(Wm) || !Wm.length || !Array.isArray(Wm[0]) || !Wm[0].length || !Array.isArray(V[z]) || !Array.isArray(V[lay.x])) return;
+    const N = Math.max(Wm.length, Number(st && st.n) || 0), real = Wm.length, nI = Wm[0].length, seed = (ctx.les && ctx.les.spec && ctx.les.spec.seed) || 7;
     const ch = Math.min(96, 520 / Math.max(1, N - 1)), yk = (k) => FAN.CY + (k - (N - 1) / 2) * ch, yi = (j) => FAN.CY + (j - (nI - 1) / 2) * 170;
     const w = (k, j) => (k < real ? V[lay.W][k][j] : Math.round((Ink.hash01(`fanW${k}:${j}`, seed) * 2 - 1) * 10) / 10);
     const mx = Math.max(...L.flat(V[lay.W]).map(Math.abs), 0.5);
@@ -2413,9 +2457,9 @@
         S.g({ a: ka }, () => {
           tile(S, FAN.XZ, y, FAN.tw, ch, 'ink', faint ? 'c4' : 'c3', faint ? 0.6 : 1);
           if (done && !faint) S.rect(FAN.XZ - FAN.tw / 2 + 7, y - ch / 2 + 8, FAN.tw - 14, ch - 16, { w: 0, fill: 'solid', fc: 'c3', fillAlpha: 0.22, off: false, r: 10 });
-          if (!faint && done) S.label(FAN.XZ, y + 2, fmt(V[z][k][0]), { font: 'num', size: 56, c: 'ink', preserveCase: true });
+          if (!faint && done && V[z][k]) S.label(FAN.XZ, y + 2, fmt(V[z][k][0]), { font: 'num', size: 56, c: 'ink', preserveCase: true });
         });
-        if (!faint) flyTrail(S, [FAN.XN + 50, y], [FAN.XZ, y], land < 1 ? land : 0, fmt(V[z][k][0]), 'ink', 60, 30);
+        if (!faint && V[z][k]) flyTrail(S, [FAN.XN + 50, y], [FAN.XZ, y], land < 1 ? land : 0, fmt(V[z][k][0]), 'ink', 60, 30);
         else if (land > 0 && land < 1) S.dot(lerp(FAN.XN + 50, FAN.XZ, ease(land)), y, 9, { c: 'c4', fill: 'solid', a: ka });
       }
       // inputs
@@ -2442,7 +2486,7 @@
     S.g({ x: 905 * (1 - s), y: 900 * (1 - s), scale: s }, () => {
       for (const [x, sym, c, id] of parts) {
         S.math(x, y, c ? tex(c, sym) : sym, { size: 130 });
-        if (id) S.tag(x, cy, shapeTex(V[id]), { math: true, size: 50, c: c === 'ink' ? 'c3' : c, rot: -2 });
+        if (id && V[id]) S.tag(x, cy, shapeTex(V[id]), { math: true, size: 50, c: c === 'ink' ? 'c3' : c, rot: 0 });
       }
     });
   }
@@ -2477,10 +2521,74 @@
     return out;
   }
   const qW = (str, size) => str.length * size * 0.56;   // Shantell Sans, measured ~0.54 em per char
-  // a small answer-colour disc with "?" (the mark that says: your turn)
-  function qMark(S, x, y, r, a) {
-    S.circle(x, y, r, { c: 'c3', w: 0, fill: 'solid', fc: 'c3', a });
-    S.label(x, y + 1, '?', { font: 'hand', size: Math.max(34, r * 1.35), c: 'paper', a, preserveCase: true });
+  // the "?" mark that says: your turn. V5: the shared cloud stamp (W2-B, Ink.fx.qMark style 'cloud'); this file
+  // carries an identical fallback so lesson pages that do not load engine/fx.js draw the same mark.
+  function cloudPts(cx, cy, r, bumps = 7) {
+    const out = [];
+    for (let i = 0; i < 84; i++) {
+      const ang = (i / 84) * Math.PI * 2, q = r * (0.84 + 0.2 * Math.abs(Math.sin((bumps / 2) * ang + 0.35)));
+      out.push([cx + q * Math.cos(ang), cy + q * Math.sin(ang)]);
+    }
+    return out;
+  }
+  function qMark(S, cx, cy, r, a, opts) {
+    const o = opts || {};
+    if (Ink.fx && typeof Ink.fx.qMark === 'function') return Ink.fx.qMark(S, cx, cy, r, Object.assign({ a, style: 'cloud' }, o));
+    const badgeC = o.c || 'c3';
+    const riso = (Ink.micro && typeof Ink.micro.isRiso === 'function' && Ink.micro.isRiso(S)) || (typeof S.cell === 'function' && typeof S.pip === 'function');
+    if (riso) {
+      S.cell(cloudPts(cx, cy, r, 7), { c: badgeC, a, seed: 300 + Math.round(r) });
+      if (o.pips !== false) {
+        S.pip(cx - r * 0.98, cy + r * 0.9, Math.max(3, r * 0.17), { c: badgeC, a, seed: 311 });
+        S.pip(cx - r * 1.28, cy + r * 1.2, Math.max(2.4, r * 0.1), { c: badgeC, a, seed: 312 });
+      }
+    } else {
+      S.poly(cloudPts(cx, cy, r, 7), { c: badgeC, fc: badgeC, fill: 'solid', w: 0, a });
+    }
+    // the "?" drawn as a stroke: hook arc + neck + stem, then a separate dot
+    const hc = [cx, cy - r * 0.2], R0 = r * 0.27, hook = [];
+    for (let i = 0; i <= 18; i++) { const d = ((195 + (220 * i) / 18) * Math.PI) / 180; hook.push([hc[0] + R0 * Math.cos(d), hc[1] + R0 * Math.sin(d)]); }
+    hook.push([cx + r * 0.02, cy + r * 0.12], [cx, cy + r * 0.24]);
+    const g = riso && S && S.pal && S.pal.dark ? 'deep' : 'ink', w = Math.max(4, r * 0.15);
+    S.path(hook, { c: g, w, wobble: 0, a });
+    S.dot(cx, cy + r * 0.48, Math.max(2.6, w * 0.62), { c: g, fc: g, fill: 'solid', w: 0, a });
+  }
+  // V5 drafting helpers (Ink.micro when the page loads it, else the same marks from S primitives)
+  function lessonArrow(S, pts, c, w, a) {
+    if (Ink.micro && typeof Ink.micro.bluntArrow === 'function' && Ink.micro.isRiso && Ink.micro.isRiso(S)) {
+      S.g({ a }, () => Ink.micro.bluntArrow(S, pts, { c, w, bar: true }));
+      return;
+    }
+    S.path(pts, { c, w, wobble: 0, a });
+    const [p0, p1] = [pts[pts.length - 2], pts[pts.length - 1]], L0 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
+    const nx = -(p1[1] - p0[1]) / L0, ny = (p1[0] - p0[0]) / L0;
+    S.line(p1[0] - nx * 12, p1[1] - ny * 12, p1[0] + nx * 12, p1[1] + ny * 12, { c, w: w + 1, wobble: 0, a });
+  }
+  function lessonDimLine(S, x1, y1, x2, y2, label, a) {
+    if (Ink.micro && typeof Ink.micro.dimLine === 'function' && Ink.micro.isRiso && Ink.micro.isRiso(S)) {
+      S.g({ a }, () => Ink.micro.dimLine(S, x1, y1, x2, y2, { label, witness: true, noCut: true }));
+      return;
+    }
+    S.line(x1, y1, x2, y2, { c: 'mute', w: 'guide', a, noCut: true });
+    [[x1, y1], [x2, y2]].forEach(([x, y]) => S.dot(x, y, 5, { c: 'mute', fill: 'solid', a }));
+    if (label) S.label((x1 + x2) / 2 + 30, (y1 + y2) / 2, label, { size: 36, c: 'mute', anchor: 'start', preserveCase: true, a });
+  }
+  // V5 locked B: a viewfinder cut frame (stock ground + four c3 corner brackets + shot name + "cut n / N").
+  // box { x, y, w, h } in stage px; opts { name, index, total, c ('c3'), a, seed, k (bracket length) }.
+  function cutFrame(S, box, opts) {
+    const o = opts || {}, c = o.c || 'c3', a = o.a != null ? o.a : 1;
+    if (!box || !(box.w > 40 && box.h > 40) || a <= 0.002) return null;
+    S.g({ a }, () => {
+      S.plotBox(box.x, box.y, box.w, box.h, { seed: o.seed != null ? o.seed : 48 });
+      const k = o.k || Math.min(52, box.w * 0.08, box.h * 0.14), ix = box.x + 40, iy = box.y + 70, iw = box.w - 80, ih = box.h - 110;
+      if (iw > 2 * k && ih > 2 * k) {
+        [[ix, iy, 1, 1], [ix + iw, iy, -1, 1], [ix, iy + ih, 1, -1], [ix + iw, iy + ih, -1, -1]]
+          .forEach(([px, py, sx, sy]) => S.path([[px + sx * k, py], [px, py], [px, py + sy * k]], { c, w: 7, wobble: 0 }));
+      }
+      if (o.name) S.label(box.x + 30, box.y + 40, String(o.name).toUpperCase(), { size: 34, c, anchor: 'start', font: 'display', preserveCase: true });
+      if (o.index != null && o.total != null) S.label(box.x + box.w - 24, box.y + 40, `cut ${o.index} / ${o.total}`, { size: 34, c: 'mute', anchor: 'end', preserveCase: true });
+    });
+    return { x: box.x + 40, y: box.y + 70, w: box.w - 80, h: box.h - 110 };
   }
   // screen rects of everything on stage (to keep notes and bubbles off the content)
   function stageRects(ctx) {
@@ -2530,35 +2638,45 @@
     return Object.assign([a[0], a[1], b[0], b[1]], { label: [la[0] - 10, la[1] - 10, lb[0] + 10, lb[1] + 10] });
   }
   const QDRAW = {
+    // V5 locked B · drafting card: stock card + c3 tab bar + "?" stamp on the top-right corner, and an elbow leader
+    // from the card to the part it asks about (landing on the near edge of the part's label box, at its centre line)
     bubble(S, ctx, str, a, dim, plan) {
       const { tg, card } = plan, { x, y, w, h, lines } = card, cc = [x + w / 2, y + h / 2], k = 0.85 + 0.15 * ease(a);
-      // the tail: three shrinking circles from the bubble's edge toward the nearest edge of the part
-      // aim at the part's centre, stop outside its labels; circles sit at fixed steps from the bubble (never on text)
-      const tl = tg.label || tg, aim = [(tg[0] + tg[2]) / 2, (tg[1] + tg[3]) / 2];
-      const dx = aim[0] - cc[0], dy = aim[1] - cc[1], D = Math.hypot(dx, dy) || 1, ux = dx / D, uy = dy / D;
-      const kk = Math.min(Math.abs(ux) > 1e-6 ? w / 2 / Math.abs(ux) : 1e9, Math.abs(uy) > 1e-6 ? h / 2 / Math.abs(uy) : 1e9);
-      const from = [cc[0] + ux * kk, cc[1] + uy * kk];
-      const inL = (q) => q[0] > tl[0] && q[0] < tl[2] && q[1] > tl[1] && q[1] < tl[3];
-      const dots = [[26, 15], [58, 11], [84, 7]].map(([d, r]) => [from[0] + ux * d, from[1] + uy * d, r]).filter((q) => !inL(q));
+      const tl = tg.label || tg, tcx = (tg[0] + tg[2]) / 2, tcy = (tg[1] + tg[3]) / 2;
+      let pts;
+      if (tl[1] > y + h + 20 || tl[3] < y - 20) {
+        const below = tl[1] > y + h, ey = below ? tl[1] - 6 : tl[3] + 6;
+        if (tcx > x + 30 && tcx < x + w - 30) pts = [[tcx, below ? y + h + 8 : y - 8], [tcx, ey]];
+        else { const sx = tcx < x ? x - 8 : x + w + 8; pts = [[sx, cc[1]], [tcx, cc[1]], [tcx, ey]]; }
+      } else {
+        const left = tcx < cc[0];
+        pts = [[left ? x - 8 : x + w + 8, cc[1]], [left ? tl[2] + 6 : tl[0] - 6, cc[1]]];
+        if (Math.abs(tcy - cc[1]) > 8) pts.push([pts[1][0], tcy]);
+      }
       S.g({ dim: false, a }, () => {
-        dots.forEach(([cx, cy, r]) => S.circle(cx, cy, r, { c: 'ink', w: 'guide', fill: 'solid', fc: 'paper' }));
+        lessonArrow(S, pts, 'ink', 4, 1);
         S.g({ x: cc[0], y: cc[1], scale: k }, () => {
-          S.rect(-w / 2, -h / 2, w, h, { c: 'ink', w: 'guide', fill: 'solid', fc: 'paper', r: Math.min(60, h / 2) });
-          qMark(S, -w / 2 + 2, -h / 2 + 6, 24, 1);
-          lines.forEach((l, i) => S.label(0, -h / 2 + QF.pad + QF.lh * (i + 0.5) + 6, l, { font: 'hand', size: QF.size, c: 'ink', preserveCase: true }));
+          S.plotBox(-w / 2, -h / 2, w, h, { seed: 44 });
+          if (typeof S.tagBody === 'function') S.tagBody({ x: -w / 2 + 12, y: -h / 2 + 16, w: 2, h: h - 32 }, { c: 'c3', padX: 4, padY: 0 });
+          lines.forEach((l, i) => S.label(8, -h / 2 + QF.pad + QF.lh * (i + 0.5) + 6, l, { font: 'hand', size: QF.size, c: 'ink', preserveCase: true }));
+          qMark(S, w / 2 - 4, -h / 2 + 4, 24, 1);
         });
       });
     },
+    // V5 locked B: deep scrim + centred stock card with the "?" stamp; the rest of the stage dims to 0.30
     pause(S, ctx, str, a) {
-      {
-        const lines = wrapQ(str, 24);
-        S.g({ dim: false, a }, () => {
-          S.rect(-20, -20, 1960, 1120, { w: 0, fill: 'solid', fc: 'paper', fillAlpha: 0.55, off: false });
-          const top = 560 - (lines.length * 92 + 110) / 2;
-          qMark(S, 960, top + 40, 40, 1);
-          lines.forEach((l, i) => S.label(960, top + 130 + i * 92, l, { font: 'hand', size: 76, c: 'ink', preserveCase: true }));
+      const lines = wrapQ(str, 24), fsz = 76, lh = 92;
+      const cw = Math.min(1500, Math.max(560, ...lines.map((l) => qW(l, fsz))) + 140), ch = 150 + lines.length * lh + 40;
+      const x0 = 960 - cw / 2, y0 = 540 - ch / 2;
+      if (typeof S.focus === 'function' && a > 0.01) S.focus({ style: 'none', dim: 0.30 });
+      S.g({ dim: false, a }, () => {
+        S.rect(-20, -20, 1960, 1120, { w: 0, fill: 'solid', fc: 'deep', fillAlpha: 0.8, off: false });
+        S.g({ live: a > 0.01 ? 1 : undefined }, () => {
+          S.plotBox(x0, y0, cw, ch, { seed: 46 });
+          qMark(S, 960, y0 + 82, 44, 1);
+          lines.forEach((l, i) => S.label(960, y0 + 150 + lh * (i + 0.5), l, { font: 'hand', size: fsz, c: 'ink', preserveCase: true }));
         });
-      }
+      });
     },
   };
   // the beat's question now: its words, how far it is shown (a), and how far a pause stills the scene (dim)
@@ -2745,6 +2863,7 @@
     return { sp, xs: Array.from({ length: k + 1 }, (_, q) => 960 + (q - k / 2) * sp), size: Math.min(WL.size, sp * 0.36) };
   }
 
+  const FN_SHORT = { sigmoid: 'σ', relu: 'ReLU', tanh: 'tanh', exp: 'exp', identity: 'id', square: 'x²', abs: '|x|' };
   const CALCDRAW = {
     // a op b = r, one cell at a time (b may be one number for every cell)
     each(S, st, p, ctx) {
@@ -2796,15 +2915,35 @@
       if (u < 0.2) return;
       const r = ease(seg(u, 0.24, 0.5)), pt = P(av, lerp(Math.max(g.yr[0], 0), rv, r));
       S.line(xAx[0], xAx[1], pt[0], pt[1], { c: 'mute', w: 'guide', dash: true });
-      S.circle(pt[0], pt[1], 30, { c: 'c3', w: 'guide', fill: null });
-      S.dot(pt[0], pt[1], 16, { c: 'c3', fill: 'solid' });
+      // V5 locked B: the rise as a drafting dim line named by the function, a hollow pip on the curve
+      if (r > 0.05 && Math.abs(pt[1] - xAx[1]) > 30) lessonDimLine(S, xAx[0] + 44, xAx[1], xAx[0] + 44, pt[1], FN_SHORT[(ctx.objs[st.plot] || {}).fn] || (ctx.objs[st.plot] || {}).fn || '', r);
+      if (typeof S.pip === 'function') S.pip(pt[0], pt[1], 16, { c: 'c3', filled: false, seed: 6 });
+      else S.circle(pt[0], pt[1], 16, { c: 'c3', w: 'mark', fill: null });
       const r2 = ease(seg(u, 0.52, 0.68)), yAx = P(0, rv);
       if (r2 > 0) S.line(pt[0], pt[1], lerp(pt[0], yAx[0], r2), pt[1], { c: 'c3', w: 'mark', dash: true });
-      // the result sits by the y axis, on the side away from the point
-      const left = av >= 0, at = [yAx[0] + (left ? -30 : 30), pt[1]];
+      // the result sits by the y axis with >= 48 px clearance, backed by a borderless paper pill
+      const left = av >= 0, at = [yAx[0] + (left ? -52 : 52), pt[1]];
       const dst = cellScr(ctx, st.out, i, j), fly = seg(u, 0.8, 0.95);
-      if (r2 > 0 && (fly <= 0 || !dst)) S.g({ a: r2 * (dst ? 1 : 1 - seg(u, 0.85, 0.97)) }, () => S.label(at[0], at[1], fmt(rv), { font: 'num', size: fs * 1.3, c: 'c3', anchor: left ? 'end' : 'start', preserveCase: true }));
-      if (dst) flyTrail(S, [at[0] + (left ? -70 : 70), at[1]], dst, fly, fmt(rv), 'c3', [fs * 1.3, numSize(dst)], 90);
+      const rvStr = fmt(rv), rvSz = fs * 1.3;
+      const rvW = Math.max(rvSz * 0.9, rvStr.length * rvSz * 0.62), rvH = rvSz * 0.94;
+      const atCenter = [at[0] + (left ? -rvW * 0.5 : rvW * 0.5), at[1]];
+      if (r2 > 0 && (fly <= 0 || !dst)) {
+        // V5 locked B + crayon tag: the result is a c3 pill by the y axis (no bare paper rect)
+        S.g({ a: r2 * (dst ? 1 : 1 - seg(u, 0.85, 0.97)) }, () => {
+          if (typeof S.tag === 'function' && typeof S.cell === 'function' && typeof S.pip === 'function') {
+            S.tag(atCenter[0], atCenter[1], rvStr, { c: 'c3', size: Math.max(40, Math.round(rvSz * 0.8)), rot: 0, preserveCase: true });
+          } else {
+            // non-riso stage (pure-Node recorder): the pre-V5 opaque paper pill + label
+            const px = 10, py = 4;
+            S.poly([
+              [atCenter[0] - rvW * 0.5 - px, atCenter[1] - rvH * 0.5 - py], [atCenter[0] + rvW * 0.5 + px, atCenter[1] - rvH * 0.5 - py],
+              [atCenter[0] + rvW * 0.5 + px, atCenter[1] + rvH * 0.5 + py], [atCenter[0] - rvW * 0.5 - px, atCenter[1] + rvH * 0.5 + py],
+            ], { c: 'paper', fc: 'paper', fill: 'solid', fillAlpha: 0.92, w: 0, sharp: true, wobble: 0, off: false, reg: true });
+            S.label(at[0], at[1], rvStr, { font: 'num', size: rvSz, c: 'c3', anchor: left ? 'end' : 'start', preserveCase: true });
+          }
+        });
+      }
+      if (dst) flyTrail(S, atCenter, dst, fly, rvStr, 'c3', [rvSz, numSize(dst)], 90);
     },
     // every value drops into one line with its sign; the line merges into the total
     sum(S, st, p, ctx) {
@@ -2951,9 +3090,16 @@
   // the soft glow behind the focused part (the same light as a focused object, a little stronger)
   function partGlow(S, ctx) {
     const f = ctx.focus, o = ctx.objs[f.id], p = ctx.pose[f.id], r = partRect(o, ctx.V, p, f.part), c = o.c && o.c !== 'ink' ? o.c : 'c3';
-    const cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2, rx = (r.x1 - r.x0) / 2 + 70, ry = (r.y1 - r.y0) / 2 + 50, per = (ctx.dark ? FOCUS.night : FOCUS.day) * 2;
-    [1, 0.85, 0.7, 0.55].forEach((k) => S.path(Array.from({ length: 64 }, (_, q) => { const a = (q / 64) * Math.PI * 2; return [cx + rx * k * Math.cos(a), cy + ry * k * Math.sin(a)]; }),
-      { closed: true, c, fc: c, fill: 'solid', w: 0, off: false, a: per * f.k * p.a }));
+    softGlow(S, { x: r.x0 - 16, y: r.y0 - 16, w: r.x1 - r.x0 + 32, h: r.y1 - r.y0 + 32, r: 22 }, c, f.k * p.a, (ctx.dark ? FOCUS.night : FOCUS.day) * 2);
+  }
+  // V5: the filter-free C1 glow ladder (S.focusGlow) round a box; lesson films own their fades (S.focus dim 1 per
+  // frame), so the glow never dims the rest. Mock stages without focusGlow get the old soft ellipse wash.
+  function softGlow(S, b, c, k, per) {
+    if (!(k > 0.01) || !b || !(b.w > 0 && b.h > 0)) return;
+    if (typeof S.focusGlow === 'function') { S.focusGlow({ x: b.x, y: b.y, w: b.w, h: b.h, r: b.r }, { tok: c, live: Math.min(1, k) }); return; }
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, rx = b.w / 2 + 50, ry = b.h / 2 + 40;
+    [1, 0.85, 0.7, 0.55].forEach((f) => S.path(Array.from({ length: 64 }, (_, q) => { const t = (q / 64) * Math.PI * 2; return [cx + rx * f * Math.cos(t), cy + ry * f * Math.sin(t)]; }),
+      { closed: true, c, fc: c, fill: 'solid', w: 0, off: false, a: per * k }));
   }
   function shareTopOf(ids, objs, V, P) {
     const top = Math.max(...ids.map((id) => tensorTopOf(objs[id], V[objs[id].of], P[id].mode)));
@@ -3009,5 +3155,6 @@
     return { ops, first, dock: o.dock };
   }
 
-  Ink.lessonInternals = { compileFilm, compile, P, DUR, HOLDS, solveLayout, boxOf, calcPlan, stageLayout, CALC, ABLOCK, workGeo, closeDot, FOVER, qNow };
+  Ink.lessonCutFrame = cutFrame;
+  Ink.lessonInternals = { compileFilm, compile, P, DUR, HOLDS, solveLayout, boxOf, calcPlan, stageLayout, CALC, ABLOCK, workGeo, closeDot, FOVER, qNow, qMark, cloudPts, cutFrame, QDRAW, CALCDRAW };
 })(typeof window !== 'undefined' ? window : globalThis);

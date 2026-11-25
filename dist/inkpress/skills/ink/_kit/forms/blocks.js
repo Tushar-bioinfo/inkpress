@@ -32,6 +32,8 @@
   ];
 
   const NUM = { type: 'number' }, UNIT = { type: 'number', min: 0, max: 1 }, STR10 = { type: 'string', max: 10 }, NAME_STR = { type: 'string', max: 12 }, BOOL = { type: 'bool' };
+  const NOTE_STR = { type: 'string', max: 18 };   // optional one-line caption under a block (caller text)
+  const BAR_CATS = ['cat1', 'cat2', 'cat3', 'cat4', 'c4'];   // one class colour per bar name, the same in every bars block
   const SIZES = { type: 'array', min: 2, max: 3, of: NUM };
   const KIND_SCHEMA = {
     image: { opt: { soft: BOOL, stain: { enum: ['he', 'dab', 'fluo'] } } },
@@ -42,7 +44,8 @@
     layer: { opt: { size: NUM } },
     op: { opt: { text: { type: 'string', max: 7 } } },
     vector: { req: { values: { type: 'array', min: 2, max: 5, of: NUM } } },
-    bars: { req: { names: { type: 'array', min: 2, max: 5, of: STR10 }, values: { type: 'array', min: 2, max: 5, of: UNIT, sameLen: 'names' } } },
+    bars: { req: { names: { type: 'array', min: 2, max: 5, of: STR10 }, values: { type: 'array', min: 2, max: 5, of: UNIT, sameLen: 'names' } },
+      opt: { style: { enum: ['auto', 'rows', 'whole'] }, showSum: BOOL } },
     tokens: { req: { names: { type: 'array', min: 2, max: 6, of: STR10 } } },
     grid: {
       req: { values: { type: 'array', min: 2, max: 6, of: { type: 'array', min: 2, max: 6, of: UNIT } } },
@@ -75,7 +78,7 @@
   function tileProps(b, tile) {
     const out = { ...(tile.preset || {}) };
     for (const k of Object.keys(b)) {
-      if (k !== 'kind' && k !== 'name' && b[k] !== undefined) out[k] = b[k];
+      if (k !== 'kind' && k !== 'name' && k !== 'note' && b[k] !== undefined) out[k] = b[k];
     }
     return out;
   }
@@ -91,13 +94,13 @@
     if (isBuiltin) {
       const ks = KIND_SCHEMA[b.kind];
       const req = { kind: { enum: BUILTIN_KINDS }, ...(b.kind === 'op' ? {} : { name: NAME_STR }), ...(ks.req || {}) };
-      const opt = { ...(b.kind === 'op' ? { name: NAME_STR } : {}), ...(ks.opt || {}) };
+      const opt = { ...(b.kind === 'op' ? { name: NAME_STR } : {}), note: NOTE_STR, ...(ks.opt || {}) };
       const err = Ink.validate({ type: 'object', req, opt }, b, p);
       if (err) throw new Error(err);
     } else {
       const ts = tile.schema || { type: 'object' };
       const req = { kind: { type: 'string' }, name: NAME_STR, ...(ts.req || {}) };
-      const opt = { ...(ts.opt || {}) };
+      const opt = { note: NOTE_STR, ...(ts.opt || {}) };
       for (const k of Object.keys(tile.preset || {})) {
         if (k in req && !(k in opt)) { opt[k] = req[k]; delete req[k]; }
       }
@@ -113,6 +116,7 @@
       if (b.name.trim().split(/\s+/).length > 2) throw new Error(`${p}.name: expected 1 or 2 words, got ${JSON.stringify(b.name)}`);
     }
     if (b.kind === 'op' && b.text != null && !b.text.trim()) throw new Error(`${p}.text: must not be empty`);
+    if (b.note != null && !b.note.trim()) throw new Error(`${p}.note: must not be empty`);
     if (b.kind === 'grid') {
       const n = b.values.length;
       b.values.forEach((r, ri) => { if (r.length !== n) throw new Error(`${p}.values[${ri}]: expected ${n} numbers (square grid), got ${r.length}`); });
@@ -292,6 +296,23 @@
       throw new Error(`${subjKey}: expected "cells", "digit", "tissue", or an object`);
     }
 
+    // bars: 'whole' = one stacked bar of shares (values add up to 1); 'auto' picks it for a bars block whose values
+    // add up to 1 (+- 0.02) right after a bars block with the same names (the rows it normalises), else rows.
+    // A rows block feeding a whole (or showSum: true) prints its sum under it, so the two sums can be compared.
+    const sumOf = (vs) => vs.reduce((a, v) => a + v, 0);
+    const sameNames = (a, b) => a && b && a.kind === 'bars' && a.names.length === b.names.length && a.names.every((nm, j) => nm === b.names[j]);
+    const barsStyle = blocks.map((b, bi) => {
+      if (b.kind !== 'bars') return null;
+      const st = b.style || 'auto';
+      if (st !== 'auto') return st;
+      return Math.abs(sumOf(b.values) - 1) <= 0.02 && sameNames(blocks[bi - 1], b) ? 'whole' : 'rows';
+    });
+    blocks.forEach((b, bi) => {
+      if (b.kind !== 'bars') return;
+      const paired = barsStyle[bi] === 'whole' || (barsStyle[bi + 1] === 'whole' && sameNames(b, blocks[bi + 1]));
+      const showSum = b.showSum != null ? b.showSum : paired;
+      blocks[bi] = Object.assign({}, b, { _style: barsStyle[bi], _sum: Boolean(showSum) });
+    });
     const nums = {};
     blocks.forEach((b, bi) => {
       if ((b.kind === 'encoder' || b.kind === 'decoder') && b.sizes) {
@@ -304,6 +325,7 @@
       } else if (b.kind === 'bars') {
         const dec = decOf(b.values);
         b.values.forEach((v, j) => { nums[`b${bi}_b${j}`] = { value: v, dec, shown: true }; });
+        if (b._sum) nums[`b${bi}_sum`] = { value: +sumOf(b.values).toFixed(dec), dec, shown: true };
       } else if (!BUILTIN_KINDS.includes(b.kind)) {
         const tile = getTile(b.kind);
         if (tile && typeof tile.nums === 'function') {
@@ -329,8 +351,23 @@
     };
   }
 
-  // Size floor >= 37 for labels inside dense tiles keeps Chrome rendered glyph height >= 34 px.
+  // An op whose symbol has a pictogram: the picture sits in the disc and the symbol is set under it.
+  const OP_PICT = { '+': 'add', x: 'mul', X: 'mul', '\u00d7': 'mul', '*': 'mul', relu: 'relu', softmax: 'softmax' };
+  const opPict = (t) => (t == null ? null : OP_PICT[t] || OP_PICT[String(t).trim().toLowerCase()] || null);
+  const OP_TEX = { add: '+', mul: '\\times', relu: '\\mathrm{ReLU}', softmax: '\\mathrm{softmax}' };
+  const OP_HUE = { add: 'c1', mul: 'c2', relu: 'c4', softmax: 'cat3' };
+
+  // A block's caption line (blocks[i].note) sits under its picture (and under any sizes / symbol / sum line).
   function blockGeom(b, T, mf, nums, bi, L) {
+    const g0 = blockGeomBase(b, T, mf, nums, bi, L);
+    if (!b.note) return g0;
+    const effL = L != null ? L : Math.max(mf, Math.min(56, Math.round(0.22 * T)));
+    const ns = Math.max(mf, 36, Math.round(0.78 * effL));
+    return { ...g0, noteTop: g0.botOver || 0, ns, botOver: (g0.botOver || 0) + 0.30 * effL + ns * 1.05 };
+  }
+
+  // Size floor >= 37 for labels inside dense tiles keeps Chrome rendered glyph height >= 34 px.
+  function blockGeomBase(b, T, mf, nums, bi, L) {
     const k = b.kind;
     const effL = L != null ? L : Math.max(mf, Math.min(56, Math.round(0.22 * T)));
     const sizeGap = 0.40 * effL;
@@ -347,7 +384,13 @@
       return { w: bw, h: bh, inX: 0, outX: bw, bw, nCells: 7, vs, sizeGap, topOver: 0, botOver: b.size != null ? (sizeGap + vs + 4) : 0, tileT: T };
     }
     if (k === 'op') {
-      const ts = Math.max(mf, 37, Math.min(40, Math.round(0.18 * T))), tw = b.text ? 0.68 * ts * b.text.length : 0;
+      const ts = Math.max(mf, 37, Math.min(40, Math.round(0.18 * T))), pict = opPict(b.text);
+      if (pict) {   // pictogram disc; the symbol line under it
+        const r = Math.max(0.21 * T, 40), symW = 0.6 * ts * (pict === 'softmax' ? 7 : pict === 'relu' ? 4 : 1);
+        const w = Math.max(0.42 * T, 2 * r + 0.04 * T, symW + 8), h = 2 * r;
+        return { w, h, inX: w / 2 - r, outX: w / 2 + r, r, ts, pict, symGap: 0.30 * ts + 6, topOver: 0, botOver: 0.30 * ts + 6 + ts * 1.1, tileT: T };
+      }
+      const tw = b.text ? 0.68 * ts * b.text.length : 0;
       const r = Math.max(0.16 * T, b.text ? Math.hypot(tw * 0.5 + 10, ts * 0.5 + 6) : 0);
       const w = Math.max(0.36 * T, 2 * r + 0.04 * T), h = Math.max(0.36 * T, 2 * r);
       return { w, h, inX: w / 2 - r, outX: w / 2 + r, r, ts, topOver: 0, botOver: 0, tileT: T };
@@ -358,9 +401,21 @@
       const w = Math.max(0.45 * T, ch * 0.54 * vs + 28), h = Math.max(T, b.values.length * (vs * 1.18) + 28);
       return { w, h, inX: 0, outX: w, vs, topOver: 0, botOver: 0, tileT: T };
     }
+    if (k === 'bars' && b._style === 'whole') {   // one stacked bar of shares, names + values to its right
+      // V5 W5 proportions: fonts may reach 52 px on a big tile; the card gets real padding (0.10 T across, 0.16 T
+      // above / below the stacked bar) so the bar never fills the card edge to edge.
+      const bs = Math.max(mf, 37, Math.min(52, Math.round(0.15 * T))), pad = Math.max(18, Math.round(0.10 * T)), n = b.names.length;
+      const nameColW = Math.max(...b.names.map((s) => s.length)) * 0.74 * bs;
+      const numColW = Math.max(...b.values.map((_, j) => { const nv = nums[`b${bi}_b${j}`]; return nv.value.toFixed(nv.dec).length; })) * 0.56 * bs;
+      const barW = Math.max(64, 0.20 * T), leadW = 30, gapNV = Math.max(18, 0.5 * bs);
+      const w = pad + barW + leadW + nameColW + gapNV + numColW + pad;
+      const padY = Math.max(pad, Math.round(0.16 * T)), h = Math.max(T, n * bs * 1.32 + 2 * padY);
+      const sumH = b._sum ? 0.40 * bs + bs * 1.15 : 0;
+      return { w, h, inX: 0, outX: w, bs, pad, padY, barW, leadW, nameColW, gapNV, numColW, whole: true, topOver: 0, botOver: sumH, tileT: T };
+    }
     if (k === 'bars') {
-      const bs = Math.max(mf, 37, Math.min(40, Math.round(0.15 * T)));
-      const padL = 12, padR = 12, padT = 14, padB = 14;
+      const bs = Math.max(mf, 37, Math.min(52, Math.round(0.15 * T)));
+      const padL = 24, padR = 24, padT = Math.max(14, Math.round(0.06 * T)), padB = padT;   // V5 W5: padded card
       const nameColW = Math.max(...b.names.map((s) => s.length)) * 0.74 * bs;
       const numColW = Math.max(...b.values.map((_, j) => { const n = nums[`b${bi}_b${j}`]; return n.value.toFixed(n.dec).length; })) * 0.56 * bs;
       const gap1 = Math.max(18, 0.48 * bs), gap2 = Math.max(16, 0.46 * bs);
@@ -368,7 +423,8 @@
       const w = Math.max(1.45 * T, otherW / 0.55);
       const trackX = padL + nameColW + gap1, trackW = w - otherW;
       const h = Math.max(T, b.names.length * Math.max(0.14 * T, bs) * 1.38 + padT + padB);
-      return { w, h, inX: 0, outX: w, bs, padL, padR, padT, padB, trackX, trackW, topOver: 0, botOver: 0, tileT: T };
+      const sumH = b._sum ? 0.40 * bs + bs * 1.15 : 0;
+      return { w, h, inX: 0, outX: w, bs, padL, padR, padT, padB, trackX, trackW, topOver: 0, botOver: sumH, tileT: T };
     }
     if (k === 'tokens') {
       const ts = Math.max(mf, 37, Math.min(40, Math.round(0.16 * T)));
@@ -621,10 +677,12 @@
         const minW = bnd.leftExt + Math.max(0, bnd.K - 1) * bnd.minPitch + bnd.rightExt;
         return minW <= inner.w && (r0.h + rowGapOf(L) + r1.h) <= inner.h;
       };
-      let lo = 60, hi = 330;
+      // V5 W5 proportions: alone on the stage (1-2 columns) the tile may grow to 460 px; otherwise 330 px.
+      const cap = cols.length <= 2 ? 460 : 330;
+      let lo = 60, hi = cap;
       if (!fits(lo)) return 0;
       for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
-      return Math.min(330, lo);
+      return Math.min(cap, lo);
     };
     const T1 = mode === 'loop' ? 0 : solveFor(false);
     const T2 = mode === 'row' || cols.length < 4 ? 0 : solveFor(true);
@@ -907,6 +965,110 @@
     S.g({ live: lp }, () => S.rect(x, y, T, T, { c: 'ink', fill: null, w: 'mark', draw: qb }));
   }
 
+  // A framed data card (bars, grid): the Soft Pastel plot stock when the engine has it, else the faint felt card.
+  function card(S, x, y, w, h, qb, lp, bi) {
+    if (typeof S.plotBox === 'function') {
+      if (qb > 0.002) S.plotBox(x, y, w, h, { a: Math.min(1, qb * 1.4), seed: 40 + bi });
+      return;
+    }
+    S.g({ live: lp }, () => S.rect(x, y, w, h, { c: 'ink', fc: 'ink', fill: 'solid', fillAlpha: 0.035, off: false, w: 'mark', draw: qb }));
+  }
+
+  // The op pictogram in 4B pencil: + and x as two strokes, ReLU as its hinge, softmax as three small wax bars.
+  function drawOpGlyph(S, pict, cx, cy, r, a) {
+    const k = r * 0.46, w = Math.max(5, r * 0.08);
+    S.g({ pen: '4b' }, () => {
+      if (pict === 'add') {
+        S.line(cx - k, cy, cx + k, cy, { c: 'ink', w, a });
+        S.line(cx, cy - k, cx, cy + k, { c: 'ink', w, a });
+      } else if (pict === 'mul') {
+        const d = k * 0.78;
+        S.line(cx - d, cy - d, cx + d, cy + d, { c: 'ink', w, a });
+        S.line(cx - d, cy + d, cx + d, cy - d, { c: 'ink', w, a });
+      } else if (pict === 'relu') {
+        S.path([[cx - k * 1.1, cy + k * 0.5], [cx - k * 0.05, cy + k * 0.5], [cx + k * 1.05, cy - k * 0.75]], { c: 'ink', w, a, sharp: true });
+        S.line(cx - k * 1.1, cy + k * 0.78, cx + k * 1.1, cy + k * 0.78, { c: 'mute', w: Math.max(2.5, w * 0.5), a });
+      } else if (pict === 'softmax') {
+        const bw = k * 0.5, base = cy + k * 0.72, hs = [0.55, 1.35, 0.85];
+        hs.forEach((hh, j) => {
+          const bx = cx + (j - 1) * bw * 1.45 - bw / 2, top = base - hh * k;
+          const pts = [[bx, top], [bx + bw, top], [bx + bw, base], [bx, base]];
+          if (typeof S.crayon === 'function') S.crayon(pts, { c: j === 1 ? 'c3' : 'ink', a, seed: 950 + j });
+          S.rect(bx, top, bw, base - top, { c: 'ink', fill: null, w: Math.max(3, w * 0.6), a });
+        });
+        S.line(cx - k * 1.15, base, cx + k * 1.15, base, { c: 'ink', w: Math.max(3, w * 0.6), a });
+      }
+    });
+  }
+
+  // bars: rows (name, wax bar, value) or one stacked whole; both on a card, both in the class colours BAR_CATS.
+  function drawBars(S, b, bi, g, x, y, T, qb, qin, focused, lp) {
+    const k = b.names.length, maxV = Math.max(...b.values, 1e-9), maxIdx = b.values.indexOf(Math.max(...b.values));
+    const keep = (fn) => (focused ? S.dim(false, fn) : fn());
+    card(S, x, y, g.w, g.h, qb, lp, bi);
+    const sumLine = (cx, top) => {   // "sum = 1.00" under the card: math sign, the number through S.val
+      if (!b._sum || qin < 0.9) return;
+      const a = clamp((qin - 0.9) / 0.1, 0, 1), sy = top + 0.40 * g.bs + g.bs * 0.55;
+      const nv = 0.56 * g.bs * 4, sw = 1.6 * g.bs, x0 = cx - (sw + 10 + nv) / 2;
+      if (typeof S.math === 'function') S.math(x0 + sw, sy, '\\textstyle\\sum =', { size: g.bs, c: 'ink', anchor: 'end', a, live: lp });
+      else S.label(x0 + sw, sy, 'sum =', { size: g.bs, c: 'ink', anchor: 'end', preserveCase: true, a, live: lp });
+      S.val(`b${bi}_sum`, x0 + sw + 10, sy, { size: g.bs, c: g.whole ? 'c3' : 'ink', anchor: 'start', a, live: lp });
+    };
+    if (g.whole) {
+      const bx = x + g.pad, top = y + g.padY, H = g.h - 2 * g.padY, sum = b.values.reduce((s, v) => s + v, 0) || 1;
+      const lx = bx + g.barW + g.leadW, vx = lx + g.nameColW + g.gapNV;
+      // Slices bottom-up in name order (the first name at the foot of the bar), heights by share of the sum.
+      let acc = 0;
+      const sl = b.values.map((v, j) => { const h = (H * v) / sum, s = { y1: top + H - acc, y0: top + H - acc - h, mid: top + H - acc - h / 2 }; acc += h; return s; });
+      const step = g.bs * 1.28, ly = sl.map((s) => s.mid);
+      // label lines: keep >= step apart, inside the bar's height (push up from the foot, then down from the top)
+      for (let j = 1; j < k; j++) ly[j] = Math.min(ly[j], ly[j - 1] - step);
+      if (ly[k - 1] < top + g.bs * 0.6) { ly[k - 1] = top + g.bs * 0.6; for (let j = k - 2; j >= 0; j--) ly[j] = Math.max(ly[j], ly[j + 1] + step); }
+      const grow = Math.max(qb * 0.3, qin);
+      const body = () => {
+        sl.forEach((s, j) => {
+          const bp = clamp(grow * k - j, 0, 1);
+          if (bp <= 0.01) return;
+          const y0 = s.y1 - (s.y1 - s.y0) * bp, pts = [[bx, y0], [bx + g.barW, y0], [bx + g.barW, s.y1], [bx, s.y1]];
+          if (typeof S.crayon === 'function') S.crayon(pts, { c: BAR_CATS[j % BAR_CATS.length], seed: 600 + bi * 11 + j });
+          else S.rect(bx, y0, g.barW, s.y1 - y0, { c: 'ink', fc: BAR_CATS[j % BAR_CATS.length], fill: 'shade', w: 0, off: false });
+          if (j > 0 && bp > 0.98) S.line(bx, s.y1, bx + g.barW, s.y1, { c: 'ink', w: 3 });
+          const a = clamp((bp - 0.5) / 0.5, 0, 1);
+          if (a <= 0.01) return;
+          const best = j === maxIdx;
+          S.path([[bx + g.barW + 6, s.mid], [bx + g.barW + 14, s.mid], [lx - 10, ly[j]]], { c: best ? 'c3' : 'mute', w: 'guide', a, sharp: true });
+          S.label(lx, ly[j], b.names[j], { size: g.bs, c: 'ink', anchor: 'start', _kind: 'cell', a });
+          S.val(`b${bi}_b${j}`, vx, ly[j], { size: g.bs, c: best ? 'c3' : 'ink', anchor: 'start', a });
+        });
+        if (grow > 0.02) S.g({ pen: '4b' }, () => S.rect(bx, top, g.barW, H, { c: 'ink', fill: null, w: 'mark', a: Math.min(1, qb * 1.6) }));
+        sumLine(x + g.w / 2, y + g.h);   // the sum line centres under the whole card
+      };
+      if (lp) S.g({ live: lp }, () => keep(body)); else keep(body);
+      return;
+    }
+    const trackX0 = x + g.trackX, bh = Math.max(24, 0.11 * T), wax = typeof S.bar === 'function';
+    const rowsFn = () => {
+      b.names.forEach((nm, j) => {
+        const bp = clamp(Math.max(qb * 0.3, qin) * k - j, 0, 1);
+        if (bp <= 0.01) return;
+        const ry = y + g.padT + ((j + 0.5) / k) * (g.h - g.padT - g.padB), best = j === maxIdx;
+        S.label(x + g.padL, ry, nm, { size: g.bs, c: 'ink', anchor: 'start', _kind: 'cell', a: Math.min(1, bp * 1.6) });
+        if (wax) {
+          S.bar(trackX0, ry - bh / 2, g.trackW, bh, (b.values[j] / maxV) * bp, { c: BAR_CATS[j % BAR_CATS.length], ticks: false, live: lp, a: Math.min(1, bp * 1.6) });
+        } else {
+          const bw = Math.max(8, g.trackW * (b.values[j] / maxV) * bp);
+          S.rect(trackX0, ry - bh / 2, g.trackW, bh, { c: 'mute', fc: 'mute', fill: 'solid', fillAlpha: 0.09 * Math.min(1, bp * 1.4), w: 0, off: false, r: 2 });
+          S.rect(trackX0, ry - bh / 2, bw, bh, { c: 'ink', fc: BAR_CATS[j % BAR_CATS.length], fill: 'solid', w: 'mark', r: 2, off: false });
+        }
+        if (bp > 0.65) {
+          S.val(`b${bi}_b${j}`, x + g.w - g.padR, ry, { size: g.bs, c: best ? 'c3' : 'ink', anchor: 'end', a: clamp((bp - 0.65) / 0.35, 0, 1) });
+        }
+      });
+      sumLine(x + g.w / 2, y + g.h);
+    };
+    keep(rowsFn);
+  }
+
   function drawBlock(S, m, bi, T, main, scene, subject, mf, focused, lp, p, qb, qin) {
     const { b, g, x, y, cy } = m, cx = x + g.w / 2;
     if (g.tile) {
@@ -1000,9 +1162,23 @@
       return;
     }
     if (b.kind === 'op') {
-      S.g({ live: lp }, () => S.circle(cx, cy, g.r, { c: 'ink', fc: 'c4', fill: 'shade', w: 'mark', draw: qb }));
+      const hue = g.pict ? OP_HUE[g.pict] : 'c4';
+      // A crayon disc with a soft 4B rim (riso cell); without engine/riso.js the felt disc as before.
+      if (typeof S.cell === 'function' && qb > 0.002) {
+        const disc = Array.from({ length: 36 }, (_, k) => [cx + g.r * Math.cos((k / 36) * 2 * Math.PI), cy + g.r * Math.sin((k / 36) * 2 * Math.PI)]);
+        S.g({ live: lp }, () => S.cell(disc, { c: hue, a: Math.min(1, qb * 1.6), seed: 900 + bi }));
+      } else {
+        S.g({ live: lp }, () => S.circle(cx, cy, g.r, { c: 'ink', fc: hue, fill: 'shade', w: 'mark', draw: qb }));
+      }
       if (b.text && qb > 0.35) {
-        const fn = () => S.label(cx, cy, b.text, { size: g.ts, c: 'ink', preserveCase: true, a: clamp((qb - 0.35) / 0.5, 0, 1) });
+        const a = clamp((qb - 0.35) / 0.5, 0, 1);
+        const fn = () => {
+          if (!g.pict) return S.label(cx, cy, b.text, { size: g.ts, c: 'ink', preserveCase: true, a });
+          drawOpGlyph(S, g.pict, cx, cy, g.r, a);
+          const sy = cy + g.r + g.symGap + g.ts * 0.5;
+          if (typeof S.math === 'function') S.math(cx, sy, OP_TEX[g.pict], { size: g.ts, c: 'ink', a });
+          else S.label(cx, sy, b.text, { size: g.ts, c: 'ink', preserveCase: true, a });
+        };
         if (focused) S.dim(false, fn); else fn();
       }
       return;
@@ -1021,32 +1197,14 @@
       if (focused) S.dim(false, vals); else vals();
       return;
     }
-    if (b.kind === 'bars') {
-      const k = b.names.length, maxV = Math.max(...b.values, 1e-9), maxIdx = b.values.indexOf(Math.max(...b.values));
-      const trackX0 = x + g.trackX, bh = Math.max(24, 0.14 * T);
-      S.g({ live: lp }, () => S.rect(x, y, g.w, g.h, { c: 'ink', fc: 'ink', fill: 'solid', fillAlpha: 0.035, off: false, w: 'mark', draw: qb }));
-      const rowsFn = () => b.names.forEach((nm, j) => {
-        const bp = clamp(Math.max(qb * 0.3, qin) * k - j, 0, 1);
-        if (bp <= 0.01) return;
-        const ry = y + g.padT + ((j + 0.5) / k) * (g.h - g.padT - g.padB), best = j === maxIdx;
-        const bw = Math.max(8, g.trackW * (b.values[j] / maxV) * bp);
-        S.label(x + g.padL, ry, nm, { size: g.bs, c: best ? 'c3' : 'ink', anchor: 'start', _kind: 'cell', a: Math.min(1, bp * 1.6) });
-        S.rect(trackX0, ry - bh / 2, g.trackW, bh, { c: 'mute', fc: 'mute', fill: 'solid', fillAlpha: 0.09 * Math.min(1, bp * 1.4), w: 0, off: false, r: 2 });
-        S.rect(trackX0, ry - bh / 2, bw, bh, { c: 'ink', fc: best ? 'c3' : 'mute', fill: 'solid', w: 'mark', r: 2 });
-        if (bp > 0.65) {
-          S.val(`b${bi}_b${j}`, x + g.w - g.padR, ry, { size: g.bs, c: best ? 'c3' : 'ink', anchor: 'end', a: clamp((bp - 0.65) / 0.35, 0, 1) });
-        }
-      });
-      if (focused) S.dim(false, rowsFn); else rowsFn();
-      return;
-    }
+    if (b.kind === 'bars') return drawBars(S, b, bi, g, x, y, T, qb, qin, focused, lp);
     if (b.kind === 'tokens') {
       const k = b.names.length, padY = g.ts * 0.58;
       const drawTags = () => b.names.forEach((nm, j) => {
         const tp = clamp(Math.max(qb * 0.3, qin) * k - j, 0, 1);
         if (tp <= 0.01) return;
         const ry = k === 1 ? cy : (y + padY + (j / (k - 1)) * (g.h - 2 * padY));
-        S.tag(cx, ry, nm, { c: j % 2 ? 'c4' : main, size: g.ts, rot: j % 2 ? 1.5 : -1.5, a: tp, live: lp });
+        S.tag(cx, ry, nm, { c: j % 2 ? 'c4' : main, size: g.ts, rot: 0, a: tp, live: lp });
       });
       if (focused) S.dim(false, drawTags); else drawTags();
       return;
@@ -1054,16 +1212,25 @@
     // grid
     const gn = b.values.length, padL = b.rows ? g.rowW + 4 : 6, padT = b.cols ? g.colH + 4 : 6, padB = g.padB || 8;
     const dx0 = x + padL, dy0 = y + padT, cw = (g.w - padL - 8) / gn, ch = (g.h - padT - padB) / gn, rMax = 0.42 * Math.min(cw, ch);
-    S.g({ live: lp }, () => S.rect(x, y, g.w, g.h, { c: 'ink', fc: 'ink', fill: 'solid', fillAlpha: 0.035, off: false, w: 'mark', draw: qb }));
+    card(S, x, y, g.w, g.h, qb, lp, bi);
     const innerG = () => {
       if (b.cols) b.cols.forEach((lbl, c) => S.label(dx0 + (c + 0.5) * cw, y + 10 + g.gs * 0.45, lbl, { size: g.gs, c: 'ink', _kind: 'cell', a: Math.min(1, qb * 1.5) }));
       if (b.rows) b.rows.forEach((lbl, r) => S.label(x + 12, dy0 + (r + 0.5) * ch, lbl, { size: g.gs, c: 'ink', anchor: 'start', _kind: 'cell', a: Math.min(1, qb * 1.5) }));
       for (let r = 0; r < gn; r++) for (let c = 0; c < gn; c++) {
         const rad = clamp(qin * gn - r, 0, 1) * b.values[r][c] * rMax;
-        if (rad > 1) S.dot(dx0 + (c + 0.5) * cw, dy0 + (r + 0.5) * ch, rad, { c: main, fc: main, fill: 'solid', off: false });
+        if (rad > 1) {
+          if (typeof S.pip === 'function') S.pip(dx0 + (c + 0.5) * cw, dy0 + (r + 0.5) * ch, rad, { c: main, seed: 300 + bi * 41 + r * 7 + c });
+          else S.dot(dx0 + (c + 0.5) * cw, dy0 + (r + 0.5) * ch, rad, { c: main, fc: main, fill: 'solid', off: false });
+        }
       }
     };
     if (focused) S.dim(false, innerG); else innerG();
+  }
+
+  // The caller's one-line note under a block, in the hand, mute: what this block hands on.
+  function drawNote(S, m, L, a, lp) {
+    const g = m.g, y = m.y + g.h + (g.noteTop || 0) + 0.30 * L + g.ns * 0.5;
+    S.label(m.x + g.w / 2, y, m.b.note, { size: g.ns, font: 'hand', c: 'mute', preserveCase: true, a, live: lp });
   }
 
   function drawLink(S, prevCol, curCol, T, reveal, n) {
@@ -1187,6 +1354,7 @@
           if (it.b.name && na > 0.002) {
             S.label(it.cx, nameYOf(it.y - it.g.topOver, L), it.b.name, { size: L, c: 'ink', a: na, live: lp });
           }
+          if (it.b.note && na > 0.002) drawNote(S, it, L, na, lp);
           if (state.mark && !isOrdered) {
             const { dx, dy } = markOffset(null, it, bi, mf);
             state.mark(bi, it.x + dx, it.y + dy);
@@ -1210,7 +1378,11 @@
         if (!twoRows) {
           const r0 = measureRow(cols, blocks, c.nums, T, mf, L, 1, isOrdered);
           const extra = Math.max(0, inner.w - r0.totalW), ng = r0.minGaps.length;
-          const gaps = r0.minGaps.map((g) => Math.min(Math.max(g, 1.3 * T), g + (ng ? extra / ng : 0)));
+          // V5 W5 proportions: two blocks keep a crisp 150-200 px link instead of spreading across the stage
+          // (never below the measured minimum gap, never past the free width).
+          const gaps = blocks.length === 2
+            ? r0.minGaps.map((g) => Math.max(g, Math.min(Math.max(150, Math.min(200, g)), g + (ng ? extra / ng : 0))))
+            : r0.minGaps.map((g) => Math.min(Math.max(g, 1.3 * T), g + (ng ? extra / ng : 0)));
           const bodyW = r0.ordered.reduce((s, col) => s + col.w, 0) + gaps.reduce((s, g) => s + g, 0);
           const x0 = inner.x + (inner.w - bodyW - r0.padL - r0.padR) / 2 + r0.padL;
           const cy = inner.y + (inner.h - r0.h) / 2 + r0.topOver;
@@ -1239,6 +1411,8 @@
           if (a.ms.length !== 1 || b.ms.length !== 1 || !a.ms[0].b.name || !b.ms[0].b.name) continue;
           const dist = b.cx - a.cx, need = 0.68 * l * (a.ms[0].b.name.length + b.ms[0].b.name.length) / 2 + 1.05 * l;
           if (need > dist) return false;
+          const na = a.ms[0].b.note, nb = b.ms[0].b.note, ns = Math.max(mf, 36, Math.round(0.78 * l));
+          if (na && nb && 0.52 * ns * (na.length + nb.length) / 2 + 0.8 * ns > dist) return false;
         }
         return true;
       });
@@ -1271,6 +1445,7 @@
               const ny = single ? row.nameY : nameYOf(m.y - m.g.topOver, L);
               S.label(m.x + m.g.w / 2, ny, m.b.name, { size: L, c: 'ink', a: na, live: lp });
             }
+            if (m.b.note && na > 0.002) drawNote(S, m, L, na, lp);
             if (state.mark && !isOrdered) {
               const { dx, dy } = markOffset(col, m, mi, mf);
               state.mark(bi, m.x + dx, m.y + dy);

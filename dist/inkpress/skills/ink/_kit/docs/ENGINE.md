@@ -88,10 +88,23 @@ Style object `st` accepted by every shape (all optional):
 - `S.data('#rrggbb')` returns a data-colour token usable as `c` / `fc` (solid, tones, dots, hatch): the one
   legal way to use a real-world colour, for when the colour itself is the data (a stain, a wavelength).
   Lint counts these calls as `dataColours` (informational; they never count as `rawColour`).
-- `live:true` marks the focused element. If any element in a frame is live, all others dim
-  (DESIGN.md section 4, Focus). `S.dim(false)` on a group exempts it. Light palettes draw a felt mark that
-  draws on with `live`: a ring around round shapes and dots, an underline under any other shape and under
-  text. A live part (`S.part(..., {live})`) is one unit: one ring (squarish part) or one underline.
+- `live:true` (or `live: 0..1`) marks the focused element. If any element in a frame is live, all others dim
+  to the theme default: `0.38` on light (`rose`), `0.42` on dark (`night`) (V5 W5 Hybrid; DESIGN.md section 4).
+  `Ink.cue` `spotlight` keeps its own `0.45`. `S.dim(false)` / `S.g({ dim: false })` on a group exempts it. The
+  focused element gets the **Hybrid glow** for its element class, built by
+  `Ink.riso.focusMark(cls, shape, hex, pal, { k })` -> `{ behind, front, reach }` with
+  `cls: 'disc'|'text'|'container'|'wire'|'body'|'outline'` (tables `GLOW_HYBRID`, `GLOW_REACH_OF`; helpers
+  `glowRungs(pal)`, `glowReach(pal, cls)`, `textBacking(box, hex, pal, o)`, `litInk(pal, hex)`):
+  rose discs = stock gap + spot keyline, rose text = sunlit paper backing, rose containers = offset spot keyline,
+  rose wires = CURRENT 6-rung ladder, rose bars / pips = tight 4-rung halo; night discs / text / KaTeX = luminous
+  core + ambient pool with a lit glyph, night containers = hairline + rim, night wires / bars / pips = tight halo.
+  No CSS/SVG filters and **no felt rings**. `GLOW_RUNGS` / `glowLadder` stay for old callers. Controls:
+  `S.focus({ style: 'neon'|'none', dim })`,
+  `S.g({ live, dim: false|0..1, pen: '4b'|'felt', reg }, fn)`, `S.focusGlow(target, { tok, live, fill, a })`
+  and `S.plotBox(x, y, w, h, { live, focusTok: 'c3' })` (rim-only glow; the ground never dims). On `night`
+  a lit glyph fill mixes its hue 50 % toward `ink` (`litInk`). A live part is one unit (one glow).
+- Derived tokens: `'deep'` (`#070512` on dark, `ink` on light) and `'rubber'` (dark tyre rubber in both
+  palettes) via `Ink.resolveColor(pal, tok)`; never use `ink` for an inherently dark object (`ink` is cream on night).
 
 Scene option `shadeDir` (degrees): the scene's light, see `shade` above.
 
@@ -123,11 +136,22 @@ Text (sizes in stage px; the engine throws below 34):
   Number font: Big Shoulders Display 900 in both looks (the parked looks keep their own).
 - `S.label(..., {hero:true})` draws the same patch and tint copy behind a word: the looks' display
   titles use it (the hero word).
-- `S.tag(x,y,str,{c:'c1',size:44,rot:-2,textC:'ink',math:false})` brush tag: text on a highlighter block.
-  `math:true` renders `str` with KaTeX on the swatch (the swatch hugs the measured formula).
-- Highlighter block (behind `S.tag`): no outline, hand-ragged edge, flat hue (light 35 %, dark 24 %),
-  with dots only off ONE end, the shaded end of the scene's light (right when the light comes from
-  the left): over the last 25 % of the block and a little past its edge, growing towards the tip.
+- `S.tag(x,y,str,{c:'c1',size:44,rot:0,textC:'ink',math:false,live,padX:24,padY:10})` -> `{x,y,w,h,anchors}`:
+  on `rose` the V5 **Soft Pastel pill** (fill `mix(hue, paper, 0.66)`, 4B edge, 6 px plate shadow, `ink` text);
+  on `night` **Tag O · Wax Underswoosh** (fill `mix(hue, paper2, 0.84)`, no outline, nothing behind the text, a
+  tapered wax swoosh on the bottom edge). Non-pill guard: only real pills get the swoosh (`o.swoosh !== false`,
+  `o.edge !== false`, w >= 28, h >= 24, some padding); thin accent bars and padless coins keep the Soft Pastel body.
+  `math:true` renders `str` with KaTeX on the pill. The same pill backs `S.tagBody(box, opts)`, the
+  highlight block and `S.label(..., {hero:true})`; the ragged dot-spill block is retired. `S.num` keeps its
+  hero patch (`hlTone: 3` default).
+- `S.bar(x,y,w,h,frac|segs,{c,ticks,live})` wax bar; `S.table({x,y,rows,cols,colW,rowH,header,rowTok,ground,cell})`
+  -> `{box, cellBox(r,c)}` tab-row table. `S.rect/poly/circle/wedge/brace` opt in to `{pen:'4b', fill:'crayon'}`;
+  `S.line(..., {noCut:true})` keeps an inline drafting gap from tripping the `onLine` probe.
+- `S.crayon(pts, {c, wash:true, edge})` dims a background spread or band so foreground `S.pip` points (rich fill,
+  dark 4B rim, `lc` override) stay readable in both palettes. On dark palettes the body is **Night crayon `C1`**
+  (Velvet Cross-Grain Oil-Pastel): pure hue tint + clipped wax passes at -24 deg and +12 deg + `paper2` pin-tooth
+  flecks + `litInk` sheen, zero `DEEP` flecks; a wash is tint + one -24 deg pass + soft 4B edge. An explicit `a` /
+  `op` is scaled by the recipe's ratio to the old default (`o.rawA` keeps `a` as given).
 - `S.math(x,y,latex,{size:96,anchor:'middle',a:1})` KaTeX. Colour macros: `\ca{..} \cb{..} \cc{..} \cd{..}`
   = c1..c4, `\mu{..}` = mute, `\lv{..}` = live (glow or underline). Re-rendered only when the string changes.
   When any `\lv{}` is present, every glyph outside it dims to 34 %, inside fractions, scripts and roots
@@ -183,8 +207,9 @@ See them all, moving, in `parts.html`.
   data tone: denser = more concentrated),
   `n` seeded ink particles of radius `pr`. Particle k keeps its place as n grows; fractional n pops
   particle k in as n passes k. Liquid spans x `-w/2 + wall .. w/2 - wall` from the centre.
-- `wheel {angle, c:'c4', spokes:6}` thick tyre ring (shade), rim, spokes, hub in c, one marked spoke and a
-  valve dot in c3 so rotation shows.
+- `wheel {angle, c:'c4', spokes:6, tyre:'rubber', sheen:true, tread:false}` deep `rubber` tyre (dark in rose
+  AND night), a `mute` sheen arc, optional tread ticks, rim, spokes, hub in c, one marked spoke and a valve dot
+  in c3 so rotation shows.
 - `ladder {levels:[{y, math}], at, c, w, size:56, rr:18}` one rail, rungs `w` wide (y in part coordinates:
   place the part at y = 0 to use stage y), math labels left of the rungs, a rider dot at `at` (continuous
   level index). Old form `levels:[0..1 fractions]` still works.
@@ -209,8 +234,12 @@ The poster disc uses the box: it comes in from the left, right or bottom edge, w
 the most room, and stops 36 px short of it (120-340 px visible), so it never runs under the hero number.
 Every look's background varies with the seed (corner, hue, size, jitter); seeds divisible by 4 are quiet.
 
-Focus glow (dark palettes only): a live element gets a CSS `drop-shadow` in its own colour, on that
-element only. Light palettes never glow (ring or underline instead).
+Night tokens (V5 W5 R1 AA-lifted): paper `#15122B`, paper2 `#1F1A3D`, ink `#F5EAD3`, mute `#9D94BC`, c1 `#6880F1`,
+c2 `#4CC9F0`, c3 `#F8348D`, c4 `#B95AF7`; `cat1..4 = [c3, c1, c2, c4]`. Every hue >= 4.61 : 1 on paper and paper2.
+
+Focus glow (both palettes): a live element gets the filter-free Hybrid glow for its element class in its own
+colour, on that element only; its siblings dim to 0.38 (rose) / 0.42 (night); cue `spotlight` uses 0.45. No CSS
+`drop-shadow`, no SVG filter, no ring.
 
 ## Player and probes
 
@@ -228,8 +257,110 @@ numbers do not count), `textOverlap` (pairs of text boxes that intersect: must b
 staggered word labels, and `S.issue(what, fix)` reports from a form: must be 0), `textOnLine` (a drawn line
 through a label, a number or a math symbol, or text touching a dot or a badge it does not sit on: must be 0),
 `labelFloat` (a word label more than 2 x its size from the nearest foreground shape, number or math: must be 0), `outOfSafe`
-(text outside the 70 px margin: 0), `heroCentre` (centre of the foreground ink box within x 0.40-0.60 and
+(text outside the 70 px margin: 0; measured in stage space 1920x1080: probe boxes are stage-relative, and a probe
+that reports viewport boxes must add `stageRect` so a scrolled or scaled stacked figure is mapped back first), `heroCentre` (centre of the foreground ink box within x 0.40-0.60 and
 y 0.36-0.64 of the stage, and box width >= 0.5 of the stage, at the time the most ink is visible),
 `motion` (share of 0.5 s steps where the foreground hash changed: >= 0.7, final 1.5 s excluded),
 `rawColour` (0: hex or rgb()/hsl() in the scene source outside `S.data('#..')`), `dataColours`
 (informational: the number of `S.data` calls).
+
+V4 checks (DESIGN.md section 11), enforced whenever a probe or the `annCheck` option (a `__annCheck()` result)
+carries the field; each must be 0: `flatBodies` (flat fill or hairline stroke on a small shape: use
+`RisoPens.cell()`), `flatCards` (flat `PAL.paper` rect >= 60x24 outside `[data-riso]`), `unpenciledHand`
+(`text[data-font=hand]` without `data-pencilized="1"`), `ungroundedPlots` (plot axes with no
+`[data-riso="stock"]` ground), `inlineSlashFraction` (also derived from every `kind: 'math'` item's LaTeX:
+write `\frac` / `\dfrac`, never `a / b`; URLs, paths and `\text{...}` are ignored). `findInlineSlashFractions`
+is exported for tools.
+
+`ann-check.js` (the V4 page check, `window.__annCheck()`) maps every text box, stroke and fill into the SVG's
+own 1920x1080 user space with `svg.getScreenCTM().inverse()`, so "leaves the frame" never fires just because a
+stacked figure is scrolled off screen.
+
+`ink lesson lint` fails an inline slash fraction in any math/TeX field (`tex`, `sym`, `rowTex`, `colTex`,
+`latex`, `katex`, `math`, `formula`, `eq`, `equation`). Stage-shot operator items such as
+`['stage', ['e', '/', 's', '=', 'p']]` are not TeX fields and are not checked.
+
+## V4 lesson modes and FX
+
+- **Class Shell** (`engine/class-shell.js` + `engine/class-shell.css`, `InkClassShell.mount({...})`): the Class
+  reading mode. Pinned left column (V4 figure + boxless slider rows + `Back / dots / Next` bar) and one 19 px
+  reading column, split by a 20 px 70/30 drag divider (arrow keys 5 %, Home/End, double-click or Enter resets,
+  persisted). The reading line alone sets the active step; think stops mask totals as `?` until answered;
+  `formulaStep` keeps the figure's formula hidden until that step; notes close in "Keep this".
+- **Step-player** (`lesson.html`): one figure, responsive scaling, `#say` / `#bar`, `t` / `h` / `n` toggles.
+- **FX** (`engine/fx.js`, `Ink.fx`): V4 adds `gridWarp`, a whole plot grid carried by a 2x2 matrix (lerp identity
+  to A), next to `trace`, `sweep`, `travel`, `pulse` and `pop` (focus is the `Ink.cue` `focus` cue). V5 contracts
+  are listed below.
+
+## V5 engine contracts (Waves 1-5, locked)
+
+Composable rule: every big visual is built from public smaller parts; agents may use a part alone or a preset
+that composes them, and switch sub-parts with `parts: [...]` / `show*` flags. No topic text, units or hex colours
+are hard-coded in forms, comps, micro, fx or cues; every name, unit and label is an option.
+
+- **Riso pens.** `VARIANTS.brush.bold` / `.dry` are retired (a legacy request falls back silently to `sketch` /
+  `soft`). Pure seeded SVG builders: `Ink.riso.glowLadder`, `tagBody`, `barBody`, `tableRules`, `rrectPts`.
+- **`Ink.micro.*` (instrument register, always inside `S.g({ reg: true })`).** `cell(S, box, val, {maxAbs, posC,
+  negC, active, dec, sign, fmt})` rounded paper stock + crayon tint + corner polarity pip; `knockout` / `label`
+  paper pill + 4B rim (`label` takes `prefer`, `within`, `clear`, `fixed`); `leader(S, target, labelPos, {route,
+  within, minLen, gap, knockout})` 4 px paper-haloed route, clamped to `within`, never crossing; `marker(S, box,
+  {kind: 'box'|'underline'|'focus'|'highlight'|'tick'})` (legacy `circle` / `bracket` / `corners` map to `box` /
+  `underline` / `focus`); `dimLine(S, x1, y1, x2, y2, {label, inline, witness, noCut})`; `scaleBar(S, x, y, lenPx,
+  label|{value, unit}, {segments, backdrop})`; `bluntArrow(S, pts, {c, w, bar, dash})`. Call
+  `Ink.micro.beginFrame(S)` once per frame before placing `label` / `leader`.
+- **Tiles & details.** `Ink.tile('table')` `hl: 'plate'|'band'|'ledger'` (no dot tone behind rows);
+  `Ink.detail.receptor(S, box, {dock, active, burst: false|{rings}, roles})` and `synapse(S, box, {release,
+  roles})` carry their own night role maps; `Ink.detail.tokens(S, box, {names, dims, values, focused, live,
+  layout: 'auto'|'columns'|'rows', showValues, stripW})` = upright `S.tag` pill over an `Ink.micro.cell`
+  column; `Ink.detail.attention(S, box, {words, query, weights, showSum, prompt, top})` = softmax split
+  `S.bar` + tiered key pills + `sum = 1.00` `dimLine`.
+- **FX (`Ink.fx`).** `qMark(S, cx, cy, r, {style: 'cloud'|'coin'|'neon', pips, c, a, live})` is the one `?`
+  mark (cloud stamp; `lesson.js` `qMark()` and `fx.ponder` delegate to it). `ponder` (0.86 veil + stock card
+  + `?`, focus dim 0.30), `bluntArrow({pts}|{from, to}, p, {route: 'straight'|'elbow', recoil: 17})` ->
+  `{pts, done, quiet}`, `travel` (edge-trimmed, `padFrom` / `padTo`, `carry`), `dualSync` (`gauges`, `value`,
+  `carry`) -> `{fillFrac}`, `basisShear` (0.36x unit, `shape: 'F'|'house'|'unit'`, `showDetTag`), `gridWarp`
+  (`U` = 0.27x short side, identity ghost, `unitCell`, `vectors`, `keep`), `pulse` (box or point ripples,
+  returns `reach`), `dock` (organic ligand, `guide`, `ripple`), `lens` (`rays`, `frame`), `sweep` (`glow`),
+  `condCrop` (wax bar + pill). All shapes sit inside `withReg`; no hex, no `Math.random`.
+- **Motion.** `Ink.motion.spring(t, {damp: 6, freq: 1.25})` and `Ink.motion.E.spring` (exact 0 at 0, 1 at 1).
+- **Cues (`Ink.cue`).** `glow` uses the Hybrid glow (live = p); `spotlight` dims siblings to 0.45 in both palettes
+  (optional `rim`); `annotate` = 44 px pastel `S.tag` + bounded c3 leader + wax underline (`accent: false` drops it);
+  `travel` = lit wire + crayon bead + 54 px paper flag, 60 px arrival flag, default `dur: 1.4`; `mark`
+  delegates to `Ink.micro.marker`. Overlay marks sit in `S.g({ dim: false })`.
+- **Lesson.** `Ink.lessonCutFrame(S, box, {name, index, total, c, a, seed, k})` -> inner box (viewfinder);
+  `QDRAW.bubble` (stock card + c3 tab + elbow leader + `?`), `QDRAW.pause` (deep 0.80 scrim + card + `?`,
+  rest dims to 0.30); `CALCDRAW.curve` (dimLine + hollow pip + c3 tag).
+- **Forms.** `matrix` `grid` / `heat`: `rows` / `cols` = role string, `[names]` or `{role, names}`; no forced
+  `\det A` (opt in with `data.readout: 'det'` on a 2x2 or 3x3 `heat`). `flow` `steps[i].via` (<= 14 chars) is
+  the verb on the arrow into stage i. `blocks` `op` pictogram discs (`+`, `×`, `ReLU`, `softmax`) and `bars`
+  `style: 'auto'|'rows'|'whole'` (rows -> stacked whole). Responsive sub-windows: `Ink.boxScale(box)`,
+  `Ink.boxMetrics(box, ctx)`, `Ink.fitBox`, `Ink.layoutBoxes`, `spec.fit`.
+- **Proportions (W5, DESIGN.md section 12).** Marks are capped by their own width and cards hug the content.
+  `form.soloW` (number or `(data, variant) => number|null`): `Ink.resolve` copies it to `fig.ctx.soloW`, and
+  `Ink.slots('solo', ctx)` then returns a hero of that width, centred and kept inside the margins (default
+  x 330 w 1260). Every pattern, `Ink.partBoxes` and tours read slots through `fig.ctx`, so all see the same box.
+  `plot` sets `soloW: 1400` for `bar` (x 260-1660). Caps: `blocks` tile 460 px alone (1-2 columns, else 330),
+  fonts <= 52, 2-block link 150-200 px, RAW `bh = max(24, 0.11 T)`, SHARE `barW = max(64, 0.20 T)`,
+  `padY = max(pad, 0.16 T)`, `Σ = 1.00` under the card centre; `whole` / `bar` `barH <= min(130, 0.24 free)`, card
+  hugs with 46 px air (`DRAW.bar(..., fit)`); `plot` / `bar` column `min(0.66 slot, 200)` wide, <= 2.6 x width tall,
+  card via `bm.fit({ y, h })` / `bm.fit(null)`; `plot` / `projections` ruler `rulerBot lerp(14, 30)`,
+  `rulerGap lerp(6, 14)`, chip clearance pips +20 / feet +12, gap 16; `dist` / `curve` bell and `dist` / `hist`
+  tallest bin <= 0.46 x axis span.
+- **Comps (`Ink.comp.render(S, id, box, {size, state})`, 10 flagships, S / M / L LOD).** Put options in `state`.
+  - `attentionScores` (`parts: ['raw','scaled','weights']`, `columnLabels`, `ops`, `showFormula`) and
+    `attentionMap` (`parts: ['plane','blend']`, `keyLabels`, `valueLabels`, `outLabel`, `planeLabel`,
+    `showProjections`) are standalone; `attentionGeometry` is a thin preset composing them
+    (`parts: ['plane','scores','blend']`, `'map'` = plane + blend). Load `attention-scores.js` and
+    `attention-map.js` before `attention-geometry.js`.
+  - `convWindow` (`parts: ['input','kernel','products','map']`, `showProducts`, `labels`, `image`, `kernel`,
+    `Ink.comp.convWindowLayout`), `tissueSpecimen` (`parts`, `niche`, `unit: 'µm'`, `scaleUm`, `stain`, `labels`;
+    state `histo`), `phasePortrait` (`parts`, `mode: 'fhn'|'toggle'`, `labels`), `toggleSwitch` (`parts:
+    ['circuit','bifurcation','phaseInset']`, `genes`, `proteins`, `inducerLabel`, `driverSym`),
+    `bayesPopulation` (`layout: 'auto'|'flow'|'mosaic'`, `crop: 0`, every word label, `parts`), `rocLinked`
+    (`parts: ['dist','roc']`, `labels`), `basisWarp` (`mode: 'warp'|'projection'`).
+  - W5 L-LOD proportions: `attentionScores` `gaugeW = max(400u, numSlotW + 200)`, gap `max(170u, texW(softmax) + 30)`,
+    `rowH <= 144`, bar <= 48 px, wash <= 76 px, gauge <= 52 px (S / M unchanged). `rocLinked` gutter 64, `mYT` 104,
+    `mYB` +44, `x0 = dc.x + 76`, `x1 = dc.x + dc.w - 56`, tag at `dc.y + 48`, names +24 below it, `base = dc.y +
+    dc.h - 144`; both cards hug the ROC square (`min(rc.h, s + mYT + mYB + 16)`), bell `H <= 0.40 x (x1 - x0)`;
+    ticks, `score` and the class names are `fixed: true` labels (names at `max(nameY, base - H - 1.2 fs)`).
+  - `o.focus` on a comp uses the same symmetric glow (live = 1), no felt ring.

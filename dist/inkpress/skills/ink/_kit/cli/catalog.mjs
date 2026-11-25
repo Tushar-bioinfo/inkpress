@@ -107,8 +107,90 @@ function getCatalogKit({ includeParts = false, includeLooks = false } = {}) {
   return kit;
 }
 
-// ---------- Dynamic Ink.detail.* / Ink.asset.* / Ink.cue.* Extraction ----------
+// ---------- Dynamic Ink.detail.* / Ink.asset.* / Ink.cue.* / Ink.fx.* Extraction ----------
 let detailMetaCache = null;
+
+function extractBalancedBlock(src, openIdx) {
+  let depth = 1;
+  let i = openIdx + 1;
+  let quote = null;
+  let inLineComment = false;
+  let inBlockComment = false;
+  while (i < src.length && depth > 0) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+    } else if (inBlockComment) {
+      if (ch === '*' && next === '/') { inBlockComment = false; i += 1; }
+    } else if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = null;
+    } else {
+      if (ch === '/' && next === '/') { inLineComment = true; i += 1; }
+      else if (ch === '/' && next === '*') { inBlockComment = true; i += 1; }
+      else if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+      else if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+    }
+    i += 1;
+  }
+  return src.slice(openIdx, i);
+}
+
+function parseFxDefsFromSource(src, out) {
+  const defRe = /(?:Ink\.fx\.|\b)define\s*\(\s*(['"`])([A-Za-z0-9_.-]+)\1\s*,\s*\{/g;
+  let m;
+  while ((m = defRe.exec(src))) {
+    const id = m[2];
+    const openIdx = m.index + m[0].length - 1;
+    const block = extractBalancedBlock(src, openIdx);
+    const head = block.split(/\bdraw\s*(?::\s*function|\()/)[0] || block;
+    const useM = /\buse\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(head);
+    const needsArrM = /\bneeds\s*:\s*\[([^\]]*)\]/.exec(head);
+    const needsStrM = !needsArrM && /\bneeds\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(head);
+    const durM = /\bdur\s*:\s*(\d+(?:\.\d+)?)/.exec(head);
+    const movingM = /\bmoving\s*:\s*(true|false)/.exec(head);
+    const focusM = /\bfocus\s*:\s*(true|false)/.exec(head);
+    const aliasArrM = /\baliases?\s*:\s*\[([^\]]*)\]/.exec(head);
+    const aliasStrM = !aliasArrM && /\baliases?\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(head);
+
+    let needs;
+    if (needsArrM) {
+      needs = [...needsArrM[1].matchAll(/(['"])((?:\\.|(?!\1).)*)\1/g)].map((x) => x[2]);
+    } else if (needsStrM) {
+      needs = [needsStrM[2]];
+    }
+    const entry = {
+      id,
+      api: 'Ink.fx',
+      sig: `Ink.fx.run(S,'${id}',A,p,o)`,
+      ...(needs && needs.length ? { needs } : {}),
+      ...(durM ? { dur: Number(durM[1]) } : {}),
+      ...(movingM ? { moving: movingM[1] === 'true' } : {}),
+      ...(focusM ? { focus: focusM[1] === 'true' } : {}),
+      use: useM ? useM[2] : `anchor-bound ${id} effect`,
+    };
+    out[`fx:${id}`] = entry;
+
+    const aliases = aliasArrM
+      ? [...aliasArrM[1].matchAll(/(['"])((?:\\.|(?!\1).)*)\1/g)].map((x) => x[2])
+      : (aliasStrM ? [aliasStrM[2]] : []);
+    for (const al of aliases) {
+      if (al && !out[`fx:${al}`]) {
+        out[`fx:${al}`] = { ...entry, id: al, sig: `Ink.fx.run(S,'${al}',A,p,o)`, aliasOf: id };
+      }
+    }
+  }
+  const aliasRe = /(?:Ink\.fx\.|\b)alias\s*\(\s*(['"`])([A-Za-z0-9_.-]+)\1\s*,\s*(['"`])([A-Za-z0-9_.-]+)\3/g;
+  while ((m = aliasRe.exec(src))) {
+    const [, , al, , tgt] = m;
+    if (al && !out[`fx:${al}`] && out[`fx:${tgt}`]) {
+      out[`fx:${al}`] = { ...out[`fx:${tgt}`], id: al, sig: `Ink.fx.run(S,'${al}',A,p,o)`, aliasOf: tgt };
+    }
+  }
+}
+
 function scanDynamicEngineMeta(kit = null) {
   if (detailMetaCache && !kit) return detailMetaCache;
   const out = Object.create(null);
@@ -117,7 +199,7 @@ function scanDynamicEngineMeta(kit = null) {
   let engineFiles = [];
   try {
     engineFiles = fs.readdirSync(engineDir)
-      .filter((f) => /^(?:detail-|tiles-|asset|cue).*\.js$/.test(f))
+      .filter((f) => /^(?:detail-|tiles-|asset|cue|fx(?:\.js|-)).*\.js$|^fx\.js$/.test(f))
       .sort()
       .map((f) => path.join(engineDir, f));
   } catch {
@@ -125,12 +207,17 @@ function scanDynamicEngineMeta(kit = null) {
       path.join(engineDir, 'detail-net.js'),
       path.join(engineDir, 'detail-tissue.js'),
       path.join(engineDir, 'tiles-bio.js'),
+      path.join(engineDir, 'fx.js'),
     ];
   }
 
   for (const fp of engineFiles) {
     if (!fs.existsSync(fp)) continue;
     const src = fs.readFileSync(fp, 'utf8');
+    const base = path.basename(fp);
+    if (/^fx(?:\.js|-.*\.js)$/.test(base)) {
+      parseFxDefsFromSource(src, out);
+    }
     const re = /Ink\.(detail|asset|cue)\.([A-Za-z0-9_]+)\s*=\s*function(?:\s+[A-Za-z0-9_]+)?\s*\([^)]*\)\s*\{/g;
     let m;
     while ((m = re.exec(src))) {
@@ -157,7 +244,6 @@ function scanDynamicEngineMeta(kit = null) {
         doc = commentLines[0].replace(/\/\*+|\*+\/|\/\/|\*/g, ' ').replace(/\s+/g, ' ').trim();
         if (doc.length > 96) doc = doc.slice(0, 93) + '...';
       }
-      const base = path.basename(fp);
       const pack = base.includes('net') ? 'dl' : base.includes('tissue') || base.includes('bio') ? 'bio' : 'core';
       const key = ns === 'detail' ? id : `${ns}:${id}`;
       out[key] = {
@@ -188,6 +274,23 @@ function scanDynamicEngineMeta(kit = null) {
             use: (val && val.use) || `registered ${ns} helper`,
           };
         }
+      }
+    }
+    if (kit.Ink.fx && typeof kit.Ink.fx.list === 'function') {
+      for (const item of kit.Ink.fx.list()) {
+        const id = typeof item === 'string' ? item : item?.id;
+        if (!id || out[`fx:${id}`]) continue;
+        const spec = typeof item === 'object' ? item : (typeof kit.Ink.fx.get === 'function' ? kit.Ink.fx.get(id) : null);
+        out[`fx:${id}`] = {
+          id,
+          api: 'Ink.fx',
+          sig: `Ink.fx.run(S,'${id}',A,p,o)`,
+          ...(spec?.needs ? { needs: spec.needs } : {}),
+          ...(spec?.dur != null ? { dur: spec.dur } : {}),
+          ...(spec?.moving != null ? { moving: Boolean(spec.moving) } : {}),
+          ...(spec?.focus != null ? { focus: Boolean(spec.focus) } : {}),
+          use: (spec && spec.use) || `registered fx ${id}`,
+        };
       }
     }
   } else {
@@ -311,10 +414,13 @@ function handleList(cat, compact) {
     return { code: 0, out: payload, human: () => formatListHuman(cat, payload, compact) };
   }
   if (cat === 'fx') {
-    const cues = Object.values(scanDynamicEngineMeta()).filter((d) => d.api === 'Ink.cue');
+    const dm = Object.values(scanDynamicEngineMeta());
+    const fxItems = dm.filter((d) => d.api === 'Ink.fx');
+    const cues = dm.filter((d) => d.api === 'Ink.cue');
     const payload = {
       ok: true,
       category: 'fx',
+      ...(fxItems.length ? { fx: compact ? fxItems.map((f) => f.id) : fxItems } : {}),
       ops: [...lmath.OPS],
       acts: Object.keys(lmath.act),
       calcStyles: [...LESSON_KEYS.calcStyles],
@@ -445,6 +551,9 @@ function formatListHuman(cat, payload) {
   }
   if (cat === 'fx') {
     return [
+      ...(Array.isArray(payload.fx) && payload.fx.length
+        ? [`FX (${payload.fx.length}): ${payload.fx.map((f) => (typeof f === 'string' ? f : `${f.id} (${f.use})`)).join(', ')}`]
+        : []),
       `OPS: ${payload.ops.join(', ')}`,
       `ACTS: ${payload.acts.join(', ')}`,
       `CALC STYLES: ${payload.calcStyles.join(', ')}`,
@@ -535,9 +644,13 @@ function handleInspect(target) {
       if (v8) hit = { ok: true, kind: 'cut', source: 'v8', ...v8 };
     } else if (ns === 'fx') {
       const dm = scanDynamicEngineMeta();
-      const key = `cue:${name}`;
-      const c = Object.hasOwn(dm, key) ? dm[key] : null;
-      if (c) hit = { ok: true, kind: 'cue', ...c };
+      const fx = Object.hasOwn(dm, `fx:${name}`) ? dm[`fx:${name}`] : null;
+      if (fx) {
+        hit = { ok: true, kind: 'fx', ...fx };
+      } else {
+        const c = Object.hasOwn(dm, `cue:${name}`) ? dm[`cue:${name}`] : null;
+        if (c) hit = { ok: true, kind: 'cue', ...c };
+      }
     } else if (ns === 'op') {
       if (lmath.OPS.includes(name) && Object.hasOwn(OP_SCHEMAS, name)) {
         hit = { ok: true, kind: 'op', id: name, schema: OP_SCHEMAS[name], acts: name === 'map' ? Object.keys(lmath.act) : undefined };
@@ -698,6 +811,8 @@ function handleInspect(target) {
     };
   };
 
+  const tryFx = (n) => (Object.hasOwn(detailMeta, `fx:${n}`) ? { ok: true, kind: 'fx', ...detailMeta[`fx:${n}`] } : null);
+
   let hit = null;
   if (ns === 'form') hit = tryForm(name);
   else if (ns === 'pattern') hit = tryPattern(name);
@@ -715,6 +830,7 @@ function handleInspect(target) {
       || (name === 'tour' ? tourPayload() : null)
       || tryComp(name)
       || tryCue(name)
+      || tryFx(name)
       || tryMicro(name)
       || tryDetail(name)
       || tryTile(name)
@@ -914,7 +1030,7 @@ function inferIntent(rawTokens, expandedTokens) {
     tokSet.add(normalizeToken(w));
   }
   const hasAny = (list) => list.some((t) => tokSet.has(t));
-  const motionCues = new Set(['animate', 'motion', 'film', 'zoom', 'dive', 'unroll', 'hand', 'slider', 'knob', 'step', 'what', 'morph', 'sweep', 'cascade']);
+  const motionCues = new Set(['animate', 'motion', 'film', 'zoom', 'dive', 'unroll', 'hand', 'slider', 'knob', 'step', 'what', 'morph', 'sweep', 'cascade', 'how', 'work', 'explain', 'why', 'mechanism', 'absorb', 'light', 'sensor']);
   const surface = rawTokens.some((w) => motionCues.has(w) || motionCues.has(normalizeToken(w))) ? 'film' : 'figure';
 
   // Architecture / NN tokens BEFORE 2D linear-algebra transform
@@ -941,6 +1057,9 @@ function inferIntent(rawTokens, expandedTokens) {
   }
   if (hasAny(['table', 'dataset', 'lookup', 'record'])) {
     return { op: 'lookup', inType: 'table', surface };
+  }
+  if (hasAny(['absorb', 'light', 'sensor', 'mechanism', 'optical'])) {
+    return { op: 'sequence', inType: 'steps', surface: 'film' };
   }
   if (hasAny(['distribute', 'hist', 'histogram', 'normal', 'density', 'gauss', 'sample', 'variance', 'bayes'])) {
     return { op: 'distribute', inType: 'groups', surface };
@@ -1493,29 +1612,167 @@ function handleScaffold(kind, flags) {
 const VALID_ARCH_ICONS = new Set(['image', 'net', 'hinge', 'vector', 'curve', 'bars', 'sum']);
 const V2_VERBS = new Set(['dotUnroll', 'addBias', 'fanOut', 'zoomIn', 'zoomOut']);
 
+function stripJsComments(src) {
+  return String(src || '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+}
+
+function checkV3SceneHygiene(src, issues) {
+  const noComments = stripJsComments(src);
+  if (/\ballowOverlap\s*:\s*true\b/.test(noComments)) {
+    issues.push({
+      severity: 'FAIL',
+      code: 'V3_SCENE_HYGIENE',
+      field: 'allowOverlap',
+      msg: 'allowOverlap: true is banned (cannot bypass label collision checks)',
+      fix: 'remove allowOverlap: true and place labels with clean clearance or knockoutPill',
+    });
+  }
+  if (/\bString\.fromCharCode\s*\(\s*(?:35|0x23)\s*(?:,[^)]*)?\)/i.test(noComments)) {
+    issues.push({
+      severity: 'FAIL',
+      code: 'SLOT_HYGIENE',
+      field: 'source',
+      msg: 'String.fromCharCode(35/0x23) hex colour construction is banned',
+      fix: 'use palette tokens c1..c4, ink, mute, paper, paper2 or S.data()',
+    });
+  }
+  if (/\bhold\s*:\s*['"]stay['"]/.test(noComments) && !/\bstatic\s*:\s*true\b/.test(noComments)) {
+    issues.push({
+      severity: 'FAIL',
+      code: 'V3_SCENE_HYGIENE',
+      field: 'title.hold',
+      msg: "title hold: 'stay' is banned on timed scenes (allowed only when static: true)",
+      fix: "use hold: 'solo' for exclusive centered opening title, or omit title",
+    });
+  }
+  const titleRe = /\btitle\s*:\s*\{[^}]*\btext\s*:\s*(['"`])((?:\\.|(?!\1).)*)\1/g;
+  let tm;
+  while ((tm = titleRe.exec(noComments))) {
+    const wc = countWords(tm[2]);
+    if (wc > 4) {
+      issues.push({
+        severity: 'FAIL',
+        code: 'STAGE_WORDS',
+        field: 'title',
+        msg: `title "${tm[2]}" has ${wc} words (max 4)`,
+        fix: 'shorten title text to <= 4 words',
+      });
+    }
+  }
+}
+
 function checkSlotSource(src, issues) {
-  const clean = src.replace(/S\.data\s*\(\s*['"]#[0-9a-fA-F]{6}['"]\s*\)/g, '');
+  const noComments = stripJsComments(src);
+  const clean = noComments.replace(/\b(?:S|Ink)\.data\s*\(\s*['"]#[0-9a-fA-F]{6}['"]\s*\)/g, '');
   if (/#[0-9a-fA-F]{3,8}\b/.test(clean) || /\b(?:rgb|rgba|hsl|hsla)\s*\(/.test(clean)) {
     issues.push({ severity: 'FAIL', code: 'SLOT_HYGIENE', field: 'source', msg: 'raw hex or rgb()/hsl() colour outside S.data', fix: 'use palette tokens c1..c4, ink, mute, paper, paper2' });
   }
-  if (/\bMath\.random\s*\(/.test(src)) {
+  if (/\bMath\.random\s*\(/.test(noComments)) {
     issues.push({ severity: 'FAIL', code: 'SLOT_HYGIENE', field: 'source', msg: 'Math.random() is banned', fix: 'use S.rnd(key) or Ink.hash01(key, seed)' });
   }
-  const labelMatches = src.match(/\bS\.label\s*\(/g) || [];
+  const labelMatches = noComments.match(/\bS\.label\s*\(/g) || [];
   if (labelMatches.length > 3) {
     issues.push({ severity: 'WARN', code: 'SLOT_HYGIENE', field: 'S.label', msg: `${labelMatches.length} S.label calls (> 3 recommended max)`, fix: 'reduce to <= 3 concise stage labels' });
   }
-  if (/shown\s*:\s*true/.test(src) && !/\bS\.val\s*\(/.test(src)) {
+  if (/shown\s*:\s*true/.test(noComments) && !/\bS\.val\s*\(/.test(noComments)) {
     issues.push({ severity: 'FAIL', code: 'SLOT_HYGIENE', field: 'S.val', msg: 'compute marks shown: true but draw never calls S.val', fix: 'render shown numbers via S.val(id, x, y, opts)' });
   }
   const sizeRe = /\bsize\s*:\s*(\d+(?:\.\d+)?)/g;
   let sm;
-  while ((sm = sizeRe.exec(src))) {
+  while ((sm = sizeRe.exec(noComments))) {
     if (Number(sm[1]) < 34) {
       issues.push({ severity: 'FAIL', code: 'SLOT_HYGIENE', field: 'size', msg: `font size literal ${sm[1]} < 34px floor`, fix: 'set font size >= 34 (or fig.ctx.minFont)' });
       break;
     }
   }
+  checkV3SceneHygiene(src, issues);
+}
+
+function extractInlineHtmlScripts(html) {
+  const bodies = [];
+  for (const m of String(html || '').matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (/\bsrc\s*=/i.test(m[1] || '')) continue;
+    const body = (m[2] || '').trim();
+    if (body) bodies.push(body);
+  }
+  return bodies.join('\n');
+}
+
+function camSignature(cam) {
+  if (cam === 'wide') return 'wide';
+  if (cam && typeof cam === 'object') {
+    return JSON.stringify({ to: cam.to ?? null, fit: cam.fit ?? null, maxScale: cam.maxScale ?? null });
+  }
+  return String(cam ?? '');
+}
+
+function checkBeatPlan(parsed, issues, metrics) {
+  const beats = Array.isArray(parsed.beats) ? parsed.beats : [];
+  metrics.beats = beats.length;
+  if (beats.length < 3) {
+    issues.push({
+      severity: 'FAIL',
+      code: 'BEAT_PLAN',
+      field: 'beats',
+      msg: `story beat plan has ${beats.length} beat(s) (minimum 3)`,
+      fix: 'include opening wide beat, at least one focal middle beat, and closing wide beat',
+    });
+  }
+  const titleText = typeof parsed.title === 'string' ? parsed.title : parsed.title?.text;
+  if (typeof titleText === 'string' && countWords(titleText) > 4) {
+    issues.push({
+      severity: 'FAIL',
+      code: 'STAGE_WORDS',
+      field: 'title',
+      msg: `title has ${countWords(titleText)} words (max 4)`,
+      fix: 'shorten title to <= 4 words',
+    });
+  }
+  beats.forEach((b, k) => {
+    const bp = `beats[${k}]`;
+    if (!b || typeof b !== 'object' || Array.isArray(b)) {
+      issues.push({ severity: 'FAIL', code: 'BEAT_PLAN', field: bp, msg: 'beat must be an object', fix: `write ${bp} as { id, q, focus, show, cam, change, hold }` });
+      return;
+    }
+    if (typeof b.q !== 'string' || !b.q.trim()) {
+      issues.push({ severity: 'FAIL', code: 'BEAT_PLAN', field: `${bp}.q`, msg: 'beat missing focal question q', fix: 'add a concise 5-year-old question (<= 8 words)' });
+    } else {
+      const wc = countWords(b.q);
+      if (wc > 8) {
+        issues.push({ severity: 'FAIL', code: 'BEAT_PLAN', field: `${bp}.q`, msg: `beat question has ${wc} words (max 8)`, fix: 'trim q to <= 8 words' });
+      }
+    }
+    if (typeof b.focus !== 'string' || !b.focus.trim()) {
+      issues.push({ severity: 'FAIL', code: 'BEAT_PLAN', field: `${bp}.focus`, msg: 'beat missing focus target', fix: "set focus to '*' (wide) or a single partId" });
+    } else if (b.focus !== '*' && Array.isArray(b.show) && b.show.length > 3) {
+      issues.push({ severity: 'FAIL', code: 'BEAT_PLAN', field: `${bp}.show`, msg: `focused beat shows ${b.show.length} groups (max 3 when focus !== '*')`, fix: 'limit show to <= 3 full-alpha groups when focused' });
+    }
+    if (k === 0 && b.cam !== 'wide') {
+      issues.push({ severity: 'FAIL', code: 'BEAT_PLAN', field: `${bp}.cam`, msg: `first beat must use cam: 'wide'`, fix: "set beats[0].cam to 'wide'" });
+    }
+    if (beats.length > 0 && k === beats.length - 1 && b.cam !== 'wide') {
+      issues.push({ severity: 'FAIL', code: 'BEAT_PLAN', field: `${bp}.cam`, msg: `last beat must use cam: 'wide' for A->B->A parity`, fix: "set last beat cam to 'wide'" });
+    }
+    if (typeof b.hold !== 'number' || !Number.isFinite(b.hold) || b.hold < 1.2) {
+      issues.push({ severity: 'FAIL', code: 'BEAT_PLAN', field: `${bp}.hold`, msg: `beat hold ${JSON.stringify(b.hold)} must be >= 1.2 s`, fix: 'set hold >= 1.2' });
+    }
+    const hasDriverChange = typeof b.change === 'string' && b.change.trim() !== '' && b.change.trim().toLowerCase() !== 'none';
+    const prevCam = k > 0 && beats[k - 1] && typeof beats[k - 1] === 'object' ? beats[k - 1].cam : undefined;
+    const camMoves = k === 0
+      ? Boolean(b.cam && b.cam !== 'wide')
+      : (b.cam !== undefined && prevCam !== undefined && camSignature(b.cam) !== camSignature(prevCam));
+    if (hasDriverChange && camMoves) {
+      issues.push({
+        severity: 'FAIL',
+        code: 'BEAT_PLAN',
+        field: `${bp}.change`,
+        msg: `beat changes both driver "${b.change}" and camera in the same beat`,
+        fix: 'split camera move and driver change into separate beats',
+      });
+    }
+  });
 }
 
 function checkFilmSpec(spec, issues, metrics) {
@@ -1661,11 +1918,17 @@ function handleBudgetCheck(fileArg, flags) {
   }
 
   let kind = 'figure';
-  let id = path.basename(abs).replace(/\.(slot\.js|js|json)$/, '');
+  let id = path.basename(abs).replace(/\.(slot\.js|beats\.json|js|json|html)$/i, '');
 
   if (abs.endsWith('.slot.js')) {
     kind = 'slot';
     checkSlotSource(raw, issues);
+  } else if (abs.toLowerCase().endsWith('.html')) {
+    kind = 'html';
+    const inlineSrc = extractInlineHtmlScripts(raw);
+    if (inlineSrc) {
+      checkSlotSource(inlineSrc, issues);
+    }
   } else if (abs.endsWith('.js')) {
     kind = 'film';
     const loaded = loadLessonInput(abs);
@@ -1688,13 +1951,17 @@ function handleBudgetCheck(fileArg, flags) {
       parsed = JSON.parse(raw);
     } catch (e) {
       parseOk = false;
-      kind = 'json';
+      kind = abs.endsWith('.beats.json') ? 'beats' : 'json';
       issues.push({ severity: 'FAIL', code: 'RESOLVE_SCHEMA', field: 'json', msg: e.message, fix: 'fix JSON syntax' });
     }
     if (parseOk && (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) {
-      kind = 'json';
+      kind = abs.endsWith('.beats.json') ? 'beats' : 'json';
       const got = parsed === null ? 'null' : Array.isArray(parsed) ? 'array' : typeof parsed;
       issues.push({ severity: 'FAIL', code: 'RESOLVE_SCHEMA', field: 'json', msg: `expected a JSON object spec, got ${got}`, fix: 'write a JSON object spec' });
+    } else if (parseOk && (abs.endsWith('.beats.json') || (Array.isArray(parsed.beats) && !parsed.objects))) {
+      kind = 'beats';
+      id = (typeof parsed.id === 'string' && parsed.id) || id;
+      checkBeatPlan(parsed, issues, metrics);
     } else if (parseOk && parsed.beats !== undefined) {
       kind = 'film';
       id = (typeof parsed.id === 'string' && parsed.id) || id;

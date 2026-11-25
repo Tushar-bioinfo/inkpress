@@ -11,15 +11,45 @@
     'paper', 'paper2', 'ink', 'mute', 'c1', 'c2', 'c3', 'c4',
     // Category shades: the c1-c4 hues spread in lightness, only to tell 3-4 things of one kind apart.
     'cat1', 'cat2', 'cat3', 'cat4',
+    // V5 derived tokens (computed from the palette, never stored in it): 'deep' = the plate-shadow indigo on
+    // dark palettes (ink on light ones); 'rubber' = a dark grey stamp ink that reads on both.
+    'rubber', 'deep',
   ]);
+  const HUE_TOKENS = new Set(['c1', 'c2', 'c3', 'c4', 'cat1', 'cat2', 'cat3', 'cat4']);
+  const NON_GLOW_TOKENS = new Set(['ink', 'mute', 'paper', 'paper2', 'rubber', 'deep']);
   const STAGE_W = 1920;
   const STAGE_H = 1080;
+  const STAGE_AREA = STAGE_W * STAGE_H;
+  const MAX_GLOW_BOX_AREA = 0.08 * STAGE_AREA;
   const SAFE_MARGIN = 70;
   const OFF_X = 8;
   const OFF_Y = 8;
   const MIN_FONT = 34;
 
   let stageUid = 0;
+
+  function isSoloTitle(sceneDef) {
+    return Boolean(
+      sceneDef && sceneDef.title && sceneDef.title.text
+      && (sceneDef.title.hold === 'solo' || sceneDef.title.solo === true)
+      && !sceneDef.static
+    );
+  }
+
+  function soloIntroDur(sceneDef) {
+    if (!isSoloTitle(sceneDef)) return 0;
+    return Number(sceneDef.title.introDur) || 2.0;
+  }
+
+  function normalizeSoloScene(def) {
+    if (isSoloTitle(def) && def.title.autoExtend !== false && def._bodyDur == null) {
+      const introDur = soloIntroDur(def);
+      const bodyDur = Number(def.dur) || 12;
+      def._bodyDur = bodyDur;
+      def.dur = bodyDur + introDur;
+    }
+    return def;
+  }
 
   // ---------- Registration API ----------
 
@@ -32,6 +62,7 @@
     if (!defOrId || !defOrId.id || typeof defOrId.draw !== 'function') {
       throw new Error('Ink.scene requires { id, dur, draw(S, t) }');
     }
+    normalizeSoloScene(defOrId);
     Ink._scenes[defOrId.id] = defOrId;
     return defOrId;
   };
@@ -110,6 +141,8 @@
     if (typeof key !== 'string' || !VALID_TOKENS.has(key)) {
       throw new Error(`Invalid palette token (raw colours banned): ${String(tok)}`);
     }
+    if (key === 'deep') return pal.dark ? ((Ink.riso && Ink.riso.DEEP) || '#070512') : pal.ink;
+    if (key === 'rubber') return pal.dark ? mixHex(pal.paper2, (Ink.riso && Ink.riso.DEEP) || '#070512', 0.55) : mixHex(pal.ink, pal.paper2, 0.18);
     if (pal[key] == null && key.startsWith('cat')) return pal['c' + key.slice(3)];
     return pal[key];
   };
@@ -545,9 +578,71 @@
     return cPaper >= cInk ? 'paper' : 'ink';
   }
 
-  function glowCss(hex, live) {
-    const k = clamp(Number(live) || 0, 0, 1);
-    return `drop-shadow(0 0 5px ${hexToRgbaStr(hex, (0.85 * k).toFixed(3))}) drop-shadow(0 0 16px ${hexToRgbaStr(hex, (0.55 * k).toFixed(3))})`;
+  // ---------- V5 focus: C1 "neon lit" (gemini-v1/v5-redesign/reviews/w1-a/DECISION.md section 1) ----------
+  // A ladder of six widening, fading copies of the focused glyph / outline in its own hue, widest first.
+  // No CSS or SVG filter anywhere: the glow ends at the widest rung, GLOW_REACH px past the item's edge.
+  const GLOW_RUNGS_FB = {
+    dark: [[3, 0.55], [7, 0.30], [12, 0.18], [19, 0.11], [28, 0.07], [38, 0.045]],
+    light: [[3, 0.45], [7, 0.24], [12, 0.14], [19, 0.09], [28, 0.055], [38, 0.035]],
+  };
+  const GLOW_REACH = 19;
+  // V5 W5-P2A hybrid: the default sibling dim is theme-aware (rose 0.38, night 0.42). cue.js spotlight keeps its own 0.45.
+  const FOCUS_DEFAULT = { style: 'neon', dim: 0.45 };
+  const FOCUS_DIM = { light: 0.38, dark: 0.42 };
+  function focusDefault(p) { return { ...FOCUS_DEFAULT, dim: p && p.dark ? FOCUS_DIM.dark : FOCUS_DIM.light }; }
+  function glowRungs(p) {
+    return Ink.riso && Ink.riso.glowRungs ? Ink.riso.glowRungs(p) : (p && p.dark ? GLOW_RUNGS_FB.dark : GLOW_RUNGS_FB.light);
+  }
+  // Glow-area reach per element class (riso table; headless fallback: the old ladder reach).
+  function glowReachOf(p, cls) {
+    return Ink.riso && Ink.riso.glowReach ? Ink.riso.glowReach(p, cls) : GLOW_REACH;
+  }
+  // V5 hybrid focus mark for one element class (riso.focusMark); headless fallback: the old ladder, all behind.
+  function focusMarkSvg(p, cls, shape, hex, k) {
+    if (Ink.riso && Ink.riso.focusMark) return Ink.riso.focusMark(cls, shape, hex, p, { k });
+    const d = shape.d || (shape.box ? pointsToSmoothPath(rectEdgePoints(shape.box.x, shape.box.y, shape.box.w, shape.box.h, shape.r != null ? shape.r : 6), true) : '');
+    const fill = cls === 'disc' || cls === 'body' ? shape.fill !== false : false;
+    return { behind: ladderPath(p, d, hex, k, shape.w || 0, fill, shape.transform || ''), front: '', reach: GLOW_REACH };
+  }
+  // Rose (light) text lift: a warm sunlit paper backing instead of a halo (riso.textBacking).
+  function textBackingSvg(p, box, hex, k, transform) {
+    if (Ink.riso && Ink.riso.textBacking) return Ink.riso.textBacking(box, hex, p, { k, transform });
+    const h = box.h + 8;
+    return `<g data-riso="glow" data-glow="text" aria-hidden="true"><rect x="${f1(box.x - 12)}" y="${f1(box.y - 4)}" width="${f1(box.w + 24)}" height="${f1(h)}" rx="${f1(Math.min(14, h / 2))}" fill="${mixHex('#FBF7EE', hex, 0.10)}" fill-opacity="${Math.min(1, 0.95 * k).toFixed(3)}"${transform ? ` transform="${transform}"` : ''}/></g>`;
+  }
+  // Glow hue: the item's own hue (riso chalk-lifted on dark palettes).
+  function glowHue(p, hex) {
+    return Ink.riso && Ink.riso.chalk ? Ink.riso.chalk(p, hex) : hex;
+  }
+  // Night "lit" glyph fill: the hue halfway to the cream ink. Light palettes keep their ink.
+  function litHex(p, hex) {
+    return Ink.riso && Ink.riso.litInk ? Ink.riso.litInk(p, hex) : mixHex(hex, p.ink, 0.5);
+  }
+  // Ladder over one SVG path. fill: glow the inside too (filled bodies); base: the shape's own stroke px.
+  function ladderPath(p, d, hex, k, base, fill, transform) {
+    if (Ink.riso && Ink.riso.glowLadder) return Ink.riso.glowLadder({ d, fill, w: base, transform }, hex, p, { k }).body;
+    let out = '';
+    const rungs = glowRungs(p);
+    for (let i = rungs.length - 1; i >= 0; i--) {
+      const op = (rungs[i][1] * k).toFixed(3);
+      out += `<path d="${d}" fill="${fill ? hex : 'none'}"${fill ? ` fill-opacity="${op}"` : ''} stroke="${hex}" stroke-opacity="${op}" stroke-width="${(rungs[i][0] + (base || 0)).toFixed(1)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+    return `<g data-riso="glow"${transform ? ` transform="${transform}"` : ''}>${out}</g>`;
+  }
+  // Ladder over SVG text: clones of the <text> (attrs = position, style, letter-spacing, transform; inner = tspans).
+  function ladderText(p, attrs, inner, hex, k) {
+    const rungs = glowRungs(p);
+    let out = '';
+    for (let i = rungs.length - 1; i >= 0; i--) {
+      const op = (rungs[i][1] * k).toFixed(3);
+      out += `<text${attrs} fill="${hex}" fill-opacity="${op}" stroke="${hex}" stroke-opacity="${op}" stroke-width="${rungs[i][0]}" stroke-linejoin="round">${inner}</text>`;
+    }
+    return `<g data-riso="glow" aria-hidden="true">${out}</g>`;
+  }
+  // The same ladder for KaTeX (HTML): text-shadow, blur = rung width / 2, alpha x gain (1.6 dark, 2.6 light).
+  function ladderShadowCss(p, hex, k) {
+    const gain = p && p.dark ? 1.6 : 2.6;
+    return glowRungs(p).map(([w, a]) => `0 0 ${(w * 0.5).toFixed(1)}px ${hexToRgbaStr(hex, Math.min(1, a * gain * k).toFixed(3))}`).join(', ');
   }
 
   function hexToRgbaStr(hex, alpha) {
@@ -670,11 +765,22 @@
         opacity: 0.34;
       }
       .ink-math-item.ink-dark .ink-math-lv {
-        filter: drop-shadow(0 0 8px currentColor);
+        /* V5 night B: lit glyph + core NB [2 .60, 5 .32, 10 .15] + ambient pool 16..52 px at .005 (blur = w / 2, alpha x 1.6) */
+        color: color-mix(in srgb, currentColor 50%, var(--ink-pal-ink, currentColor));
+        text-shadow: 0 0 1px color-mix(in srgb, currentColor 96%, transparent), 0 0 2.5px color-mix(in srgb, currentColor 51.2%, transparent),
+          0 0 5px color-mix(in srgb, currentColor 24%, transparent), 0 0 8px color-mix(in srgb, currentColor 0.8%, transparent),
+          0 0 10px color-mix(in srgb, currentColor 0.8%, transparent), 0 0 12px color-mix(in srgb, currentColor 0.8%, transparent),
+          0 0 14px color-mix(in srgb, currentColor 0.8%, transparent), 0 0 16px color-mix(in srgb, currentColor 0.8%, transparent),
+          0 0 18px color-mix(in srgb, currentColor 0.8%, transparent), 0 0 20px color-mix(in srgb, currentColor 0.8%, transparent),
+          0 0 22px color-mix(in srgb, currentColor 0.8%, transparent), 0 0 24px color-mix(in srgb, currentColor 0.8%, transparent),
+          0 0 26px color-mix(in srgb, currentColor 0.8%, transparent);
       }
       .ink-math-item.ink-light .ink-math-lv {
-        border-bottom: 5px solid currentColor;
-        padding-bottom: 2px;
+        /* V5 rose B: warm sunlit paper backing mix(CREAM, hue, .10) at .95, no halo (spread, not blur: no layout shift) */
+        text-shadow: none;
+        background-color: color-mix(in srgb, color-mix(in srgb, #FBF7EE 90%, currentColor) 95%, transparent);
+        box-shadow: 0 0 0 0.12em color-mix(in srgb, color-mix(in srgb, #FBF7EE 90%, currentColor) 95%, transparent);
+        border-radius: 0.18em;
       }
       .ink-ui-bar {
         position: absolute;
@@ -768,15 +874,9 @@
   function buildDefsHtml(stagePrefix, look, pal, withStickers) {
     let defs = '<defs>';
     for (const tok of VALID_TOKENS) {
-      defs += tonePatternsHtml(stagePrefix, look, tok, pal[tok]);
+      defs += tonePatternsHtml(stagePrefix, look, tok, Ink.resolveColor(pal, tok));
     }
-    // Glow filter ONLY on dark palettes (DESIGN.md section 4: no SVG filters on light palettes)
-    if (pal.dark) {
-      defs += `<filter id="${stagePrefix}-glow" x="-30%" y="-30%" width="160%" height="160%">`
-        + `<feGaussianBlur in="SourceGraphic" stdDeviation="7" result="blur"/>`
-        + `<feMerge><feMergeNode in="blur"/><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>`
-        + `</filter>`;
-    }
+    // V5: no SVG filters on any palette (the focus glow is a stroke ladder).
     if (withStickers) {
       for (const name of Object.keys(Ink._stickers)) {
         defs += stickerMasksHtml(stagePrefix, name, Ink._stickers[name]);
@@ -801,7 +901,15 @@
     let groupLive = 0;
     let groupReg = false;   // inside S.g({reg: true}): fills sit exactly in their outlines (detailed pictures)
     let groupWobble = null; // optional wobble override inherited by shapes inside S.g({wobble})
-    let liveUnit = null; // a live S.part = one focus unit (one ring or underline)
+    let liveUnit = null; // a live S.part = one focus unit
+    // V5 focus + print-pen state. scene.focus / S.focus({ style: 'neon' | 'none', dim }) set the frame's focus;
+    // S.g({ pen: '4b' }) / scene.pen switch S.rect / S.poly / S.circle / S.wedge / S.brace to the soft 4B pencil.
+    const sceneFocus = scene && scene.focus && typeof scene.focus === 'object' ? scene.focus : null;
+    const scenePen = scene && typeof scene.pen === 'string' ? scene.pen : null;
+    let frameFocus = null;
+    let groupPen = null;
+    let penPrim = 0;   // > 0 inside one of the five print primitives
+    let ringDepth = 0; // > 0 inside S.ring: S.ring keeps its felt dashed stroke, always
     let unitSeq = 0;
     let seq = 0;
     let items = [];
@@ -929,9 +1037,17 @@
     }
 
     function buildStrokeAndFill(rawPts, st, optsGeom) {
-      const s = st || {};
+      let s = st || {};
       const drawP = s.draw != null ? clamp(s.draw, 0, 1) : 1;
       if (drawP <= 0.002) return;
+      // V5 print primitives: fill 'crayon' = riso wax colouring-in (outside reg mode, with engine/riso.js);
+      // everywhere else it falls back to the 'shade' fill.
+      const reg0 = s.reg != null ? Boolean(s.reg) : groupReg;
+      let crayonFill = false;
+      if (s.fill === 'crayon') {
+        crayonFill = penPrim > 0 && !reg0 && Boolean(Ink.riso && Ink.riso.crayon);
+        s = { ...s, fill: crayonFill ? null : 'shade' };
+      }
 
       const cTok = s.c || 'ink';
       const fcTok = s.fc || cTok;
@@ -952,12 +1068,15 @@
       let fillOp = 1;
       let shade = null;
       const reg = s.reg != null ? Boolean(s.reg) : groupReg;
+      let offEnabled = false;
+      let dx = 0;
+      let dy = 0;
       if (s.fill) {
         // Registered: the fill follows the very outline the stroke draws, with no print offset.
         const fillWobbled = reg ? wobblePoints(tPts, amp, seed, closed, pin) : wobblePoints(tPts, amp * 0.75, seed + 17, closed, pin);
-        const offEnabled = !reg && s.off !== false;
-        const dx = offEnabled ? (s.offX != null ? s.offX : OFF_X) : 0;
-        const dy = offEnabled ? (s.offY != null ? s.offY : OFF_Y) : 0;
+        offEnabled = !reg && s.off !== false;
+        dx = offEnabled ? (s.offX != null ? s.offX : OFF_X) : 0;
+        dy = offEnabled ? (s.offY != null ? s.offY : OFF_Y) : 0;
         const shifted = fillWobbled.map(([px, py]) => [px + dx, py + dy]);
         fillD = sharp ? pointsToSharpPolyPath(shifted, true) : pointsToSmoothPath(shifted, true);
         const baseFillOp = s.fillAlpha != null ? s.fillAlpha : (s.fill === 'solid' ? 0.94 : 1);
@@ -969,7 +1088,7 @@
         }
       }
 
-      let strokeD = null, linePts = null;
+      let strokeD = null, linePts = null, strokePts = null, strokeClosed = false;
       if (sw > 0) {
         let outlinePts = tPts;
         if (optsGeom && optsGeom.outlinePts) {
@@ -983,10 +1102,12 @@
             ? pointsToSharpPolyPath(sliced, isClosedStroke)
             : pointsToSmoothPath(sliced, isClosedStroke);
           linePts = isClosedStroke ? sliced.concat([sliced[0]]) : sliced;   // where the line runs, for the probe's textOnLine
+          strokePts = sliced;
+          strokeClosed = isClosedStroke;
         }
       }
 
-      if (!fillD && !strokeD) return;
+      if (!fillD && !strokeD && !crayonFill) return;
 
       let dash = null;
       if (s.dash === true) dash = `${f1(12 * scale)} ${f1(10 * scale)}`;
@@ -1000,10 +1121,55 @@
         if (px > maxX) maxX = px;
         if (py > maxY) maxY = py;
       }
+      const shapeBox = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+
+      let regViolation = null;
+      const explicitWobble = s.wobble != null ? Number(s.wobble) : (groupWobble != null ? Number(groupWobble) : 0);
+      if (reg) {
+        const hasOffInReg = Boolean(
+          (s.fill && s.off === true)
+          || (s.offX != null && Number(s.offX) !== 0)
+          || (s.offY != null && Number(s.offY) !== 0)
+        );
+        if (hasOffInReg) {
+          regViolation = { kind: 'reg-violation', what: 'offset-in-reg', box: shapeBox };
+        } else if (explicitWobble > 0.5) {
+          regViolation = { kind: 'reg-violation', what: 'wobble-in-reg', box: shapeBox };
+        }
+      } else if (s.fill && offEnabled && (dx !== 0 || dy !== 0) && shapeBox.w > 0 && shapeBox.h > 0 && Math.min(shapeBox.w, shapeBox.h) < 90) {
+        regViolation = { kind: 'small-offset', what: 'small-shape-offset', box: shapeBox };
+      }
+
+      // 4B pencil stroke (V5 print primitives): only for the five primitives, outside reg mode, never dashed,
+      // never inside S.ring. The probe still reads strokeD / linePts, so every text and line check is unchanged.
+      let penSvg = null;
+      const penMode = s.pen != null ? s.pen : (groupPen != null ? groupPen : scenePen);
+      if (penMode === '4b' && penPrim > 0 && ringDepth === 0 && !reg && !dash && strokePts && strokePts.length >= 2 && sw > 0 && Ink.riso && Ink.riso.draw) {
+        const pc = Ink.resolveColor(pal, cTok), pw = clamp(sw * 0.7, 2.5, 6);
+        const pPts = strokePts, pClosed = strokeClosed;
+        penSvg = risoUse('pn', strokeD + '|' + pc + '|' + f1(pw), () => ({
+          def: '', body: Ink.riso.draw('sketch', 'soft', pPts, { paper: pal.paper, c: pc, w: pw, closed: pClosed, exact: false, seed: (seed % 99991) + 1 }),
+        }));
+      }
+      if (crayonFill) {
+        const crA = (s.a != null ? s.a : 1) * groupAlpha * (drawP < 1 ? clamp((drawP - 0.18) / 0.55, 0, 1) : 1);
+        if (crA > 0.002) {
+          const crPts = wobblePoints(tPts, amp * 0.75, seed + 17, closed, pin);
+          const hex = Ink.resolveColor(pal, fcTok);
+          const crSeed = (seed % 99991) + 1;
+          const svg = risoUse('cf', crPts.map((q) => f1(q[0]) + ',' + f1(q[1])).join(' ') + '|' + hex + '|' + crSeed + '|' + (s.op || '') + '|' + (s.fa || ''), (gid) => {
+            const cr = Ink.riso.crayon(crPts, hex, pal, { a: s.fa, op: s.op, seed: crSeed, clipId: gid + '-c', maxFlecks: 200 });
+            return { def: cr.def, body: cr.body };
+          });
+          items.push({ type: 'riso', kind: 'crayon', a: crA, dimExempt, live: liveValue(s), focusColor: fcTok, box: shapeBox, svg, glowD: pointsToSmoothPath(crPts, true) });
+        }
+        if (!strokeD) return;
+      }
 
       pushShape({
         c: cTok,
         fc: fcTok,
+        fillKind: s.fill || null,
         strokeColor: Ink.resolveColor(pal, cTok),
         fillAttr: fillAttr(s.fill, fcTok),
         fillOp,
@@ -1017,10 +1183,14 @@
         a: s.a,
         live: liveValue(s),
         focusColor: s.c && s.c !== 'ink' ? s.c : (s.fc || 'c3'),
-        box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY },
+        box: shapeBox,
         isRound: Boolean(optsGeom && optsGeom.isRound),
         isArrow: Boolean(optsGeom && optsGeom.isArrow),
         isOpen: !closed,
+        isTitle: Boolean(s._isTitleDecor || s.isTitle),
+        regViolation,
+        penSvg,
+        noCut: Boolean(s.noCut),   // probe hook (W1-B): this line's open ends never count as a "cut" around a label
       });
     }
 
@@ -1082,87 +1252,44 @@
       return html;
     }
 
-    // Highlighter block (DESIGN.md section 4): no outline. Light palettes: flat hue at ~35 %
-    // with a hand-ragged edge, plus same-hue halftone dots spilling past one edge (right or
-    // bottom, seeded). Dark palettes: dots only (tone3 size), same ragged shape, no flat fill.
-    // `box` is in stage px. Returns the block's outer box.
+    // Tag body (V5 2-A "Soft Pastel pill", gemini-v1/v5-redesign/reviews/w1-a/DECISION.md section 2): a pill
+    // (radius = height / 2) with a SH_OFF / 2 plate shadow (deep indigo on dark), a pastel tint of the hue, a light
+    // crayon tooth and a soft 4B edge. No ragged edge, no dot spill. `box` is the text box in stage px; the pill is
+    // rotated by opt.rot (deg) about its centre. Returns the pill's outer box (unrotated, stage px).
     function highlightBlock(box, cTok, key, o) {
       const opt = o || {};
       const sc = opt.scale != null ? opt.scale : 1;
-      const a = opt.a != null ? opt.a : 1;
+      const a = (opt.a != null ? opt.a : 1) * groupAlpha;
       const col = Ink.resolveColor(pal, cTok);
-      const seed = nextSeed(key);
-      const r = mulberry32(seed);
-      const padX = (opt.padX != null ? opt.padX : 14) * sc;
-      const padY = (opt.padY != null ? opt.padY : 8) * sc;
-      const shiftX = (opt.shiftX != null ? opt.shiftX : 8) * sc;
-      const shiftY = (opt.shiftY != null ? opt.shiftY : 12) * sc;
-      const hx0 = box.x - padX + shiftX;
-      const hx1 = box.x + box.w + padX + shiftX;
-      const hy0 = box.y - padY + shiftY;
-      const hy1 = box.y + box.h + padY + shiftY;
-      const cxH = (hx0 + hx1) * 0.5;
-      const cyH = (hy0 + hy1) * 0.5;
-      const tilt = ((opt.rot != null ? opt.rot : -1.5) * Math.PI) / 180;
-      const ct = Math.cos(tilt), stT = Math.sin(tilt);
-      const rotP = (px, py) => [
-        cxH + (px - cxH) * ct - (py - cyH) * stT,
-        cyH + (px - cxH) * stT + (py - cyH) * ct,
-      ];
-      const skew = (opt.skew != null ? opt.skew : 10) * sc;
-      const corners = [
-        rotP(hx0 + skew, hy0 + (r() - 0.5) * 4 * sc),
-        rotP(hx1 + skew, hy0 - 3 * sc),
-        rotP(hx1 - skew, hy1 + (r() - 0.5) * 4 * sc),
-        rotP(hx0 - skew, hy1 + 3 * sc),
-      ];
-      // Ragged edge: slow swell plus small per-point bristle, pushed along the outward normal.
-      const base = resamplePolyline([...corners, corners[0]], 9 * sc).slice(0, -1);
-      const n = base.length;
-      const ragAmp = (opt.rag != null ? opt.rag : 3.2) * sc;
-      const ragged = base.map((p, i) => {
-        const pPrev = base[(i - 1 + n) % n];
-        const pNext = base[(i + 1) % n];
-        const tx = pNext[0] - pPrev[0];
-        const ty = pNext[1] - pPrev[1];
-        const len = Math.hypot(tx, ty) || 1;
-        const nx = ty / len;
-        const ny = -tx / len;
-        const swell = noise1D(i * 0.22, seed + 5) * 1.0;
-        const bristle = (r() - 0.5) * 1.3;
-        const d = (swell + bristle) * ragAmp;
-        return [p[0] + nx * d, p[1] + ny * d];
-      });
-      const d = pointsToSmoothPath(ragged, true);
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const [px, py] of ragged) {
-        if (px < minX) minX = px;
-        if (py < minY) minY = py;
-        if (px > maxX) maxX = px;
-        if (py > maxY) maxY = py;
+      const padX = (opt.padX != null ? opt.padX : 24) * sc;
+      const padY = (opt.padY != null ? opt.padY : 10) * sc;
+      const outer = { x: box.x - padX, y: box.y - padY, w: box.w + 2 * padX, h: box.h + 2 * padY };
+      if (!(a > 0.002) || !(outer.w > 1 && outer.h > 1)) return outer;
+      const rot = opt.rot || 0;
+      const cx = outer.x + outer.w / 2, cy = outer.y + outer.h / 2;
+      const tr = Math.abs(rot) > 0.01 ? `rotate(${rot.toFixed(2)},${f1(cx)},${f1(cy)})` : '';
+      const live = opt.live || 0;
+      const R = Ink.riso;
+      const rr = opt.r != null ? opt.r * sc : outer.h / 2;
+      const glowD = R && R.rrectD ? R.rrectD(outer.x, outer.y, outer.w, outer.h, Math.min(rr, outer.h / 2, outer.w / 2)) : null;
+      if (!R || typeof R.tagBody !== 'function') {
+        // No riso (headless Node): a pastel tint pill, never a 'solid' flat body.
+        const tint = mixHex(col, pal.paper, pal.dark ? 0.62 : 0.66);
+        const pts = rectEdgePoints(outer.x, outer.y, outer.w, outer.h, Math.min(rr, outer.h / 2));
+        pushShape({ c: cTok, fc: cTok, fillKind: 'tint', strokeColor: col, strokeD: null, sw: 0, a: opt.a != null ? opt.a : 1,
+          fillAttr: tint, fillOp: 1, fillD: pointsToSmoothPath(pts, true), box: outer, transform: tr || undefined,
+          dimExempt, live, focusColor: cTok, skipFocusRing: true, isTagBody: true, isTitle: Boolean(opt.isTitle) });
+        return outer;
       }
-      const common = {
-        c: cTok, fc: cTok, strokeColor: col, strokeD: null, sw: 0, a,
-        dimExempt, live: opt.live || 0, focusColor: cTok, skipFocusRing: true, skipGlow: true,
-      };
-      // Spill: dots only off ONE end (the shaded end of the scene's light): the last 25 % of
-      // the block and a little past its edge, dots growing towards the tip.
-      const right = opt.spill ? opt.spill === 'right' : Math.cos((shadeDir0 * Math.PI) / 180) >= 0;
-      const tiltDeg = (tilt * 180) / Math.PI;
-      const axisDeg = right ? tiltDeg : tiltDeg + 180;
-      const L = hx1 - hx0;
-      const past = Math.min(0.1 * L, 26 * sc);
-      const ux = Math.cos((axisDeg * Math.PI) / 180), uy = Math.sin((axisDeg * Math.PI) / 180);
-      const spillPts = ragged.map(([px, py]) => [px + ux * past, py + uy * past + 3 * sc]);
-      const spillShade = shadeFor(spillPts, cTok, axisDeg, (0.75 * L - past) / L);
-      spillShade.flat = 0;
-      pushShape({ ...common, fillAttr: col, fillOp: 1, fillD: pointsToSmoothPath(spillPts, true),
-        shade: spillShade, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } });
-      // Flat hue block on top of the spill's inner part (no outline).
-      const flat = opt.flat != null ? opt.flat : (pal.dark ? 0.24 : 0.35);
-      pushShape({ ...common, fillAttr: col, fillOp: flat, fillD: d,
-        box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } });
-      return { x: minX - past, y: minY, w: maxX - minX + 2 * past, h: maxY - minY + 3 * sc };
+      const seed = (nextSeed(key) % 9973) + 1;
+      const svg = risoUse('tg', [f1(outer.x), f1(outer.y), f1(outer.w), f1(outer.h), col, seed, f1(rr), opt.edge === false ? 0 : 1,
+        f1(padX), f1(padY), opt.swoosh === false ? 0 : 1].join('|'), (gid) => {
+        const tb = R.tagBody(box, col, pal, { padX, padY, r: rr, shOff: (R.SH_OFF || 12) / 2 * sc, seed, id: gid, edge: opt.edge, swoosh: opt.swoosh });
+        return { def: tb.def, body: tb.body };
+      });
+      items.push({ type: 'riso', kind: 'tag', a, dimExempt, live, focusColor: cTok, box: outer, glowR: Math.min(rr, outer.h / 2, outer.w / 2), rotTr: tr, isTitle: Boolean(opt.isTitle),
+        svg: tr ? `<g transform="${tr}">${svg}</g>` : svg, glowD, cover: true });
+      return outer;
     }
 
     // Hero patch (DESIGN.md section 9, "Hero number"; measured on ref/hero-number-target.jpg).
@@ -1199,8 +1326,15 @@
         dimExempt, live: opt.live || 0, focusColor: cTok, skipFocusRing: true, skipGlow: true, box, isHeroPatch: true,
       };
       pushShape({ ...common, fillAttr: pal.paper, fillOp: 1, fillD: d });
-      pushShape({ ...common, fillAttr: col, fillOp: pal.dark ? 0.10 : 0.08, fillD: d });
-      pushShape({ ...common, fillAttr: patternUrl(cTok, 'dots3'), fillOp: (pal.dark ? 0.26 : 0.20) / 0.9, fillD: d });
+      // V5 (DECISION.md section 2b): the patch is the tone pattern (its own base tint + dots) at full opacity.
+      // opt.tone: 1..4 (S.num's hlTone, default 3); 0 / false restores the V4 flat hue + dots3 patch.
+      const tone = opt.tone === false || opt.tone === 0 ? 0 : clamp(Math.round(opt.tone != null ? Number(opt.tone) : 3), 1, 4);
+      if (tone) {
+        pushShape({ ...common, fillAttr: patternUrl(cTok, 'tone' + tone), fillOp: 1, fillD: d });
+      } else {
+        pushShape({ ...common, fillAttr: col, fillOp: pal.dark ? 0.10 : 0.08, fillD: d });
+        pushShape({ ...common, fillAttr: patternUrl(cTok, 'dots3'), fillOp: (pal.dark ? 0.26 : 0.20) / 0.9, fillD: d });
+      }
       return box;
     }
 
@@ -1209,6 +1343,69 @@
       const a = glyphMetrics(firstStr || '0', firstFont);
       const b = glyphMetrics(lastStr || '0', lastFont);
       return [left + a.left, left + w - (b.adv - b.right)];
+    }
+
+    // ---- riso helpers (engine/riso.js). Heavy parts (plate grain, edges, the stock tile) go into the pane's
+    // persistent <defs> once per geometry (LRU-pruned with the shade masks); each frame only emits <use>s. ----
+    let risoSeq = 0;
+    function bboxOf(pts) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [px, py] of pts) { if (px < x0) x0 = px; if (py < y0) y0 = py; if (px > x1) x1 = px; if (py > y1) y1 = py; }
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    function useRisoDef(id, make) {
+      frameDefsUsed.add(id);
+      if (defsSeen.has(id)) { defsSeen.delete(id); defsSeen.add(id); return true; }
+      if (!opts.insertDefs) return false;
+      const html = make();
+      if (!html) return false;
+      defsSeen.add(id);
+      insertDefs(html, id);
+      return true;
+    }
+    // A riso builder's output, kept once per geometry in the pane's persistent <defs> (LRU-pruned) and emitted as
+    // a <use> each frame. make(gid) -> { def, body }; gid makes its inner ids unique. Inline without a pane (Node).
+    // data-ink-box: a riso item's own drawn extent (stage px). The probe's inkBox cuts the item's sprite to it,
+    // since a <use> sprite's getBBox() ignores the clip-paths inside its referenced def.
+    function risoBoxAttr(it) {
+      const b = it && it.box;
+      if (!b || ![b.x, b.y, b.w, b.h].every(Number.isFinite) || it.rotTr) return '';
+      return ` data-ink-box="${f1(b.x)},${f1(b.y)},${f1(b.w)},${f1(b.h)}"`;
+    }
+
+    function risoUse(kind, key, make) {
+      const gid = `${stagePrefix}-r${kind}${hashStr(key + '|' + pal.id + '|' + pal.paper + (pal.dark ? '|d' : '')).toString(36)}`;
+      const ok = useRisoDef(gid, () => {
+        const r = make(gid);
+        return `<g id="${gid}" data-ink-def="${gid}">${r.def ? `<defs>${r.def}</defs>` : ''}${r.body}</g>`;
+      });
+      if (ok) return `<use href="#${gid}"/>`;
+      const r = make(gid + 'i' + (++risoSeq));
+      return (r.def ? `<defs>${r.def}</defs>` : '') + r.body;
+    }
+
+    function risoGroundSvg(box, o) {
+      const R = Ink.riso;
+      const edgeOn = o.edges !== false;
+      if (!R) {
+        // No riso: a plain stock-coloured ground, so the plot is still grounded and tagged.
+        return `<g data-riso="stock"><rect x="${f1(box.x)}" y="${f1(box.y)}" width="${f1(box.w)}" height="${f1(box.h)}" fill="${pal.paper2}" fill-opacity="0.6"/></g>`;
+      }
+      const stockSeed = o.stockSeed || 701;
+      const tex = R.stockTexture(pal, stockSeed);
+      const patId = `${stagePrefix}-rpt${hashStr(tex.key).toString(36)}`;
+      const patOk = tex.url ? useRisoDef(patId, () => R.stockPattern(pal, stockSeed, patId, `data-ink-def="${patId}"`)) : false;
+      const gid = `${stagePrefix}-rpb${hashStr([f1(box.x), f1(box.y), f1(box.w), f1(box.h), pal.id, pal.paper, pal.dark ? 1 : 0, o.seed || 0, edgeOn ? 1 : 0].join('|')).toString(36)}`;
+      const mk = () => R.plotGround(box.x, box.y, box.w, box.h, pal, { id: gid, patId, defAttr: `data-ink-def="${gid}"`, seed: o.seed, edges: edgeOn });
+      let inline = null;
+      const defOk = useRisoDef(gid, () => {
+        const g = mk();
+        return g.defs.join('') + `<g id="${gid}-sh" data-ink-def="${gid}">${g.plate}</g>` + (edgeOn ? `<g id="${gid}-ed" data-ink-def="${gid}">${g.edges}</g>` : '');
+      });
+      if (!defOk) inline = mk();
+      const stock = R.stockRects(box.x, box.y, box.w, box.h, pal, patOk ? patId : null);
+      if (inline) return `<defs>${inline.defs.join('')}</defs>${inline.plate}${stock}${inline.edges ? `<g data-riso="edge">${inline.edges}</g>` : ''}`;
+      return `<g data-riso="plate"><use href="#${gid}-sh"/></g>${stock}${edgeOn ? `<g data-riso="edge"><use href="#${gid}-ed"/></g>` : ''}`;
     }
 
     // Second print pass: the hue mixed 50 % toward paper.
@@ -1286,9 +1483,17 @@
         if (o.live !== undefined) {
           groupLive = o.live === true ? 1 : o.live === false ? 0 : clamp(Number(o.live) || 0, 0, 1);
         }
+        // V5: dim (number 0..1) = how far this group's non-live items fade while something else is live
+        // (dim: false = never dims, as before). pen: '4b' | 'felt' for the five print primitives inside.
+        const prevPen = groupPen;
+        if (o.pen !== undefined) groupPen = o.pen == null ? null : String(o.pen);
+        const dimTo = typeof o.dim === 'number' && Number.isFinite(o.dim) ? clamp(o.dim, 0, 1) : null;
+        const gi0 = items.length;
         try {
           return fn();
         } finally {
+          if (dimTo != null) markItems(gi0, 'dimTo', dimTo);
+          groupPen = prevPen;
           M = prevM;
           groupAlpha = prevA;
           dimExempt = prevDim;
@@ -1314,7 +1519,10 @@
 
       line(x1, y1, x2, y2, st) {
         const pts = resamplePolyline([[x1, y1], [x2, y2]], 20);
+        const i0 = items.length;
         buildStrokeAndFill(pts, st, { closed: false, pin: true });
+        // st.axis: a plot axis; probe().ungroundedPlots pairs axes that no S.plotBox stock sits under.
+        if (st && st.axis && items.length > i0) items[i0].isAxis = true;
       },
 
       arrow(x1, y1, x2, y2, st) {
@@ -1379,9 +1587,20 @@
           const tx = M[4], ty = M[5];
           const tr = (tx || ty || M[0] !== 1 || M[1] !== 0)
             ? `matrix(${M.join(',')})` : null;
+          const reg = s.reg != null ? Boolean(s.reg) : groupReg;
+          const explicitWobble = s.wobble != null ? Number(s.wobble) : (groupWobble != null ? Number(groupWobble) : 0);
+          let regViolation = null;
+          if (reg) {
+            if ((s.fill && s.off === true) || (s.offX != null && Number(s.offX) !== 0) || (s.offY != null && Number(s.offY) !== 0)) {
+              regViolation = { kind: 'reg-violation', what: 'offset-in-reg', box: null };
+            } else if (explicitWobble > 0.5) {
+              regViolation = { kind: 'reg-violation', what: 'wobble-in-reg', box: null };
+            }
+          }
           pushShape({
             c: cTok,
             fc: fcTok,
+            fillKind: s.fill || null,
             strokeColor,
             fillAttr: fillAttr(s.fill, fcTok),
             fillOp: s.fillAlpha != null ? s.fillAlpha : (s.fill === 'solid' ? 0.94 : 1),
@@ -1392,6 +1611,8 @@
             a: s.a,
             live: liveValue(s),
             focusColor: s.c && s.c !== 'ink' ? s.c : (s.fc || 'c3'),
+            isTitle: Boolean(s._isTitleDecor || s.isTitle),
+            regViolation,
           });
           return;
         }
@@ -1400,6 +1621,11 @@
       },
 
       poly(points, st) {
+        penPrim++;
+        try { return S._polyImpl(points, st); } finally { penPrim--; }
+      },
+
+      _polyImpl(points, st) {
         if (!points || points.length < 3) return;
         // st.sharp: straight edges and sharp corners (arrowheads, needles).
         if (st && st.sharp) {
@@ -1413,6 +1639,11 @@
       // Hand-drawn curly brace spanning x1..x2 at y; the tip points `dir` ('down' default).
       // Returns the tip point [x, y].
       brace(x1, x2, y, st) {
+        penPrim++;
+        try { return S._braceImpl(x1, x2, y, st); } finally { penPrim--; }
+      },
+
+      _braceImpl(x1, x2, y, st) {
         const s = st || {};
         const sgn = s.dir === 'up' ? -1 : 1;
         const span = Math.abs(x2 - x1);
@@ -1436,11 +1667,16 @@
         bez([xa + q, y + sgn * h], [xm - q * 0.6, y + sgn * h], [xm - q * 0.2, y + sgn * h], [xm, y + sgn * d], 10, pts);
         bez([xm, y + sgn * d], [xm + q * 0.2, y + sgn * h], [xm + q * 0.6, y + sgn * h], [xb - q, y + sgn * h], 10, pts);
         bez([xb - q, y + sgn * h], [xb - q * 0.4, y + sgn * h], [xb, y + sgn * h], [xb, y], 8, pts);
-        buildStrokeAndFill(resamplePolyline(pts, 10), { w: 'mark', wobble: groupWobble != null ? groupWobble : 0.8, ...s, fill: null }, { closed: false, pin: true });
+        buildStrokeAndFill(resamplePolyline(pts, 10), { w: 'mark', wobble: groupWobble != null ? groupWobble : (groupReg ? 0 : 0.8), ...s, fill: null }, { closed: false, pin: true });
         return [xm, y + sgn * d];
       },
 
       circle(cx, cy, r, st) {
+        penPrim++;
+        try { return S._circleImpl(cx, cy, r, st); } finally { penPrim--; }
+      },
+
+      _circleImpl(cx, cy, r, st) {
         const s = st || {};
         const closedPts = circlePoints(cx, cy, r, 0, 360, false).slice(0, -1);
         const seed = nextSeed(s.id);
@@ -1464,13 +1700,18 @@
           w: s.w || 'mark',
           dash,
           overshoot: s.overshoot != null ? s.overshoot : 0,
-          wobble: s.wobble != null ? s.wobble : (groupWobble != null ? groupWobble : 1.1),
+          wobble: s.wobble != null ? s.wobble : (groupWobble != null ? groupWobble : (groupReg ? 0 : 1.1)),
           ...s,
           dash,
         });
       },
 
       rect(x, y, w, h, st) {
+        penPrim++;
+        try { return S._rectImpl(x, y, w, h, st); } finally { penPrim--; }
+      },
+
+      _rectImpl(x, y, w, h, st) {
         const s = st || {};
         const pts = rectEdgePoints(x, y, w, h, s.r || 0);
         const i0 = items.length;
@@ -1479,6 +1720,90 @@
         if (items.length > i0 && items[i0].sw > 0 && (!s.fill || s.fc === 'paper' || s.fc === 'paper2')) {
           items[i0].frameRect = true;
         }
+      },
+
+      // ---- V4 riso grounds and bodies (engine/riso.js; locked style gemini-v1/v4-pilot/HANDOFF-v4-style.md) ----
+      // S.plotBox(x, y, w, h, opts): the Soft Pastel stock every plot / matrix / table box stands on: one 12 px
+      // plate shadow (dark: deep indigo #070512, never bright c4), the stock ([data-riso="stock"]) and soft 4B
+      // edges. Draw it first, then the plot. The box also feeds the background's cream calm band. Returns the
+      // stage box. opts: { a, seed, edges (false: none) }.
+      plotBox(x, y, w, h, opts) {
+        const o = opts || {};
+        const P = transformPts([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+        const bx = Math.min(...P.map((q) => q[0])), by = Math.min(...P.map((q) => q[1]));
+        const box = { x: bx, y: by, w: Math.max(...P.map((q) => q[0])) - bx, h: Math.max(...P.map((q) => q[1])) - by };
+        const a = (o.a != null ? o.a : 1) * groupAlpha;
+        if (!(a > 0.002) || !(box.w > 4 && box.h > 4)) return box;
+        // V5: opts.live (explicit only) = the C1 ladder along the rim + a crisp 3 px rim in opts.focusTok (c3).
+        // The ground itself never dims and never glows inside.
+        const live = o.live != null && o.live !== false ? liveValue({ live: o.live }) : 0;
+        const rimD = Ink.riso && Ink.riso.rrectD ? Ink.riso.rrectD(box.x, box.y, box.w, box.h, 6) : null;
+        items.push({ type: 'riso', kind: 'plotBox', a, dimExempt: true, live, focusColor: o.focusTok || 'c3', box, svg: risoGroundSvg(box, o), glowD: rimD, rim: true });
+        return box;
+      },
+
+      // S.crayon(pts, opts): crayon colouring-in of a closed outline (tint + clipped -24 deg wax + flecks, 3 px
+      // misregister). opts: { c (token), a, op, gap, mis, ang, seed }. Falls back to a shade fill without riso.
+      crayon(pts, opts) {
+        const o = opts || {};
+        const R = Ink.riso;
+        const a = (o.a != null ? o.a : 1) * groupAlpha;
+        if (!pts || pts.length < 3 || !(a > 0.002)) return;
+        const tp = transformPts(pts);
+        if (!R) { S.poly(pts, { c: o.c || 'c1', fc: o.c || 'c1', fill: 'shade', w: 0, a: o.a }); return; }
+        const sc = matScale(M);
+        const seed = o.seed || (hashStr(tp.map((q) => f1(q[0]) + ',' + f1(q[1])).join(' ')) % 99991) + 1;
+        const cr = R.crayon(tp, Ink.resolveColor(pal, o.c || 'c1'), pal, {
+          a: o.fa, op: o.op, gap: o.gap != null ? o.gap * sc : undefined, mis: o.mis != null ? o.mis * sc : undefined, ang: o.ang,
+          wash: Boolean(o.wash), edge: o.edge, seed, clipId: `${stagePrefix}-rpc${++risoSeq}`, maxFlecks: 300, n: o.n,
+        });
+        items.push({ type: 'riso', kind: 'crayon', a, dimExempt, live: 0, box: bboxOf(tp), svg: `<defs>${cr.def}</defs>${cr.body}` });
+      },
+
+      // S.pip(x, y, r, opts): a small body (data pip, nucleus, particle) as a riso cell: crayon fill + soft 4B
+      // pencil outline, never a flat fill with a hairline. opts: { c (token), filled (default true), lc, a, seed }.
+      pip(x, y, r, opts) {
+        const o = opts || {};
+        const R = Ink.riso;
+        const a = (o.a != null ? o.a : 1) * groupAlpha;
+        if (!(r > 0) || !(a > 0.002)) return;
+        const filled = o.filled !== false;
+        if (!R) { S.circle(x, y, r, { c: o.c || 'ink', fc: filled ? (o.c || 'ink') : 'paper', fill: 'solid', w: 2, a: o.a, off: false }); return; }
+        const [sx, sy] = applyMat(M, x, y);
+        const sr = r * matScale(M);
+        const pc = R.pip(sx, sy, sr, Ink.resolveColor(pal, o.c || 'ink'), pal, { filled, lc: o.lc ? Ink.resolveColor(pal, o.lc) : undefined, seed: o.seed, clipId: `${stagePrefix}-rpp${++risoSeq}` });
+        const gd = `M${f1(sx - sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx + sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx - sr)},${f1(sy)}Z`;
+        items.push({ type: 'riso', kind: 'pip', a, dimExempt, live: liveValue(o), focusColor: o.c || 'ink', box: { x: sx - sr, y: sy - sr, w: 2 * sr, h: 2 * sr }, glowD: gd, svg: (pc.def ? `<defs>${pc.def}</defs>` : '') + pc.body });
+      },
+
+      // S.cell(pts, opts): a small organic/polygon body as a riso cell (crayon fill + soft 4B pencil outline).
+      // Falls back to registered S.poly when Ink.riso is absent (e.g. headless Node recorder).
+      cell(pts, opts) {
+        const o = opts || {};
+        const R = Ink.riso;
+        const a = (o.a != null ? o.a : 1) * groupAlpha;
+        if (!pts || pts.length < 3 || !(a > 0.002)) return;
+        const tp = transformPts(pts);
+        if (!R || typeof R.cell !== 'function') {
+          S.poly(pts, { c: o.lc || 'ink', fc: o.c || 'c1', fill: 'solid', fillAlpha: o.fillAlpha != null ? o.fillAlpha : 0.45, w: o.w != null ? o.w : 2, a: o.a, draw: o.draw, off: false, reg: true });
+          return;
+        }
+        const sc = matScale(M);
+        const seed = o.seed || (hashStr(tp.map((q) => f1(q[0]) + ',' + f1(q[1])).join(' ')) % 99991) + 1;
+        const lc = o.lc ? Ink.resolveColor(pal, o.lc) : undefined;
+        const cl = R.cell(tp, Ink.resolveColor(pal, o.c || 'c1'), pal, {
+          k: o.k != null ? o.k : Math.min(1, sc),
+          hollow: Boolean(o.hollow),
+          a: o.fillAlpha,
+          w: o.w != null ? o.w * sc : undefined,
+          lc,
+          seed,
+          clipId: `${stagePrefix}-rpcl${++risoSeq}`,
+          n: o.n || 'cell',
+        });
+        items.push({ type: 'riso', kind: 'cell', a, dimExempt, live: liveValue(o), focusColor: o.c || 'c1', box: bboxOf(tp),
+          hollow: Boolean(o.hollow), fillAlpha: o.fillAlpha, glowD: pointsToSmoothPath(tp, true),
+          svg: (cl.def ? `<defs>${cl.def}</defs>` : '') + cl.body });
       },
 
       // Marks what fn draws as the hero; Ink.probe reports the union of its boxes as heroBox.
@@ -1535,6 +1860,11 @@
       issue(what, fix) { if (!issuesRec.some((q) => q.what === what)) issuesRec.push({ what: String(what), fix: String(fix || '') }); },
 
       wedge(cx, cy, r, a0, a1, st) {
+        penPrim++;
+        try { return S._wedgeImpl(cx, cy, r, a0, a1, st); } finally { penPrim--; }
+      },
+
+      _wedgeImpl(cx, cy, r, a0, a1, st) {
         const s = st || {};
         const span = Math.abs(a1 - a0);
         if (span < 0.25) return;
@@ -1566,9 +1896,21 @@
         const fillCol = s.fill === false ? 'none' : fillAttr(s.fill || 'solid', fcTok);
         const sw = s.w ? strokeWidthPx(s.w) * matScale(M) : 0;
         const d = `M${f1(sx - sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx + sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx - sr)},${f1(sy)}Z`;
+        const dotBox = { x: sx - sr, y: sy - sr, w: sr * 2, h: sr * 2 };
+        const dotReg = s.reg != null ? Boolean(s.reg) : groupReg;
+        const dotWobble = s.wobble != null ? Number(s.wobble) : (groupWobble != null ? Number(groupWobble) : 0);
+        let dotRegViolation = null;
+        if (dotReg) {
+          if (s.off === true || (s.offX != null && Number(s.offX) !== 0) || (s.offY != null && Number(s.offY) !== 0)) {
+            dotRegViolation = { kind: 'reg-violation', what: 'offset-in-reg', box: dotBox };
+          } else if (dotWobble > 0.3) {
+            dotRegViolation = { kind: 'reg-violation', what: 'wobble-in-reg', box: dotBox };
+          }
+        }
         pushShape({
           c: cTok,
           fc: fcTok,
+          fillKind: s.fill === false ? null : (s.fill || 'solid'),
           strokeColor: col,
           fillAttr: fillCol,
           fillOp: s.fillAlpha != null ? s.fillAlpha : 1,
@@ -1578,8 +1920,9 @@
           a: s.a, // raw: pushShape applies the group alpha once
           live: liveValue(s),
           focusColor: cTok !== 'ink' ? cTok : fcTok,
-          box: { x: sx - sr, y: sy - sr, w: sr * 2, h: sr * 2 },
+          box: dotBox,
           isRound: true,
+          regViolation: dotRegViolation,
         });
       },
 
@@ -1619,16 +1962,23 @@
         const a = (o.a != null ? o.a : 1) * groupAlpha;
         const cTok = o.c || 'ink';
         const col = Ink.resolveColor(pal, cTok);
-        // hero:true = the hero word (display title): the hero number's three layers.
+        // hero:true = Soft Pastel pill (V5, matching S.tag) with crisp ink text; S.num keeps heroPatch (tone3) untouched.
+        // shadow:true (without hero) = crisp 2-pass display shadow without heroPatch dots (V3 solo title / V5 pill-accent title).
         let shadowColor = null, shadowOff = 0;
+        let labelTok = cTok;
+        let labelCol = col;
+        let retBox = { x: box.x, y: box.y, w: box.w, h: box.h };
         if (o.hero && a > 0.002) {
-          const fs = `${box.weight} ${box.effSize}px ${box.family}`;
-          const ext = inkExtentsCentral(textStr, fs);
-          const [ix0, ix1] = inkSpanX(box.x, box.w, textStr.charAt(0), fs, textStr.charAt(textStr.length - 1), fs);
-          heroPatch(ix0, ix1, box.sy + ext.top, box.sy + ext.base, cTok,
-            (o.id || textStr) + '-hero', { a: o.a, live: liveValue(o) });
+          const sc = matScale(M);
+          retBox = highlightBlock(box, cTok, (o.id || textStr) + '-hero', {
+            scale: sc, a: o.a, live: liveValue(o), padX: o.padX, padY: o.padY, rot: box.rot,
+            isTitle: o._kind === 'title',
+          });
+          labelTok = o.textC || 'ink';
+          labelCol = Ink.resolveColor(pal, labelTok);
+        } else if (o.shadow && a > 0.002) {
           shadowColor = heroTint(cTok);
-          shadowOff = 0.08 * (ext.base - ext.top);
+          shadowOff = o.shadowOff != null ? Number(o.shadowOff) : 3;
         }
         if (a > 0.002) {
           items.push({
@@ -1637,8 +1987,8 @@
             rawStr: textStr,
             str: textStr,
             size: Number(o.size != null ? o.size : 44),
-            c: cTok,
-            color: col,
+            c: labelTok,
+            color: labelCol,
             a,
             dimExempt,
             live: liveValue(o),
@@ -1654,9 +2004,13 @@
             rot: box.rot,
             shadowColor,
             shadowOff,
+            isHeroWord: Boolean(o.hero),
+            isSoloTitle: Boolean(o._soloTitle),
+            inTag: Boolean(o._inTag || o.hero),
+            fontKey: o.font || 'label',
           });
         }
-        return { x: box.x, y: box.y, w: box.w, h: box.h };
+        return retBox;
       },
 
       num(x, y, value, opts) {
@@ -1736,6 +2090,13 @@
           unitW = measureTextWidth(unitStr, `${unitWeight} ${unitSize * sc}px ${unitFamily}`, 0) + unitGap;
           totalW += unitW;
         }
+        // V4: long hero digits auto-fit their patch (o.maxW in local px; default the safe stage width) instead of
+        // running past it. One refit at most, never under the size floor.
+        const fitW = (o.maxW != null ? Number(o.maxW) * sc : STAGE_W - 2 * SAFE_MARGIN - 40);
+        if (!o._fitted && fitW > 0 && totalW > fitW) {
+          const nsz = Math.max(MIN_FONT, Math.floor(size * (fitW / totalW) * 10) / 10);
+          if (nsz < size) return S.num(x, y, value, { ...o, size: nsz, _fitted: true });
+        }
 
         const anchor = o.anchor || 'middle';
         const left = anchor === 'middle' ? sx - totalW / 2 : anchor === 'end' ? sx - totalW : sx;
@@ -1755,7 +2116,7 @@
               unitStr ? unitStr.charAt(unitStr.length - 1) : str.charAt(str.length - 1),
               unitStr ? `${unitWeight} ${unitSize * sc}px ${unitFamily}` : fs);
             heroPatch(ix0, ix1, sy + numExt.top, sy + numExt.base, cTok,
-              (o.id || 'num') + '-hl', { a: o.a, live });
+              (o.id || 'num') + '-hl', { a: o.a, live, tone: o.hlTone });
           }
           const shadowCol = heroTint(cTok);
 
@@ -1800,6 +2161,10 @@
         return box;
       },
 
+      // S.tag(x, y, str, opts): a word or a formula on a Soft Pastel pill (V5 2-A). opts: { c (hue token, c1),
+      // textC (ink), math (str is LaTeX), size (44), rot (deg, default 0), live, a, id, padX (24), padY (10),
+      // preserveCase }. Returns the pill box { x, y, w, h } in stage px with anchors { top, bottom, left, right }
+      // ([x, y] points on the pill's edge, rotation applied) for tree and token connectors.
       tag(x, y, str, opts) {
         const o = opts || {};
         if (typeof look.tag === 'function') {
@@ -1810,47 +2175,56 @@
         noteSize('tag', str, size, o.a);
         const cTok = o.c || 'c1';
         const textStr = look.capsLabel && !o.preserveCase ? String(str).toUpperCase() : String(str);
-        const rot = o.rot != null ? o.rot : -2;
-        const a = (o.a != null ? o.a : 1) * groupAlpha;
+        const rot = o.rot != null ? o.rot : 0;
         let retBox = null;
 
         S.g({ x, y, rot, a: o.a, live: o.live }, () => {
+          const sc = matScale(M);
+          const [sx, sy] = applyMat(M, 0, 0);
+          let box;
           if (o.math) {
-            // Math tag: KaTeX on the brush swatch. The swatch hugs the measured formula.
-            const html = mathHtml(String(str));
-            const em = measureMathEm(html);
-            const sc = matScale(M);
-            const [sx, sy] = applyMat(M, 0, 0);
+            // Math tag: KaTeX on the same pill; the box hugs the measured formula (glyphs + fraction rule).
+            const em = measureMathEm(mathHtml(String(str)));
             const bw = em.w * size * sc;
             const bh = Math.min(em.h, 1.25) * size * sc;
-            const box = { x: sx - bw / 2, y: sy - bh / 2, w: bw, h: bh };
-            highlightBlock(box, cTok, (o.id || str) + '-tag', {
-              scale: sc, a: 1, live: liveValue(o), padX: 26, padY: 12,
-              shiftX: 4, shiftY: 4, skew: 6, rot: matRotDeg(M),
-            });
-            S.math(0, 0, String(str), { size, c: o.textC || 'ink', live: o.live, id: o.id });
-            retBox = box;
-            return;
+            box = { x: sx - bw / 2, y: sy - bh / 2, w: bw, h: bh };
+          } else {
+            box = measureLabelBox(0, 0, textStr, { size, font: 'label', anchor: 'middle' });
           }
-          const box = measureLabelBox(0, 0, textStr, { size, font: 'label', anchor: 'middle' });
-          // Brushed swatch = the highlighter block treatment, tilted with the tag.
-          highlightBlock(box, cTok, (o.id || textStr) + '-tag', {
-            scale: matScale(M), a: 1, live: liveValue(o), padX: 26, padY: 12,
-            shiftX: 4, shiftY: 4, skew: 6, rot: box.rot,
+          const rotDeg = matRotDeg(M);
+          const outer = highlightBlock(box, cTok, (o.id || textStr) + '-tag', {
+            scale: sc, a: 1, live: liveValue(o), padX: o.padX, padY: o.padY, rot: rotDeg,
           });
-          // Swatch is a 35 % tint (light) or dots (dark): ink reads on both.
-          const fgTok = o.textC || 'ink';
-          retBox = S.label(0, 0, textStr, {
-            size,
-            c: fgTok,
-            font: 'label',
-            anchor: 'middle',
-            preserveCase: o.preserveCase,
-            live: o.live,
-            _kind: 'tag',
-          });
+          if (o.math) {
+            S.math(0, 0, String(str), { size, c: o.textC || 'ink', live: o.live, id: o.id, _inTag: true });
+          } else {
+            S.label(0, 0, textStr, {
+              size, c: o.textC || 'ink', font: 'label', anchor: 'middle', preserveCase: o.preserveCase, live: o.live, _kind: o._kind || 'tag', _inTag: true,
+            });
+          }
+          const cx = outer.x + outer.w / 2, cy = outer.y + outer.h / 2;
+          const th = (rotDeg * Math.PI) / 180, ct = Math.cos(th), st = Math.sin(th);
+          const at = (dx, dy) => [cx + dx * ct - dy * st, cy + dx * st + dy * ct];
+          retBox = {
+            ...outer,
+            anchors: { top: at(0, -outer.h / 2), bottom: at(0, outer.h / 2), left: at(-outer.w / 2, 0), right: at(outer.w / 2, 0) },
+          };
         });
         return retBox;
+      },
+
+      // S.tagBody(box, opts): the tag pill alone (no text) around box { x, y, w, h } (group coords), e.g. a title
+      // accent bar. opts: { c (c3), padX (24), padY (10), r (default pill), rot, a, live, id, edge }. Returns the
+      // pill's stage box.
+      tagBody(box, opts) {
+        const o = opts || {};
+        const P = transformPts([[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]]);
+        const bx = Math.min(...P.map((q) => q[0])), by = Math.min(...P.map((q) => q[1]));
+        const sb = { x: bx, y: by, w: Math.max(...P.map((q) => q[0])) - bx, h: Math.max(...P.map((q) => q[1])) - by };
+        return highlightBlock(sb, o.c || 'c3', (o.id || 'tagBody') + '-tb', {
+          scale: matScale(M), a: o.a, live: liveValue(o), padX: o.padX, padY: o.padY, r: o.r, rot: (o.rot || 0) + matRotDeg(M), edge: o.edge, swoosh: o.swoosh,
+          isTitle: Boolean(o._isTitleDecor),
+        });
       },
 
       math(x, y, latex, opts) {
@@ -1886,6 +2260,7 @@
           dimExempt,
           live: liveValue(o),
           focusColor: cTok !== 'ink' ? cTok : 'c3',
+          inTag: Boolean(o._inTag),
         });
       },
 
@@ -1991,89 +2366,167 @@
 
       // frac: a number 0..1, or segments [{frac, c, fill, live}] stacked left to right
       // (their sum is clipped to 1).
+      // S.bar(x, y, w, h, frac | [{ frac, c, live, fill, a }], opts): V5 3-C wax bar: a faint mute remainder, heavy
+      // wax per segment (3 px overlap), 4B scale ticks under the bar. opts: { c / fc (hue token, c1), ticks
+      // ([0, .5, 1] | false), live, a, id }. A segment with fill 'hatch' (absent / blocked / negative) keeps the
+      // hatch rect. Without engine/riso.js it falls back to the V4 rects. Returns the bar box (stage px).
       bar(x, y, w, h, frac, st) {
         const s = st || {};
-        if (Array.isArray(frac)) {
+        const R = Ink.riso;
+        const segsIn = Array.isArray(frac) ? frac : [{ frac: clamp(Number(frac) || 0, 0, 1), c: s.fc || s.c, live: s.live }];
+        const a = (s.a != null ? s.a : 1) * groupAlpha;
+        const P = transformPts([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+        const bx = Math.min(...P.map((q) => q[0])), by = Math.min(...P.map((q) => q[1]));
+        const box = { x: bx, y: by, w: Math.max(...P.map((q) => q[0])) - bx, h: Math.max(...P.map((q) => q[1])) - by };
+        if (!R || typeof R.barBody !== 'function') {
           S.rect(x, y, w, h, { c: 'mute', w: 'guide', fill: null, a: s.a, r: s.r || 6 });
           let acc = 0;
-          for (let i = 0; i < frac.length; i++) {
-            const seg = frac[i] || {};
-            const f = clamp(Math.min(seg.frac || 0, 1 - acc), 0, 1);
-            if (f > 0.003) {
-              S.rect(x + w * acc, y, w * f, h, {
-                c: s.c || 'ink',
-                fc: seg.c || s.fc || 'c1',
-                fill: seg.fill || s.fill || 'shade',
-                w: s.w || 'mark',
-                a: seg.a != null ? seg.a : s.a,
-                r: s.r || 6,
-                live: seg.live != null ? seg.live : s.live,
-                id: s.id ? `${s.id}-${i}` : undefined,
-              });
+          for (let i = 0; i < segsIn.length; i++) {
+            const seg = segsIn[i] || {};
+            const fr = clamp(Math.min(seg.frac || 0, 1 - acc), 0, 1);
+            if (fr > 0.003) {
+              S.rect(x + w * acc, y, w * fr, h, { c: 'ink', fc: seg.c || s.fc || s.c || 'c1', fill: seg.fill || s.fill || 'shade', w: s.w || 'mark',
+                a: seg.a != null ? seg.a : s.a, r: s.r || 6, live: seg.live != null ? seg.live : s.live, id: s.id ? `${s.id}-${i}` : undefined });
             }
-            acc += f;
+            acc += fr;
           }
-          return;
+          return box;
         }
-        const p = clamp(frac, 0, 1);
-        S.rect(x, y, w, h, { c: 'mute', w: 'guide', fill: null, a: s.a, r: s.r || 6 });
-        if (p > 0.005) {
-          S.rect(x, y, w * p, h, {
-            c: s.c || 'ink',
-            fc: s.fc || s.c || 'c1',
-            fill: s.fill || 'shade',
-            w: s.w || 'mark',
-            a: s.a,
-            r: s.r || 6,
-            live: s.live,
-          });
+        if (!(a > 0.002) || !(box.w > 2 && box.h > 1)) return box;
+        const segs = [];
+        const hatched = [];
+        let acc = 0;
+        let live = liveValue(s);
+        let liveX0 = Infinity, liveX1 = -Infinity;
+        for (let i = 0; i < segsIn.length; i++) {
+          const seg = segsIn[i] || {};
+          const fr = clamp(Math.min(seg.frac || 0, 1 - acc), 0, 1);
+          const tok = seg.c || s.fc || s.c || 'c1';
+          if (seg.fill === 'hatch') {
+            segs.push({ f: fr, hex: null });
+            if (fr > 0.003) hatched.push({ x0: acc, fr, tok, seg });
+          } else {
+            segs.push({ f: fr, hex: Ink.resolveColor(pal, tok) });
+          }
+          const sl = seg.live != null ? liveValue({ live: seg.live }) : 0;
+          if ((sl > 0 || live > 0) && fr > 0.003) { liveX0 = Math.min(liveX0, acc); liveX1 = Math.max(liveX1, acc + fr); }
+          live = Math.max(live, sl);
+          acc += fr;
         }
+        const ticks = s.ticks === false ? false : (Array.isArray(s.ticks) ? s.ticks : [0, 0.5, 1]);
+        const key = [f1(box.x), f1(box.y), f1(box.w), f1(box.h), segs.map((q) => q.f.toFixed(3) + (q.hex || '-')).join(','), ticks ? ticks.join(',') : 'x'].join('|');
+        const seed = (s.id ? hashStr(s.id) : hashStr(key)) % 9973 + 1;
+        const svg = risoUse('br', key + '|' + seed, (gid) => R.barBody(box.x, box.y, box.w, box.h, segs, pal, { ticks, seed, id: gid }));
+        const glowD = live > 0 && liveX1 > liveX0 && R.rrectD
+          ? R.rrectD(box.x + box.w * liveX0, box.y, box.w * (liveX1 - liveX0), box.h, Math.min(6, box.h / 2)) : null;
+        const firstTok = (segsIn.find((q) => q && q.c) || {}).c || s.fc || s.c || 'c1';
+        items.push({ type: 'riso', kind: 'bar', a, dimExempt, live, focusColor: firstTok, box: { ...box, h: box.h + (ticks ? 18 : 0) }, glowD, svg });
+        hatched.forEach((hz) => S.rect(x + w * hz.x0, y, w * hz.fr, h, { c: 'mute', w: 0, fc: hz.tok, fill: 'hatch', off: false, r: Math.min(6, h / 2), a: hz.seg.a != null ? hz.seg.a : s.a }));
+        return box;
       },
 
+      // S.table(cfg): V5 3-C tab-row table on an S.plotBox ground. cfg: { x, y, rows, cols, colW (number | number[]),
+      // rowH (140), header (false: row 0 is a header row), rowTok ((r) => token | null, array, or false; default
+      // cat1..cat4 by data row), ground (true), live, a, seed, cell: (r, c) => ({ text | math | num, dec, bar, c,
+      // align ('middle' | 'start' | 'end'), size, live, a }) }. Returns { box, cellBox(r, c) } (group coords).
       table(cfg) {
-        const { x, y, colW, rowH = 140, rows, cols, cell } = cfg;
-        let cy = y;
-        for (let r = 0; r < rows; r++) {
-          let cx = x;
-          for (let c = 0; c < cols; c++) {
-            const cw = Array.isArray(colW) ? colW[c] : colW;
-            const info = cell ? cell(r, c) : null;
-            S.rect(cx, cy, cw, rowH, {
-              c: (info && info.c) || 'mute',
-              w: 'guide',
-              fill: null,
-              a: info && info.a != null ? info.a : 1,
-              live: info && info.live,
-            });
-            if (info && info.bar != null) {
-              S.rect(cx + 8, cy + 8, (cw - 16) * clamp(info.bar, 0, 1), rowH - 16, {
-                c: info.c || 'c1',
-                fc: info.c || 'c1',
-                fill: 'tone2',
-                w: 0,
-                a: info.a != null ? info.a : 1,
-                live: info.live,
-              });
-            }
-            if (info && info.math) {
-              S.math(cx + cw * 0.5, cy + rowH * 0.5, info.math, {
-                size: Math.max(MIN_FONT, info.size || 48),
-                c: info.c || 'ink',
-                a: info.a != null ? info.a : 1,
-                live: info.live,
-              });
-            } else if (info && info.text != null) {
-              S.label(cx + cw * 0.5, cy + rowH * 0.5, String(info.text), {
-                size: Math.max(MIN_FONT, info.size || 44),
-                c: info.c || 'ink',
-                a: info.a != null ? info.a : 1,
-                live: info.live,
-              });
-            }
-            cx += cw;
-          }
-          cy += rowH;
+        const o = cfg || {};
+        const { x, y, rows, cols, cell } = o;
+        const rowH = o.rowH != null ? o.rowH : 140;
+        const header = Boolean(o.header);
+        const colW = Array.from({ length: cols }, (_, c) => Number(Array.isArray(o.colW) ? (o.colW[c] != null ? o.colW[c] : o.colW[o.colW.length - 1]) : o.colW));
+        const W = colW.reduce((p, q) => p + q, 0), H = rows * rowH;
+        const colX = []; colW.reduce((acc, cw, c) => { colX[c] = acc; return acc + cw; }, x);
+        const r0 = header ? 1 : 0;
+        const CAT = ['cat1', 'cat2', 'cat3', 'cat4'];
+        const tokOf = (r) => {
+          if (r < r0 || o.rowTok === false) return null;
+          if (typeof o.rowTok === 'function') return o.rowTok(r) || null;
+          if (Array.isArray(o.rowTok)) return o.rowTok[(r - r0) % o.rowTok.length] || null;
+          return CAT[(r - r0) % 4];
+        };
+        const box = { x, y, w: W, h: H };
+        const accent = (r) => Boolean(tokOf(r));
+        const cellBox = (r, c) => ({ x: colX[c], y: y + r * rowH, w: colW[c], h: rowH });
+        if (o.ground !== false) S.plotBox(x, y, W, H, { a: o.a, seed: o.seed, live: o.live });
+        const R = Ink.riso;
+        const ta = (o.a != null ? o.a : 1) * groupAlpha;
+        if (R && typeof R.tableRules === 'function' && ta > 0.002) {
+          const sc = matScale(M);
+          const [sx, sy] = applyMat(M, x, y);
+          const rowHex = Array.from({ length: rows }, (_, r) => { const t = tokOf(r); return t ? Ink.resolveColor(pal, t) : null; });
+          const T = { x: sx, y: sy, colW: colW.map((q) => q * sc), rowH: rowH * sc, rows, header };
+          const key = [f1(sx), f1(sy), T.colW.map(f1).join(','), f1(T.rowH), rows, header ? 1 : 0, rowHex.join(',')].join('|');
+          const svg = risoUse('tb', key, (gid) => R.tableRules({ ...T, rowHex }, pal, { seed: o.seed || 450, id: gid }));
+          // The 4B header rule + mute row rules (stage coords, as R.tableRules draws them) so the probe's labelFloat
+          // sees the ledger rules a header or cell sits on (they render as riso <use> sprites, not S.line shapes).
+          const W2 = W * sc, R2 = rowH * sc, rules = [];
+          if (header) rules.push({ pts: [[sx + 6, sy + R2 - 4], [sx + W2 - 6, sy + R2 - 4]], sw: 4 });
+          for (let r = r0; r < rows - 1; r++) rules.push({ pts: [[sx + (rowHex[r] ? 34 : 12), sy + (r + 1) * R2], [sx + W2 - 12, sy + (r + 1) * R2]], sw: 2 });
+          items.push({ type: 'riso', kind: 'table', a: ta, dimExempt, live: 0, box: { x: sx, y: sy, w: W2, h: H * sc }, svg, rules });
+        } else if (ta > 0.002) {
+          if (header) S.line(x + 6, y + rowH - 4, x + W - 6, y + rowH - 4, { c: 'ink', w: 4, a: o.a });
+          for (let r = r0; r < rows - 1; r++) S.line(x + 12, y + (r + 1) * rowH, x + W - 12, y + (r + 1) * rowH, { c: 'mute', w: 2, a: o.a });
         }
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const info = cell ? cell(r, c) : null;
+            if (!info) continue;
+            const b = cellBox(r, c);
+            const padL = c === 0 && accent(r) ? 46 : 18;
+            const align = info.align || (info.num != null ? 'end' : 'middle');
+            const tx = align === 'start' ? b.x + padL : align === 'end' ? b.x + b.w - 18 : b.x + b.w / 2;
+            const ty = b.y + rowH / 2;
+            const ca = info.a != null ? info.a : o.a;
+            if (info.bar != null) {
+              const bh = Math.min(36, rowH * 0.3);
+              S.bar(b.x + padL, ty - bh / 2 - 6, b.w - padL - 18, bh, info.bar, { c: info.c || 'c1', ticks: false, a: ca, live: info.live });
+            }
+            if (info.math) {
+              S.math(tx, ty, info.math, { size: Math.max(MIN_FONT, info.size || 48), c: info.c && info.bar == null ? info.c : 'ink', a: ca, live: info.live, anchor: align });
+            } else if (info.num != null) {
+              const dec = info.dec != null ? info.dec : 2;
+              S.label(tx, ty, fmtFixed(Number(info.num), dec) + (info.unit || ''), { font: 'num', preserveCase: true, size: Math.max(MIN_FONT, info.size || 44), c: info.c || 'ink', a: ca, live: info.live, anchor: align });
+            } else if (info.text != null) {
+              S.label(tx, ty, String(info.text), { size: Math.max(MIN_FONT, info.size || 44), c: info.c && info.bar == null ? info.c : 'ink', a: ca, live: info.live, anchor: align, weight: r < r0 ? 700 : undefined });
+            }
+          }
+        }
+        return { box, cellBox };
+      },
+
+      // ---- V5 focus API (DECISION.md section 1) ----
+      // S.focus({ style: 'neon' | 'none', dim: 0..1 }): this frame's focus (merged over scene.focus; default neon, 0.45).
+      focus(cfgIn) {
+        frameFocus = { ...(frameFocus || {}), ...(cfgIn || {}) };
+        return { ...focusDefault(pal), ...(sceneFocus || {}), ...frameFocus };
+      },
+      // S.focusGlow(target, { tok, live, fill }): an explicit C1 glow for a custom mark. target: a box { x, y, w, h }
+      // (pill-rounded), a point list [[x, y], ...] (closed when fill), or an SVG path d in stage px.
+      focusGlow(target, opts) {
+        const o = opts || {};
+        const live = o.live != null ? liveValue({ live: o.live }) : (groupLive || 1);
+        const a = (o.a != null ? o.a : 1) * groupAlpha;
+        if (!target || !(live > 0) || !(a > 0.002)) return;
+        // V5 hybrid: a box target is a container (crisp keyline / rim), a closed point list or path d a container on its
+        // own outline, an open point list or path d a lit wire, fill: true a filled body.
+        let d, box, glowBox = null, glowR = null;
+        if (typeof target === 'string') {
+          d = target;
+          box = o.box || null;
+        } else if (Array.isArray(target)) {
+          const tp = transformPts(target);
+          d = pointsToSmoothPath(tp, Boolean(o.fill));
+          box = bboxOf(tp);
+        } else {
+          const P = transformPts([[target.x, target.y], [target.x + target.w, target.y], [target.x + target.w, target.y + target.h], [target.x, target.y + target.h]]);
+          box = bboxOf(P);
+          const rr = target.r != null ? target.r * matScale(M) : Math.min(box.w, box.h) / 2;
+          d = Ink.riso && Ink.riso.rrectD ? Ink.riso.rrectD(box.x, box.y, box.w, box.h, Math.min(rr, box.w / 2, box.h / 2)) : pointsToSmoothPath(rectEdgePoints(box.x, box.y, box.w, box.h, rr), true);
+          glowBox = box;
+          glowR = Math.min(rr, box.w / 2, box.h / 2);
+        }
+        items.push({ type: 'glow', a, dimExempt: true, live, focusColor: o.tok || 'c3', box, glowD: d, glowFill: Boolean(o.fill), glowBox, glowR });
       },
 
       // Sticker: tone mask filled with colour c, shifted by the print offset; line mask
@@ -2173,38 +2626,51 @@
       },
     };
 
-    // Light-palette focus mark: a felt ring that draws on around round things, a felt
-    // underline that draws on under everything else. `live` (0..1) is the draw-on progress.
-    function focusMark(box, round, focusTok, live, effA, i) {
-      const fc = Ink.resolveColor(pal, focusTok && focusTok !== 'ink' ? focusTok : 'c3');
-      let pts;
-      if (round) {
-        const rcx = box.x + box.w * 0.5;
-        const rcy = box.y + box.h * 0.5;
-        const rr = Math.max(box.w, box.h) * 0.5 + 14;
-        pts = slicePolylineByFrac(wobblePoints(circlePoints(rcx, rcy, rr, 0, 368, false), 1.3, 911 + i, false, false), live);
-      } else {
-        const uy = box.y + box.h + 14;
-        const x0 = box.x - 6, x1 = box.x + box.w + 6;
-        pts = slicePolylineByFrac(wobblePoints(resamplePolyline([[x0, uy], [x1, uy - 3]], 16), 1.4, 607 + i, false, true), live);
-      }
-      if (pts.length < 2) return '';
-      return `<path d="${pointsToSmoothPath(pts, false)}" fill="none" stroke="${fc}" stroke-width="${round ? 5 : 6}" stroke-linecap="round" stroke-linejoin="round" opacity="${(effA * live).toFixed(3)}"/>`;
-    }
+    // S.ring is unchanged (felt, dashed); this guard only keeps a group / scene 4B pen from reaching the S.circle it calls.
+    const ringImpl = S.ring;
+    S.ring = function ring(...args) {
+      ringDepth++;
+      try { return ringImpl.apply(S, args); } finally { ringDepth--; }
+    };
 
     function flushToSvg(ornamentOnly, dimAlphaOverride) {
-      const units = new Map();
       let maxLive = 0;
       for (let i = 0; i < items.length; i++) {
         if (items[i].live > maxLive) maxLive = items[i].live;
       }
-      const dimAlpha = dimAlphaOverride != null ? dimAlphaOverride : (pal.dark ? 0.40 : 0.50);
+      const focusCfg = { ...focusDefault(pal), ...(sceneFocus || {}), ...(frameFocus || {}) };
+      const dimAlpha = dimAlphaOverride != null ? dimAlphaOverride : clamp(Number(focusCfg.dim != null ? focusCfg.dim : focusDefault(pal).dim), 0, 1);
+      const glowOn = focusCfg.style !== 'none' && focusCfg.style !== false;
+      // C1 glow area: the item box grown by the ladder's reach (no blur, so nothing spreads further).
+      const glowBox = (b, reach) => {
+        const g = reach != null ? reach : GLOW_REACH;
+        return b ? { x: b.x - g, y: b.y - g, w: b.w + 2 * g, h: b.h + 2 * g } : null;
+      };
+      const isClosedD = (d) => /z\s*$/i.test(String(d || ''));
+      const glowHex = (tok, fallbackHex) => {
+        let hex = fallbackHex;
+        if (tok && !NON_GLOW_TOKENS.has(tok)) { try { hex = Ink.resolveColor(pal, tok); } catch (e) { hex = fallbackHex; } }
+        else hex = Ink.resolveColor(pal, 'c3');
+        return glowHue(pal, hex);
+      };
       const svgParts = [];
       const mathItems = [];
       const probeTexts = [];
       const frameRects = [];
       const lines = [];   // visible strokes of this frame: the probe tests every text box against them
       const covers = [];  // opaque solid fills (a badge, a chip): a line under one is hidden from text drawn on it
+      const patternCovers = []; // non-isHeroPatch tone1..4 / dots1..4 / hatch fills for toneBehindText
+      const paperCovers = [];   // opaque solid paper / paper2 fills that clear underlying patternCovers
+      const regViolations = [];
+      const plotBoxes = [];     // S.plotBox grounds (cream calm band, ungroundedPlots)
+      const axisLines = [];     // S.line({axis: true}) strokes (ungroundedPlots)
+      const flatBodies = [];    // V4: small solid palette-hue bodies outlined with a hairline (use S.pip / riso cells); counts opaque c1-c4 fills only; ink, mute, true: stains and washes are not flat bodies
+      const flatCards = [];     // V4: stroked paper / paper2 rect cards >= 60 x 24 (use S.plotBox stock)
+      let glowCount = 0;
+      let glowAreaSum = 0;
+      let hasVisibleTitle = false;
+      let hasSoloTitle = false;
+      let hasVisibleNonTitleFg = false;
       const drawnBoxes = [];   // visible foreground shape boxes (for labelFloat)
       const drawnLines = [];   // visible foreground strokes (for labelFloat)
       const objectBoxes = [];  // visible foreground object boxes, excl. arrows/guide strokes (for room measurement)
@@ -2217,25 +2683,170 @@
         return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
       };
 
+      // Story hooks: only items drawn inside S.clip / S.hero get a wrapper (old scenes: none).
+      const wrapStory = (it, p0) => {
+        if ((it.clip || it.hero) && svgParts.length > p0) {
+          let pre = '';
+          if (it.clip && !clipsOut.has(it.clip)) {
+            clipsOut.add(it.clip);
+            const b = clipBoxes[it.clip];
+            pre = `<clipPath id="${it.clip}"><rect x="${f1(b.x)}" y="${f1(b.y)}" width="${f1(b.w)}" height="${f1(b.h)}"/></clipPath>`;
+          }
+          const body = svgParts.splice(p0).join('');
+          svgParts.push(pre + `<g${it.clip ? ` clip-path="url(#${it.clip})"` : ''}${it.hero ? ' data-ink-hero="1"' : ''}>${body}</g>`);
+        }
+      };
+
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         const live = it.live || 0;
         const focusDim = maxLive > 0 && !it.dimExempt && live === 0
-          ? mix(1, dimAlpha, maxLive)
+          ? mix(1, it.dimTo != null ? it.dimTo : dimAlpha, maxLive)
           : 1;
         const effA = clamp(it.a * focusDim, 0, 1);
         if (effA <= 0.002) continue;
         const p0 = svgParts.length;
         if (it.frameRect && it.box) frameRects.push(it.box);
+        if (!ornamentOnly && it.regViolation) regViolations.push(it.regViolation);
+        if (!ornamentOnly && effA > 0.02) {
+          if (it.type === 'text' && it.kind === 'title') {
+            hasVisibleTitle = true;
+            if (it.isSoloTitle) hasSoloTitle = true;
+          } else if (!it.isTitle && !it.isHeroPatch) {
+            hasVisibleNonTitleFg = true;
+          }
+        }
 
-        // Focus glow: dark palettes only, CSS drop-shadow in the element's OWN colour,
-        // on that element only (DESIGN.md section 4). Light palettes never glow.
-        const useGlow = pal.dark && maxLive > 0 && live > 0.05 && !it.skipGlow;
+        if (it.type === 'riso' || it.type === 'glow') {
+          const cb = it.box ? clipBoxOf(it.box, it.clip ? clipBoxes[it.clip] : null) : null;
+          if (!ornamentOnly && it.kind === 'plotBox' && effA > 0.02 && it.box) plotBoxes.push(cb || it.box);
+          if (!ornamentOnly && it.rules && effA > 0.02) for (const ru of it.rules) drawnLines.push({ pts: ru.pts, sw: ru.sw, clip: it.clip ? clipBoxes[it.clip] : null });
+          // Opaque bodies text may sit on: a tag pill, and (probe hook, W1-B) a hollow riso cell = a paper body.
+          if (it.cover && cb && effA >= 0.9 && !it.rotTr) covers.push({ box: cb, ord: i });
+          if (it.kind === 'cell' && it.hollow && (it.fillAlpha == null || it.fillAlpha >= 0.85) && effA >= 0.85 && cb) {
+            covers.push({ box: cb, ord: i, paperCover: true });
+            paperCovers.push({ box: cb, ord: i });
+          }
+          // C1 glow on riso bodies (cells, pips, crayon fills, tags, bars), explicit S.focusGlow marks and live plotBox rims.
+          const gArea = it.box ? it.box.w * it.box.h : 0;
+          if (glowOn && it.glowD && live > 0.05 && (it.rim || it.type === 'glow' || gArea <= MAX_GLOW_BOX_AREA)) {
+            const hex = glowHex(it.focusColor, Ink.resolveColor(pal, 'c3'));
+            const k = live * effA;
+            // V5 hybrid: one glow per element class. plotBox rims, tag pills and closed unfilled S.focusGlow frames are
+            // containers; open S.focusGlow paths are wires; riso cells are focal discs; bars, pips, crayon fills and
+            // filled marks are bodies.
+            let cls;
+            if (it.rim || it.kind === 'tag') cls = 'container';
+            else if (it.type === 'glow') cls = it.glowFill ? 'body' : (isClosedD(it.glowD) ? 'container' : 'wire');
+            else if (it.kind === 'cell') cls = 'disc';
+            else cls = 'body';
+            const shape = cls === 'container'
+              ? { d: it.glowD, box: it.glowBox || (it.type === 'glow' ? null : it.box), r: it.glowR != null ? it.glowR : 6, tag: it.kind === 'tag', transform: it.rotTr || '' }
+              : { d: it.glowD, fill: cls === 'wire' ? false : (it.type === 'glow' ? Boolean(it.glowFill) : true), transform: it.rotTr || '' };
+            const fm = focusMarkSvg(pal, cls, shape, hex, k);
+            if (!ornamentOnly) {
+              glowCount += 1;
+              const reach = glowReachOf(pal, cls);
+              const gb = glowBox(cb || it.box, reach);
+              if (gb) {
+                glowAreaSum += it.rim
+                  ? Math.max(0, gb.w * gb.h - Math.max(0, it.box.w - 2 * reach) * Math.max(0, it.box.h - 2 * reach))
+                  : gb.w * gb.h;
+              }
+            }
+            const itemSvg = it.svg ? `<g data-riso-item="${it.kind}"${risoBoxAttr(it)}${effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : ''}>${it.svg}</g>` : '';
+            if (it.rim) {
+              // The rim sits on top of the ground; everything else glows from behind (tag keyline / hairline: in front).
+              svgParts.push(`<g data-riso-item="${it.kind}"${risoBoxAttr(it)}${effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : ''}>${it.svg || ''}</g>`, `<g data-ink-glow="rim">${fm.behind}${fm.front}</g>`);
+            } else {
+              if (fm.behind) svgParts.push(`<g data-ink-glow="${it.kind || 'mark'}">${fm.behind}</g>`);
+              if (itemSvg) svgParts.push(itemSvg);
+              if (fm.front) svgParts.push(`<g data-ink-glow="${it.kind || 'mark'}" data-ink-glow-front="1">${fm.front}</g>`);
+            }
+          } else if (it.svg) {
+            svgParts.push(`<g data-riso-item="${it.kind}"${risoBoxAttr(it)}${effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : ''}>${it.svg}</g>`);
+          }
+          wrapStory(it, p0);
+          continue;
+        }
+        if (!ornamentOnly && it.type === 'shape' && effA > 0.02) {
+          if (it.isAxis && it.linePts && !it.transform) axisLines.push(it.linePts);
+          const b = it.box;
+          if (b && !it.isHeroPatch && !it.transform) {
+            const paperFill = it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2');
+            const hairline = Boolean(it.strokeD) && it.sw > 0 && it.sw < 1.6;
+            if (it.fillKind === 'solid' && !paperFill && /^c[1-4]$/.test(String(it.fc || '')) && (it.fillOp == null || it.fillOp >= 0.9) && it.fillD && Math.max(b.w, b.h) <= 60 && hairline) {
+              flatBodies.push(`${it.isRound ? 'circle' : 'shape'}(fill=${it.fc},w=${f1(it.sw)})`);
+            }
+            if (paperFill && it.frameRect && it.sw > 0 && (it.fillOp == null || it.fillOp >= 0.75) && effA >= 0.75 && b.w >= 60 && b.h >= 24) {
+              flatCards.push(`rect(${Math.round(b.w)}x${Math.round(b.h)},fill=${it.fc})`);
+            }
+          }
+        }
+
+        // Focus glow (V5 C1 "neon lit", both palettes): focal elements only (text / num / math, or shapes stroked /
+        // filled in hue tokens c1..c4 / cat1..cat4 with box area <= 8 % of the stage). Auto-skip neutral ink / mute /
+        // paper / paper2 outlines and fills, pattern fills, frameRects, hero patches and large unfilled containers.
+        let autoSkipGlow = Boolean(it.skipGlow);
         let glowCol = it.color || it.strokeColor;
-        if (it.type === 'shape' && !(it.strokeD && it.sw > 0) && it.fillAttr && it.fillAttr[0] === '#') glowCol = it.fillAttr;
-        const filterAttr = useGlow && glowCol
-          ? ` style="filter:${glowCss(glowCol, live)}"`
-          : '';
+        if (it.type === 'shape') {
+          const hasStroke = Boolean(it.strokeD && it.sw > 0);
+          const hasPatternFill = Boolean(
+            it.fillD && (
+              it.shade
+              || (it.fillAttr && String(it.fillAttr).startsWith('url('))
+              || /^(tone|dots)[1-4]$|^hatch$|^shade$/.test(it.fillKind || '')
+            )
+          );
+          const hasSolidFill = Boolean(it.fillD && it.fillAttr && it.fillAttr !== 'none' && !hasPatternFill);
+          const bArea = it.box ? (Math.max(0, it.box.w) * Math.max(0, it.box.h)) : 0;
+          const bMax = it.box ? Math.max(it.box.w, it.box.h) : 0;
+          if (it.frameRect || it.isHeroPatch || hasPatternFill || bArea > MAX_GLOW_BOX_AREA) {
+            autoSkipGlow = true;
+          } else if (!hasSolidFill && (bMax > 200 || bArea > MAX_GLOW_BOX_AREA)) {
+            autoSkipGlow = true;
+          } else {
+            const hueStroke = hasStroke && HUE_TOKENS.has(it.c);
+            const hueFill = hasSolidFill && HUE_TOKENS.has(it.fc);
+            const neutralOnly = (hasStroke && NON_GLOW_TOKENS.has(it.c) && !hueFill)
+              || (hasSolidFill && NON_GLOW_TOKENS.has(it.fc) && !hueStroke);
+            if (neutralOnly || (!hueStroke && !hueFill)) {
+              autoSkipGlow = true;
+            } else {
+              glowCol = hueStroke ? it.strokeColor : it.fillAttr;
+            }
+          }
+        } else if (it.type === 'sticker') {
+          const bArea = it.box ? (Math.max(0, it.box.w) * Math.max(0, it.box.h)) : 0;
+          if (!HUE_TOKENS.has(it.c) || bArea > MAX_GLOW_BOX_AREA) autoSkipGlow = true;
+        }
+        const useGlow = Boolean(glowOn && maxLive > 0 && live > 0.05 && !autoSkipGlow && glowCol);
+        // V5 hybrid class of this item: solid hue shapes and stickers are focal discs, stroked hue shapes are open wires
+        // or closed outlines, text / num / math are text.
+        let gCls = 'text';
+        if (it.type === 'sticker') gCls = 'disc';
+        else if (it.type === 'shape') {
+          const solidHue = Boolean(it.fillD && it.fillAttr && it.fillAttr[0] === '#');
+          gCls = solidHue ? 'disc' : (isClosedD(it.strokeD || it.fillD) ? 'outline' : 'wire');
+        }
+        if (useGlow && !ornamentOnly) {
+          glowCount += 1;
+          const reach = glowReachOf(pal, gCls);
+          const gb = it.box ? (clipBoxOf(it.box, it.clip ? clipBoxes[it.clip] : null) || it.box) : null;
+          if (gb && gb.w > 0 && gb.h > 0) {
+            const g2 = glowBox(gb, reach);
+            glowAreaSum += g2.w * g2.h;
+          } else if (it.type === 'math') {
+            const estW = Math.max(it.effSize || 44, String(it.latex || '').length * (it.effSize || 44) * 0.45);
+            glowAreaSum += (estW + 2 * reach) * ((it.effSize || 44) + 2 * reach);
+          }
+        }
+        // The glow hue: shapes use their hue stroke / fill; text, nums and math use their own hue, or focusColor
+        // (c3 by default) when they are drawn in ink.
+        const gHex = useGlow
+          ? (it.type === 'shape' || it.type === 'sticker' ? glowHue(pal, glowCol) : glowHex(it.c && HUE_TOKENS.has(it.c) ? it.c : it.focusColor, glowCol))
+          : null;
+        const gK = useGlow ? clamp(live, 0, 1) * effA : 0;
 
         if (it.type === 'shape') {
           const cBox = it.clip ? clipBoxes[it.clip] : null;
@@ -2271,7 +2882,12 @@
           }
           const trAttr = it.transform ? ` transform="${it.transform}"` : '';
           const opAttr = effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : '';
-          let grp = `<g${needDomShape ? ' data-ink-shape="1"' : ''}${needDomObj ? ' data-ink-obj="1"' : ''}${opAttr}${filterAttr}${trAttr}>`;
+          if (useGlow && (it.fillD || it.strokeD)) {
+            const solidHue = gCls === 'disc';
+            const fm = focusMarkSvg(pal, gCls, { d: solidHue ? it.fillD : (it.strokeD || it.fillD), w: solidHue ? 0 : (it.sw || 0), fill: solidHue, transform: it.transform || '' }, gHex, gK);
+            svgParts.push(`<g data-ink-glow="shape">${fm.behind}${fm.front}</g>`);
+          }
+          let grp = `<g${needDomShape ? ' data-ink-shape="1"' : ''}${needDomObj ? ' data-ink-obj="1"' : ''}${opAttr}${trAttr}>`;
           if (it.fillD && it.shade) {
             // Shade: flat tint, then three dot bands (tiny -> full) masked to the far side.
             if (it.shade.flat > 0) {
@@ -2282,37 +2898,32 @@
               grp += `<path d="${it.fillD}" fill="${it.shade.pats[k]}"${fo} mask="${it.shade.masks[k]}" stroke="none"/>`;
             }
           } else if (it.fillD && it.fillAttr) {
-            if (!it.isHeroPatch && it.fillAttr[0] === '#' && it.fillOp >= 0.9 && effA >= 0.9 && it.box && !it.transform) covers.push({ box: it.box, ord: i });
+            if (!it.isHeroPatch && it.box && !it.transform) {
+              const covBox = clipBoxOf(it.box, cBox);
+              if (covBox && covBox.w > 0 && covBox.h > 0) {
+                if (it.fillAttr[0] === '#' && it.fillOp >= 0.9 && effA >= 0.9) covers.push({ box: it.box, ord: i });
+                if (it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2') && it.fillOp >= 0.85 && effA >= 0.85) {
+                  paperCovers.push({ box: covBox, ord: i });
+                } else if (it.fillKind && (/^(tone|dots)[1-4]$/.test(it.fillKind) || it.fillKind === 'hatch') && it.fillOp > 0.002) {
+                  patternCovers.push({ box: covBox, ord: i, fillKind: it.fillKind });
+                }
+              }
+            }
             const fo = it.fillOp < 0.999 ? ` fill-opacity="${it.fillOp.toFixed(3)}"` : '';
             grp += `<path d="${it.fillD}" fill="${it.fillAttr}"${fo} stroke="none"/>`;
           }
           if (it.strokeD && it.sw > 0) {
-            if (it.linePts && !it.strike && !it.transform && effA >= 0.4) lines.push({ pts: it.linePts, sw: it.sw, ord: i, clip: cBox });
-            const da = it.dash ? ` stroke-dasharray="${it.dash}"` : '';
-            grp += `<path d="${it.strokeD}" fill="none" stroke="${it.strokeColor}" stroke-width="${it.sw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${da}/>`;
+            if (it.linePts && !it.strike && !it.transform && effA >= 0.4) lines.push({ pts: it.linePts, sw: it.sw, ord: i, clip: cBox, noCut: Boolean(it.noCut) });
+            if (it.penSvg) {
+              grp += `<g data-riso="pen">${it.penSvg}</g>`;
+            } else {
+              const da = it.dash ? ` stroke-dasharray="${it.dash}"` : '';
+              grp += `<path d="${it.strokeD}" fill="none" stroke="${it.strokeColor}" stroke-width="${it.sw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${da}/>`;
+            }
           }
           grp += '</g>';
           svgParts.push(grp);
 
-          if (!pal.dark && maxLive > 0 && live > 0.05 && !it.skipFocusRing && it.box) {
-            if (it.unit) {
-              // Collected per unit (a live part) and drawn once after the loop.
-              const u = units.get(it.unit);
-              if (!u) {
-                units.set(it.unit, { box: { ...it.box }, live, effA, focusColor: it.focusColor, i });
-              } else {
-                const b = u.box;
-                const x0 = Math.min(b.x, it.box.x), y0 = Math.min(b.y, it.box.y);
-                const x1 = Math.max(b.x + b.w, it.box.x + it.box.w), y1 = Math.max(b.y + b.h, it.box.y + it.box.h);
-                u.box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-                u.live = Math.max(u.live, live);
-                u.effA = Math.max(u.effA, effA);
-                if (u.focusColor === 'ink' && it.focusColor !== 'ink') u.focusColor = it.focusColor;
-              }
-            } else {
-              svgParts.push(focusMark(it.box, it.isRound, it.focusColor, live, effA, i));
-            }
-          }
         } else if (it.type === 'sticker') {
           const cb = clipBoxOf(it.box, it.clip ? clipBoxes[it.clip] : null);
           if (cb) { drawnBoxes.push(cb); objectBoxes.push(cb); }
@@ -2327,7 +2938,13 @@
             }
             shadeHtml += '</g>';
           }
-          svgParts.push(`<g${opAttr}${filterAttr}>`
+          if (useGlow && it.box) {
+            const b = it.box, rr = Math.min(b.w, b.h) / 2;
+            const d = Ink.riso && Ink.riso.rrectD ? Ink.riso.rrectD(b.x, b.y, b.w, b.h, rr) : pointsToSmoothPath(rectEdgePoints(b.x, b.y, b.w, b.h, rr), true);
+            const fm = focusMarkSvg(pal, 'disc', { d, fill: true }, gHex, gK * 0.6);
+            svgParts.push(`<g data-ink-glow="sticker">${fm.behind}${fm.front}</g>`);
+          }
+          svgParts.push(`<g${opAttr}>`
             + `<rect width="${it.n}" height="${it.n}" fill="${it.color}"${to} mask="url(#${pre}-tone)" transform="${it.trTone}"/>`
             + shadeHtml
             + `<rect width="${it.n}" height="${it.n}" fill="${it.lineColor}" mask="url(#${pre}-line)" transform="${it.trLine}"/>`
@@ -2345,19 +2962,18 @@
             const trS = it.rot ? ` transform="rotate(${it.rot.toFixed(2)},${f1(it.sx + so)},${f1(it.sy + so)})"` : '';
             svgParts.push(`<text x="${f1(it.sx + so)}" y="${f1(it.sy + so)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${it.shadowColor}" style="${styleAttr}"${ls}${op}${trS}>${esc}</text>`);
           }
-          svgParts.push(
-            `<text data-ink-text="1" data-kind="${it.kind}" data-size="${it.size}" x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${it.color}" style="${styleAttr}${useGlow ? 'filter:' + glowCss(it.color, live) + ';' : ''}"${ls}${op}${tr}>${esc}</text>`
-          );
-          probeTexts.push({ kind: it.kind, str: it.rawStr, size: it.size, ord: i, heroWord: Boolean(it.shadowColor) });
-
-          if (!pal.dark && maxLive > 0 && live > 0.05) {
-            const fc = Ink.resolveColor(pal, it.focusColor || 'c3');
-            const uy = it.box.y + it.box.h + 10;
-            const uPts = slicePolylineByFrac(wobblePoints(resamplePolyline([[it.box.x, uy], [it.box.x + it.box.w, uy]], 16), 1.3, 401 + i, false, true), live);
-            if (uPts.length >= 2) {
-              svgParts.push(`<path d="${pointsToSmoothPath(uPts, false)}" fill="none" stroke="${fc}" stroke-width="6" stroke-linecap="round" opacity="${(effA * live).toFixed(3)}"/>`);
-            }
+          // C1: the ladder behind the glyphs; on dark palettes the glyph itself turns lit (hue halfway to the ink).
+          const txtFill = useGlow && pal.dark ? mixHex(it.color, litHex(pal, gHex), clamp(live, 0, 1)) : it.color;
+          if (useGlow) {
+            // V5 hybrid text: night = NB core + ambient pool ladder + lit glyph; rose = a sunlit paper backing (none on a
+            // tag pill, whose keyline already lifts it).
+            if (pal.dark) svgParts.push(ladderText(pal, ` x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" style="${styleAttr}"${ls}${tr}`, esc, gHex, gK));
+            else if (!it.inTag && it.box) svgParts.push(textBackingSvg(pal, it.box, gHex, gK, it.rot ? `rotate(${it.rot.toFixed(2)},${f1(it.sx)},${f1(it.sy)})` : ''));
           }
+          svgParts.push(
+            `<text data-ink-text="1" data-kind="${it.kind}"${it.fontKey === 'hand' ? ' data-font="hand"' : ''} data-size="${it.size}" x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${txtFill}" style="${styleAttr}"${ls}${op}${tr}>${esc}</text>`
+          );
+          probeTexts.push({ kind: it.kind, str: it.rawStr, size: it.size, ord: i, heroWord: Boolean(it.isHeroWord != null ? it.isHeroWord : it.shadowColor) });
         } else if (it.type === 'num') {
           const tr = it.rot ? ` transform="rotate(${it.rot.toFixed(2)},${f1(it.sx)},${f1(it.sy)})"` : '';
           const op = effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : '';
@@ -2385,49 +3001,31 @@
           const mainX = f1(it.left);
           const mainY = f1(it.sy);
 
+          // C1 on a hero number: the ladder sits behind the main digits only (the patch and the offset copy stay
+          // as they are); numbers are not lit.
           let grp = `<g${op}${tr}>`;
           grp += `<text x="${shx}" y="${shy}" text-anchor="start" dominant-baseline="central" fill="${it.shadowColor}" fill-opacity="${it.shadowAlpha}" style="${baseStyle}"${ls}>${inner}</text>`;
-          grp += `<text data-ink-text="1" data-kind="num" data-size="${it.size}" x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${it.color}" style="${baseStyle}${useGlow ? 'filter:' + glowCss(it.color, live) + ';' : ''}"${ls}>${inner}</text>`;
+          if (useGlow) {
+            if (pal.dark) grp += ladderText(pal, ` x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" style="${baseStyle}"${ls}`, inner, gHex, clamp(live, 0, 1));
+            else if (!it.inTag && it.box) grp += textBackingSvg(pal, it.box, gHex, clamp(live, 0, 1), '');
+          }
+          grp += `<text data-ink-text="1" data-kind="num" data-size="${it.size}" x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${it.color}" style="${baseStyle}"${ls}>${inner}</text>`;
           grp += '</g>';
           svgParts.push(grp);
           probeTexts.push({ kind: 'num', str: it.rawStr, size: it.size, ord: i });
-
-          // A live hero number needs no underline: its patch and offset copy already mark it.
-          if (false && !pal.dark && maxLive > 0 && live > 0.05) {
-            const fc = Ink.resolveColor(pal, it.focusColor || 'c3');
-            const uy = it.box.y + it.box.h + 26;
-            const uPts = slicePolylineByFrac(wobblePoints(resamplePolyline([[it.box.x + 4, uy], [it.box.x + it.box.w - 4, uy]], 16), 1.4, 701 + i, false, true), live);
-            if (uPts.length >= 2) {
-              svgParts.push(`<path d="${pointsToSmoothPath(uPts, false)}" fill="none" stroke="${fc}" stroke-width="6" stroke-linecap="round" opacity="${(effA * live).toFixed(3)}"/>`);
-            }
-          }
         } else if (it.type === 'math') {
           mathItems.push({
             ...it,
             effA,
             useGlow,
+            glowHex: gHex,
             maxLive,
             clipBox: it.clip ? clipBoxes[it.clip] : null,
           });
         }
-        // Story hooks: only items drawn inside S.clip / S.hero get a wrapper (old scenes: none).
-        if ((it.clip || it.hero) && svgParts.length > p0) {
-          let pre = '';
-          if (it.clip && !clipsOut.has(it.clip)) {
-            clipsOut.add(it.clip);
-            const b = clipBoxes[it.clip];
-            pre = `<clipPath id="${it.clip}"><rect x="${f1(b.x)}" y="${f1(b.y)}" width="${f1(b.w)}" height="${f1(b.h)}"/></clipPath>`;
-          }
-          const body = svgParts.splice(p0).join('');
-          svgParts.push(pre + `<g${it.clip ? ` clip-path="url(#${it.clip})"` : ''}${it.hero ? ' data-ink-hero="1"' : ''}>${body}</g>`);
-        }
+        wrapStory(it, p0);
       }
 
-      // One ring (squarish unit) or underline (wide or tall unit) per live part.
-      for (const u of units.values()) {
-        const ar = u.box.w / Math.max(1, u.box.h);
-        svgParts.push(focusMark(u.box, ar > 0.75 && ar < 1.33, u.focusColor, u.live, u.effA, u.i));
-      }
 
       return {
         svgHtml: svgParts.join(''),
@@ -2440,14 +3038,26 @@
         frameRects,
         lines,
         covers,
+        patternCovers,
+        paperCovers,
+        glowCount,
+        glowAreaFrac: clamp(glowAreaSum / STAGE_AREA, 0, 1),
+        regViolations,
+        hasVisibleTitle,
+        hasSoloTitle,
+        hasVisibleNonTitleFg,
         drawnBoxes,
         drawnLines,
         objectBoxes,
+        plotBoxes,
+        axisLines,
+        flatBodies,
+        flatCards,
         frameDefsUsed: new Set(frameDefsUsed),
       };
     }
 
-    return { S, flushToSvg, reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupLive = 0; groupReg = false; groupWobble = null; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; frameDefsUsed = new Set(); } };
+    return { S, flushToSvg, reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; frameFocus = null; groupPen = null; penPrim = 0; ringDepth = 0; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupLive = 0; groupReg = false; groupWobble = null; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; frameDefsUsed = new Set(); risoSeq = 0; } };
   }
 
   // ---------- Stage Mount & Probe ----------
@@ -2474,7 +3084,7 @@
       return Promise.allSettled(batch).then(() => (pendingDecodes.size > 0 ? getFrameReady() : true));
     }
 
-    let sceneDef = typeof o.scene === 'string' ? Ink.scene(o.scene) : (o.scene || Ink.scene('cosine'));
+    let sceneDef = normalizeSoloScene(typeof o.scene === 'string' ? Ink.scene(o.scene) : (o.scene || Ink.scene('cosine')));
     let lookObj = Ink.look(o.look || 'plate');
     let palObj = Ink.palette(o.pal || lookObj.defaultPalettes[0]);
     let curT = o.t != null ? clamp(Number(o.t), 0, sceneDef.dur || 12) : 0;
@@ -2602,7 +3212,39 @@
       const bgCtx = bgCanvas.getContext('2d');
       const seed = bgSeedOverride != null ? bgSeedOverride : sceneDef.seed;
       const bgRnd = Ink.makeRnd(((seed | 0) || 1) * 101 + hashStr(lookObj.id + palObj.id));
-      lookObj.bg(bgCtx, palObj, bgRnd, { seed, quiet: bgSeedOverride != null ? undefined : sceneDef.quiet, inkBox: heroBox });
+      lookObj.bg(bgCtx, palObj, bgRnd, { seed, quiet: bgSeedOverride != null ? undefined : sceneDef.quiet, inkBox: heroBox, figs: bgFigs });
+    }
+
+    // Plot boxes of the settled picture (S.plotBox) for the background's cream calm band: the scene's own
+    // figBoxes [{x,y,w,h}] if given, else the boxes drawn at t = heroT (default: the last frame).
+    let bgFigs = [];
+    let measuringBg = false;
+    function measurePlotBoxes() {
+      if (Array.isArray(sceneDef.figBoxes)) return sceneDef.figBoxes.map((b) => ({ ...b }));
+      if (!lookObj.pastel) return [];
+      const keepT = curT;
+      const dur = sceneDef.dur || 12;
+      measuringBg = true;
+      try {
+        seek(sceneDef.heroT != null ? clamp(sceneDef.heroT, 0, dur) : dur);
+        const out = [];
+        for (const p of [overPane, underPane]) {
+          if (p.initialized && p.paneEl.style.display !== 'none') out.push(...((p.lastFrameData && p.lastFrameData.plotBoxes) || []));
+        }
+        return out;
+      } finally {
+        measuringBg = false;
+        seek(keepT);
+      }
+    }
+
+    // V4 hand lettering: after fonts are ready, every hand text of every frame is drawn as a cached soft 4B
+    // pencil image (Ink.riso.pencilizeHandText); before that (and in a Node VM) it stays plain type.
+    let handReady = false;
+    function pencilizePane(p) {
+      if (!handReady || !Ink.riso || !p.fgGroup) return;
+      if (!p.fgGroup.querySelector('text[data-font="hand"]')) return;
+      Ink.riso.pencilizeHandText(p.fgGroup, Ink.riso.handPal(currentDrawPal || palObj), { bucket: 8 });
     }
 
     function pruneShadeDefs(p, usedSet) {
@@ -2643,6 +3285,7 @@
           if (defsEl) defsEl.insertAdjacentHTML('beforeend', tonePatternsHtml(p.prefix, lookObj, key, hex));
         },
         onSticker(name, stk) {
+          if (measuringBg) return;
           usedStickers.add(name);
           trackDecode(decodeSticker(name, stk));
           if (p.stickerKeys.has(name)) return;
@@ -2715,6 +3358,7 @@
         seek(curT);
         heroBox = measureHeroBox();
       }
+      bgFigs = measurePlotBoxes();
       paintBackground();
     }
 
@@ -2752,11 +3396,26 @@
         node.style.color = m.color;
         node.style.opacity = m.effA.toFixed(3);
         node.style.transform = `translate(${m.sx.toFixed(1)}px, ${m.sy.toFixed(1)}px) translate(${txPct}, -50%)${rotPart}`;
-        node.style.filter = m.useGlow ? glowCss(m.color, m.live) : '';
-        node.style.borderBottom = (!palObj.dark && m.maxLive > 0 && m.live > 0.05)
-          ? `5px solid ${Ink.resolveColor(palObj, m.focusColor || 'c3')}`
-          : '';
-        node.style.paddingBottom = (!palObj.dark && m.maxLive > 0 && m.live > 0.05) ? '6px' : '';
+        // C1 on KaTeX: the ladder as text-shadow (+ box-shadow on fraction rules); dark: lit glyphs; light: a soft
+        // radial hue pool under the formula (a gradient, not a tone or dot pattern). No CSS filter.
+        node.style.filter = '';
+        node.style.borderBottom = '';
+        node.style.paddingBottom = '';
+        // V5 hybrid: night = NB core + ambient pool as text-shadow + lit glyphs; rose = a warm sunlit paper backing
+        // (no halo, no radial gradient; none inside a tag pill).
+        const gk = m.useGlow ? clamp(m.live, 0, 1) : 0;
+        const shadow = gk > 0 && palObj.dark ? ladderShadowCss(palObj, m.glowHex, gk) : '';
+        node.style.textShadow = shadow;
+        if (gk > 0 && palObj.dark) node.style.color = mixHex(m.color, litHex(palObj, m.glowHex), gk);
+        node.style.backgroundImage = '';
+        const backing = gk > 0 && !palObj.dark && !m.inTag;
+        node.style.backgroundColor = backing ? hexToRgbaStr(mixHex('#FBF7EE', m.glowHex, 0.10), Math.min(1, 0.95 * gk).toFixed(3)) : '';
+        node.style.borderRadius = backing ? '12px' : '';
+        node.style.padding = backing ? '0.06em 0.30em' : '';
+        if (node.style.setProperty) node.style.setProperty('--ink-pal-ink', palObj.ink);
+        if (node.querySelectorAll) {
+          node.querySelectorAll('.frac-line').forEach((fl) => { fl.style.boxShadow = shadow; });
+        }
         // Story hooks: hero flag for probe().heroBox, and S.clip on the math layer (a polygon in
         // the node's own box, from its laid-out size; rotation ignored). Untouched otherwise.
         if (m.hero || node.dataset.hero) node.dataset.hero = m.hero ? '1' : '';
@@ -2810,6 +3469,7 @@
       spec.draw(p.ctxBuilder.S);
       const out = p.ctxBuilder.flushToSvg(false, spec.dimAlpha);
       p.fgGroup.innerHTML = out.svgHtml;
+      pencilizePane(p);
       syncMathNodes(p, out.mathItems);
       pruneShadeDefs(p, out.frameDefsUsed);
       p.lastFrameData = out;
@@ -2837,18 +3497,44 @@
       overPane.paneEl.style.transform = '';
       contentViewport.style.clipPath = '';
       overPane.ctxBuilder.reset();
-      if (sceneDef.title && sceneDef.title.text) {
-        const hold = sceneDef.title.hold || 'intro';
-        const ta = hold === 'stay'
-          ? 1
-          : (1 - tw(sceneDef.static ? 0 : curT, 1.4, 2.0, 'in'));
-        if (ta > 0.01 && typeof lookObj.title === 'function') {
-          lookObj.title(overPane.ctxBuilder.S, sceneDef.title.text, { a: ta });
+      if (isSoloTitle(sceneDef)) {
+        const introDur = soloIntroDur(sceneDef);
+        if (curT < introDur) {
+          // 0..0.35s ease-out in, 0.35..1.45s hold, 1.45..1.85s ease-in exit, 1.85..2.00s blank breath
+          const tInEnd = Math.min(0.35, introDur * 0.175);
+          const tOutStart = Math.max(tInEnd, introDur - 0.55);
+          const tOutEnd = Math.max(tOutStart, introDur - 0.15);
+          let ta = 0;
+          if (curT < tInEnd) ta = tw(curT, 0, tInEnd, 'out');
+          else if (curT <= tOutStart) ta = 1;
+          else if (curT < tOutEnd) ta = 1 - tw(curT, tOutStart, tOutEnd, 'in');
+          else ta = 0;
+          if (ta > 0.01 && typeof lookObj.title === 'function') {
+            lookObj.title(overPane.ctxBuilder.S, sceneDef.title.text, {
+              a: ta,
+              solo: true,
+              size: sceneDef.title.size,
+              c: sceneDef.title.c,
+            });
+          }
+        } else {
+          sceneDef.draw(overPane.ctxBuilder.S, curT - introDur);
         }
+      } else {
+        if (sceneDef.title && sceneDef.title.text) {
+          const hold = sceneDef.title.hold || 'intro';
+          const ta = hold === 'stay'
+            ? 1
+            : (1 - tw(sceneDef.static ? 0 : curT, 1.4, 2.0, 'in'));
+          if (ta > 0.01 && typeof lookObj.title === 'function') {
+            lookObj.title(overPane.ctxBuilder.S, sceneDef.title.text, { a: ta });
+          }
+        }
+        sceneDef.draw(overPane.ctxBuilder.S, sceneDef.static ? 0 : curT); // static:true = one frame, draw(S, 0)
       }
-      sceneDef.draw(overPane.ctxBuilder.S, sceneDef.static ? 0 : curT); // static:true = one frame, draw(S, 0)
       const out = overPane.ctxBuilder.flushToSvg(false);
       overPane.fgGroup.innerHTML = out.svgHtml;
+      pencilizePane(overPane);
       syncMathNodes(overPane, out.mathItems);
       pruneShadeDefs(overPane, out.frameDefsUsed);
       overPane.lastFrameData = out;
@@ -2889,7 +3575,7 @@
     function set(patch) {
       const p = patch || {};
       if (p.scene) {
-        sceneDef = typeof p.scene === 'string' ? Ink.scene(p.scene) : p.scene;
+        sceneDef = normalizeSoloScene(typeof p.scene === 'string' ? Ink.scene(p.scene) : p.scene);
       }
       if (p.seed !== undefined) bgSeedOverride = p.seed == null ? null : (Number(p.seed) | 0);
       if (p.look) lookObj = Ink.look(p.look);
@@ -2905,7 +3591,10 @@
       const fgGroup = activePane.fgGroup;
       const mathNodes = activePane.mathNodes;
       const lastFrameData = activePane.lastFrameData;
-      const stageRect = stage.getBoundingClientRect();
+      // Stage origin and scale from the bg canvas: it is exactly the 1920 x 1080 stage at (0, 0), so boxes stay
+      // stage-relative when the page is scrolled or the stage box differs from its drawn area (ui bar, wrappers).
+      let stageRect = bgCanvas.getBoundingClientRect();
+      if (!(stageRect.width > 0 && stageRect.height > 0)) stageRect = stage.getBoundingClientRect();
       const scX = stageRect.width > 0 ? STAGE_W / stageRect.width : 1;
       const scY = stageRect.height > 0 ? STAGE_H / stageRect.height : 1;
       const toStage = (r) => ({ x: (r.left - stageRect.left) * scX, y: (r.top - stageRect.top) * scY, w: r.width * scX, h: r.height * scY });
@@ -3027,7 +3716,7 @@
       const ends = [];
       (lastFrameData.lines || []).forEach((ln, li) => {
         const p = ln.pts;
-        if (!p || p.length < 2) return;
+        if (!p || p.length < 2 || ln.noCut) return;   // S.line({ noCut: true }): its ends never form a "cut"
         for (const [a, e] of [[p[1], p[0]], [p[p.length - 2], p[p.length - 1]]]) {
           const dx = e[0] - a[0], dy = e[1] - a[1], len = Math.hypot(dx, dy);
           if (len >= 4) ends.push({ li, x: e[0], y: e[1], ux: dx / len, uy: dy / len, ord: ln.ord });
@@ -3039,7 +3728,7 @@
         const ix = Math.min(6, b.w * 0.15), iy = b.h * 0.2, r = { x: b.x + ix, y: b.y + iy, w: b.w - 2 * ix, h: b.h - 2 * iy };
         const ord = tb.ord != null ? tb.ord : Infinity;   // math sits on its own layer, above everything
         const over = (lastFrameData.covers || []).filter((cv) => cv.ord < ord && cv.box.x <= r.x && cv.box.y <= r.y && cv.box.x + cv.box.w >= r.x + r.w && cv.box.y + cv.box.h >= r.y + r.h);
-        const dot = (lastFrameData.covers || []).find((cv) => Math.max(cv.box.w, cv.box.h) <= 120 && !over.includes(cv)
+        const dot = (lastFrameData.covers || []).find((cv) => !cv.paperCover && Math.max(cv.box.w, cv.box.h) <= 120 && !over.includes(cv)
           && Math.min(cv.box.x + cv.box.w, b.x + b.w) - Math.max(cv.box.x, b.x) > 3 && Math.min(cv.box.y + cv.box.h, r.y + r.h) - Math.max(cv.box.y, r.y) > 3);
         if (dot) { onLine.push({ i: ti, kind: tb.kind, str: tb.str, box: b, what: 'shape' }); return; }
         for (const ln of lastFrameData.lines || []) {
@@ -3086,7 +3775,8 @@
       };
       const domShapeBoxes = collectDomBoxes('[data-ink-shape="1"]');
       const shapes = [...(lastFrameData.objectBoxes || []), ...collectDomBoxes('[data-ink-obj="1"]')];
-      const shapeBoxes = [...(lastFrameData.drawnBoxes || []), ...domShapeBoxes];
+      // S.plotBox grounds are drawn cards too (stock + 4B edges): a name sitting on its card is anchored.
+      const shapeBoxes = [...(lastFrameData.drawnBoxes || []), ...domShapeBoxes, ...(lastFrameData.plotBoxes || [])];
       const shapeLines = lastFrameData.drawnLines || [];
       const isWordLabel = (tb) => tb.kind === 'label' && !tb.heroWord && /[A-Za-z]{2,}/.test(tb.str) && !/\d/.test(tb.str);
       const isAnchorText = (tb) => tb.box && tb.box.w > 0 && tb.box.h > 0 && !isWordLabel(tb) && tb.kind !== 'title' && tb.kind !== 'note' && !tb.heroWord;
@@ -3156,6 +3846,50 @@
           inkBox = { x: fb.x, y: fb.y, w: fb.width, h: fb.height };
         }
       } catch {}
+      // getBBox() ignores clip-paths, so clipped riso strokes (crayon hatch, wax-bar sprites) can stretch the ink
+      // box far past what is drawn. Only when the raw box leaves the safe area, re-measure it from the visible
+      // leaves, each cut to its clip-path ancestors (clip coords taken as stage coords, as collectDomBoxes does).
+      try {
+        const sm = (Ink.tokens && Ink.tokens.safe && (lookObj.id === 'plate' ? Ink.tokens.safe.plate : Ink.tokens.safe.margin)) || 0;
+        if (inkBox && sm > 0 && (inkBox.x < sm || inkBox.y < sm || inkBox.x + inkBox.w > STAGE_W - sm || inkBox.y + inkBox.h > STAGE_H - sm)) {
+          const clipRect = (id) => {
+            const cp = fgGroup.ownerSVGElement && fgGroup.ownerSVGElement.querySelector(`clipPath[id="${id}"]`);
+            if (!cp) return null;
+            let u = null;
+            for (const ch of cp.children) {
+              let bb; try { bb = ch.getBBox(); } catch { continue; }
+              if (!bb || !(bb.width > 0 && bb.height > 0)) continue;
+              u = u ? { x0: Math.min(u.x0, bb.x), y0: Math.min(u.y0, bb.y), x1: Math.max(u.x1, bb.x + bb.width), y1: Math.max(u.y1, bb.y + bb.height) }
+                : { x0: bb.x, y0: bb.y, x1: bb.x + bb.width, y1: bb.y + bb.height };
+            }
+            return u;
+          };
+          let u = null;
+          fgGroup.querySelectorAll('path,rect,line,polyline,polygon,circle,ellipse,text,image,use').forEach((n) => {
+            if (n.closest('defs,clipPath,mask,pattern,symbol,marker')) return;
+            const r = toStage(n.getBoundingClientRect());
+            if (!(r.w > 0 || r.h > 0)) return;
+            let b = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
+            const ib = n.closest('[data-ink-box]');
+            if (ib && fgGroup.contains(ib)) {
+              const q = String(ib.getAttribute('data-ink-box')).split(',').map(Number), e = 4;
+              const c = { x0: q[0] - e, y0: q[1] - e, x1: q[0] + q[2] + e, y1: q[1] + q[3] + e };
+              const cut = { x0: Math.max(b.x0, c.x0), y0: Math.max(b.y0, c.y0), x1: Math.min(b.x1, c.x1), y1: Math.min(b.y1, c.y1) };
+              if (q.every(Number.isFinite) && cut.x1 > cut.x0 && cut.y1 > cut.y0) b = cut;   // no overlap: keep the raw rect
+            }
+            for (let a = n; a && a !== fgGroup.parentNode; a = a.parentNode) {
+              const cpA = a.getAttribute && a.getAttribute('clip-path');
+              const m = cpA && /url\(#([^)"']+)\)/.exec(cpA);
+              const c = m && clipRect(m[1]);
+              if (!c) continue;
+              b = { x0: Math.max(b.x0, c.x0), y0: Math.max(b.y0, c.y0), x1: Math.min(b.x1, c.x1), y1: Math.min(b.y1, c.y1) };
+              if (b.x1 <= b.x0 || b.y1 <= b.y0) return;
+            }
+            u = u ? { x0: Math.min(u.x0, b.x0), y0: Math.min(u.y0, b.y0), x1: Math.max(u.x1, b.x1), y1: Math.max(u.y1, b.y1) } : b;
+          });
+          if (u) inkBox = { x: u.x0, y: u.y0, w: u.x1 - u.x0, h: u.y1 - u.y0 };
+        }
+      } catch {}
       for (const mb of mathBoxes) {
         if (mb.w <= 0 || mb.h <= 0) continue;
         if (!inkBox) {
@@ -3203,6 +3937,107 @@
         while ((mm = re.exec(m.latex))) mathWords += (mm[1].match(/[A-Za-z]{3,}/g) || []).length;
       }
 
+      // V3 §5.1: toneBehindText — any text/num/math box overlapping a non-isHeroPatch tone/dots/hatch cover
+      // by > 5% of the text box area without an intervening opaque solid paper/paper2 cover.
+      const toneBehindText = [];
+      const pCovers = lastFrameData.patternCovers || [];
+      const solidPaperCovers = lastFrameData.paperCovers || [];
+      if (pCovers.length > 0) {
+        textBoxes.forEach((tb, ti) => {
+          if (tb.heroWord) return;
+          const b = tb.box;
+          if (!(b && b.w > 0 && b.h > 0)) return;
+          const textArea = b.w * b.h;
+          const ordText = tb.ord != null ? tb.ord : Infinity;
+          for (let pi = 0; pi < pCovers.length; pi++) {
+            const pc = pCovers[pi];
+            if (!(pc.ord < ordText)) continue;
+            const ix0 = Math.max(b.x, pc.box.x);
+            const iy0 = Math.max(b.y, pc.box.y);
+            const ix1 = Math.min(b.x + b.w, pc.box.x + pc.box.w);
+            const iy1 = Math.min(b.y + b.h, pc.box.y + pc.box.h);
+            if (ix1 <= ix0 || iy1 <= iy0) continue;
+            const overlapArea = (ix1 - ix0) * (iy1 - iy0);
+            if (overlapArea / textArea <= 0.05) continue;
+            // Check if an intervening opaque paper/paper2 solid cover clears this overlap region.
+            const cleared = solidPaperCovers.some((cv) => {
+              if (!(cv.ord > pc.ord && cv.ord < ordText)) return false;
+              const cx0 = Math.max(ix0, cv.box.x);
+              const cy0 = Math.max(iy0, cv.box.y);
+              const cx1 = Math.min(ix1, cv.box.x + cv.box.w);
+              const cy1 = Math.min(iy1, cv.box.y + cv.box.h);
+              if (cx1 <= cx0 || cy1 <= cy0) return false;
+              return ((cx1 - cx0) * (cy1 - cy0)) / overlapArea >= 0.9;
+            });
+            if (!cleared) {
+              toneBehindText.push({ i: ti, kind: tb.kind, str: tb.str, box: b, fillKind: pc.fillKind });
+              break;
+            }
+          }
+        });
+      }
+
+      const rawTitleText = (sceneDef && sceneDef.title && sceneDef.title.text) ? String(sceneDef.title.text).trim() : '';
+      const titleWords = rawTitleText ? rawTitleText.split(/\s+/).filter(Boolean).length : 0;
+      const titleConflict = Boolean(
+        (isSoloTitle(sceneDef) || lastFrameData.hasSoloTitle)
+        && lastFrameData.hasVisibleTitle
+        && lastFrameData.hasVisibleNonTitleFg
+      );
+      // V5: the C1 glow exists on every palette, so both palettes report it (item box + the ladder's 19 px reach).
+      const glowCount = lastFrameData.glowCount || 0;
+      const glowAreaFrac = lastFrameData.glowAreaFrac || 0;
+      const regViolations = (lastFrameData.regViolations || []).slice();
+
+      // V4 riso craft (gemini-v1/v4-pilot/ann-check.js, engine edition). All must be 0 on a finished frame.
+      const flatBodies = (lastFrameData.flatBodies || []).slice();
+      const flatCards = (lastFrameData.flatCards || []).slice();
+      // Hand text the pencil pass did not reach (only meaningful with engine/riso.js loaded; else not reported).
+      let unpenciledHand;
+      if (Ink.riso && Ink.riso.canvas) {
+        unpenciledHand = [];
+        fgGroup.querySelectorAll('text[data-font="hand"]').forEach((elNode) => {
+          if (elNode.getAttribute('data-pencilized') !== '1' && (elNode.textContent || '').trim()) unpenciledHand.push((elNode.textContent || '').slice(0, 30));
+        });
+      }
+      // Plot axes (S.line axis:true) that meet with no S.plotBox stock under at least half of their box.
+      const ungroundedPlots = [];
+      {
+        const bb = (pts) => {
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (const [px, py] of pts) { if (px < x0) x0 = px; if (py < y0) y0 = py; if (px > x1) x1 = px; if (py > y1) y1 = py; }
+          return { x0, y0, x1, y1 };
+        };
+        const ax = (lastFrameData.axisLines || []).map(bb);
+        const hL = ax.filter((b) => b.x1 - b.x0 >= 120 && b.y1 - b.y0 <= 10);
+        const vL = ax.filter((b) => b.y1 - b.y0 >= 120 && b.x1 - b.x0 <= 10);
+        const stock = lastFrameData.plotBoxes || [];
+        const seen = [];
+        for (const hl of hL) for (const vl of vL) {
+          if (!(vl.x0 >= hl.x0 - 28 && vl.x1 <= hl.x1 + 28 && hl.y0 >= vl.y0 - 28 && hl.y1 <= vl.y1 + 28)) continue;
+          const Rb = { x0: Math.min(hl.x0, vl.x0), y0: Math.min(hl.y0, vl.y0), x1: Math.max(hl.x1, vl.x1), y1: Math.max(hl.y1, vl.y1) };
+          const area = Math.max(1, (Rb.x1 - Rb.x0) * (Rb.y1 - Rb.y0));
+          const covered = stock.some((sb) => Math.max(0, Math.min(Rb.x1, sb.x + sb.w) - Math.max(Rb.x0, sb.x)) * Math.max(0, Math.min(Rb.y1, sb.y + sb.h) - Math.max(Rb.y0, sb.y)) >= 0.5 * area);
+          if (covered) continue;
+          const cx = (Rb.x0 + Rb.x1) / 2, cy = (Rb.y0 + Rb.y1) / 2;
+          if (seen.some(([px, py]) => Math.hypot(px - cx, py - cy) <= 60)) continue;
+          seen.push([cx, cy]);
+          ungroundedPlots.push(`plot(${Math.round(Rb.x0)},${Math.round(Rb.y0)},${Math.round(Rb.x1 - Rb.x0)}x${Math.round(Rb.y1 - Rb.y0)})`);
+        }
+      }
+      // Inline slash fractions (V4 lock: always stack, \frac / \dfrac): "3/4" in labels and numbers, a/b in math.
+      const inlineSlashFractions = [];
+      for (const tb of textBoxes) {
+        if (tb.kind === 'counter') continue;
+        const str = String(tb.str || '');
+        if (tb.kind === 'math') {
+          const bare = str.replace(/\\[A-Za-z]+/g, ' ');
+          if (/[A-Za-z0-9}\)]\s*\/\s*[A-Za-z0-9{(\\]/.test(bare)) inlineSlashFractions.push(str.slice(0, 40));
+        } else if (/\d\s*\/\s*\d/.test(str)) {
+          inlineSlashFractions.push(str.slice(0, 40));
+        }
+      }
+
       return {
         t: curT,
         items: textBoxes,
@@ -3223,6 +4058,18 @@
         shapes,
         boxedText,
         mathWords,
+        toneBehindText,
+        glowCount,
+        glowAreaFrac,
+        titleConflict,
+        titleWords,
+        regViolations,
+        flatBodies,
+        flatCards,
+        unpenciledHand,
+        ungroundedPlots,
+        inlineSlashFractions,
+        plotBoxes: (lastFrameData.plotBoxes || []).map((b) => ({ ...b })),
       };
     }
 
@@ -3270,6 +4117,7 @@
         heroBox = measureHeroBox();
         paintBackground();
       }
+      handReady = true;
       seek(curT);
       await getFrameReady();
       if (typeof requestAnimationFrame === 'function') {

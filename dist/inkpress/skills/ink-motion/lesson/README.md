@@ -3,7 +3,7 @@
 A lesson = toy `data` + optional `ops` + named `objects` + camera `shot` beats. Plays as a film: one focused object big on pale felt tiles (flat shade, active cell stronger tint, soft colour glow behind focus, background faded to ~30%). Runtime places objects, moves the camera, and animates effects.
 
 - **Scaffold & pre-check:** `bin/ink catalog --scaffold film --name <id> --ops map,sum,div --out lessons/<id>.js` | `bin/ink catalog --budget-check lessons/<id>.js --compact`
-- **Build & inspect:** `bin/ink lesson lint lessons/<id>.js --strict-v8` | `bin/ink lesson build lessons/<id>.js --format page|play|still|video` | `node lesson/shots.mjs <id> plate rose <outDir> [--beats 1,4]` | `lesson.html?lesson=<id>&look=plate|poster&pal=rose|night&mode=play|step`
+- **Build & inspect:** `bin/ink lesson lint lessons/<id>.js --strict-v8` | `bin/ink lesson build lessons/<id>.js --format class|page|play|still|video` | `node lesson/shots.mjs <id> plate rose <outDir> [--mode play|step|class] [--beats 1,4]` | `lesson.html?lesson=<id>&look=plate|poster&pal=rose|night&mode=play|step`
 
 ## Spec (`lessons/<id>.js`)
 ```js
@@ -33,7 +33,7 @@ Never type a derived number. Every product, sum, output tensor, and shape chip (
 - `bars {of, c, role, sym, rowTex?, cellTex?, max?, h?, bw?, blank?}`: vector bars; negatives hang below baseline.
 - `plot {fn, w, h, xr, yr, xl, tex, label?, block?}`: activation curve (`relu` keeps two strokes; others sampled).
 - `plane {w, h, xr, yr, xl, yl, block?}` and `pixels {of, n:12, strip:[row, col], role, block?}`.
-- `arch {blocks:[{id, label, icon, inner?, in?, out?, of?, fn?}]}`: icons `image | net | hinge | vector | curve | bars | sum`. `inner` = id(s) shown on `dive`; `in` = docked left; `out` = rides lane on `rise`.
+- `arch {blocks:[{id, label, icon, inner?, in?, out?, of?, fn?}]}`: icons `image | net | hinge | vector | curve | bars | sum`. `inner` = id(s) shown on `dive`; `in` = docked left; `out` = rides lane on `rise`; `vector` icons require `of` (or matching `data`/`ops` key).
 
 ## Camera shots (`shot` — `ink catalog --list cuts --compact`)
 | shot | what the viewer sees |

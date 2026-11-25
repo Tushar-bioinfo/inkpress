@@ -1,0 +1,16 @@
+{
+  "id": "spatial-niche",
+  "pattern": "one-driver",
+  "slot": "spatial-niche.slot.js",
+  "data": {
+    "cells": 18,
+    "seed": 11,
+    "maxUm": 120
+  },
+  "driver": {
+    "param": "r",
+    "from": 35,
+    "to": 105
+  },
+  "question": "How many T-cells enter the tumor niche as radius grows?"
+}

@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Showcase B: From a stained slide to two stain maps</title>
+  <!-- ?pal=rose|night&t=0..36&ui=0|1&mute=0|1  (t includes the 2.0 s solo title) -->
+  <link rel="stylesheet" href="../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: black; }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+  </style>
+  <script src="../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../engine/tokens.js"></script>
+  <script src="../../engine/ink.js"></script>
+  <script src="../../engine/looks.js"></script>
+  <script src="../../engine/parts.js"></script>
+  <script src="../../engine/tiles.js"></script>
+  <script src="../../engine/tiles-core.js"></script>
+  <script src="../../engine/tiles-bio.js"></script>
+  <script src="../../engine/detail-net.js"></script>
+  <script src="../../engine/detail-tissue.js"></script>
+  <script src="../../engine/micro.js"></script>
+  <script src="../../engine/cue.js"></script>
+  <script src="../../engine/comp.js"></script>
+  <script src="../../engine/fx.js"></script>
+  <script src="../../engine/comps/bio/tissue-specimen.js"></script>
+  <script src="../../engine/comps/math/basis-warp.js"></script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || 'rose').id;
+      var tParam = params.get('t');
+      var uiParam = params.get('ui');
+      var ui = uiParam === '0' ? false : uiParam === '1' ? true : (tParam == null);
+      var muteParam = params.get('mute') === '1';
+      if (muteParam) window.__inkMute = true;
+
+      var M = Ink.micro;
+      var clamp = Ink.clamp || function (v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; };
+      var mix = function (a, b, p) { return a + (b - a) * p; };
+      var ease = function (p) {
+        var q = clamp(p, 0, 1);
+        return q < 0.5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2;
+      };
+      var ramp = function (t, a, b) { return ease((t - a) / Math.max(1e-6, b - a)); };
+
+      // ---------- STORY PLAN (V3 §2.3): one focal question per beat, validated before any drawing ----------
+      var PATCH_CAM = { to: 'tissue.patch', fit: 0.62, maxScale: 2.4 };
+      var PLOT_CAM = { to: 'odPlot', fit: 0.8, maxScale: 1.8 };
+      var WIDE3 = ['tissue', 'odPlot', 'heMaps'];
+      var BEATS = [
+        { id: 'overview', q: 'What turns a slide into maps?', focus: '*', show: WIDE3, cam: 'wide', change: 'none', mark: null, hold: 3.0, dur: 3.0 },
+        { id: 'zoom-tissue', q: 'What is inside the tissue patch?', focus: 'tissue.patch', show: ['tissue.patch'], cam: PATCH_CAM, change: 'none', mark: null, hold: 2.6, dur: 4.0 },
+        { id: 'mark-epi', q: 'Where is the epithelium layer?', focus: 'tissue.patch', show: ['tissue.patch'], cam: PATCH_CAM, change: 'none', mark: ['tissue.epithelium', 'EPITHELIUM'], hold: 2.7, dur: 3.5 },
+        { id: 'absorb', q: 'How does stain absorb light?', focus: 'tissue.patch', show: ['tissue.patch', 'odReadout'], cam: PATCH_CAM, change: 'incidentLight', mark: null, hold: 4.0, dur: 7.0 },
+        { id: 'zoom-od', q: 'Where does this pixel land?', focus: 'odPlot', show: ['odPlot'], cam: PLOT_CAM, change: 'none', mark: null, hold: 3.1, dur: 5.5 },
+        { id: 'back-wide', q: 'How do all parts line up?', focus: '*', show: WIDE3, cam: 'wide', change: 'none', mark: null, hold: 1.7, dur: 3.0 },
+        { id: 'coupled', q: 'How do probe and maps move together?', focus: '*', show: WIDE3, cam: 'wide', change: 'probe', mark: null, hold: 2.2, dur: 8.0 },
+      ];
+      var STAGE = Ink.stage.compile(BEATS);
+      var B = STAGE.byId;
+      var tZ = B['zoom-tissue'].t0;
+      var tM = B['mark-epi'].t0;
+      var tA = B['absorb'].t0;
+      var tO = B['zoom-od'].t0;
+      var tW = B['back-wide'].t0;
+      var tC = B['coupled'].t0;
+
+      // ---------- Cue timeline: focus dims siblings, camera zooms; never a driver during a camera move ----------
+      var DIM = 0.18;
+      var CAM_IN = 1.4;
+      var CAM_OUT = 1.1;
+      var PLOT_IN = 1.3;
+      var PLOT_OUT = 1.3;
+      var plan = Ink.cue.compile([
+        ['focus', 'tissue.patch', { at: tZ, dur: 0.9, until: tO - 0.6, revDur: 0.6, dim: DIM }],
+        ['camera', 'tissue.patch', { at: tZ, dur: CAM_IN, until: tO, revDur: CAM_OUT, fit: PATCH_CAM.fit, maxScale: PATCH_CAM.maxScale, pad: 30 }],
+        ['focus', 'odPlot', { at: tO, dur: 0.8, until: tW, revDur: 0.8, dim: DIM }],
+        ['camera', 'odPlot', { at: tO + CAM_OUT, dur: PLOT_IN, until: tW, revDur: PLOT_OUT, fit: PLOT_CAM.fit, maxScale: PLOT_CAM.maxScale, pad: 36 }],
+      ], { dur: STAGE.dur, endHold: 0 });
+
+      // ---------- Balanced 3-column layout (64 px gutters): slide | OD space | H & E maps ----------
+      var COLS = M.layout(null, { preset: '1-1-1', gap: 64, left: 100, right: 100, top: 110, bottom: 110 });
+      var colT = COLS[0];
+      var colP = COLS[1];
+      var colM = COLS[2];
+
+      var tisBox = { x: colT.x + 6, y: 262, w: 492, h: 552 };
+      var TF = Ink.comp.tissueFrame(tisBox, { lod: 'm', seed: 7, stain: 'he' });
+      var SP = TF.spots;
+
+      // Square OD plot centred on the middle column; basisWarp keeps its axis titles inside this box.
+      var PLOT = 500;
+      var plotBox = { x: colP.cx - PLOT * 0.5, y: TF.tBox.y + TF.tBox.h * 0.5 - PLOT * 0.5, w: PLOT, h: PLOT };
+      var plotFrame = plotBox;
+
+      var MAP = 290;
+      var CELL_W = 150;
+      var CELL_H = 84;
+      var GX = 28;
+      var mapX0 = colM.x + (colM.w - (MAP + GX + CELL_W)) * 0.5;
+      var BLOCK = 54 + MAP;
+      var mapY0 = 540 - (BLOCK * 2 + 64) * 0.5;
+      var hBox = { x: mapX0, y: mapY0 + 54, w: MAP, h: MAP };
+      var eBox = { x: mapX0, y: mapY0 + BLOCK + 64 + 54, w: MAP, h: MAP };
+      var hCell = { x: mapX0 + MAP + GX, y: hBox.y + (MAP - CELL_H) * 0.5, w: CELL_W, h: CELL_H };
+      var eCell = { x: mapX0 + MAP + GX, y: eBox.y + (MAP - CELL_H) * 0.5, w: CELL_W, h: CELL_H };
+
+      var ch48 = Ink.comp.tissueChannels({ gridSize: 48, seed: 7, stain: 'he' });
+      var spotOD = {};
+      ['lumen', 'cyto', 'nucleus'].forEach(function (k) {
+        var od = ch48.samplePixel(SP[k].u, SP[k].v).od;
+        spotOD[k] = (od[0] + od[1] + od[2]) / 3;
+      });
+
+      // Probe rests on one nucleus, then (coupled beat only) sweeps nucleus -> cytoplasm -> lumen -> nucleus.
+      var UV_N = [SP.nucleus.u, SP.nucleus.v];
+      var UV_C = [SP.cyto.u, SP.cyto.v];
+      var UV_L = [SP.lumen.u, SP.lumen.v];
+      var PROBE_KEYS = [
+        [0, UV_N], [tC, UV_N],
+        [tC + 1.0, UV_C, 'io'], [tC + 2.4, UV_C],
+        [tC + 3.4, UV_L, 'io'], [tC + 4.8, UV_L],
+        [tC + 5.8, UV_N, 'io'],
+      ];
+
+      function reticle(S, x, y, r, a) {
+        if (a <= 0.01) return;
+        M.withReg(S, function () {
+          M.rectSharp(S, x - r, y - r, r * 2, r * 2, { c: 'c3', fill: null, w: M.w(S, 3), a: a });
+          var k = r + 10;
+          var st = { c: 'c3', w: M.w(S, 'fine'), a: a, wobble: 0, off: false, reg: true };
+          S.line(x - k, y, x - r - 3, y, st);
+          S.line(x + r + 3, y, x + k, y, st);
+          S.line(x, y - k, x, y - r - 3, st);
+          S.line(x, y + r + 3, x, y + k, st);
+        });
+      }
+
+      Ink.scene({
+        id: 'showcase-b-pathology',
+        dur: STAGE.dur,
+        seed: 7,
+        title: { text: 'SLIDE TO STAIN MAPS', hold: 'solo' },
+        draw: function (S, t) {
+          M.beginFrame(S);
+          var muted = Boolean(muteParam || window.__inkMute);
+          var dark = Boolean(S.pal && S.pal.dark);
+          var vis = function (a) { return clamp((a - DIM) / (1 - DIM), 0, 1); };
+          var stA = function (id) { return Ink.cue.state(plan, t, id, { dark: dark }).a; };
+
+          var uv = S.key(t, PROBE_KEYS);
+          var sample = ch48.samplePixel(uv[0], uv[1]);
+
+          var aPatch = stA('tissue.patch');
+          var aCtx = stA('tissue.context');
+          var aPlot = stA('odPlot');
+          var aMaps = stA('heMaps');
+          var aLinks = vis(stA('links'));
+
+          var cam = Ink.cue.camera(plan, t, { 'tissue.patch': TF.patch, odPlot: plotFrame });
+          var zoomed = cam.scale > 1.0005;
+          var toScr = function (x, y) { return [cam.x + x * cam.scale, cam.y + y * cam.scale]; };
+          var boxScr = function (b) {
+            var p = toScr(b.x, b.y);
+            return { x: p[0], y: p[1], w: b.w * cam.scale, h: b.h * cam.scale };
+          };
+          // Components get the camera as a render transform (strokes compensated once, by comp.render).
+          var xf = function (b) {
+            if (!zoomed) return null;
+            var ox = b.x + b.w * 0.5;
+            var oy = b.y + b.h * 0.5;
+            return { x: cam.x + ox * (cam.scale - 1), y: cam.y + oy * (cam.scale - 1), scale: cam.scale };
+          };
+
+          // ---- Camera layer ----
+          Ink.cue.withCamera(S, cam, function () {
+            M.knockout(S, { x: 96, y: 140, w: 1728, h: 800 }, { pad: 8 });
+          });
+
+          Ink.comp.render(S, 'tissueSpecimen', tisBox, {
+            size: 'm',
+            state: { radiusUm: 105, stain: 'he', showNetwork: false, showScale: true, niche: false, pips: false },
+            a: aPatch,
+            mute: muted || aPatch < 0.5,
+            transform: xf(tisBox),
+            instanceId: 'tis-b',
+          });
+
+          var scrimA = aPatch > 1e-3 ? clamp(1 - aCtx / aPatch, 0, 1) : 0;
+          var probeA = vis(Math.min(aCtx, aPatch));
+          var pXY = TF.toXY(uv[0], uv[1]);
+          var probeBox = { x: pXY[0] - 15, y: pXY[1] - 15, w: 30, h: 30 };
+          Ink.cue.withCamera(S, cam, function () {
+            if (scrimA > 0.01) {
+              var tb = TF.tBox;
+              var pb = TF.patch;
+              var X0 = tb.x - 4, Y0 = tb.y - 4, X1 = tb.x + tb.w + 4, Y1 = tb.y + tb.h + 4;
+              var scr = { c: 'paper', fc: 'paper', fill: 'solid', fillAlpha: scrimA, w: 0 };
+              M.withReg(S, function () {
+                M.rectSharp(S, X0, Y0, X1 - X0, pb.y - Y0, scr);
+                M.rectSharp(S, X0, pb.y + pb.h, X1 - X0, Y1 - pb.y - pb.h, scr);
+                M.rectSharp(S, X0, pb.y, pb.x - X0, pb.h, scr);
+                M.rectSharp(S, pb.x + pb.w, pb.y, X1 - pb.x - pb.w, pb.h, scr);
+                M.rectSharp(S, pb.x, pb.y, pb.w, pb.h, { c: 'ink', fill: null, w: M.w(S, 'fine'), a: scrimA });
+              });
+            }
+            reticle(S, pXY[0], pXY[1], 15, probeA);
+          });
+
+          var plotRes = Ink.comp.render(S, 'basisWarp', plotBox, {
+            size: 'm',
+            state: { mode: 'projection', od: [sample.od[0], sample.od[1]] },
+            a: aPlot,
+            mute: muted || aPlot < 0.5,
+            transform: xf(plotBox),
+            instanceId: 'proj-b',
+          });
+
+          var mapsMuted = muted || aMaps < 0.5;
+          var hMap = null;
+          var eMap = null;
+          Ink.cue.withCamera(S, cam, function () {
+            S.g({ a: aMaps }, function () {
+              hMap = Ink.comp.drawRasterMap(S, hBox, ch48.hGrid, 'c2', { active: uv });
+              eMap = Ink.comp.drawRasterMap(S, eBox, ch48.eGrid, 'c1', { active: uv });
+              M.cell(S, hCell, sample.hConc, { dec: 2, posC: 'c2', maxAbs: 1, size: 40, mute: mapsMuted });
+              M.cell(S, eCell, sample.eConc, { dec: 2, posC: 'c1', maxAbs: 1, size: 40, mute: mapsMuted });
+              if (!mapsMuted) {
+                M.label(S, 'H MAP', [hBox.x + MAP * 0.5, hBox.y - 30], { size: 36, c: 'c2', font: 'label' });
+                M.label(S, 'E MAP', [eBox.x + MAP * 0.5, eBox.y - 30], { size: 36, c: 'c1', font: 'label' });
+              }
+            });
+          });
+
+          // Causal links (wide beats only): this pixel -> its OD arrow -> its two map pixels.
+          var ua = plotRes && plotRes.parts ? plotRes.parts.unitArea : null;
+          var odTip = ua ? [ua.x + ua.w, ua.y] : [plotBox.x + plotBox.w * 0.5, plotBox.y + plotBox.h * 0.5];
+          if (aLinks > 0.01 && Ink.fx && Ink.fx.run) {
+            Ink.cue.withCamera(S, cam, function () {
+              var lk = { c: 'c3', a: 0.5 * aLinks, w: 'fine', r: 5 };
+              Ink.fx.run(S, 'link', { from: probeBox, to: odTip }, 1, lk);
+              if (hMap && hMap.active) Ink.fx.run(S, 'link', { from: odTip, to: hMap.active }, 1, lk);
+              if (eMap && eMap.active) Ink.fx.run(S, 'link', { from: odTip, to: eMap.active }, 1, Object.assign({ arcDir: 'down' }, lk));
+            });
+          }
+
+          // ---- Screen layer (labels stay screen-size while the camera is zoomed) ----
+          var overlaps = [];
+          if (zoomed) {
+            overlaps = M.checkOverlaps(S);
+            if (overlaps.length && typeof S.issue === 'function') S.issue('text-overlap', 'camera-layer labels overlap: ' + overlaps.map(function (o) { return o.a + '/' + o.b; }).join(', '));
+            M.beginFrame(S);
+          }
+          var patchS = boxScr(TF.patch);
+          if (zoomed && t < tO) M.reserveBox(S, patchS);
+
+          // Beat 3: thin 2-pass corner marker + leader names the columnar wall.
+          var markP = ramp(t, tM + 0.2, tM + 0.8);
+          var markA = 1 - ramp(t, tA - 0.4, tA);
+          if (t >= tM && t < tA && markP > 0.01 && markA > 0.01) {
+            var epiS = boxScr(TF.epithelium);
+            M.marker(S, epiS, { kind: 'corners', c: 'c3', draw: markP, a: markA });
+            M.leader(S, { x: epiS.x - 9, y: epiS.y - 9, w: epiS.w + 18, h: epiS.h + 18 },
+              [patchS.x + patchS.w + 30, epiS.y + epiS.h * 0.5], {
+                label: 'EPITHELIUM', mute: muted, c: 'c3', labelC: 'ink', size: 40, w: 'fine', font: 'label',
+                draw: ramp(t, tM + 0.6, tM + 1.1), a: markA, knockoutPill: true,
+              });
+          }
+
+          // Beat 4: collimated I0 beams pass straight through three spots of the zoomed patch.
+          if (t >= tA && t < tO) {
+            var fade = 1 - ramp(t, tO - 0.5, tO);
+            var pIn = ramp(t, tA + 0.2, tA + 1.4);
+            var pHit = ramp(t, tA + 1.3, tA + 1.7);
+            var pOut = ramp(t, tA + 1.7, tA + 2.9);
+            var pEq = ramp(t, tA + 2.9, tA + 3.4);
+            var yTop = patchS.y - 104;
+            var yExit = patchS.y + patchS.h + 22;
+            var yBase = 984;
+            var W0 = 18;
+            var BAR_H = 150;
+            var rays = [
+              { k: 'lumen', c: 'mute' },
+              { k: 'cyto', c: 'c1' },
+              { k: 'nucleus', c: 'c2' },
+            ];
+            var xs = rays.map(function (r) { return toScr(SP[r.k].x, SP[r.k].y); });
+            M.withReg(S, function () {
+              rays.forEach(function (r, i) {
+                var s = xs[i];
+                var od = spotOD[r.k];
+                var T = Math.pow(10, -od);
+                var beam = { c: 'c3', fc: 'c3', fill: 'solid', fillAlpha: 0.82, w: 0, a: fade };
+                var yF = mix(yTop, s[1], pIn);
+                if (yF > yTop + 1) M.rectSharp(S, s[0] - W0 * 0.5, yTop, W0, yF - yTop, beam);
+                if (pOut > 0.005) {
+                  var wT = Math.max(2.5, W0 * T);
+                  var yE = mix(s[1], yExit, pOut);
+                  M.rectSharp(S, s[0] - wT * 0.5, s[1], wT, yE - s[1], { c: 'c3', fc: 'c3', fill: 'solid', fillAlpha: 0.82, w: 0, a: fade * mix(0.45, 1, T) });
+                  var hb = BAR_H * od * pOut;
+                  if (hb > 0.5) M.rectSharp(S, s[0] - 22, yBase - hb, 44, hb, { c: r.c, fc: r.c, fill: 'solid', fillAlpha: 0.86, w: 0, a: fade });
+                }
+                if (pHit > 0.01) M.marker(S, { cx: s[0], cy: s[1], r: 22 }, { kind: 'circle', c: 'c3', draw: pHit, a: fade });
+              });
+              if (pOut > 0.005) {
+                S.line(xs[0][0] - 56, yBase, xs[2][0] + 56, yBase, { c: 'ink', w: M.w(S, 'fine'), a: fade, wobble: 0, off: false, reg: true });
+              }
+            });
+            M.label(S, 'I_0', [xs[0][0] - 40, yTop + 24], { mute: muted, math: true, size: 44, c: 'c3', anchor: 'end', a: fade * pIn });
+            if (pOut > 0.05) {
+              M.label(S, 'I', [xs[0][0] - 40, yExit - 8], { mute: muted, math: true, size: 44, c: 'c3', anchor: 'end', a: fade * pOut });
+              M.label(S, 'OD', [xs[0][0] - 64, yBase - 30], { mute: muted, size: 34, c: 'ink', font: 'label', anchor: 'end', a: fade * pOut });
+              rays.forEach(function (r, i) {
+                var hb2 = BAR_H * spotOD[r.k] * pOut;
+                M.label(S, M.fmt(spotOD[r.k] * pOut, 2), [xs[i][0], yBase - hb2 - 26], { mute: muted, size: 34, c: 'ink', font: 'num', a: fade * pOut });
+              });
+            }
+            if (pEq > 0.01) {
+              M.label(S, 'I = I_0 \\cdot 10^{-\\mathrm{OD}}', [patchS.x + patchS.w + 44, patchS.y + 48], {
+                mute: muted, math: true, size: 44, c: 'ink', anchor: 'start', a: fade * pEq, knockoutPill: true,
+              });
+            }
+          }
+
+          // Beat 5: the probe pixel's OD arrow = H steps + E steps (live numbers from the plot itself).
+          var eqA = Math.min(ramp(t, tO + CAM_OUT + PLOT_IN, tO + CAM_OUT + PLOT_IN + 0.4), 1 - ramp(t, tW - 0.4, tW));
+          if (t >= tO && t < tW && eqA > 0.01 && plotRes && plotRes.readouts) {
+            var pf = boxScr(plotFrame);
+            var cH = Number(plotRes.readouts.cH) || 0;
+            var cE = Number(plotRes.readouts.cE) || 0;
+            M.label(S, '\\mathrm{OD} = ' + cH.toFixed(2) + '\\,\\mathrm{H} + ' + cE.toFixed(2) + '\\,\\mathrm{E}', [pf.x + pf.w * 0.5, pf.y - 30], {
+              mute: muted, math: true, size: 44, c: 'ink', a: eqA, knockoutPill: true,
+            });
+          }
+
+          if (typeof window !== 'undefined') {
+            window.__inkOverlaps = overlaps.concat(M.checkOverlaps(S));
+          }
+        }
+      });
+
+      var root = document.getElementById('stage-root');
+      var ctrl = Ink.mount(root, {
+        scene: 'showcase-b-pathology',
+        look: lookId,
+        pal: palId,
+        t: tParam != null ? parseFloat(tParam) : 0,
+        ui: ui,
+        seed: 7,
+      });
+      if (ui && tParam == null) ctrl.ready.then(function () { ctrl.play(); });
+    })();
+  </script>
+</body>
+</html>

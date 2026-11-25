@@ -1,0 +1,1957 @@
+{
+ "sheets": {
+  "B1": {
+   "file": "sheet-B1-plot-proportions.png",
+   "bytes": 22800877,
+   "stages": 24,
+   "totalMs": 57187,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "mathRandomInProto": 0
+   },
+   "totals": {
+    "errors": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "flatBodies": 0,
+    "toneBehindText": 6,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "regViolations": 0,
+    "minFont": 36
+   },
+   "gates": {
+    "blocks-cur-rose": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-fix-rose": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-cur-night": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-fix-night": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "whole-cur-rose": {
+     "minFont": 50,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "whole-fix-rose": {
+     "minFont": 50,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "whole-cur-night": {
+     "minFont": 50,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "whole-fix-night": {
+     "minFont": 50,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "pbar-cur-rose": {
+     "minFont": 43,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "pbar-fix-rose": {
+     "minFont": 46,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "pbar-cur-night": {
+     "minFont": 43,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "pbar-fix-night": {
+     "minFont": 46,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "proj-cur-rose": {
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "proj-fix-rose": {
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "proj-cur-night": {
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "proj-fix-night": {
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "ascore-cur-rose": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "ascore-fix-rose": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "ascore-cur-night": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "ascore-fix-night": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "roc-cur-rose": {
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "roc-fix-rose": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "roc-cur-night": {
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "roc-fix-night": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    }
+   },
+   "readouts": {
+    "cur-night": {
+     "recipe": "C1",
+     "wash": "#204857",
+     "body": "#2e9699",
+     "ink": 8.27,
+     "inkOnBody": 2.96,
+     "pipFill": 3,
+     "pipRim": 1.68,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    },
+    "fix-night": {
+     "recipe": "C1",
+     "wash": "#204857",
+     "body": "#2e9699",
+     "ink": 8.27,
+     "inkOnBody": 2.96,
+     "pipFill": 3,
+     "pipRim": 1.68,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    }
+   },
+   "geo": {
+    "blocks-cur-rose blocks.row": {
+     "k": "blocks.row",
+     "fix": false,
+     "tile": "blocks-cur-rose",
+     "T": 330,
+     "gaps": [
+      429
+     ],
+     "minGaps": [
+      198
+     ],
+     "cards": [
+      478,
+      373
+     ]
+    },
+    "blocks-fix-rose blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-fix-rose",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "blocks-cur-night blocks.row": {
+     "k": "blocks.row",
+     "fix": false,
+     "tile": "blocks-cur-night",
+     "T": 330,
+     "gaps": [
+      429
+     ],
+     "minGaps": [
+      198
+     ],
+     "cards": [
+      478,
+      373
+     ]
+    },
+    "blocks-fix-night blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-fix-night",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "whole-cur-rose whole/bar.card": {
+     "k": "whole/bar.card",
+     "fix": false,
+     "tile": "whole-cur-rose",
+     "card": [
+      1036,
+      804
+     ],
+     "ratio": 1.29
+    },
+    "whole-cur-rose whole/bar.bar": {
+     "k": "whole/bar.bar",
+     "fix": false,
+     "tile": "whole-cur-rose",
+     "barH": 265,
+     "barW": 960,
+     "blockH": 481,
+     "L": 50
+    },
+    "whole-fix-rose whole/bar.bar": {
+     "k": "whole/bar.bar",
+     "fix": true,
+     "tile": "whole-fix-rose",
+     "barH": 130,
+     "barW": 960,
+     "blockH": 347,
+     "L": 50
+    },
+    "whole-fix-rose whole/bar.card": {
+     "k": "whole/bar.card",
+     "fix": true,
+     "tile": "whole-fix-rose",
+     "card": [
+      1036,
+      507
+     ],
+     "ratio": 2.05,
+     "cardWas": [
+      1036,
+      804
+     ]
+    },
+    "whole-cur-night whole/bar.card": {
+     "k": "whole/bar.card",
+     "fix": false,
+     "tile": "whole-cur-night",
+     "card": [
+      1036,
+      804
+     ],
+     "ratio": 1.29
+    },
+    "whole-cur-night whole/bar.bar": {
+     "k": "whole/bar.bar",
+     "fix": false,
+     "tile": "whole-cur-night",
+     "barH": 265,
+     "barW": 960,
+     "blockH": 481,
+     "L": 50
+    },
+    "whole-fix-night whole/bar.bar": {
+     "k": "whole/bar.bar",
+     "fix": true,
+     "tile": "whole-fix-night",
+     "barH": 130,
+     "barW": 960,
+     "blockH": 347,
+     "L": 50
+    },
+    "whole-fix-night whole/bar.card": {
+     "k": "whole/bar.card",
+     "fix": true,
+     "tile": "whole-fix-night",
+     "card": [
+      1036,
+      507
+     ],
+     "ratio": 2.05,
+     "cardWas": [
+      1036,
+      804
+     ]
+    },
+    "pbar-cur-rose plot/bar.card": {
+     "k": "plot/bar.card",
+     "fix": false,
+     "tile": "pbar-cur-rose",
+     "card": [
+      1232,
+      792
+     ],
+     "ratio": 1.56
+    },
+    "pbar-cur-rose plot/bar.cols": {
+     "k": "plot/bar.cols",
+     "fix": false,
+     "tile": "pbar-cur-rose",
+     "bw": 132,
+     "colH": 617,
+     "colAspect": 4.66,
+     "slot": 228,
+     "drawW": 1260
+    },
+    "pbar-fix-rose plot/bar.card": {
+     "k": "plot/bar.card",
+     "fix": true,
+     "tile": "pbar-fix-rose",
+     "card": [
+      1372,
+      657
+     ],
+     "ratio": 2.09
+    },
+    "pbar-fix-rose plot/bar.cols": {
+     "k": "plot/bar.cols",
+     "fix": true,
+     "tile": "pbar-fix-rose",
+     "bw": 162,
+     "colH": 420,
+     "colAspect": 2.6,
+     "slot": 245,
+     "drawW": 1344
+    },
+    "pbar-cur-night plot/bar.card": {
+     "k": "plot/bar.card",
+     "fix": false,
+     "tile": "pbar-cur-night",
+     "card": [
+      1232,
+      792
+     ],
+     "ratio": 1.56
+    },
+    "pbar-cur-night plot/bar.cols": {
+     "k": "plot/bar.cols",
+     "fix": false,
+     "tile": "pbar-cur-night",
+     "bw": 132,
+     "colH": 617,
+     "colAspect": 4.66,
+     "slot": 228,
+     "drawW": 1260
+    },
+    "pbar-fix-night plot/bar.card": {
+     "k": "plot/bar.card",
+     "fix": true,
+     "tile": "pbar-fix-night",
+     "card": [
+      1372,
+      657
+     ],
+     "ratio": 2.09
+    },
+    "pbar-fix-night plot/bar.cols": {
+     "k": "plot/bar.cols",
+     "fix": true,
+     "tile": "pbar-fix-night",
+     "bw": 162,
+     "colH": 420,
+     "colAspect": 2.6,
+     "slot": 245,
+     "drawW": 1344
+    },
+    "proj-cur-rose plot/projections.card": {
+     "k": "plot/projections.card",
+     "fix": false,
+     "tile": "proj-cur-rose",
+     "card": [
+      1018,
+      792
+     ],
+     "ratio": 1.29
+    },
+    "proj-cur-rose plot/projections": {
+     "k": "plot/projections",
+     "fix": false,
+     "tile": "proj-cur-rose",
+     "rulerH": 96,
+     "rulerBot": 0,
+     "bandToEdge": 26,
+     "plotW": 990,
+     "plotH": 668,
+     "scale": 167.7
+    },
+    "proj-fix-rose plot/projections.card": {
+     "k": "plot/projections.card",
+     "fix": true,
+     "tile": "proj-fix-rose",
+     "card": [
+      1018,
+      792
+     ],
+     "ratio": 1.29
+    },
+    "proj-fix-rose plot/projections": {
+     "k": "plot/projections",
+     "fix": true,
+     "tile": "proj-fix-rose",
+     "rulerH": 96,
+     "rulerBot": 30,
+     "bandToEdge": 56,
+     "plotW": 990,
+     "plotH": 624,
+     "scale": 154.5
+    },
+    "proj-cur-night plot/projections.card": {
+     "k": "plot/projections.card",
+     "fix": false,
+     "tile": "proj-cur-night",
+     "card": [
+      1018,
+      792
+     ],
+     "ratio": 1.29
+    },
+    "proj-cur-night plot/projections": {
+     "k": "plot/projections",
+     "fix": false,
+     "tile": "proj-cur-night",
+     "rulerH": 96,
+     "rulerBot": 0,
+     "bandToEdge": 26,
+     "plotW": 990,
+     "plotH": 668,
+     "scale": 167.7
+    },
+    "proj-fix-night plot/projections.card": {
+     "k": "plot/projections.card",
+     "fix": true,
+     "tile": "proj-fix-night",
+     "card": [
+      1018,
+      792
+     ],
+     "ratio": 1.29
+    },
+    "proj-fix-night plot/projections": {
+     "k": "plot/projections",
+     "fix": true,
+     "tile": "proj-fix-night",
+     "rulerH": 96,
+     "rulerBot": 30,
+     "bandToEdge": 56,
+     "plotW": 990,
+     "plotH": 624,
+     "scale": 154.5
+    },
+    "ascore-cur-rose attentionScores": {
+     "k": "attentionScores",
+     "fix": false,
+     "tile": "ascore-cur-rose",
+     "rowH": 211,
+     "cardH": 672,
+     "trackW": 646,
+     "gaugeW": 527,
+     "gap": 262,
+     "barH": 93,
+     "washH": 156,
+     "half": 130,
+     "gaugeH": 97
+    },
+    "ascore-fix-rose attentionScores": {
+     "k": "attentionScores",
+     "fix": true,
+     "tile": "ascore-fix-rose",
+     "rowH": 144,
+     "cardH": 472,
+     "trackW": 813,
+     "gaugeW": 390,
+     "gap": 232,
+     "barH": 48,
+     "washH": 76,
+     "half": 213,
+     "gaugeH": 52
+    },
+    "ascore-cur-night attentionScores": {
+     "k": "attentionScores",
+     "fix": false,
+     "tile": "ascore-cur-night",
+     "rowH": 211,
+     "cardH": 672,
+     "trackW": 646,
+     "gaugeW": 527,
+     "gap": 262,
+     "barH": 93,
+     "washH": 156,
+     "half": 130,
+     "gaugeH": 97
+    },
+    "ascore-fix-night attentionScores": {
+     "k": "attentionScores",
+     "fix": true,
+     "tile": "ascore-fix-night",
+     "rowH": 144,
+     "cardH": 472,
+     "trackW": 813,
+     "gaugeW": 390,
+     "gap": 232,
+     "barH": 48,
+     "washH": 76,
+     "half": 213,
+     "gaugeH": 52
+    },
+    "roc-cur-rose rocLinked.cards": {
+     "k": "rocLinked.cards",
+     "fix": false,
+     "tile": "roc-cur-rose",
+     "cardH": 826,
+     "s": 509,
+     "emptyBand": 135
+    },
+    "roc-cur-rose rocLinked.bell": {
+     "k": "rocLinked.bell",
+     "fix": false,
+     "tile": "roc-cur-rose",
+     "H": 540,
+     "spanW": 770,
+     "sdPx": 111,
+     "HperSd": 4.89
+    },
+    "roc-fix-rose rocLinked.cards": {
+     "k": "rocLinked.cards",
+     "fix": true,
+     "tile": "roc-fix-rose",
+     "cardH": 763,
+     "cardWas": 826,
+     "s": 509
+    },
+    "roc-fix-rose rocLinked.bell": {
+     "k": "rocLinked.bell",
+     "fix": true,
+     "tile": "roc-fix-rose",
+     "H": 279,
+     "spanW": 698,
+     "sdPx": 100,
+     "HperSd": 2.79
+    },
+    "roc-cur-night rocLinked.cards": {
+     "k": "rocLinked.cards",
+     "fix": false,
+     "tile": "roc-cur-night",
+     "cardH": 826,
+     "s": 509,
+     "emptyBand": 135
+    },
+    "roc-cur-night rocLinked.bell": {
+     "k": "rocLinked.bell",
+     "fix": false,
+     "tile": "roc-cur-night",
+     "H": 540,
+     "spanW": 770,
+     "sdPx": 111,
+     "HperSd": 4.89
+    },
+    "roc-fix-night rocLinked.cards": {
+     "k": "rocLinked.cards",
+     "fix": true,
+     "tile": "roc-fix-night",
+     "cardH": 763,
+     "cardWas": 826,
+     "s": 509
+    },
+    "roc-fix-night rocLinked.bell": {
+     "k": "rocLinked.bell",
+     "fix": true,
+     "tile": "roc-fix-night",
+     "H": 279,
+     "spanW": 698,
+     "sdPx": 100,
+     "HperSd": 2.79
+    }
+   },
+   "issues": {
+    "roc-cur-rose": [
+     ": {\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}"
+    ],
+    "roc-fix-rose": [
+     ": {\"what\":\"text-overlap\",\"fix\":\"Label \\\"−2\\\" collides with an earlier label\"}"
+    ],
+    "roc-cur-night": [
+     ": {\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}"
+    ],
+    "roc-fix-night": [
+     ": {\"what\":\"text-overlap\",\"fix\":\"Label \\\"−2\\\" collides with an earlier label\"}"
+    ]
+   }
+  },
+  "B2": {
+   "file": "sheet-B2-crayon-c-variants.png",
+   "bytes": 9796689,
+   "stages": 30,
+   "totalMs": 34286,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "mathRandomInProto": 0
+   },
+   "totals": {
+    "errors": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "flatBodies": 0,
+    "toneBehindText": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "regViolations": 0,
+    "minFont": 36
+   },
+   "gates": {
+    "blocks-C0": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-C1": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-C2": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-C3": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-C4": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "whole-C0": {
+     "minFont": 50,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "whole-C1": {
+     "minFont": 50,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "whole-C2": {
+     "minFont": 50,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "whole-C3": {
+     "minFont": 50,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "whole-C4": {
+     "minFont": 50,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "pbar-C0": {
+     "minFont": 46,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "pbar-C1": {
+     "minFont": 46,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "pbar-C2": {
+     "minFont": 46,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "pbar-C3": {
+     "minFont": 46,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "pbar-C4": {
+     "minFont": 46,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "proj-C0": {
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "proj-C1": {
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "proj-C2": {
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "proj-C3": {
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "proj-C4": {
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "ascore-C0": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "ascore-C1": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "ascore-C2": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "ascore-C3": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "ascore-C4": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "roc-C0": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "roc-C1": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "roc-C2": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "roc-C3": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "roc-C4": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    }
+   },
+   "readouts": {
+    "C0": {
+     "recipe": "C0",
+     "wash": "#1f4657",
+     "body": "#2c888d",
+     "ink": 8.49,
+     "inkOnBody": 3.51,
+     "pipFill": 3.08,
+     "pipRim": 1.64,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    },
+    "C1": {
+     "recipe": "C1",
+     "wash": "#204857",
+     "body": "#2e9699",
+     "ink": 8.27,
+     "inkOnBody": 2.96,
+     "pipFill": 3,
+     "pipRim": 1.68,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    },
+    "C2": {
+     "recipe": "C2",
+     "wash": "#1f4656",
+     "body": "#2e9093",
+     "ink": 8.5,
+     "inkOnBody": 3.18,
+     "pipFill": 3.09,
+     "pipRim": 1.64,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    },
+    "C3": {
+     "recipe": "C3",
+     "wash": "#1f4858",
+     "body": "#2f9c9d",
+     "ink": 8.27,
+     "inkOnBody": 2.76,
+     "pipFill": 3,
+     "pipRim": 1.68,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    },
+    "C4": {
+     "recipe": "C4",
+     "wash": "#1f4657",
+     "body": "#2d9093",
+     "ink": 8.49,
+     "inkOnBody": 3.19,
+     "pipFill": 3.08,
+     "pipRim": 1.64,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    }
+   },
+   "geo": {
+    "blocks-C0 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C0",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "blocks-C1 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C1",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "blocks-C2 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C2",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "blocks-C3 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C3",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "blocks-C4 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C4",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "whole-C0 whole/bar.bar": {
+     "k": "whole/bar.bar",
+     "fix": true,
+     "tile": "whole-C0",
+     "barH": 130,
+     "barW": 960,
+     "blockH": 347,
+     "L": 50
+    },
+    "whole-C0 whole/bar.card": {
+     "k": "whole/bar.card",
+     "fix": true,
+     "tile": "whole-C0",
+     "card": [
+      1036,
+      507
+     ],
+     "ratio": 2.05,
+     "cardWas": [
+      1036,
+      804
+     ]
+    },
+    "whole-C1 whole/bar.bar": {
+     "k": "whole/bar.bar",
+     "fix": true,
+     "tile": "whole-C1",
+     "barH": 130,
+     "barW": 960,
+     "blockH": 347,
+     "L": 50
+    },
+    "whole-C1 whole/bar.card": {
+     "k": "whole/bar.card",
+     "fix": true,
+     "tile": "whole-C1",
+     "card": [
+      1036,
+      507
+     ],
+     "ratio": 2.05,
+     "cardWas": [
+      1036,
+      804
+     ]
+    },
+    "whole-C2 whole/bar.bar": {
+     "k": "whole/bar.bar",
+     "fix": true,
+     "tile": "whole-C2",
+     "barH": 130,
+     "barW": 960,
+     "blockH": 347,
+     "L": 50
+    },
+    "whole-C2 whole/bar.card": {
+     "k": "whole/bar.card",
+     "fix": true,
+     "tile": "whole-C2",
+     "card": [
+      1036,
+      507
+     ],
+     "ratio": 2.05,
+     "cardWas": [
+      1036,
+      804
+     ]
+    },
+    "whole-C3 whole/bar.bar": {
+     "k": "whole/bar.bar",
+     "fix": true,
+     "tile": "whole-C3",
+     "barH": 130,
+     "barW": 960,
+     "blockH": 347,
+     "L": 50
+    },
+    "whole-C3 whole/bar.card": {
+     "k": "whole/bar.card",
+     "fix": true,
+     "tile": "whole-C3",
+     "card": [
+      1036,
+      507
+     ],
+     "ratio": 2.05,
+     "cardWas": [
+      1036,
+      804
+     ]
+    },
+    "whole-C4 whole/bar.bar": {
+     "k": "whole/bar.bar",
+     "fix": true,
+     "tile": "whole-C4",
+     "barH": 130,
+     "barW": 960,
+     "blockH": 347,
+     "L": 50
+    },
+    "whole-C4 whole/bar.card": {
+     "k": "whole/bar.card",
+     "fix": true,
+     "tile": "whole-C4",
+     "card": [
+      1036,
+      507
+     ],
+     "ratio": 2.05,
+     "cardWas": [
+      1036,
+      804
+     ]
+    },
+    "pbar-C0 plot/bar.card": {
+     "k": "plot/bar.card",
+     "fix": true,
+     "tile": "pbar-C0",
+     "card": [
+      1372,
+      657
+     ],
+     "ratio": 2.09
+    },
+    "pbar-C0 plot/bar.cols": {
+     "k": "plot/bar.cols",
+     "fix": true,
+     "tile": "pbar-C0",
+     "bw": 162,
+     "colH": 420,
+     "colAspect": 2.6,
+     "slot": 245,
+     "drawW": 1344
+    },
+    "pbar-C1 plot/bar.card": {
+     "k": "plot/bar.card",
+     "fix": true,
+     "tile": "pbar-C1",
+     "card": [
+      1372,
+      657
+     ],
+     "ratio": 2.09
+    },
+    "pbar-C1 plot/bar.cols": {
+     "k": "plot/bar.cols",
+     "fix": true,
+     "tile": "pbar-C1",
+     "bw": 162,
+     "colH": 420,
+     "colAspect": 2.6,
+     "slot": 245,
+     "drawW": 1344
+    },
+    "pbar-C2 plot/bar.card": {
+     "k": "plot/bar.card",
+     "fix": true,
+     "tile": "pbar-C2",
+     "card": [
+      1372,
+      657
+     ],
+     "ratio": 2.09
+    },
+    "pbar-C2 plot/bar.cols": {
+     "k": "plot/bar.cols",
+     "fix": true,
+     "tile": "pbar-C2",
+     "bw": 162,
+     "colH": 420,
+     "colAspect": 2.6,
+     "slot": 245,
+     "drawW": 1344
+    },
+    "pbar-C3 plot/bar.card": {
+     "k": "plot/bar.card",
+     "fix": true,
+     "tile": "pbar-C3",
+     "card": [
+      1372,
+      657
+     ],
+     "ratio": 2.09
+    },
+    "pbar-C3 plot/bar.cols": {
+     "k": "plot/bar.cols",
+     "fix": true,
+     "tile": "pbar-C3",
+     "bw": 162,
+     "colH": 420,
+     "colAspect": 2.6,
+     "slot": 245,
+     "drawW": 1344
+    },
+    "pbar-C4 plot/bar.card": {
+     "k": "plot/bar.card",
+     "fix": true,
+     "tile": "pbar-C4",
+     "card": [
+      1372,
+      657
+     ],
+     "ratio": 2.09
+    },
+    "pbar-C4 plot/bar.cols": {
+     "k": "plot/bar.cols",
+     "fix": true,
+     "tile": "pbar-C4",
+     "bw": 162,
+     "colH": 420,
+     "colAspect": 2.6,
+     "slot": 245,
+     "drawW": 1344
+    },
+    "proj-C0 plot/projections.card": {
+     "k": "plot/projections.card",
+     "fix": true,
+     "tile": "proj-C0",
+     "card": [
+      1018,
+      792
+     ],
+     "ratio": 1.29
+    },
+    "proj-C0 plot/projections": {
+     "k": "plot/projections",
+     "fix": true,
+     "tile": "proj-C0",
+     "rulerH": 96,
+     "rulerBot": 30,
+     "bandToEdge": 56,
+     "plotW": 990,
+     "plotH": 624,
+     "scale": 154.5
+    },
+    "proj-C1 plot/projections.card": {
+     "k": "plot/projections.card",
+     "fix": true,
+     "tile": "proj-C1",
+     "card": [
+      1018,
+      792
+     ],
+     "ratio": 1.29
+    },
+    "proj-C1 plot/projections": {
+     "k": "plot/projections",
+     "fix": true,
+     "tile": "proj-C1",
+     "rulerH": 96,
+     "rulerBot": 30,
+     "bandToEdge": 56,
+     "plotW": 990,
+     "plotH": 624,
+     "scale": 154.5
+    },
+    "proj-C2 plot/projections.card": {
+     "k": "plot/projections.card",
+     "fix": true,
+     "tile": "proj-C2",
+     "card": [
+      1018,
+      792
+     ],
+     "ratio": 1.29
+    },
+    "proj-C2 plot/projections": {
+     "k": "plot/projections",
+     "fix": true,
+     "tile": "proj-C2",
+     "rulerH": 96,
+     "rulerBot": 30,
+     "bandToEdge": 56,
+     "plotW": 990,
+     "plotH": 624,
+     "scale": 154.5
+    },
+    "proj-C3 plot/projections.card": {
+     "k": "plot/projections.card",
+     "fix": true,
+     "tile": "proj-C3",
+     "card": [
+      1018,
+      792
+     ],
+     "ratio": 1.29
+    },
+    "proj-C3 plot/projections": {
+     "k": "plot/projections",
+     "fix": true,
+     "tile": "proj-C3",
+     "rulerH": 96,
+     "rulerBot": 30,
+     "bandToEdge": 56,
+     "plotW": 990,
+     "plotH": 624,
+     "scale": 154.5
+    },
+    "proj-C4 plot/projections.card": {
+     "k": "plot/projections.card",
+     "fix": true,
+     "tile": "proj-C4",
+     "card": [
+      1018,
+      792
+     ],
+     "ratio": 1.29
+    },
+    "proj-C4 plot/projections": {
+     "k": "plot/projections",
+     "fix": true,
+     "tile": "proj-C4",
+     "rulerH": 96,
+     "rulerBot": 30,
+     "bandToEdge": 56,
+     "plotW": 990,
+     "plotH": 624,
+     "scale": 154.5
+    },
+    "ascore-C0 attentionScores": {
+     "k": "attentionScores",
+     "fix": true,
+     "tile": "ascore-C0",
+     "rowH": 144,
+     "cardH": 472,
+     "trackW": 813,
+     "gaugeW": 390,
+     "gap": 232,
+     "barH": 48,
+     "washH": 76,
+     "half": 213,
+     "gaugeH": 52
+    },
+    "ascore-C1 attentionScores": {
+     "k": "attentionScores",
+     "fix": true,
+     "tile": "ascore-C1",
+     "rowH": 144,
+     "cardH": 472,
+     "trackW": 813,
+     "gaugeW": 390,
+     "gap": 232,
+     "barH": 48,
+     "washH": 76,
+     "half": 213,
+     "gaugeH": 52
+    },
+    "ascore-C2 attentionScores": {
+     "k": "attentionScores",
+     "fix": true,
+     "tile": "ascore-C2",
+     "rowH": 144,
+     "cardH": 472,
+     "trackW": 813,
+     "gaugeW": 390,
+     "gap": 232,
+     "barH": 48,
+     "washH": 76,
+     "half": 213,
+     "gaugeH": 52
+    },
+    "ascore-C3 attentionScores": {
+     "k": "attentionScores",
+     "fix": true,
+     "tile": "ascore-C3",
+     "rowH": 144,
+     "cardH": 472,
+     "trackW": 813,
+     "gaugeW": 390,
+     "gap": 232,
+     "barH": 48,
+     "washH": 76,
+     "half": 213,
+     "gaugeH": 52
+    },
+    "ascore-C4 attentionScores": {
+     "k": "attentionScores",
+     "fix": true,
+     "tile": "ascore-C4",
+     "rowH": 144,
+     "cardH": 472,
+     "trackW": 813,
+     "gaugeW": 390,
+     "gap": 232,
+     "barH": 48,
+     "washH": 76,
+     "half": 213,
+     "gaugeH": 52
+    },
+    "roc-C0 rocLinked.cards": {
+     "k": "rocLinked.cards",
+     "fix": true,
+     "tile": "roc-C0",
+     "cardH": 763,
+     "cardWas": 826,
+     "s": 509
+    },
+    "roc-C0 rocLinked.bell": {
+     "k": "rocLinked.bell",
+     "fix": true,
+     "tile": "roc-C0",
+     "H": 279,
+     "spanW": 698,
+     "sdPx": 100,
+     "HperSd": 2.79
+    },
+    "roc-C1 rocLinked.cards": {
+     "k": "rocLinked.cards",
+     "fix": true,
+     "tile": "roc-C1",
+     "cardH": 763,
+     "cardWas": 826,
+     "s": 509
+    },
+    "roc-C1 rocLinked.bell": {
+     "k": "rocLinked.bell",
+     "fix": true,
+     "tile": "roc-C1",
+     "H": 279,
+     "spanW": 698,
+     "sdPx": 100,
+     "HperSd": 2.79
+    },
+    "roc-C2 rocLinked.cards": {
+     "k": "rocLinked.cards",
+     "fix": true,
+     "tile": "roc-C2",
+     "cardH": 763,
+     "cardWas": 826,
+     "s": 509
+    },
+    "roc-C2 rocLinked.bell": {
+     "k": "rocLinked.bell",
+     "fix": true,
+     "tile": "roc-C2",
+     "H": 279,
+     "spanW": 698,
+     "sdPx": 100,
+     "HperSd": 2.79
+    },
+    "roc-C3 rocLinked.cards": {
+     "k": "rocLinked.cards",
+     "fix": true,
+     "tile": "roc-C3",
+     "cardH": 763,
+     "cardWas": 826,
+     "s": 509
+    },
+    "roc-C3 rocLinked.bell": {
+     "k": "rocLinked.bell",
+     "fix": true,
+     "tile": "roc-C3",
+     "H": 279,
+     "spanW": 698,
+     "sdPx": 100,
+     "HperSd": 2.79
+    },
+    "roc-C4 rocLinked.cards": {
+     "k": "rocLinked.cards",
+     "fix": true,
+     "tile": "roc-C4",
+     "cardH": 763,
+     "cardWas": 826,
+     "s": 509
+    },
+    "roc-C4 rocLinked.bell": {
+     "k": "rocLinked.bell",
+     "fix": true,
+     "tile": "roc-C4",
+     "H": 279,
+     "spanW": 698,
+     "sdPx": 100,
+     "HperSd": 2.79
+    }
+   },
+   "issues": {
+    "roc-C0": [
+     ": {\"what\":\"text-overlap\",\"fix\":\"Label \\\"−2\\\" collides with an earlier label\"}"
+    ],
+    "roc-C1": [
+     ": {\"what\":\"text-overlap\",\"fix\":\"Label \\\"−2\\\" collides with an earlier label\"}"
+    ],
+    "roc-C2": [
+     ": {\"what\":\"text-overlap\",\"fix\":\"Label \\\"−2\\\" collides with an earlier label\"}"
+    ],
+    "roc-C3": [
+     ": {\"what\":\"text-overlap\",\"fix\":\"Label \\\"−2\\\" collides with an earlier label\"}"
+    ],
+    "roc-C4": [
+     ": {\"what\":\"text-overlap\",\"fix\":\"Label \\\"−2\\\" collides with an earlier label\"}"
+    ]
+   }
+  },
+  "Z": {
+   "file": "sheet-B2-zoom-blocks.png",
+   "bytes": 1925458,
+   "stages": 5,
+   "totalMs": 7437,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "mathRandomInProto": 0
+   },
+   "totals": {
+    "errors": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "flatBodies": 0,
+    "toneBehindText": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "regViolations": 0,
+    "minFont": 44
+   },
+   "gates": {
+    "blocks-C0": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-C1": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-C2": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-C3": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    },
+    "blocks-C4": {
+     "minFont": 44,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0
+    }
+   },
+   "readouts": {
+    "C0": {
+     "recipe": "C0",
+     "wash": "#1f4657",
+     "body": "#2c888d",
+     "ink": 8.49,
+     "inkOnBody": 3.51,
+     "pipFill": 3.08,
+     "pipRim": 1.64,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    },
+    "C1": {
+     "recipe": "C1",
+     "wash": "#204857",
+     "body": "#2e9699",
+     "ink": 8.27,
+     "inkOnBody": 2.96,
+     "pipFill": 3,
+     "pipRim": 1.68,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    },
+    "C2": {
+     "recipe": "C2",
+     "wash": "#1f4656",
+     "body": "#2e9093",
+     "ink": 8.5,
+     "inkOnBody": 3.18,
+     "pipFill": 3.09,
+     "pipRim": 1.64,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    },
+    "C3": {
+     "recipe": "C3",
+     "wash": "#1f4858",
+     "body": "#2f9c9d",
+     "ink": 8.27,
+     "inkOnBody": 2.76,
+     "pipFill": 3,
+     "pipRim": 1.68,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    },
+    "C4": {
+     "recipe": "C4",
+     "wash": "#1f4657",
+     "body": "#2d9093",
+     "ink": 8.49,
+     "inkOnBody": 3.19,
+     "pipFill": 3.08,
+     "pipRim": 1.64,
+     "pipFillHex": "#3b9ba0",
+     "pipRimHex": "#1f1c2d"
+    }
+   },
+   "geo": {
+    "blocks-C0 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C0",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "blocks-C1 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C1",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "blocks-C2 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C2",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "blocks-C3 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C3",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    },
+    "blocks-C4 blocks.row": {
+     "k": "blocks.row",
+     "fix": true,
+     "tile": "blocks-C4",
+     "T": 460,
+     "gaps": [
+      200
+     ],
+     "minGaps": [
+      276
+     ],
+     "cards": [
+      667,
+      510
+     ]
+    }
+   },
+   "issues": {}
+  }
+ },
+ "generated": "2026-11-24T21:27:56.887Z",
+ "scan": {
+  "attention-scores.proto.js": {
+   "mathRandom": 0,
+   "svgFilter": 0,
+   "cssFilter": 0
+  },
+  "blocks.proto.js": {
+   "mathRandom": 0,
+   "svgFilter": 0,
+   "cssFilter": 0
+  },
+  "plot.proto.js": {
+   "mathRandom": 0,
+   "svgFilter": 0,
+   "cssFilter": 0
+  },
+  "proto.js": {
+   "mathRandom": 0,
+   "svgFilter": 0,
+   "cssFilter": 0
+  },
+  "roc-linked.proto.js": {
+   "mathRandom": 0,
+   "svgFilter": 0,
+   "cssFilter": 0
+  },
+  "variants.html": {
+   "mathRandom": 0,
+   "svgFilter": 0,
+   "cssFilter": 0
+  },
+  "whole.proto.js": {
+   "mathRandom": 0,
+   "svgFilter": 0,
+   "cssFilter": 0
+  }
+ }
+}

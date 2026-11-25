@@ -1,0 +1,2484 @@
+{
+ "sheets": {
+  "A1": {
+   "file": "sheet-A1-dark-palettes.png",
+   "bytes": 10252392,
+   "viewport": {
+    "w": 4960,
+    "h": 3410
+   },
+   "docSize": {
+    "w": 4960,
+    "h": 3410
+   },
+   "stages": 20,
+   "totalMs": 48533,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "computedFilters": 0,
+    "variantGlowGroups": 30,
+    "w5Front": 5,
+    "mathNodes": 25
+   },
+   "wcag": {
+    "CUR": {
+     "pal": "night",
+     "c3": {
+      "hex": "#FFD23F",
+      "paper": 12.61,
+      "paper2": 11.42,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#45D9C8",
+      "paper": 10.42,
+      "paper2": 9.43,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#FF5C9A",
+      "paper": 6.29,
+      "paper2": 5.69,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#A58BFF",
+      "paper": 6.71,
+      "paper2": 6.08,
+      "pass": true
+     }
+    },
+    "P1": {
+     "pal": "night-p1",
+     "c3": {
+      "hex": "#3EE8DC",
+      "paper": 11.95,
+      "paper2": 10.82,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#FF5C9A",
+      "paper": 6.29,
+      "paper2": 5.69,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#FFD23F",
+      "paper": 12.61,
+      "paper2": 11.42,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#A58BFF",
+      "paper": 6.71,
+      "paper2": 6.08,
+      "pass": true
+     }
+    },
+    "P2": {
+     "pal": "night-p2",
+     "c3": {
+      "hex": "#3CF0E6",
+      "paper": 12.83,
+      "paper2": 11.62,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#FF66A3",
+      "paper": 6.66,
+      "paper2": 6.03,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#FFBE4F",
+      "paper": 11.04,
+      "paper2": 10,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#9B8BFF",
+      "paper": 6.53,
+      "paper2": 5.91,
+      "pass": true
+     }
+    },
+    "P3": {
+     "pal": "night-p3",
+     "c3": {
+      "hex": "#32E6F2",
+      "paper": 11.91,
+      "paper2": 10.79,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#FF5C9A",
+      "paper": 6.29,
+      "paper2": 5.69,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#FF9B54",
+      "paper": 8.73,
+      "paper2": 7.91,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#A58BFF",
+      "paper": 6.71,
+      "paper2": 6.08,
+      "pass": true
+     }
+    },
+    "P4": {
+     "pal": "night-p4",
+     "c3": {
+      "hex": "#42EAD8",
+      "paper": 12.13,
+      "paper2": 10.99,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#F768A8",
+      "paper": 6.5,
+      "paper2": 5.89,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#E8D95A",
+      "paper": 12.58,
+      "paper2": 11.39,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#7FA6FF",
+      "paper": 7.63,
+      "paper2": 6.91,
+      "pass": true
+     }
+    }
+   },
+   "totals": {
+    "errors": 0,
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "glowLeak": false,
+    "glowLeakTiles": [],
+    "minFont": 34
+   },
+   "gates": {
+    "trio-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-P1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-P2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-P3": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-P4": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "blocks-CUR": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-P1": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-P2": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-P3": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-P4": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "bars-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-P1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-P2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-P3": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-P4": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "roles-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-P1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-P2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-P3": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-P4": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    }
+   },
+   "mountMs": {
+    "trio-CUR": 1896,
+    "trio-P1": 1930,
+    "trio-P2": 1689,
+    "trio-P3": 1861,
+    "trio-P4": 1790,
+    "blocks-CUR": 1913,
+    "blocks-P1": 2079,
+    "blocks-P2": 1861,
+    "blocks-P3": 1911,
+    "blocks-P4": 1700,
+    "bars-CUR": 2092,
+    "bars-P1": 1918,
+    "bars-P2": 1726,
+    "bars-P3": 1611,
+    "bars-P4": 1570,
+    "roles-CUR": 1891,
+    "roles-P1": 2583,
+    "roles-P2": 1642,
+    "roles-P3": 1899,
+    "roles-P4": 1664
+   }
+  },
+  "A2": {
+   "file": "sheet-A2-glow-hybrid.png",
+   "bytes": 12977640,
+   "viewport": {
+    "w": 4936,
+    "h": 4099
+   },
+   "docSize": {
+    "w": 4936,
+    "h": 4099
+   },
+   "stages": 20,
+   "totalMs": 41795,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "computedFilters": 0,
+    "variantGlowGroups": 18,
+    "w5Front": 9,
+    "mathNodes": 44
+   },
+   "wcag": {},
+   "totals": {
+    "errors": 0,
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "glowLeak": false,
+    "glowLeakTiles": [],
+    "minFont": 34
+   },
+   "gates": {
+    "live-rcur": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "glowAreaFrac": 0.048,
+     "glowLeak": false
+    },
+    "live-rhyb": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "glowAreaFrac": 0.048,
+     "glowLeak": false
+    },
+    "live-nP1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "glowAreaFrac": 0.048,
+     "glowLeak": false
+    },
+    "live-nP2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "glowAreaFrac": 0.048,
+     "glowLeak": false
+    },
+    "tag-rcur": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.066,
+     "glowLeak": false
+    },
+    "tag-rhyb": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.066,
+     "glowLeak": false
+    },
+    "tag-nP1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.066,
+     "glowLeak": false
+    },
+    "tag-nP2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.066,
+     "glowLeak": false
+    },
+    "box-rcur": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 2,
+     "glowAreaFrac": 0.11,
+     "glowLeak": false
+    },
+    "box-rhyb": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 2,
+     "glowAreaFrac": 0.11,
+     "glowLeak": false
+    },
+    "box-nP1": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 2,
+     "glowAreaFrac": 0.11,
+     "glowLeak": false
+    },
+    "box-nP2": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 2,
+     "glowAreaFrac": 0.11,
+     "glowLeak": false
+    },
+    "travel-rcur": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 1,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "travel-rhyb": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 1,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "travel-nP1": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 1,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "travel-nP2": {
+     "minFont": 40,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 1,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "barpip-rcur": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 2,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "barpip-rhyb": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 2,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "barpip-nP1": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 2,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "barpip-nP2": {
+     "minFont": 36,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 2,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    }
+   },
+   "mountMs": {
+    "live-rcur": 2222,
+    "live-rhyb": 563,
+    "live-nP1": 2277,
+    "live-nP2": 1899,
+    "tag-rcur": 2352,
+    "tag-rhyb": 543,
+    "tag-nP1": 1944,
+    "tag-nP2": 1816,
+    "box-rcur": 1530,
+    "box-rhyb": 316,
+    "box-nP1": 1791,
+    "box-nP2": 1534,
+    "travel-rcur": 1700,
+    "travel-rhyb": 175,
+    "travel-nP1": 1823,
+    "travel-nP2": 1704,
+    "barpip-rcur": 1624,
+    "barpip-rhyb": 348,
+    "barpip-nP1": 1501,
+    "barpip-nP2": 1582
+   }
+  },
+  "A3": {
+   "file": "sheet-A3-image-palette.png",
+   "bytes": 13785242,
+   "viewport": {
+    "w": 4960,
+    "h": 3410
+   },
+   "docSize": {
+    "w": 4960,
+    "h": 3410
+   },
+   "stages": 20,
+   "totalMs": 52528,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "computedFilters": 0,
+    "variantGlowGroups": 30,
+    "w5Front": 5,
+    "mathNodes": 25
+   },
+   "wcag": {
+    "NCUR": {
+     "pal": "night",
+     "c3": {
+      "hex": "#FFD23F",
+      "paper": 12.61,
+      "paper2": 11.42,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#45D9C8",
+      "paper": 10.42,
+      "paper2": 9.43,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#FF5C9A",
+      "paper": 6.29,
+      "paper2": 5.69,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#A58BFF",
+      "paper": 6.71,
+      "paper2": 6.08,
+      "pass": true
+     }
+    },
+    "DRAW": {
+     "pal": "img-draw",
+     "c3": {
+      "hex": "#DB7990",
+      "paper": 5.27,
+      "paper2": 4.69,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#CD526E",
+      "paper": 3.71,
+      "paper2": 3.3,
+      "pass": false
+     },
+     "c2": {
+      "hex": "#AC2344",
+      "paper": 2.27,
+      "paper2": 2.02,
+      "pass": false
+     },
+     "c4": {
+      "hex": "#A83E59",
+      "paper": 2.58,
+      "paper2": 2.29,
+      "pass": false
+     }
+    },
+    "DAA": {
+     "pal": "img-daa",
+     "c3": {
+      "hex": "#EAB1BF",
+      "paper": 8.51,
+      "paper2": 7.57,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#E3748E",
+      "paper": 5.28,
+      "paper2": 4.69,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#AE81EF",
+      "paper": 5.3,
+      "paper2": 4.71,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#D07F93",
+      "paper": 5.26,
+      "paper2": 4.68,
+      "pass": true
+     }
+    },
+    "RCUR": {
+     "pal": "rose",
+     "c3": {
+      "hex": "#D4276F",
+      "paper": 4.14,
+      "paper2": 3.68,
+      "pass": false
+     },
+     "c1": {
+      "hex": "#EE4C8B",
+      "paper": 2.96,
+      "paper2": 2.63,
+      "pass": false
+     },
+     "c2": {
+      "hex": "#6A4BA8",
+      "paper": 5.62,
+      "paper2": 5,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#4E3A9E",
+      "paper": 7.38,
+      "paper2": 6.57,
+      "pass": true
+     }
+    },
+    "LAA": {
+     "pal": "img-laa",
+     "c3": {
+      "hex": "#AC2344",
+      "paper": 5.81,
+      "paper2": 5.17,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#B13350",
+      "paper": 5.17,
+      "paper2": 4.6,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#631ACF",
+      "paper": 6.94,
+      "paper2": 6.17,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#3A0F79",
+      "paper": 11.74,
+      "paper2": 10.44,
+      "pass": true
+     }
+    }
+   },
+   "totals": {
+    "errors": 0,
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "glowLeak": false,
+    "glowLeakTiles": [],
+    "minFont": 34
+   },
+   "gates": {
+    "trio-NCUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-DRAW": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-DAA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-RCUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-LAA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "blocks-NCUR": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-DRAW": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-DAA": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-RCUR": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-LAA": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "bars-NCUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-DRAW": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-DAA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-RCUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-LAA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "roles-NCUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-DRAW": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-DAA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-RCUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-LAA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    }
+   },
+   "mountMs": {
+    "trio-NCUR": 2333,
+    "trio-DRAW": 1947,
+    "trio-DAA": 1846,
+    "trio-RCUR": 2295,
+    "trio-LAA": 2071,
+    "blocks-NCUR": 2022,
+    "blocks-DRAW": 1824,
+    "blocks-DAA": 1781,
+    "blocks-RCUR": 2230,
+    "blocks-LAA": 1847,
+    "bars-NCUR": 1904,
+    "bars-DRAW": 1992,
+    "bars-DAA": 1724,
+    "bars-RCUR": 1772,
+    "bars-LAA": 1688,
+    "roles-NCUR": 1921,
+    "roles-DRAW": 1900,
+    "roles-DAA": 1838,
+    "roles-RCUR": 1958,
+    "roles-LAA": 1644
+   }
+  },
+  "A4": {
+   "file": "sheet-A4-image-orders.png",
+   "bytes": 10861270,
+   "viewport": {
+    "w": 4960,
+    "h": 3410
+   },
+   "docSize": {
+    "w": 4960,
+    "h": 3410
+   },
+   "stages": 20,
+   "totalMs": 50059,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "computedFilters": 0,
+    "variantGlowGroups": 30,
+    "w5Front": 5,
+    "mathNodes": 25
+   },
+   "wcag": {
+    "CUR": {
+     "pal": "night",
+     "c3": {
+      "hex": "#FFD23F",
+      "paper": 12.61,
+      "paper2": 11.42,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#45D9C8",
+      "paper": 10.42,
+      "paper2": 9.43,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#FF5C9A",
+      "paper": 6.29,
+      "paper2": 5.69,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#A58BFF",
+      "paper": 6.71,
+      "paper2": 6.08,
+      "pass": true
+     }
+    },
+    "R1": {
+     "pal": "img-r1",
+     "c3": {
+      "hex": "#AB2F4B",
+      "paper": 2.81,
+      "paper2": 2.54,
+      "pass": false
+     },
+     "c1": {
+      "hex": "#E4C8C1",
+      "paper": 11.56,
+      "paper2": 10.47,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#AC2344",
+      "paper": 2.67,
+      "paper2": 2.42,
+      "pass": false
+     },
+     "c4": {
+      "hex": "#DB7990",
+      "paper": 6.2,
+      "paper2": 5.61,
+      "pass": true
+     }
+    },
+    "R2": {
+     "pal": "img-r2",
+     "c3": {
+      "hex": "#E4C8C1",
+      "paper": 11.56,
+      "paper2": 10.47,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#A83E59",
+      "paper": 3.03,
+      "paper2": 2.75,
+      "pass": false
+     },
+     "c2": {
+      "hex": "#AC2344",
+      "paper": 2.67,
+      "paper2": 2.42,
+      "pass": false
+     },
+     "c4": {
+      "hex": "#DB7990",
+      "paper": 6.2,
+      "paper2": 5.61,
+      "pass": true
+     }
+    },
+    "R3": {
+     "pal": "img-r3",
+     "c3": {
+      "hex": "#CD526E",
+      "paper": 4.36,
+      "paper2": 3.95,
+      "pass": false
+     },
+     "c1": {
+      "hex": "#A83E59",
+      "paper": 3.03,
+      "paper2": 2.75,
+      "pass": false
+     },
+     "c2": {
+      "hex": "#AB2F4B",
+      "paper": 2.81,
+      "paper2": 2.54,
+      "pass": false
+     },
+     "c4": {
+      "hex": "#AC2344",
+      "paper": 2.67,
+      "paper2": 2.42,
+      "pass": false
+     }
+    },
+    "R4": {
+     "pal": "img-r4",
+     "c3": {
+      "hex": "#DB7990",
+      "paper": 6.2,
+      "paper2": 5.61,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#AC2344",
+      "paper": 2.67,
+      "paper2": 2.42,
+      "pass": false
+     },
+     "c2": {
+      "hex": "#A83E59",
+      "paper": 3.03,
+      "paper2": 2.75,
+      "pass": false
+     },
+     "c4": {
+      "hex": "#E4C8C1",
+      "paper": 11.56,
+      "paper2": 10.47,
+      "pass": true
+     }
+    }
+   },
+   "totals": {
+    "errors": 0,
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "glowLeak": false,
+    "glowLeakTiles": [],
+    "minFont": 34
+   },
+   "gates": {
+    "trio-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-R1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-R2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-R3": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-R4": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "blocks-CUR": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-R1": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-R2": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-R3": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-R4": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "bars-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-R1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-R2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-R3": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-R4": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "roles-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-R1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-R2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-R3": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-R4": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    }
+   },
+   "mountMs": {
+    "trio-CUR": 1998,
+    "trio-R1": 1895,
+    "trio-R2": 1748,
+    "trio-R3": 2046,
+    "trio-R4": 1953,
+    "blocks-CUR": 1987,
+    "blocks-R1": 2086,
+    "blocks-R2": 1817,
+    "blocks-R3": 1986,
+    "blocks-R4": 1807,
+    "bars-CUR": 1712,
+    "bars-R1": 1663,
+    "bars-R2": 1713,
+    "bars-R3": 1818,
+    "bars-R4": 1746,
+    "roles-CUR": 1994,
+    "roles-R1": 2060,
+    "roles-R2": 2182,
+    "roles-R3": 1738,
+    "roles-R4": 1874
+   }
+  },
+  "A5": {
+   "file": "sheet-A5-coolors.png",
+   "bytes": 13016782,
+   "viewport": {
+    "w": 4960,
+    "h": 3410
+   },
+   "docSize": {
+    "w": 4960,
+    "h": 3410
+   },
+   "stages": 20,
+   "totalMs": 52891,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "computedFilters": 0,
+    "variantGlowGroups": 30,
+    "w5Front": 5,
+    "mathNodes": 25
+   },
+   "wcag": {
+    "CUR": {
+     "pal": "night",
+     "c3": {
+      "hex": "#FFD23F",
+      "paper": 12.61,
+      "paper2": 11.42,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#45D9C8",
+      "paper": 10.42,
+      "paper2": 9.43,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#FF5C9A",
+      "paper": 6.29,
+      "paper2": 5.69,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#A58BFF",
+      "paper": 6.71,
+      "paper2": 6.08,
+      "pass": true
+     }
+    },
+    "R1": {
+     "pal": "cool-r1",
+     "c3": {
+      "hex": "#F72585",
+      "paper": 4.82,
+      "paper2": 4.36,
+      "pass": false
+     },
+     "c1": {
+      "hex": "#4361EE",
+      "paper": 3.63,
+      "paper2": 3.29,
+      "pass": false
+     },
+     "c2": {
+      "hex": "#4CC9F0",
+      "paper": 9.47,
+      "paper2": 8.58,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#7209B7",
+      "paper": 2.11,
+      "paper2": 1.91,
+      "pass": false
+     }
+    },
+    "R2": {
+     "pal": "cool-r2",
+     "c3": {
+      "hex": "#7209B7",
+      "paper": 2.11,
+      "paper2": 1.91,
+      "pass": false
+     },
+     "c1": {
+      "hex": "#4CC9F0",
+      "paper": 9.47,
+      "paper2": 8.58,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#3A0CA3",
+      "paper": 1.53,
+      "paper2": 1.38,
+      "pass": false
+     },
+     "c4": {
+      "hex": "#F72585",
+      "paper": 4.82,
+      "paper2": 4.36,
+      "pass": false
+     }
+    },
+    "R3": {
+     "pal": "cool-r3",
+     "c3": {
+      "hex": "#3A0CA3",
+      "paper": 1.53,
+      "paper2": 1.38,
+      "pass": false
+     },
+     "c1": {
+      "hex": "#7209B7",
+      "paper": 2.11,
+      "paper2": 1.91,
+      "pass": false
+     },
+     "c2": {
+      "hex": "#F72585",
+      "paper": 4.82,
+      "paper2": 4.36,
+      "pass": false
+     },
+     "c4": {
+      "hex": "#4CC9F0",
+      "paper": 9.47,
+      "paper2": 8.58,
+      "pass": true
+     }
+    },
+    "AA": {
+     "pal": "cool-aa",
+     "c3": {
+      "hex": "#4CC9F0",
+      "paper": 9.47,
+      "paper2": 8.58,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#F8348D",
+      "paper": 5.09,
+      "paper2": 4.61,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#6880F1",
+      "paper": 5.16,
+      "paper2": 4.67,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#B95AF7",
+      "paper": 5.09,
+      "paper2": 4.61,
+      "pass": true
+     }
+    }
+   },
+   "totals": {
+    "errors": 0,
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "glowLeak": false,
+    "glowLeakTiles": [],
+    "minFont": 34
+   },
+   "gates": {
+    "trio-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-R1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-R2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-R3": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-AA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "blocks-CUR": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-R1": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-R2": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-R3": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-AA": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "bars-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-R1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-R2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-R3": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-AA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "roles-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-R1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-R2": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-R3": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-AA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    }
+   },
+   "mountMs": {
+    "trio-CUR": 2360,
+    "trio-R1": 2124,
+    "trio-R2": 1982,
+    "trio-R3": 1946,
+    "trio-AA": 1949,
+    "blocks-CUR": 1894,
+    "blocks-R1": 1964,
+    "blocks-R2": 1745,
+    "blocks-R3": 1820,
+    "blocks-AA": 1684,
+    "bars-CUR": 1679,
+    "bars-R1": 1942,
+    "bars-R2": 1612,
+    "bars-R3": 1747,
+    "bars-AA": 1848,
+    "roles-CUR": 2094,
+    "roles-R1": 2169,
+    "roles-R2": 2101,
+    "roles-R3": 1893,
+    "roles-AA": 1748
+   }
+  },
+  "A6": {
+   "file": "sheet-A6-r1-pick.png",
+   "bytes": 10897996,
+   "viewport": {
+    "w": 3712,
+    "h": 4085
+   },
+   "docSize": {
+    "w": 3712,
+    "h": 4085
+   },
+   "stages": 12,
+   "totalMs": 32366,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "computedFilters": 0,
+    "variantGlowGroups": 18,
+    "w5Front": 3,
+    "mathNodes": 15
+   },
+   "wcag": {
+    "CUR": {
+     "pal": "night",
+     "c3": {
+      "hex": "#FFD23F",
+      "paper": 12.61,
+      "paper2": 11.42,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#45D9C8",
+      "paper": 10.42,
+      "paper2": 9.43,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#FF5C9A",
+      "paper": 6.29,
+      "paper2": 5.69,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#A58BFF",
+      "paper": 6.71,
+      "paper2": 6.08,
+      "pass": true
+     }
+    },
+    "R1": {
+     "pal": "cool-r1",
+     "c3": {
+      "hex": "#F72585",
+      "paper": 4.82,
+      "paper2": 4.36,
+      "pass": false
+     },
+     "c1": {
+      "hex": "#4361EE",
+      "paper": 3.63,
+      "paper2": 3.29,
+      "pass": false
+     },
+     "c2": {
+      "hex": "#4CC9F0",
+      "paper": 9.47,
+      "paper2": 8.58,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#7209B7",
+      "paper": 2.11,
+      "paper2": 1.91,
+      "pass": false
+     }
+    },
+    "R1AA": {
+     "pal": "cool-r1aa",
+     "c3": {
+      "hex": "#F8348D",
+      "paper": 5.09,
+      "paper2": 4.61,
+      "pass": true
+     },
+     "c1": {
+      "hex": "#6880F1",
+      "paper": 5.16,
+      "paper2": 4.67,
+      "pass": true
+     },
+     "c2": {
+      "hex": "#4CC9F0",
+      "paper": 9.47,
+      "paper2": 8.58,
+      "pass": true
+     },
+     "c4": {
+      "hex": "#B95AF7",
+      "paper": 5.09,
+      "paper2": 4.61,
+      "pass": true
+     }
+    }
+   },
+   "totals": {
+    "errors": 0,
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "glowLeak": false,
+    "glowLeakTiles": [],
+    "minFont": 34
+   },
+   "gates": {
+    "trio-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-R1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "trio-R1AA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "glowAreaFrac": 0.084,
+     "glowLeak": false
+    },
+    "blocks-CUR": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-R1": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "blocks-R1AA": {
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "glowAreaFrac": 0,
+     "glowLeak": false
+    },
+    "bars-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-R1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "bars-R1AA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 7,
+     "glowAreaFrac": 0.096,
+     "glowLeak": false
+    },
+    "roles-CUR": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-R1": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    },
+    "roles-R1AA": {
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "glowAreaFrac": 0.027,
+     "glowLeak": false
+    }
+   },
+   "mountMs": {
+    "trio-CUR": 2893,
+    "trio-R1": 1976,
+    "trio-R1AA": 2054,
+    "blocks-CUR": 2196,
+    "blocks-R1": 1989,
+    "blocks-R1AA": 1900,
+    "bars-CUR": 1957,
+    "bars-R1": 1692,
+    "bars-R1AA": 1791,
+    "roles-CUR": 1966,
+    "roles-R1": 2073,
+    "roles-R1AA": 1659
+   }
+  }
+ },
+ "sourceGates": {
+  "p2.js": {
+   "mathRandom": 0,
+   "svgFilterTag": 0,
+   "cssFilterDecl": 0
+  },
+  "sheet.html": {
+   "mathRandom": 0,
+   "svgFilterTag": 0,
+   "cssFilterDecl": 0
+  },
+  "proto.w5p1.js": {
+   "mathRandom": 0,
+   "svgFilterTag": 0,
+   "cssFilterDecl": 0
+  },
+  "blocks.proto.js": {
+   "mathRandom": 0,
+   "svgFilterTag": 0,
+   "cssFilterDecl": 0
+  }
+ }
+}

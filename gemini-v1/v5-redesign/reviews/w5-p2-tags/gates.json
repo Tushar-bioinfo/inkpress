@@ -1,0 +1,4139 @@
+{
+ "sheets": {
+  "1": {
+   "file": "sheet-C1-tags-rose.png",
+   "bytes": 6366302,
+   "size": [
+    6480,
+    3754
+   ],
+   "stages": 30,
+   "totalMs": 36305,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "mathRandomInProto": 0,
+    "pillsWithW5": 120,
+    "mathNodes": 72
+   },
+   "totals": {
+    "toneBehindText": 18,
+    "textOverlap": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "issues": 12,
+    "rims": 36,
+    "minFont": 34
+   },
+   "perTag": {
+    "cur": {
+     "waxMaxOp": 0.55,
+     "tagSprites": 33,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "A": {
+     "waxMaxOp": 0.13,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "B": {
+     "waxMaxOp": 0.144,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "C": {
+     "waxMaxOp": 0,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "D": {
+     "waxMaxOp": 0,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "E": {
+     "waxMaxOp": 0.06,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    }
+   },
+   "wcag": {
+    "rose": {
+     "cur": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f2b6c1",
+       "ink": 8.98,
+       "underWax": 7.71,
+       "underHex": "#f1a1b6"
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#c5b5cb",
+       "ink": 7.96,
+       "underWax": 6.41,
+       "underHex": "#b3a0c4"
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#e9a9b8",
+       "ink": 7.95,
+       "underWax": 6.48,
+       "underHex": "#e58fa9"
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#bcafc8",
+       "ink": 7.41,
+       "underWax": 5.78,
+       "underHex": "#a698c0"
+      }
+     ],
+     "A": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9dcde",
+       "ink": 11.97,
+       "underWax": 11.23,
+       "underHex": "#f8d3d9"
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e4dbe3",
+       "ink": 11.4,
+       "underWax": 10.53,
+       "underHex": "#ddd2df"
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f5d6da",
+       "ink": 11.38,
+       "underWax": 10.56,
+       "underHex": "#f3ccd4"
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#dfd9e1",
+       "ink": 11.11,
+       "underWax": 10.14,
+       "underHex": "#d6cfdd"
+      }
+     ],
+     "B": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9dfe0",
+       "ink": 12.22,
+       "underWax": 11.46,
+       "underHex": "#f8d6da"
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e7dfe4",
+       "ink": 11.79,
+       "underWax": 10.88,
+       "underHex": "#dfd6e0"
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f6dadc",
+       "ink": 11.72,
+       "underWax": 10.81,
+       "underHex": "#f4cfd5"
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#e3dde3",
+       "ink": 11.53,
+       "underWax": 10.53,
+       "underHex": "#dad3de"
+      }
+     ],
+     "C": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#fae8e5",
+       "ink": 13.01
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#eee8e8",
+       "ink": 12.72
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f7e4e3",
+       "ink": 12.59
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#ebe6e7",
+       "ink": 12.47
+      }
+     ],
+     "D": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f3d1cf",
+       "ink": 10.88
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#ddd1d4",
+       "ink": 10.38
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#efcbca",
+       "ink": 10.32
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#d8ced2",
+       "ink": 10.03
+      }
+     ],
+     "E": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9d8dc",
+       "ink": 11.65,
+       "underWax": 11.08,
+       "underHex": "#f8d1d8"
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e1d8e1",
+       "ink": 11.08,
+       "underWax": 10.41,
+       "underHex": "#dbd1de"
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f4d2d7",
+       "ink": 11.04,
+       "underWax": 10.31,
+       "underHex": "#f2c9d2"
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#dcd5e0",
+       "ink": 10.74,
+       "underWax": 9.98,
+       "underHex": "#d5cddd"
+      }
+     ]
+    }
+   },
+   "gates": {
+    "tags-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 16,
+     "waxGroups": 16,
+     "waxMaxOp": 0.55,
+     "rims": 2
+    },
+    "tags-A": {
+     "tag": "A",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.129,
+     "rims": 2
+    },
+    "tags-B": {
+     "tag": "B",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.144,
+     "rims": 2
+    },
+    "tags-C": {
+     "tag": "C",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "tags-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "tags-E": {
+     "tag": "E",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.06,
+     "rims": 2
+    },
+    "table-cur": {
+     "tag": "cur",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.55,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-A": {
+     "tag": "A",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.13,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-B": {
+     "tag": "B",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.143,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-C": {
+     "tag": "C",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-D": {
+     "tag": "D",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-E": {
+     "tag": "E",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.06,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "attn-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 3,
+     "waxGroups": 3,
+     "waxMaxOp": 0.55,
+     "rims": 1
+    },
+    "attn-A": {
+     "tag": "A",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.129,
+     "rims": 1
+    },
+    "attn-B": {
+     "tag": "B",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.139,
+     "rims": 1
+    },
+    "attn-C": {
+     "tag": "C",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 1
+    },
+    "attn-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 1
+    },
+    "attn-E": {
+     "tag": "E",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.058,
+     "rims": 1
+    },
+    "roc-cur": {
+     "tag": "cur",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.54,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-A": {
+     "tag": "A",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.13,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-B": {
+     "tag": "B",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.141,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-C": {
+     "tag": "C",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-D": {
+     "tag": "D",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-E": {
+     "tag": "E",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.059,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "proj-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.55,
+     "rims": 0
+    },
+    "proj-A": {
+     "tag": "A",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.129,
+     "rims": 0
+    },
+    "proj-B": {
+     "tag": "B",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.143,
+     "rims": 0
+    },
+    "proj-C": {
+     "tag": "C",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 0
+    },
+    "proj-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 0
+    },
+    "proj-E": {
+     "tag": "E",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.06,
+     "rims": 0
+    }
+   },
+   "mountMs": {
+    "tags-cur": 2152,
+    "tags-A": 271,
+    "tags-B": 269,
+    "tags-C": 201,
+    "tags-D": 231,
+    "tags-E": 235,
+    "table-cur": 2233,
+    "table-A": 601,
+    "table-B": 502,
+    "table-C": 360,
+    "table-D": 470,
+    "table-E": 501,
+    "attn-cur": 1982,
+    "attn-A": 567,
+    "attn-B": 418,
+    "attn-C": 305,
+    "attn-D": 299,
+    "attn-E": 365,
+    "roc-cur": 1972,
+    "roc-A": 380,
+    "roc-B": 390,
+    "roc-C": 447,
+    "roc-D": 476,
+    "roc-E": 484,
+    "proj-cur": 2002,
+    "proj-A": 250,
+    "proj-B": 243,
+    "proj-C": 214,
+    "proj-D": 589,
+    "proj-E": 192
+   }
+  },
+  "2": {
+   "file": "sheet-C2-tags-night.png",
+   "bytes": 6439135,
+   "size": [
+    6480,
+    3754
+   ],
+   "stages": 30,
+   "totalMs": 36406,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "mathRandomInProto": 0,
+    "pillsWithW5": 120,
+    "mathNodes": 72
+   },
+   "totals": {
+    "toneBehindText": 18,
+    "textOverlap": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "issues": 12,
+    "rims": 36,
+    "minFont": 34
+   },
+   "perTag": {
+    "cur": {
+     "waxMaxOp": 0.4,
+     "tagSprites": 33,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "A": {
+     "waxMaxOp": 0.13,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "B": {
+     "waxMaxOp": 0.144,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "C": {
+     "waxMaxOp": 0,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "D": {
+     "waxMaxOp": 0,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    },
+    "E": {
+     "waxMaxOp": 0.06,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 3
+    }
+   },
+   "wcag": {
+    "night": {
+     "cur": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#683257",
+       "ink": 8.06,
+       "underWax": 5.87,
+       "underHex": "#8a3f69"
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#68573a",
+       "ink": 5.84,
+       "underWax": 3.82,
+       "underHex": "#8a7340"
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#2a5e6c",
+       "ink": 6.03,
+       "underWax": 3.98,
+       "underHex": "#337d87"
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#4b4077",
+       "ink": 7.65,
+       "underWax": 5.52,
+       "underHex": "#615396"
+      }
+     ],
+     "A": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#4c2750",
+       "ink": 10.27,
+       "underWax": 9.44,
+       "underHex": "#572a54"
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#4c3f3d",
+       "ink": 8.43,
+       "underWax": 7.33,
+       "underHex": "#57483d"
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#25435d",
+       "ink": 8.63,
+       "underWax": 7.53,
+       "underHex": "#274d65"
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#3a3164",
+       "ink": 9.76,
+       "underWax": 8.95,
+       "underHex": "#40366d"
+      }
+     ],
+     "B": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#43254c",
+       "ink": 10.94,
+       "underWax": 10.16,
+       "underHex": "#4d284f"
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#43373d",
+       "ink": 9.5,
+       "underWax": 8.41,
+       "underHex": "#4d3f3c"
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#243b56",
+       "ink": 9.59,
+       "underWax": 8.54,
+       "underHex": "#25445c"
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#342c5c",
+       "ink": 10.59,
+       "underWax": 9.76,
+       "underHex": "#3a3164"
+      }
+     ],
+     "C": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#3a2248",
+       "ink": 11.71
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#3a303d",
+       "ink": 10.53
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#233350",
+       "ink": 10.59
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#2f2854",
+       "ink": 11.33
+      }
+     ],
+     "D": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#3f1f3f",
+       "ink": 11.89
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#3f352f",
+       "ink": 9.99
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#1c394b",
+       "ink": 10.13
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#2f2851",
+       "ink": 11.4
+      }
+     ],
+     "E": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#4c2750",
+       "ink": 10.27,
+       "underWax": 9.53,
+       "underHex": "#552a54"
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#4c3f3d",
+       "ink": 8.43,
+       "underWax": 7.55,
+       "underHex": "#55463d"
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#25435d",
+       "ink": 8.63,
+       "underWax": 7.75,
+       "underHex": "#264b63"
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#3a3164",
+       "ink": 9.76,
+       "underWax": 9,
+       "underHex": "#3f366c"
+      }
+     ]
+    }
+   },
+   "gates": {
+    "tags-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 16,
+     "waxGroups": 16,
+     "waxMaxOp": 0.4,
+     "rims": 2
+    },
+    "tags-A": {
+     "tag": "A",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.129,
+     "rims": 2
+    },
+    "tags-B": {
+     "tag": "B",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.144,
+     "rims": 2
+    },
+    "tags-C": {
+     "tag": "C",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "tags-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "tags-E": {
+     "tag": "E",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.06,
+     "rims": 2
+    },
+    "table-cur": {
+     "tag": "cur",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.4,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-A": {
+     "tag": "A",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.13,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-B": {
+     "tag": "B",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.143,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-C": {
+     "tag": "C",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-D": {
+     "tag": "D",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-E": {
+     "tag": "E",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.06,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "attn-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 3,
+     "waxGroups": 3,
+     "waxMaxOp": 0.4,
+     "rims": 1
+    },
+    "attn-A": {
+     "tag": "A",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.129,
+     "rims": 1
+    },
+    "attn-B": {
+     "tag": "B",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.139,
+     "rims": 1
+    },
+    "attn-C": {
+     "tag": "C",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 1
+    },
+    "attn-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 1
+    },
+    "attn-E": {
+     "tag": "E",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.058,
+     "rims": 1
+    },
+    "roc-cur": {
+     "tag": "cur",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.4,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-A": {
+     "tag": "A",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.13,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-B": {
+     "tag": "B",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.141,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-C": {
+     "tag": "C",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-D": {
+     "tag": "D",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-E": {
+     "tag": "E",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.059,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":811,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":362,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "proj-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.4,
+     "rims": 0
+    },
+    "proj-A": {
+     "tag": "A",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.129,
+     "rims": 0
+    },
+    "proj-B": {
+     "tag": "B",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.143,
+     "rims": 0
+    },
+    "proj-C": {
+     "tag": "C",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 0
+    },
+    "proj-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 0
+    },
+    "proj-E": {
+     "tag": "E",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.06,
+     "rims": 0
+    }
+   },
+   "mountMs": {
+    "tags-cur": 1981,
+    "tags-A": 279,
+    "tags-B": 235,
+    "tags-C": 185,
+    "tags-D": 276,
+    "tags-E": 218,
+    "table-cur": 2218,
+    "table-A": 606,
+    "table-B": 463,
+    "table-C": 508,
+    "table-D": 537,
+    "table-E": 505,
+    "attn-cur": 2330,
+    "attn-A": 461,
+    "attn-B": 452,
+    "attn-C": 469,
+    "attn-D": 371,
+    "attn-E": 414,
+    "roc-cur": 1760,
+    "roc-A": 470,
+    "roc-B": 380,
+    "roc-C": 388,
+    "roc-D": 412,
+    "roc-E": 450,
+    "proj-cur": 1744,
+    "proj-A": 200,
+    "proj-B": 206,
+    "proj-C": 191,
+    "proj-D": 206,
+    "proj-E": 201
+   }
+  },
+  "3": {
+   "file": "sheet-C3-tags-zoom.png",
+   "bytes": 4737165,
+   "size": [
+    8208,
+    2086
+   ],
+   "stages": 12,
+   "totalMs": 10833,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "mathRandomInProto": 0,
+    "pillsWithW5": 80,
+    "mathNodes": 0
+   },
+   "totals": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "issues": 0,
+    "rims": 24,
+    "minFont": 34
+   },
+   "perTag": {
+    "cur": {
+     "waxMaxOp": 0.55,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "A": {
+     "waxMaxOp": 0.13,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "B": {
+     "waxMaxOp": 0.144,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "C": {
+     "waxMaxOp": 0,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "D": {
+     "waxMaxOp": 0,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "E": {
+     "waxMaxOp": 0.06,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    }
+   },
+   "wcag": {
+    "rose": {
+     "cur": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f2b6c1",
+       "ink": 8.98,
+       "underWax": 7.71,
+       "underHex": "#f1a1b6"
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#c5b5cb",
+       "ink": 7.96,
+       "underWax": 6.41,
+       "underHex": "#b3a0c4"
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#e9a9b8",
+       "ink": 7.95,
+       "underWax": 6.48,
+       "underHex": "#e58fa9"
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#bcafc8",
+       "ink": 7.41,
+       "underWax": 5.78,
+       "underHex": "#a698c0"
+      }
+     ],
+     "A": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9dcde",
+       "ink": 11.97,
+       "underWax": 11.23,
+       "underHex": "#f8d3d9"
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e4dbe3",
+       "ink": 11.4,
+       "underWax": 10.53,
+       "underHex": "#ddd2df"
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f5d6da",
+       "ink": 11.38,
+       "underWax": 10.56,
+       "underHex": "#f3ccd4"
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#dfd9e1",
+       "ink": 11.11,
+       "underWax": 10.14,
+       "underHex": "#d6cfdd"
+      }
+     ],
+     "B": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9dfe0",
+       "ink": 12.22,
+       "underWax": 11.46,
+       "underHex": "#f8d6da"
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e7dfe4",
+       "ink": 11.79,
+       "underWax": 10.88,
+       "underHex": "#dfd6e0"
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f6dadc",
+       "ink": 11.72,
+       "underWax": 10.81,
+       "underHex": "#f4cfd5"
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#e3dde3",
+       "ink": 11.53,
+       "underWax": 10.53,
+       "underHex": "#dad3de"
+      }
+     ],
+     "C": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#fae8e5",
+       "ink": 13.01
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#eee8e8",
+       "ink": 12.72
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f7e4e3",
+       "ink": 12.59
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#ebe6e7",
+       "ink": 12.47
+      }
+     ],
+     "D": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f3d1cf",
+       "ink": 10.88
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#ddd1d4",
+       "ink": 10.38
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#efcbca",
+       "ink": 10.32
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#d8ced2",
+       "ink": 10.03
+      }
+     ],
+     "E": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9d8dc",
+       "ink": 11.65,
+       "underWax": 11.08,
+       "underHex": "#f8d1d8"
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e1d8e1",
+       "ink": 11.08,
+       "underWax": 10.41,
+       "underHex": "#dbd1de"
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f4d2d7",
+       "ink": 11.04,
+       "underWax": 10.31,
+       "underHex": "#f2c9d2"
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#dcd5e0",
+       "ink": 10.74,
+       "underWax": 9.98,
+       "underHex": "#d5cddd"
+      }
+     ]
+    },
+    "night": {
+     "cur": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#683257",
+       "ink": 8.06,
+       "underWax": 5.87,
+       "underHex": "#8a3f69"
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#68573a",
+       "ink": 5.84,
+       "underWax": 3.82,
+       "underHex": "#8a7340"
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#2a5e6c",
+       "ink": 6.03,
+       "underWax": 3.98,
+       "underHex": "#337d87"
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#4b4077",
+       "ink": 7.65,
+       "underWax": 5.52,
+       "underHex": "#615396"
+      }
+     ],
+     "A": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#4c2750",
+       "ink": 10.27,
+       "underWax": 9.44,
+       "underHex": "#572a54"
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#4c3f3d",
+       "ink": 8.43,
+       "underWax": 7.33,
+       "underHex": "#57483d"
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#25435d",
+       "ink": 8.63,
+       "underWax": 7.53,
+       "underHex": "#274d65"
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#3a3164",
+       "ink": 9.76,
+       "underWax": 8.95,
+       "underHex": "#40366d"
+      }
+     ],
+     "B": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#43254c",
+       "ink": 10.94,
+       "underWax": 10.16,
+       "underHex": "#4d284f"
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#43373d",
+       "ink": 9.5,
+       "underWax": 8.41,
+       "underHex": "#4d3f3c"
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#243b56",
+       "ink": 9.59,
+       "underWax": 8.54,
+       "underHex": "#25445c"
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#342c5c",
+       "ink": 10.59,
+       "underWax": 9.76,
+       "underHex": "#3a3164"
+      }
+     ],
+     "C": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#3a2248",
+       "ink": 11.71
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#3a303d",
+       "ink": 10.53
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#233350",
+       "ink": 10.59
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#2f2854",
+       "ink": 11.33
+      }
+     ],
+     "D": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#3f1f3f",
+       "ink": 11.89
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#3f352f",
+       "ink": 9.99
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#1c394b",
+       "ink": 10.13
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#2f2851",
+       "ink": 11.4
+      }
+     ],
+     "E": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#4c2750",
+       "ink": 10.27,
+       "underWax": 9.53,
+       "underHex": "#552a54"
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#4c3f3d",
+       "ink": 8.43,
+       "underWax": 7.55,
+       "underHex": "#55463d"
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#25435d",
+       "ink": 8.63,
+       "underWax": 7.75,
+       "underHex": "#264b63"
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#3a3164",
+       "ink": 9.76,
+       "underWax": 9,
+       "underHex": "#3f366c"
+      }
+     ]
+    }
+   },
+   "gates": {
+    "zoom-rose-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 16,
+     "waxGroups": 16,
+     "waxMaxOp": 0.55,
+     "rims": 2
+    },
+    "zoom-rose-A": {
+     "tag": "A",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.13,
+     "rims": 2
+    },
+    "zoom-rose-B": {
+     "tag": "B",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.144,
+     "rims": 2
+    },
+    "zoom-rose-C": {
+     "tag": "C",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "zoom-rose-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "zoom-rose-E": {
+     "tag": "E",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.06,
+     "rims": 2
+    },
+    "zoom-night-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.4,
+     "rims": 2
+    },
+    "zoom-night-A": {
+     "tag": "A",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.13,
+     "rims": 2
+    },
+    "zoom-night-B": {
+     "tag": "B",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.144,
+     "rims": 2
+    },
+    "zoom-night-C": {
+     "tag": "C",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "zoom-night-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "zoom-night-E": {
+     "tag": "E",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.06,
+     "rims": 2
+    }
+   },
+   "mountMs": {
+    "zoom-rose-cur": 2196,
+    "zoom-rose-A": 332,
+    "zoom-rose-B": 301,
+    "zoom-rose-C": 198,
+    "zoom-rose-D": 291,
+    "zoom-rose-E": 282,
+    "zoom-night-cur": 2107,
+    "zoom-night-A": 229,
+    "zoom-night-B": 209,
+    "zoom-night-C": 200,
+    "zoom-night-D": 323,
+    "zoom-night-E": 248
+   }
+  },
+  "4": {
+   "file": "sheet-C4-tags-sketch.png",
+   "bytes": 4102573,
+   "size": [
+    8208,
+    2086
+   ],
+   "stages": 12,
+   "totalMs": 14371,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "mathRandomInProto": 0,
+    "pillsWithW5": 104,
+    "mathNodes": 0
+   },
+   "totals": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "issues": 0,
+    "rims": 24,
+    "minFont": 34
+   },
+   "perTag": {
+    "D": {
+     "waxMaxOp": 0,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "F": {
+     "waxMaxOp": 0.896,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "G": {
+     "waxMaxOp": 0.75,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "H": {
+     "waxMaxOp": 0,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "I": {
+     "waxMaxOp": 0,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "J": {
+     "waxMaxOp": 0,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    }
+   },
+   "wcag": {
+    "rose": {
+     "D": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f3d1cf",
+       "ink": 10.88
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#ddd1d4",
+       "ink": 10.38
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#efcbca",
+       "ink": 10.32
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#d8ced2",
+       "ink": 10.03
+      }
+     ],
+     "F": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9dcde",
+       "ink": 11.97
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e4dbe3",
+       "ink": 11.4
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f5d6da",
+       "ink": 11.38
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#dfd9e1",
+       "ink": 11.11
+      }
+     ],
+     "G": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9dcde",
+       "ink": 11.97
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e4dbe3",
+       "ink": 11.4
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f5d6da",
+       "ink": 11.38
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#dfd9e1",
+       "ink": 11.11
+      }
+     ],
+     "H": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9dcde",
+       "ink": 11.97
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e4dbe3",
+       "ink": 11.4
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f5d6da",
+       "ink": 11.38
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#dfd9e1",
+       "ink": 11.11
+      }
+     ],
+     "I": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9dcde",
+       "ink": 11.97
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e4dbe3",
+       "ink": 11.4
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f5d6da",
+       "ink": 11.38
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#dfd9e1",
+       "ink": 11.11
+      }
+     ],
+     "J": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9dcde",
+       "ink": 11.97
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#e4dbe3",
+       "ink": 11.4
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f5d6da",
+       "ink": 11.38
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#dfd9e1",
+       "ink": 11.11
+      }
+     ]
+    },
+    "night": {
+     "D": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#3f1f3f",
+       "ink": 11.89
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#3f352f",
+       "ink": 9.99
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#1c394b",
+       "ink": 10.13
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#2f2851",
+       "ink": 11.4
+      }
+     ],
+     "F": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#4c2750",
+       "ink": 10.27
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#4c3f3d",
+       "ink": 8.43
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#25435d",
+       "ink": 8.63
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#3a3164",
+       "ink": 9.76
+      }
+     ],
+     "G": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#4c2750",
+       "ink": 10.27
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#4c3f3d",
+       "ink": 8.43
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#25435d",
+       "ink": 8.63
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#3a3164",
+       "ink": 9.76
+      }
+     ],
+     "H": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#4c2750",
+       "ink": 10.27
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#4c3f3d",
+       "ink": 8.43
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#25435d",
+       "ink": 8.63
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#3a3164",
+       "ink": 9.76
+      }
+     ],
+     "I": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#4c2750",
+       "ink": 10.27
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#4c3f3d",
+       "ink": 8.43
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#25435d",
+       "ink": 8.63
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#3a3164",
+       "ink": 9.76
+      }
+     ],
+     "J": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#4c2750",
+       "ink": 10.27
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#4c3f3d",
+       "ink": 8.43
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#25435d",
+       "ink": 8.63
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#3a3164",
+       "ink": 9.76
+      }
+     ]
+    }
+   },
+   "gates": {
+    "sk-rose-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 16,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "sk-rose-F": {
+     "tag": "F",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.896,
+     "rims": 2
+    },
+    "sk-rose-G": {
+     "tag": "G",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 16,
+     "waxMaxOp": 0.75,
+     "rims": 2
+    },
+    "sk-rose-H": {
+     "tag": "H",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "sk-rose-I": {
+     "tag": "I",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "sk-rose-J": {
+     "tag": "J",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "sk-night-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "sk-night-F": {
+     "tag": "F",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.896,
+     "rims": 2
+    },
+    "sk-night-G": {
+     "tag": "G",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 16,
+     "waxMaxOp": 0.75,
+     "rims": 2
+    },
+    "sk-night-H": {
+     "tag": "H",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "sk-night-I": {
+     "tag": "I",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "sk-night-J": {
+     "tag": "J",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    }
+   },
+   "mountMs": {
+    "sk-rose-D": 2426,
+    "sk-rose-F": 508,
+    "sk-rose-G": 420,
+    "sk-rose-H": 269,
+    "sk-rose-I": 319,
+    "sk-rose-J": 319,
+    "sk-night-D": 2919,
+    "sk-night-F": 227,
+    "sk-night-G": 381,
+    "sk-night-H": 434,
+    "sk-night-I": 373,
+    "sk-night-J": 318
+   }
+  },
+  "5": {
+   "file": "sheet-C5-tags-committee.png",
+   "bytes": 4066103,
+   "size": [
+    8208,
+    2086
+   ],
+   "stages": 12,
+   "totalMs": 12065,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "mathRandomInProto": 0,
+    "pillsWithW5": 104,
+    "mathNodes": 0
+   },
+   "totals": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "issues": 0,
+    "rims": 24,
+    "minFont": 34
+   },
+   "perTag": {
+    "D": {
+     "waxMaxOp": 0,
+     "tagSprites": 24,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "K": {
+     "waxMaxOp": 0,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "L": {
+     "waxMaxOp": 0,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "M": {
+     "waxMaxOp": 0,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "N": {
+     "waxMaxOp": 0,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    },
+    "O": {
+     "waxMaxOp": 1.078,
+     "tagSprites": 16,
+     "textOverlap": 0,
+     "toneBehindText": 0
+    }
+   },
+   "wcag": {
+    "rose": {
+     "D": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f3d1cf",
+       "ink": 10.88
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#ddd1d4",
+       "ink": 10.38
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#efcbca",
+       "ink": 10.32
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#d8ced2",
+       "ink": 10.03
+      }
+     ],
+     "K": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9e2e2",
+       "ink": 12.47
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#eae2e6",
+       "ink": 12.12
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f6dedf",
+       "ink": 12.05
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#e6e0e4",
+       "ink": 11.84
+      }
+     ],
+     "L": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#fae6e4",
+       "ink": 12.84
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#ede6e7",
+       "ink": 12.52
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f7e2e1",
+       "ink": 12.41
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#eae4e6",
+       "ink": 12.28
+      }
+     ],
+     "M": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#fae6e4",
+       "ink": 12.84
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#ede6e7",
+       "ink": 12.52
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f7e2e1",
+       "ink": 12.41
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#eae4e6",
+       "ink": 12.28
+      }
+     ],
+     "N": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f9e2e2",
+       "ink": 12.47
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#eae2e6",
+       "ink": 12.12
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f6dedf",
+       "ink": 12.05
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#e6e0e4",
+       "ink": 11.84
+      }
+     ],
+     "O": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#fae6e4",
+       "ink": 12.84
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#ede6e7",
+       "ink": 12.52
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f7e2e1",
+       "ink": 12.41
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#eae4e6",
+       "ink": 12.28
+      }
+     ]
+    },
+    "night": {
+     "D": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#3f1f3f",
+       "ink": 11.89
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#3f352f",
+       "ink": 9.99
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#1c394b",
+       "ink": 10.13
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#2f2851",
+       "ink": 11.4
+      }
+     ],
+     "K": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#43254c",
+       "ink": 10.94
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#43373d",
+       "ink": 9.5
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#243b56",
+       "ink": 9.59
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#342c5c",
+       "ink": 10.59
+      }
+     ],
+     "L": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#3e234a",
+       "ink": 11.39
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#3e343d",
+       "ink": 9.98
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#233753",
+       "ink": 10.09
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#322a58",
+       "ink": 10.94
+      }
+     ],
+     "M": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#43254c",
+       "ink": 10.94
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#43373d",
+       "ink": 9.5
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#243b56",
+       "ink": 9.59
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#342c5c",
+       "ink": 10.59
+      }
+     ],
+     "N": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#381d3c",
+       "ink": 12.48
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#382f2e",
+       "ink": 10.9
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#1b3246",
+       "ink": 11.06
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#2b244b",
+       "ink": 12.08
+      }
+     ],
+     "O": [
+      {
+       "tok": "c1",
+       "hex": "#FF5C9A",
+       "fill": "#43254c",
+       "ink": 10.94
+      },
+      {
+       "tok": "c2",
+       "hex": "#FFD23F",
+       "fill": "#43373d",
+       "ink": 9.5
+      },
+      {
+       "tok": "c3",
+       "hex": "#3EE8DC",
+       "fill": "#243b56",
+       "ink": 9.59
+      },
+      {
+       "tok": "c4",
+       "hex": "#A58BFF",
+       "fill": "#342c5c",
+       "ink": 10.59
+      }
+     ]
+    }
+   },
+   "gates": {
+    "cm-rose-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 16,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-rose-K": {
+     "tag": "K",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-rose-L": {
+     "tag": "L",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-rose-M": {
+     "tag": "M",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-rose-N": {
+     "tag": "N",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-rose-O": {
+     "tag": "O",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 1.078,
+     "rims": 2
+    },
+    "cm-night-D": {
+     "tag": "D",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-night-K": {
+     "tag": "K",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-night-L": {
+     "tag": "L",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-night-M": {
+     "tag": "M",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-night-N": {
+     "tag": "N",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 0,
+     "waxMaxOp": 0,
+     "rims": 2
+    },
+    "cm-night-O": {
+     "tag": "O",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 1.078,
+     "rims": 2
+    }
+   },
+   "mountMs": {
+    "cm-rose-D": 2072,
+    "cm-rose-K": 380,
+    "cm-rose-L": 398,
+    "cm-rose-M": 201,
+    "cm-rose-N": 342,
+    "cm-rose-O": 220,
+    "cm-night-D": 1968,
+    "cm-night-K": 313,
+    "cm-night-L": 605,
+    "cm-night-M": 281,
+    "cm-night-N": 195,
+    "cm-night-O": 187
+   }
+  },
+  "6": {
+   "file": "sheet-C6-o-vs-current.png",
+   "bytes": 11264902,
+   "size": [
+    4912,
+    4159
+   ],
+   "stages": 20,
+   "totalMs": 37821,
+   "errors": [],
+   "pageErrors": [],
+   "checks": {
+    "svgFilter": 0,
+    "cssFilter": 0,
+    "mathRandomInProto": 0,
+    "pillsWithW5": 48,
+    "mathNodes": 48
+   },
+   "totals": {
+    "toneBehindText": 12,
+    "textOverlap": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "outOfSafe": 0,
+    "regViolations": 0,
+    "issues": 8,
+    "rims": 24,
+    "minFont": 34
+   },
+   "perTag": {
+    "cur": {
+     "waxMaxOp": 0.55,
+     "tagSprites": 57,
+     "textOverlap": 0,
+     "toneBehindText": 6
+    },
+    "O": {
+     "waxMaxOp": 1.078,
+     "tagSprites": 48,
+     "textOverlap": 0,
+     "toneBehindText": 6
+    }
+   },
+   "wcag": {
+    "rose": {
+     "cur": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#f2b6c1",
+       "ink": 8.98,
+       "underWax": 7.71,
+       "underHex": "#f1a1b6"
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#c5b5cb",
+       "ink": 7.96,
+       "underWax": 6.41,
+       "underHex": "#b3a0c4"
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#e9a9b8",
+       "ink": 7.95,
+       "underWax": 6.48,
+       "underHex": "#e58fa9"
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#bcafc8",
+       "ink": 7.41,
+       "underWax": 5.78,
+       "underHex": "#a698c0"
+      }
+     ],
+     "O": [
+      {
+       "tok": "c1",
+       "hex": "#EE4C8B",
+       "fill": "#fae6e4",
+       "ink": 12.84
+      },
+      {
+       "tok": "c2",
+       "hex": "#6A4BA8",
+       "fill": "#ede6e7",
+       "ink": 12.52
+      },
+      {
+       "tok": "c3",
+       "hex": "#D4276F",
+       "fill": "#f7e2e1",
+       "ink": 12.41
+      },
+      {
+       "tok": "c4",
+       "hex": "#4E3A9E",
+       "fill": "#eae4e6",
+       "ink": 12.28
+      }
+     ]
+    },
+    "night": {
+     "cur": [
+      {
+       "tok": "c1",
+       "hex": "#6880F1",
+       "fill": "#383d73",
+       "ink": 8.44,
+       "underWax": 6.31,
+       "underHex": "#464f91"
+      },
+      {
+       "tok": "c2",
+       "hex": "#4CC9F0",
+       "fill": "#2f5573",
+       "ink": 6.59,
+       "underWax": 4.51,
+       "underHex": "#3a7090"
+      },
+      {
+       "tok": "c3",
+       "hex": "#F8348D",
+       "fill": "#662553",
+       "ink": 9,
+       "underWax": 6.79,
+       "underHex": "#872d64"
+      },
+      {
+       "tok": "c4",
+       "hex": "#B95AF7",
+       "fill": "#523175",
+       "ink": 8.56,
+       "underWax": 6.43,
+       "underHex": "#6b3e93"
+      }
+     ],
+     "O": [
+      {
+       "tok": "c1",
+       "hex": "#6880F1",
+       "fill": "#2b2a5a",
+       "ink": 11.12
+      },
+      {
+       "tok": "c2",
+       "hex": "#4CC9F0",
+       "fill": "#26365a",
+       "ink": 10.01
+      },
+      {
+       "tok": "c3",
+       "hex": "#F8348D",
+       "fill": "#421e4a",
+       "ink": 11.6
+      },
+      {
+       "tok": "c4",
+       "hex": "#B95AF7",
+       "fill": "#38245b",
+       "ink": 11.19
+      }
+     ]
+    }
+   },
+   "gates": {
+    "tags-rose-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 16,
+     "waxGroups": 16,
+     "waxMaxOp": 0.55,
+     "rims": 2
+    },
+    "tags-rose-O": {
+     "tag": "O",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 1.078,
+     "rims": 2
+    },
+    "tags-night-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 0.4,
+     "rims": 2
+    },
+    "tags-night-O": {
+     "tag": "O",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 4,
+     "tagSprites": 8,
+     "waxGroups": 8,
+     "waxMaxOp": 1.078,
+     "rims": 2
+    },
+    "table-rose-cur": {
+     "tag": "cur",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.55,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-rose-O": {
+     "tag": "O",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 1.075,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-night-cur": {
+     "tag": "cur",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 0.4,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "table-night-O": {
+     "tag": "O",
+     "issues": 1,
+     "minFont": 38,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 5,
+     "tagSprites": 11,
+     "waxGroups": 11,
+     "waxMaxOp": 1.075,
+     "rims": 2,
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"0.4\\\" collides with an earlier label\"}]"
+    },
+    "attn-rose-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 3,
+     "waxGroups": 3,
+     "waxMaxOp": 0.55,
+     "rims": 1
+    },
+    "attn-rose-O": {
+     "tag": "O",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 1.071,
+     "rims": 1
+    },
+    "attn-night-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.4,
+     "rims": 1
+    },
+    "attn-night-O": {
+     "tag": "O",
+     "issues": 0,
+     "minFont": 34,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 1.071,
+     "rims": 1
+    },
+    "roc-rose-cur": {
+     "tag": "cur",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.54,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":812,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":363,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-rose-O": {
+     "tag": "O",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 1.07,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":812,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":363,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-night-cur": {
+     "tag": "cur",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 0.4,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":812,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":363,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "roc-night-O": {
+     "tag": "O",
+     "issues": 1,
+     "minFont": 36,
+     "toneBehindText": 3,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 3,
+     "tagSprites": 2,
+     "waxGroups": 2,
+     "waxMaxOp": 1.07,
+     "rims": 1,
+     "toneDetail": "[{\"i\":0,\"kind\":\"label\",\"str\":\"-2\",\"box\":{\"x\":232,\"y\":812,\"w\":34,\"h\":37},\"fillKind\":\"hatch\"},{\"i\":3,\"kind\":\"label\",\"str\":\"score\",\"box\":{\"x\":541,\"y\":834,\"w\":131,\"h\":29},\"fillKind\":\"hatch\"},{\"i\":4,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":279,\"y\":363,\"w\":210,\"h\":45},\"fillKind\":\"hatch\"}]",
+     "issueDetail": "[{\"what\":\"text-overlap\",\"fix\":\"Label \\\"TPR\\\" collides with an earlier label\"}]"
+    },
+    "proj-rose-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.55,
+     "rims": 0
+    },
+    "proj-rose-O": {
+     "tag": "O",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 1.05,
+     "rims": 0
+    },
+    "proj-night-cur": {
+     "tag": "cur",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 0.4,
+     "rims": 0
+    },
+    "proj-night-O": {
+     "tag": "O",
+     "issues": 0,
+     "minFont": 54,
+     "toneBehindText": 0,
+     "flatBodies": 0,
+     "flatCards": 0,
+     "ungroundedPlots": 0,
+     "textOverlap": 0,
+     "outOfSafe": 0,
+     "regViolations": 0,
+     "glowCount": 0,
+     "tagSprites": 1,
+     "waxGroups": 1,
+     "waxMaxOp": 1.05,
+     "rims": 0
+    }
+   },
+   "mountMs": {
+    "tags-rose-cur": 2379,
+    "tags-rose-O": 295,
+    "tags-night-cur": 2206,
+    "tags-night-O": 224,
+    "table-rose-cur": 2152,
+    "table-rose-O": 528,
+    "table-night-cur": 2304,
+    "table-night-O": 531,
+    "attn-rose-cur": 2182,
+    "attn-rose-O": 541,
+    "attn-night-cur": 1926,
+    "attn-night-O": 420,
+    "roc-rose-cur": 1779,
+    "roc-rose-O": 435,
+    "roc-night-cur": 1975,
+    "roc-night-O": 432,
+    "proj-rose-cur": 1752,
+    "proj-rose-O": 369,
+    "proj-night-cur": 1716,
+    "proj-night-O": 262
+   }
+  }
+ },
+ "staticChecks": {
+  "mathRandomInSource": 0,
+  "svgFilterInSource": 0,
+  "cssFilterInSource": 0
+ },
+ "summary": {
+  "errors": 0,
+  "filters": 0,
+  "mathRandom": 0,
+  "toneBehindText": 48,
+  "textOverlap": 0,
+  "stages": 116,
+  "byScene": {
+   "tags": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "tiles": 16
+   },
+   "table": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "tiles": 16
+   },
+   "attn": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "tiles": 16
+   },
+   "roc": {
+    "toneBehindText": 48,
+    "textOverlap": 0,
+    "tiles": 16
+   },
+   "proj": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "tiles": 16
+   },
+   "zoom": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "tiles": 12
+   },
+   "sk": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "tiles": 12
+   },
+   "cm": {
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "tiles": 12
+   }
+  },
+  "toneBehindTextTagScenes": 0,
+  "note": "All toneBehindText hits are inside rocLinked (its own FN/TN hatch under the -2 / score / negative axis labels): 3 per tile, identical in CURRENT and Tag A..E, so not caused by the tag pill. Production comp, not edited here."
+ }
+}

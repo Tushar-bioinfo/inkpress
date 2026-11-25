@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W5-P2 Palettes Glow</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #0B0918; --fg: #F5EAD3; --mute: #A79FC4; --rule: #F5EAD3; --card: #17132E; }
+  body.mid { --bg: #3A3550; --fg: #F5EAD3; --mute: #CFC6E6; --rule: #F5EAD3; --card: #262140; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  .sheet { padding: 22px 32px 32px; }
+  header { box-sizing: border-box; }
+  h1 { margin: 0; font: 900 46px/1.05 'Big Shoulders Display', sans-serif; letter-spacing: 0.02em; }
+  .sub { font: 600 22px/1.3 'Shantell Sans', sans-serif; color: var(--mute); margin: 6px 0 10px; white-space: nowrap; overflow: hidden; }
+  .cols, .grid { display: grid; gap: 0 24px; }
+  .col { background: var(--card); border-radius: 8px; padding: 10px 16px; box-sizing: border-box; border-top: 6px solid var(--rule); overflow: hidden; }
+  .col b { display: block; font: 900 34px/1.05 'Big Shoulders Display', sans-serif; letter-spacing: 0.03em; }
+  .col span { display: block; font: 600 18px/1.32 'Space Mono', monospace; margin-top: 6px; }
+  .row { margin-top: 18px; }
+  .row h3 { margin: 0; height: 52px; font: 700 29px/52px 'Big Shoulders Display', sans-serif; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; }
+  .vp { position: relative; overflow: hidden; border-radius: 6px; }
+  .tag { position: absolute; left: 10px; top: 8px; z-index: 5; font: 900 22px 'Big Shoulders Display', sans-serif; letter-spacing: 0.05em; padding: 2px 10px; border-radius: 5px; background: var(--fg); color: var(--bg); }
+  /* swatch card (row 1, plain HTML: the hex values ARE the content) */
+  .sw { box-sizing: border-box; height: 100%; padding: 44px 26px 16px; font-family: 'Space Mono', monospace; }
+  .sw .r { display: grid; grid-template-columns: 128px 1fr; gap: 0 18px; align-items: center; height: 92px; }
+  .sw[data-a3] { padding-top: 40px; } .sw[data-a3] .r { height: 84px; } .sw[data-a3] .chip { height: 68px; }
+  .sw .chip { height: 74px; border-radius: 8px; position: relative; }
+  .sw .chip i { position: absolute; right: 6px; bottom: 4px; font: 700 15px 'Space Mono', monospace; font-style: normal; color: #15122B; }
+  .sw .t1 { font: 700 23px/1.15 'Space Mono', monospace; }
+  .sw .t2 { font: 600 17px/1.3 'Space Mono', monospace; opacity: 0.86; }
+  .sw .ok { font-weight: 700; }
+  .sw .cat { display: flex; gap: 8px; margin-top: 8px; align-items: center; font: 600 16px 'Space Mono', monospace; }
+  .sw .cat u { text-decoration: none; display: inline-block; width: 64px; height: 26px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="sheet"><header id="hd"><h1 id="title"></h1><div class="sub" id="sub1"></div><div class="cols" id="cols"></div></header><div id="rows"></div></div>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../stickers/stickers.js"></script>
+<script src="../../../../engine/tiles.js"></script>
+<script src="../../../../engine/tiles-core.js"></script>
+<script src="../../../../engine/tiles-bio.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/detail-tissue.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="../../../../engine/comp.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<script src="../../../../engine/comps/stats/roc-linked.js"></script>
+<script src="../../../../engine/comps/dl/attention-scores.js"></script>
+<script src="../../../../engine/comps/dl/attention-map.js"></script>
+<script src="../../../../engine/story.js"></script>
+<script src="../../../../kit.index.js"></script>
+<!-- forms/blocks.js + ONE in-memory switch (capture.mjs regenerates it): Σ centred at x + g.w / 2 when window.__W5_SUMFIX. -->
+<script src="blocks.proto.js"></script>
+<script src="../../../../forms/plot.js"></script>
+<script src="../../../../forms/whole.js"></script>
+<script src="../../../../patterns/build-up.js"></script>
+<script src="../../../../engine/lmath.js"></script>
+<script>window.__W5_ATLAS = []; window.ATLAS = { registerSection(sec) { window.__W5_ATLAS.push(sec); } };</script>
+<script src="../../../../out/asset-atlas/sections/02-primitives-micro.js"></script>
+<script src="proto.w5p1.js"></script>
+<script src="p2.js"></script>
+<script>
+(function () {
+  'use strict';
+  const W5 = window.W5, P2 = window.P2;
+  const SHEET = new URLSearchParams(location.search).get('sheet') || 'A1';
+  const state = (window.__w5 = { done: false, errors: P2.errors, gates: {}, mountMs: {}, stages: 0 });
+  window.__ink = { ready: Promise.resolve(true) };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const RU = W5.RUNGS;
+  const rs = (r) => r.map((q) => q[0]).join('/') + ' px';
+  const al = (r) => r.map((q) => String(q[1]).replace(/^0/, '')).join('/');
+
+  const atlasLive = (() => {
+    const sec = window.__W5_ATLAS.find((s) => s.id === '02-primitives-micro');
+    const it = sec && sec.items.find((x) => x.id === 's-dim-live-clip');
+    return it ? Object.assign({ layout: 'solo', static: true }, it.scene) : null;
+  })();
+  if (!atlasLive) state.errors.push('atlas s-dim-live-clip not found');
+
+  let COLW, CELLH, VARS, rows, title, sub, capH;
+  if (SHEET === 'A1') {
+    COLW = 960; CELLH = 540; capH = 196;
+    VARS = ['CUR', 'P1', 'P2', 'P3', 'P4'].map((k) => ({ key: k, V: P2.NIGHT_H, pal: P2.palId[k], badge: k === 'CUR' ? 'CURRENT' : k, cand: P2.CAND[k] }));
+    title = 'W5-P2A · Sheet A1 · NIGHT palette — cyan-first candidates vs CURRENT (Night Hybrid glow + crayon C on every column)';
+    sub = 'Only c1..c4 / cat1..4 change. paper #15122B · paper2 #1F1A3D · ink #F5EAD3 · mute #9D94BC · DEEP #070512 identical in all five. Roles: c3 answer / hero / focus · c1 subject · c2 opposer · c4 control.';
+    rows = [{ key: 'swatch', title: '1 · tokens + WCAG 2.x contrast vs paper #15122B / paper2 #1F1A3D (need ≥ 4.5 : 1)', swatch: true }].concat(P2.a1Scenes(atlasLive));
+  } else if (SHEET === 'A5') {
+    COLW = 960; CELLH = 540; capH = 196;
+    VARS = P2.A5.map((a) => ({ key: a.key, V: P2.NIGHT_H, pal: a.id, base: 'night', badge: a.key === 'CUR' ? 'CURRENT' : a.key, a4: a }));
+    title = 'W5-P2A · Sheet A5 · night bg kept — coolors 7209b7 · 4361ee · 4cc9f0 · f72585 · 3a0ca3 (Night Hybrid glow + crayon C)';
+    sub = 'paper #15122B · paper2 #1F1A3D · ink #F5EAD3 · mute #9D94BC unchanged. R1–R3: seeded random orders of the 5 hexes as-is. AA: same hues, lightness raised to ≥ 4.6 : 1.';
+    rows = [{ key: 'swatch', title: '1 · tokens + WCAG 2.x contrast vs paper #15122B / paper2 #1F1A3D (need ≥ 4.5 : 1)', swatch: true }].concat(P2.a1Scenes(atlasLive));
+  } else if (SHEET === 'A6') {
+    COLW = 1200; CELLH = 675; capH = 196;
+    VARS = P2.A6.map((a) => ({ key: a.key, V: P2.NIGHT_H, pal: a.id, base: 'night', badge: a.key === 'CUR' ? 'CURRENT' : a.key === 'R1' ? 'R1 · PICK, as-is' : 'R1 · AA-lifted', a4: a }));
+    title = 'W5-P2A · Sheet A6 · pick R1 (pink answer · blue subject · cyan opposer · purple control) — as-is vs AA-lifted';
+    sub = 'Night bg / ink / mute unchanged · Night Hybrid glow + crayon C. AA-lifted keeps each hue + saturation, raises lightness only.';
+    rows = [{ key: 'swatch', title: '1 · tokens + WCAG 2.x contrast vs paper #15122B / paper2 #1F1A3D (need ≥ 4.5 : 1)', swatch: true }].concat(P2.a1Scenes(atlasLive));
+  } else if (SHEET === 'A4') {
+    COLW = 960; CELLH = 540; capH = 196;
+    VARS = P2.A4.map((a) => ({ key: a.key, V: P2.NIGHT_H, pal: a.id, base: 'night', badge: a.key === 'CUR' ? 'CURRENT' : a.key, a4: a }));
+    title = 'W5-P2A · Sheet A4 · night bg kept — image swatches in 4 seeded random orders (Night Hybrid glow + crayon C)';
+    sub = 'paper #15122B · paper2 #1F1A3D · ink #F5EAD3 · mute #9D94BC unchanged. Pool: #E4C8C1 #DB7990 #CD526E #A83E59 #AB2F4B #AC2344 (deep purples #3A0F79 / #380065 left out: 1.2–1.3 : 1 on this bg).';
+    rows = [{ key: 'swatch', title: '1 · tokens + WCAG 2.x contrast vs paper #15122B / paper2 #1F1A3D (need ≥ 4.5 : 1)', swatch: true }].concat(P2.a1Scenes(atlasLive));
+  } else if (SHEET === 'A3') {
+    COLW = 960; CELLH = 540; capH = 196;
+    document.body.classList.add('mid');
+    VARS = Object.entries(P2.A3).map(([k, a]) => ({ key: k, V: a.glow === 'night' ? P2.NIGHT_H : P2.ROSE_H, pal: a.id, base: a.base, badge: a.name, a3: a }));
+    title = 'W5-P2A · Sheet A3 · attached 8-swatch palette — dark as-is / dark AA-lifted / light AA, each with its hybrid glow';
+    sub = 'Image swatches (sampled): ' + P2.IMG.join(' · ') + '. Roles: c3 answer / hero / focus · c1 subject · c2 opposer · c4 control. AA = ≥ 4.5 : 1 on paper and paper2.';
+    const rn = P2.a1Scenes(atlasLive, 'night'), rr = P2.a1Scenes(atlasLive, 'rose');
+    rows = [{ key: 'swatch', title: '1 · tokens + WCAG 2.x contrast of c1..c4 vs this column\'s own paper / paper2 (need ≥ 4.5 : 1)', swatch: true }]
+      .concat(rn.map((r, i) => Object.assign({}, r, { byBase: { night: r.scene, rose: rr[i].scene } })));
+  } else {
+    COLW = 1200; CELLH = 675; capH = 210;
+    document.body.classList.add('mid');
+    VARS = [
+      { key: 'rcur', V: P2.ROSE_CUR, pal: 'rose', badge: 'CURRENT · ROSE' },
+      { key: 'rhyb', V: P2.ROSE_H, pal: 'rose', badge: 'ROSE HYBRID' },
+      { key: 'nP1', V: P2.NIGHT_H, pal: P2.palId.P1, badge: 'NIGHT HYBRID · P1' },
+      { key: 'nP2', V: P2.NIGHT_H, pal: P2.palId.P2, badge: 'NIGHT HYBRID · P2' },
+    ];
+    title = 'W5-P2A · Sheet A2 · locked per-row hybrid focus glow — CURRENT rose vs Rose Hybrid vs Night Hybrid on cyan P1 / P2';
+    sub = 'Rules by element class, from the 5 red-pin picks (Rose: B B B CURRENT A · Night: B A A A A). Zero CSS filters, zero SVG filter elements, zero unseeded randomness in every column.';
+    rows = W5.glowScenes(atlasLive);
+  }
+  const CAP = {
+    rcur: `6 rungs 3→38 px (reach 19) · α .45/.24/.14/.09/.055/.035 on everything\nplotBox / tag / cue box: same ladder + 3 px rim · KaTeX: text-shadow + radial pool .22 · dim .45`,
+    rhyb: `discs: B 2.5 px stock gap + 3 px spot keyline · text + KaTeX: B sunlit backing mix(CREAM,hue,.10) α .95, no halo\ncontainers (plotBox / cue box / tag): B 3–3.5 px keyline 4.5–6 px out\nwires: CURRENT 6-rung ladder · bars + pips: A ${rs(RU.RA)} α ${al(RU.RA)}, hue mix(hue,CREAM,.30) · dim .38`,
+    night: `disc + text + KaTeX: B core 2/5/10 px α .60/.32/.15 + 16→52 px pool (10 × α .005) + litInk\ncontainers: A litInk 2 px hairline + ${rs(RU.NA_RIM)} × .45 · dim .42\nwires, bars, pips: A ${rs(RU.NA)} (reach 13) α ${al(RU.NA)} + litInk · crayon C`,
+  };
+  $('hd').style.height = (capH + 110) + 'px';
+  $('title').textContent = title;
+  $('sub1').textContent = sub;
+  const tpl = `repeat(${VARS.length}, ${COLW}px)`;
+  $('cols').style.gridTemplateColumns = tpl;
+  document.querySelector('.sheet').style.width = (VARS.length * COLW + (VARS.length - 1) * 24) + 'px';
+  const wcag = {};
+  VARS.forEach((v) => {
+    const d = document.createElement('div');
+    d.className = 'col'; d.style.height = capH + 'px';
+    let head, body;
+    if (SHEET === 'A4' || SHEET === 'A5' || SHEET === 'A6') {
+      const a = v.a4;
+      head = a.key === 'CUR' ? 'CURRENT NIGHT' : a.name;
+      body = (a.key === 'CUR' ? 'shipped night (reference)' : a.seed != null ? 'shuffled with Ink.riso.rng(' + a.seed + ')' : 'contrast-lifted') + `\nc3 ${a.c3} · c1 ${a.c1}\nc2 ${a.c2} · c4 ${a.c4}\ncat1..4 = c3, c1, c2, c4` + (a.note ? ' · ' + a.note : '');
+    } else if (SHEET === 'A3') {
+      const a = v.a3, p = Ink.palette(v.pal);
+      head = a.name;
+      body = `${a.sub}\nc3 ${p.c3} · c1 ${p.c1} · c2 ${p.c2} · c4 ${p.c4}\npaper ${p.paper} · paper2 ${p.paper2} · ink ${p.ink}` + (a.note ? `\n${a.note}` : '\n(shipped tokens.json, untouched)');
+    } else if (SHEET === 'A1') {
+      const c = v.cand, cat = P2.catOf(v.key);
+      head = c.name;
+      body = `${c.sub}\nc3 ${c.c3} · c1 ${c.c1} · c2 ${c.c2} · c4 ${c.c4}\ncat1..4 [${cat.join(', ')}]` + (v.key === 'CUR' ? '\n(shipped tokens.json night, untouched)' : '\ncat order = c3, c1, c2, c4 (cyan first)');
+    } else {
+      head = v.badge === 'CURRENT · ROSE' ? 'CURRENT (Rose)' : v.badge === 'ROSE HYBRID' ? 'ROSE HYBRID PICK' : (v.key === 'nP1' ? 'NIGHT HYBRID (P1 Cyan)' : 'NIGHT HYBRID (P2 Cyan)');
+      const p = Ink.palette(v.pal);
+      body = (v.key === 'rcur' ? CAP.rcur : v.key === 'rhyb' ? CAP.rhyb : CAP.night) + (v.pal !== 'rose' ? `\npalette ${v.pal}: c3 ${p.c3} · c1 ${p.c1} · c2 ${p.c2} · c4 ${p.c4}` : '');
+    }
+    d.innerHTML = `<b>${esc(head)}</b><span>${esc(body).replace(/\n/g, '<br>')}</span>`;
+    $('cols').appendChild(d);
+  });
+
+  function swatchCard(cell, v) {
+    const p = Ink.palette(v.pal), order = [['c3', 'answer · hero · focus'], ['c1', 'data 1 · subject'], ['c2', 'data 2 · opposer'], ['c4', 'control']];
+    const rec = (wcag[v.key] = { pal: v.pal });
+    let html = `<div class="sw" style="background:${p.paper};color:${p.ink}">`;
+    if (SHEET === 'A3') { html = html.replace('class="sw"', 'class="sw" data-a3="1"'); }
+    order.forEach(([t, role]) => {
+      const a = P2.ratio(p[t], p.paper), b = P2.ratio(p[t], p.paper2);
+      rec[t] = { hex: p[t], paper: +a.toFixed(2), paper2: +b.toFixed(2), pass: a >= 4.5 && b >= 4.5 };
+      html += `<div class="r"><div class="chip" style="background:${p[t]}"><i>${t}</i></div><div><div class="t1">${t} ${p[t]} <span style="color:${p.mute}">· ${role}</span></div>`
+        + `<div class="t2">paper ${a.toFixed(2)}:1 · paper2 ${b.toFixed(2)}:1 · <span class="ok" style="color:${rec[t].pass ? p.ink : '#FF4040'}">${rec[t].pass ? 'AA ✓' : 'FAIL'}</span></div></div></div>`;
+    });
+    if (SHEET === 'A3') html += `<div class="cat">paper <u style="background:${p.paper};outline:1px solid ${p.mute}"></u> paper2 <u style="background:${p.paper2}"></u> ink <u style="background:${p.ink}"></u> · ink/paper ${P2.ratio(p.ink, p.paper).toFixed(2)}:1</div>`;
+    html += `<div class="cat">cat1..4 ${[p.cat1, p.cat2, p.cat3, p.cat4].map((h) => `<u style="background:${h}"></u>`).join('')}</div></div>`;
+    cell.innerHTML = html;
+  }
+
+  const wrap = (base, V) => Object.assign({}, base, {
+    id: `${base.id}-${V.id}`,
+    draw(S, t) {
+      W5.activate(V, S.pal);
+      if (V.dim != null && typeof S.focus === 'function') S.focus({ dim: V.dim });
+      return base.draw(S, t);
+    },
+  });
+
+  const ctrls = [];
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  (async () => {
+    const t0 = performance.now();
+    const readies = [];
+    for (const row of rows) {
+      const sec = document.createElement('div');
+      sec.className = 'row';
+      sec.innerHTML = `<h3>${esc(row.title)}</h3><div class="grid" style="grid-template-columns:${tpl}"></div>`;
+      $('rows').appendChild(sec);
+      const grid = sec.querySelector('.grid');
+      for (const v of VARS) {
+        const cell = document.createElement('div');
+        cell.className = 'vp'; cell.style.width = COLW + 'px'; cell.style.height = CELLH + 'px';
+        grid.appendChild(cell);
+        const badge = document.createElement('div');
+        badge.className = 'tag'; badge.textContent = v.badge;
+        const id = `${row.key}-${v.key}`;
+        if (row.swatch) { swatchCard(cell, v); cell.appendChild(badge); continue; }
+        const sc = row.byBase ? row.byBase[v.base] : row.scene;
+        if (!sc) { state.errors.push(id + ': no scene'); continue; }
+        const tm = performance.now();
+        try {
+          const mountIt = () => Ink.mount(cell, { scene: wrap(sc, v.V), look: 'plate', pal: v.pal, t: 0, ui: false, skipGlobal: true });
+          const ctrl = SHEET === 'A1' ? P2.withNight(v.key, mountIt) : (SHEET === 'A3' || SHEET === 'A4' || SHEET === 'A5' || SHEET === 'A6') ? P2.withPal(v.base, v.pal, mountIt) : mountIt();
+          ctrls.push({ id, ctrl });
+          cell.appendChild(badge);
+          state.mountMs[id] = Math.round(performance.now() - tm);
+          if (ctrl && ctrl.ready) readies.push(Promise.resolve(ctrl.ready).catch((e) => state.errors.push(`${id}: ${e.message || e}`)));
+        } catch (e) { state.errors.push(`${id}: ${e.message || e}`); }
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    for (const { id, ctrl } of ctrls) {
+      try {
+        const pr = ctrl.probe(0);
+        state.gates[id] = {
+          minFont: pr.minFont, toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards),
+          ungroundedPlots: n(pr.ungroundedPlots), textOverlap: n(pr.textOverlap), outOfSafe: n(pr.outOfSafe), regViolations: n(pr.regViolations),
+          glowCount: pr.glowCount, glowAreaFrac: pr.glowAreaFrac != null ? +Number(pr.glowAreaFrac).toFixed(3) : null,
+          glowLeak: (pr.glowCount || 0) > 12 || (pr.glowAreaFrac || 0) > 0.12,
+          textOverlapList: Array.isArray(pr.textOverlap) ? pr.textOverlap.slice(0, 4) : undefined,
+          outOfSafeList: Array.isArray(pr.outOfSafe) ? pr.outOfSafe.slice(0, 4) : undefined,
+        };
+      } catch (e) { state.errors.push(`${id} probe: ${e.message || e}`); }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    await raf(); await raf();
+    const html = Array.from(document.querySelectorAll('.vp')).map((v) => v.innerHTML).join('');
+    const styled = Array.from(document.querySelectorAll('.vp *')).filter((el) => el.style && el.style.filter && el.style.filter !== 'none').length;
+    const computedFilters = Array.from(document.querySelectorAll('.vp *')).filter((el) => { const s = getComputedStyle(el).filter; return s && s !== 'none'; }).length;
+    state.checks = {
+      svgFilter: (html.match(new RegExp('<' + 'filter\\b|\\sfilter="', 'g')) || []).length,
+      cssFilter: (html.match(/filter:\s*(drop-shadow|blur)/g) || []).length + styled,
+      computedFilters,
+      variantGlowGroups: document.querySelectorAll('.vp g[data-w5hex]').length,
+      w5Front: document.querySelectorAll('.vp [data-w5="front"]').length,
+      mathNodes: document.querySelectorAll('.vp .ink-math-item').length,
+    };
+    state.wcag = wcag;
+    state.stages = ctrls.length;
+    state.totalMs = Math.round(performance.now() - t0);
+    state.done = true;
+  })().catch((e) => { state.errors.push('fatal: ' + (e.stack || e)); state.done = true; });
+})();
+</script>
+</body>
+</html>

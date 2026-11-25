@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W3-B Form Variants</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 10px; width: 2928px; box-sizing: content-box; }
+  body[data-show="all"] section, body[data-show="g1"] #g1, body[data-show="g2"] #g2, body[data-show="g3"] #g3 { display: block; }
+  h2 { margin: 0 0 10px; font: 700 34px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 22px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: repeat(3, 960px); gap: 12px 24px; }
+  .cell .cap { font: 600 22px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 28px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 26px; margin-right: 8px; }
+  .vp { width: 960px; height: 540px; position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 1px 0 rgba(0,0,0,0.08); }
+</style>
+</head>
+<body data-show="all">
+<section id="g1"><h2>W3-B · 1 · form: flow / snake <small>inter-stage cues: caller "via" verbs + auto deltas derived from each tile's data (rows kept, lit share, loss start → end, mark) · rose (top) | night (bottom)</small></h2>
+  <div class="grid" data-k="flow"></div>
+</section>
+<section id="g2"><h2>W3-B · 2 · form: blocks + blocks-op + blocks-bars <small>detail-net / detail-tissue pictures unchanged; blocks.js chrome, op and bars redrawn · rose (top) | night (bottom)</small></h2>
+  <div class="grid" data-k="blocks"></div>
+</section>
+<section id="g3"><h2>W3-B · 3 · form: whole / grid + tree / topdown <small>focus "ice" lit (C1 ladder), rest fades 0.45, zero circling · path people → ill → hit · rose (top) | night (bottom)</small></h2>
+  <div class="grid" data-k="whole"></div>
+</section>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../engine/tiles.js"></script>
+<script src="../../../../engine/tiles-core.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/detail-tissue.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="proto.js"></script>
+<script>
+(function () {
+  'use strict';
+  const W = window.W3B;
+  const PALS = ['rose', 'night'];
+  const errors = [];
+  const readies = [];
+  const ctrls = [];
+  const OPTS = {
+    flow: { make: W.flowScene, names: { A: 'PASTEL CUES', B: 'GROUNDED + LIT STAGE', C: 'MEDALLIONS + WAX WIRES' },
+      caps: { A: 'via pill on each arrow · auto delta under · c3 chevrons on bends · step pip by name', B: 'every stage on a plate · in→out math chip · via under · active stage lit, rest 0.45', C: 'numbered medallions · crayon wire + bead · hand-lettered via · c3 delta' } },
+    blocks: { make: W.blocksScene, names: { A: 'PASTEL CARDS', B: 'GROUNDED RAIL + SPOTLIGHT', C: 'MEDALLIONS + PICTOGRAMS' },
+      caps: { A: 'card per block · name pills · hollow ring ops · two bar plates', B: 'one rail plate · U-Net lit · math pill ops (ReLU lit) · best prob lit', C: 'step medallions · wax wires · blob ops with glyphs · paired bars + Σ split' } },
+    whole: { make: W.wholeTreeScene, names: { A: 'PLAIN LABELS', B: 'PILL CALLOUTS + LIT PATH', C: 'SHARE BAR + JOINT BARS' },
+      caps: { A: 'pip waffle · leader labels · c3 path, prob numbers, joint row', B: 'blob waffle · name pills · path lit, rest 0.45 · prob pills', C: 'pip waffle + share bar key · wax path · joint bars under leaves' } },
+  };
+  document.querySelectorAll('.grid').forEach((grid) => {
+    const k = grid.dataset.k, spec = OPTS[k];
+    PALS.forEach((palId) => ['A', 'B', 'C'].forEach((key) => {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.innerHTML = `<div class="cap"><b>${key} · ${spec.names[key]} · ${palId}</b>${spec.caps[key]}</div><div class="vp"></div>`;
+      grid.appendChild(cell);
+      const el = cell.querySelector('.vp');
+      try {
+        const ctrl = Ink.mount(el, { scene: spec.make(key, spec.names[key]), look: 'plate', pal: palId, t: 0, ui: false, skipGlobal: true });
+        ctrls.push({ id: `${k}-${key}-${palId}`, ctrl });
+        if (ctrl && ctrl.ready) readies.push(Promise.resolve(ctrl.ready).catch((e) => errors.push(`${k}/${key}/${palId}: ${e.message || e}`)));
+      } catch (e) { errors.push(`${k}/${key}/${palId}: ${e.message || e}\n${(e.stack || '').split('\n').slice(0, 4).join('\n')}`); }
+    }));
+  });
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  window.__w3b = (async () => {
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 400));
+    const gates = {};
+    for (const { id, ctrl } of ctrls) {
+      try {
+        const pr = ctrl.probe(0);
+        gates[id] = {
+          minFont: pr.minFont, smallText: n(pr.smallText), textOverlap: n(pr.textOverlap), onLine: n(pr.onLine), outOfSafe: n(pr.outOfSafe),
+          toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards), ungroundedPlots: n(pr.ungroundedPlots),
+          unpenciledHand: pr.unpenciledHand == null ? null : n(pr.unpenciledHand), inlineSlashFraction: n(pr.inlineSlashFractions),
+          regViolations: n(pr.regViolations), glowCount: pr.glowCount, glowAreaFrac: pr.glowAreaFrac != null ? +Number(pr.glowAreaFrac).toFixed(3) : null,
+          glowLeak: (pr.glowCount || 0) > 12 || (pr.glowAreaFrac || 0) > 0.12,
+          detail: {
+            overlap: Array.isArray(pr.textOverlap) ? pr.textOverlap.slice(0, 6).map((q) => JSON.stringify(q).slice(0, 160)) : pr.textOverlap,
+            onLine: (pr.onLine || []).slice(0, 6).map((q) => `${q.str}${q.what ? '/' + q.what : ''}`),
+            outOfSafe: JSON.stringify(pr.outOfSafe).slice(0, 300),
+            flatBodies: (pr.flatBodies || []).slice(0, 4), flatCards: (pr.flatCards || []).slice(0, 4),
+            reg: (pr.regViolations || []).slice(0, 4).map((q) => q.what), tone: (pr.toneBehindText || []).slice(0, 4).map((q) => `${q.str}@${q.fillKind}`),
+            small: (pr.smallText || []).slice(0, 4).map((q) => (typeof q === 'string' ? q : JSON.stringify(q).slice(0, 100))),
+          },
+          issues: (pr.issues || []).map((x) => (typeof x === 'string' ? x : JSON.stringify(x).slice(0, 220))),
+        };
+      } catch (e) { errors.push(`${id} probe: ${e.message || e}`); }
+    }
+    return { stages: ctrls.length, errors, gates };
+  })();
+  window.__ink = { ready: window.__w3b };
+})();
+</script>
+</body>
+</html>

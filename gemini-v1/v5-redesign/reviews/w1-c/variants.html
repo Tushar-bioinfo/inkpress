@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>W1-C Variants</title>
+  <!-- W1-C Stage 1 prototypes: table / receptor activation / wheel tyre / synapse night palette.
+       Every variant is page-local (registered scenes, parts and role-remapped palettes); no engine file is changed.
+       ?only=<section id> shows one section (capture.mjs sets body[data-show] instead). -->
+  <link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #0B0C0E; color: #E8E2D6; font: 600 22px 'Space Mono', monospace; }
+    section { padding: 20px 24px 24px; width: 3100px; }
+    body[data-show] section { display: none; }
+    body[data-show="table"] #table, body[data-show="receptor"] #receptor,
+    body[data-show="wheel"] #wheel, body[data-show="synapse"] #synapse { display: block; }
+    h2 { margin: 0 0 6px 0; font: 700 34px 'Space Mono', monospace; letter-spacing: 0.02em; }
+    .sub { margin: 0 0 14px 0; color: #B4B0A8; font-size: 22px; }
+    .grid { display: grid; grid-template-columns: 110px repeat(3, 960px); column-gap: 20px; row-gap: 14px; }
+    .rowlab { display: flex; align-items: center; justify-content: center; writing-mode: vertical-rl; transform: rotate(180deg);
+      font: 700 28px 'Space Mono', monospace; color: #B4B0A8; letter-spacing: 0.1em; }
+    .tile { display: flex; flex-direction: column; }
+    .frame { width: 960px; height: 540px; position: relative; overflow: hidden; outline: 1px solid rgba(255,255,255,0.14); }
+    .meta { height: 40px; padding: 6px 4px 0; font: 700 24px 'Space Mono', monospace; color: #E8E2D6; display: flex; justify-content: space-between; }
+    .meta i { font-style: normal; color: #8C887F; font-weight: 400; }
+  </style>
+  <script src="../../../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../../../engine/tokens.js"></script>
+  <script src="../../../../engine/riso.js"></script>
+  <script src="../../../../engine/ink.js"></script>
+  <script src="../../../../engine/looks.js"></script>
+  <script src="../../../../engine/parts.js"></script>
+  <script src="../../../../engine/tiles.js"></script>
+  <script src="../../../../engine/tiles-core.js"></script>
+  <script src="../../../../engine/tiles-bio.js"></script>
+  <script src="../../../../engine/micro.js"></script>
+  <script src="../../../../engine/fx.js"></script>
+</head>
+<body>
+<section id="table">
+  <h2>1 · Ink.tile('table') — three dot-free highlight designs</h2>
+  <p class="sub">Rows: normal · lit (row "Ours") · cut (row "Ablate", struck through). Zero tone/dots/hatch under any text.</p>
+  <div class="grid" data-group="table"></div>
+</section>
+<section id="receptor">
+  <h2>2 · Ink.detail.receptor — end activation effect at the phosphate (dock 1, active, q 1)</h2>
+  <p class="sub">Night rows also remap the receptor's colour roles (a role map, not new hexes). Rose keeps the current role colours.</p>
+  <div class="grid" data-group="receptor"></div>
+</section>
+<section id="wheel">
+  <h2>3a · part('wheel') — dark-aware tyre rubber (bug: fc 'ink' paints a cream tyre in night)</h2>
+  <p class="sub">Bottom row "now" = current engine part, for reference. Rubber is derived from DEEP / paper2 / ink, never cream.</p>
+  <div class="grid" data-group="wheel"></div>
+</section>
+<section id="synapse">
+  <h2>3b · Ink.detail.synapse — night colour roles (rose stays as it is)</h2>
+  <p class="sub">Bulb · vesicles · transmitter · channels · ions · dendrite each get a distinct night hue. Bottom row: rose now · night now.</p>
+  <div class="grid" data-group="synapse"></div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+  const R = Ink.riso;
+  const DEEP = '#070512';
+  // ---- page-local colour helpers (Stage 2 moves the derived colour into the palette, see handoff) ----
+  const hx = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mixHex = (a, b, t) => '#' + hx(a).map((v, i) => Math.round(v + (hx(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+  const dark = (S) => Boolean(S.pal && S.pal.dark);
+  const P = (S, tok) => Ink.resolveColor(S.pal, tok);
+
+  // ---- role-remapped night palettes (prototype for a per-detail `roles` option) ----
+  const NIGHT = Ink.palette('night');
+  const N = { teal: NIGHT.c1, rose: NIGHT.c2, gold: NIGHT.c3, violet: NIGHT.c4 };
+  function remap(id, c1, c2, c3, c4) {
+    Ink.palette(Object.assign({}, NIGHT, { id, c1, c2, c3, c4, cat1: c1, cat2: c2, cat3: c3, cat4: c4 }));
+    return id;
+  }
+  // receptor roles: c1 = ligand / phosphate / heads / cytoplasm wash, c2 = receptor, c3 = spark, c4 = kinase lobes + tails
+  const REC_PAL = {
+    A: remap('w1c-rec-a', N.gold, N.teal, N.gold, N.violet),   // teal receptor, gold ligand + phosphate
+    B: remap('w1c-rec-b', N.rose, N.teal, N.gold, N.violet),   // cyan receptor, rose ligand + phosphate
+    C: remap('w1c-rec-c', N.gold, N.rose, N.teal, N.violet),   // rose receptor, gold (incandescent) phosphate
+  };
+  // synapse roles: c1 = transmitter + vesicle cargo, c2 = bulb + vesicle wall + channels, c3 = ions + mito, c4 = dendrite
+  const SYN_PAL = {
+    A: remap('w1c-syn-a', N.gold, N.teal, N.rose, N.violet),
+    B: remap('w1c-syn-b', N.teal, N.violet, N.gold, N.rose),
+    C: remap('w1c-syn-c', N.gold, N.rose, N.teal, N.violet),
+  };
+
+  // =============================== 1. TABLE ===============================
+  const TB = {
+    cols: ['Model', 'Acc', 'Loss'],
+    rows: [['Base', 0.81, 0.42], ['V2', 0.89, 0.28], ['Ours', 0.94, 0.16], ['Ablate', 0.72, 0.58]],
+    lit: 2, cut: [3],
+  };
+  const BOX = { x: 400, y: 170, w: 1120, h: 740 };
+  const COLX = [{ x: 520, anchor: 'start' }, { x: 1150, anchor: 'end' }, { x: 1400, anchor: 'end' }];
+  const XL = 470, XR = 1450, HEAD_Y = 262, RULE_Y = 318, ROW_H = 132, ROW0 = 330;
+
+  function tableCells(S, opt) {
+    TB.rows.forEach((row, i) => {
+      const ry = ROW0 + i * ROW_H + ROW_H / 2;
+      const cut = TB.cut.includes(i);
+      row.forEach((v, j) => {
+        const s = typeof v === 'number' ? v.toFixed(2) : v;
+        S.label(COLX[j].x, ry, s, { size: 58, font: typeof v === 'number' ? 'num' : 'label', c: 'ink', anchor: COLX[j].anchor, a: cut ? 0.5 : 1 });
+      });
+      if (cut) S.line(XL - 6, ry + 3, XR + 6, ry - 3, { c: 'ink', w: 5, strike: true });
+    });
+  }
+  function headCells(S, size) {
+    TB.cols.forEach((name, j) => S.label(COLX[j].x, HEAD_Y, name, { size: size || 50, font: 'display', c: 'ink', anchor: COLX[j].anchor }));
+  }
+  function rowTop(i) { return ROW0 + i * ROW_H; }
+
+  // (A) Soft Pastel mini-plate lifts the lit row; crisp c3 bar on its left.
+  function tableA(S) {
+    S.plotBox(BOX.x, BOX.y, BOX.w, BOX.h, { seed: 301 });
+    headCells(S);
+    S.line(XL, RULE_Y, XR, RULE_Y, { c: 'ink', w: 7 });
+    TB.rows.forEach((_, i) => {
+      if (i === TB.rows.length - 1) return;
+      S.line(XL, rowTop(i + 1), XR, rowTop(i + 1), { c: 'mute', w: 'guide', a: 0.5 });
+    });
+    const y0 = rowTop(TB.lit) + 10, h = ROW_H - 20;
+    S.plotBox(XL - 14, y0, XR - XL + 28, h, { seed: 41 });
+    S.rect(XL - 14, y0, 14, h, { c: 'c3', fc: 'c3', fill: 'solid', w: 0, off: false });
+    S.line(XL, rowTop(TB.rows.length), XR, rowTop(TB.rows.length), { c: 'ink', w: 'guide', a: 0.6 });
+    tableCells(S);
+  }
+
+  // (B) Crayon-washed band (tint + -24 deg wax, no dots); typographic header: thin + thick rule pair.
+  function tableB(S) {
+    S.plotBox(BOX.x, BOX.y, BOX.w, BOX.h, { seed: 302 });
+    headCells(S, 52);
+    S.line(XL, RULE_Y - 9, XR, RULE_Y - 9, { c: 'ink', w: 2.5, a: 0.8 });
+    S.line(XL, RULE_Y, XR, RULE_Y, { c: 'ink', w: 7 });
+    const y0 = rowTop(TB.lit) + 12, y1 = y0 + ROW_H - 24;
+    const band = [[XL - 22, y0 + 4], [XR + 18, y0 - 2], [XR + 26, y1 + 3], [XL - 16, y1 + 6]];
+    S.crayon(band, { c: 'c3', fa: dark(S) ? 0.2 : 0.24, op: 0.26, seed: 77 });
+    S.line(XL - 22, y1 + 8, XR + 24, y1 + 4, { c: 'c3', w: 4, wobble: 0.6 });
+    TB.rows.forEach((_, i) => {
+      if (i === TB.lit || i === TB.lit - 1 || i === TB.rows.length - 1) return;
+      S.line(XL, rowTop(i + 1), XR, rowTop(i + 1), { c: 'mute', w: 'guide', a: 0.45 });
+    });
+    S.line(XL, rowTop(TB.rows.length), XR, rowTop(TB.rows.length), { c: 'ink', w: 'guide', a: 0.6 });
+    tableCells(S);
+  }
+
+  // (C) Ruled sketch ledger: alternating paper / paper2 row tint, c3 margin rule, dot-free pip on the lit row.
+  function tableC(S) {
+    S.plotBox(BOX.x, BOX.y, BOX.w, BOX.h, { seed: 303 });
+    TB.rows.forEach((_, i) => {
+      S.rect(XL - 20, rowTop(i) + 2, XR - XL + 40, ROW_H - 4, { fc: i % 2 ? 'paper2' : 'paper', fill: 'solid', fillAlpha: dark(S) ? 0.75 : 0.55, w: 0, off: false });
+    });
+    headCells(S);
+    S.line(XL - 20, RULE_Y, XR + 20, RULE_Y, { c: 'ink', w: 5 });
+    S.line(XL + 22, BOX.y + 30, XL + 22, BOX.y + BOX.h - 30, { c: 'c3', w: 3, a: 0.75, wobble: 0.3 });
+    TB.rows.forEach((_, i) => S.line(XL - 20, rowTop(i + 1), XR + 20, rowTop(i + 1), { c: 'mute', w: 2.5, a: 0.55, wobble: 0.4 }));
+    const ry = rowTop(TB.lit) + ROW_H / 2;
+    S.pip(XL - 4, ry, 15, { c: 'c3' });
+    S.line(COLX[0].x, ry + 34, COLX[2].x, ry + 34, { c: 'c3', w: 4, wobble: 0.5 });
+    tableCells(S);
+  }
+
+  // =============================== 2. RECEPTOR ===============================
+  const SPEC = { x: 380, y: 150, w: 1160, h: 790 };
+  const SPEC_IN = { x: 420, y: 180, w: 1080, h: 730 };
+  function phosOf(parts) { return [parts.phosphate.cx, parts.phosphate.cy]; }
+  const kOf = (b) => Math.min(b.w / 520, b.h / 440);
+  const hash = (k) => Ink.hash01('w1c-' + k, 611);
+
+  function receptorBase(S) {
+    S.plotBox(SPEC.x, SPEC.y, SPEC.w, SPEC.h, { seed: 611 });
+    return Ink.detail.receptor(S, SPEC_IN, { dock: 1, active: true, q: 1, seed: 611 }).parts;
+  }
+  // (A) Multi-ring luminous burst + soft spark rays.
+  function recA(S) {
+    const parts = receptorBase(S);
+    const [px, py] = phosOf(parts), k = kOf(SPEC_IN);
+    S.g({ reg: true, wobble: 0, off: false }, () => {
+      [[20, 'c1', 0.9, 4.5], [34, 'c3', 0.7, 3.5], [50, 'c1', 0.45, 2.8]].forEach(([r, c, a, w]) => S.circle(px, py, r * k, { c, w, a, wobble: 0, overshoot: 0, off: false }));
+      for (let i = 0; i < 10; i++) {
+        const th = (i / 10) * Math.PI * 2 + 0.2, r0 = 56 * k, r1 = (i % 2 ? 72 : 86) * k;
+        S.line(px + r0 * Math.cos(th), py + r0 * Math.sin(th), px + r1 * Math.cos(th), py + r1 * Math.sin(th), { c: i % 2 ? 'c1' : 'c3', w: 3.2, a: 0.85, wobble: 0, off: false });
+      }
+      S.pip(px, py, 10 * k, { c: 'c1' });
+    });
+  }
+  // (B) Crayon bloom halo + rising phosphorylation pulse particles.
+  function recB(S) {
+    const parts = receptorBase(S);
+    const [px, py] = phosOf(parts), k = kOf(SPEC_IN);
+    S.crayon(R.blobPts(px, py, 44 * k, 23, 14), { c: 'c1', fa: dark(S) ? 0.3 : 0.26, op: 0.3, seed: 23 });
+    S.g({ reg: true, wobble: 0, off: false }, () => {
+      S.circle(px, py, 44 * k, { c: 'c1', w: 3, a: 0.6, wobble: 0, overshoot: 0, off: false });
+      for (let i = 0; i < 7; i++) {
+        const t = (i + 1) / 8;
+        const x = px + (hash('bx' + i) - 0.5) * 80 * k + 24 * k * t;
+        const y = py + 40 * k + 120 * k * t;   // pulse descends into the cytoplasm (signal goes inward)
+        S.pip(x, y, (8 - 4.5 * t) * k, { c: i % 3 === 2 ? 'c3' : 'c1', seed: 300 + i });
+      }
+      S.pip(px, py, 10 * k, { c: 'c1' });
+    });
+  }
+  // (C) Warm incandescent dual-layer aura + crisp energy ripples into the cytoplasm.
+  function recC(S) {
+    const parts = receptorBase(S);
+    const [px, py] = phosOf(parts), k = kOf(SPEC_IN);
+    S.crayon(R.blobPts(px, py, 58 * k, 31, 16), { c: 'c3', fa: dark(S) ? 0.16 : 0.14, op: 0.18, seed: 31 });
+    S.crayon(R.blobPts(px, py, 30 * k, 37, 12), { c: 'c1', fa: dark(S) ? 0.38 : 0.32, op: 0.34, seed: 37 });
+    S.g({ reg: true, wobble: 0, off: false }, () => {
+      [64, 88, 114].forEach((r, i) => {
+        const pts = [];
+        for (let a = 25; a <= 155; a += 5) { const th = (a * Math.PI) / 180; pts.push([px + r * k * Math.cos(th), py + r * k * 0.62 * Math.sin(th)]); }
+        S.path(pts, { c: i === 1 ? 'c3' : 'c1', w: 3.4 - i * 0.6, a: 0.85 - i * 0.22, wobble: 0, off: false });
+      });
+      S.pip(px, py, 10 * k, { c: 'c1' });
+    });
+  }
+
+  // =============================== 3a. WHEEL ===============================
+  const pol = (r, th) => [r * Math.cos((th * Math.PI) / 180), r * Math.sin((th * Math.PI) / 180)];
+  const ring = (r) => { const o = []; for (let a = 0; a < 360; a += 5) o.push(pol(r, a)); return o; };
+  const annulus = (r0, r1) => { const o = ring(r0), i = ring(r1); return [...o, o[0], i[0], ...i.reverse()]; };
+  // Rubber colour: derived from palette tokens + DEEP, never cream. Stage 2 makes it the palette token 'rubber'.
+  function rubber(S, kind) {
+    const p = S.pal;
+    if (kind === 'slate') return dark(S) ? mixHex(p.paper2, p.mute, 0.3) : mixHex(p.ink, p.mute, 0.35);
+    return dark(S) ? mixHex(p.paper2, DEEP, 0.55) : mixHex(p.ink, p.paper2, 0.18);
+  }
+  function wheelInner(S, R0, ang, nS, c, spokeC) {
+    S.circle(0, 0, 0.96 * R0, { c: 'ink', w: 'hero', overshoot: 8 });
+    S.circle(0, 0, 0.76 * R0, { c: 'ink', w: 'mark', overshoot: 0 });
+    S.circle(0, 0, 0.66 * R0, { c: spokeC, w: 'mark', overshoot: 0 });
+    for (let k = 0; k < nS; k++) {
+      const th = ang + (360 * k) / nS, [x0, y0] = pol(0.16 * R0, th), [x1, y1] = pol(0.66 * R0, th);
+      S.line(x0, y0, x1, y1, k === 0 ? { c: 'c3', w: 'hero', wobble: 0.3 } : { c: spokeC, w: 'mark', wobble: 0.3 });
+    }
+    S.circle(0, 0, 0.16 * R0, { c: 'ink', fc: c, fill: 'solid', w: 'mark', overshoot: 0 });
+    const [vx, vy] = pol(0.86 * R0, ang);
+    S.pip(vx, vy, Math.max(7, 0.06 * R0), { c: 'c3' });
+  }
+  // (A) Deep rubber: near-solid DEEP/paper2 rubber + mute sidewall sheen arc.
+  Ink.part('w1c-wheel-a', (S, p, size) => {
+    const R0 = size / 2;
+    S.poly(annulus(0.96 * R0, 0.76 * R0), { w: 0, fill: 'solid', fc: S.data(rubber(S)), fillAlpha: 0.94, wobble: 0.4 });
+    const sheen = []; for (let a = 200; a <= 290; a += 4) sheen.push(pol(0.87 * R0, a));
+    S.path(sheen, { c: 'mute', w: 5, a: 0.7, wobble: 0.2 });
+    wheelInner(S, R0, p.angle || 0, 6, p.c || 'c4', 'ink');
+  });
+  // (B) Crayon rubber: crayon colouring-in of the tyre (tint + -24 deg wax + flecks), mute spokes.
+  Ink.part('w1c-wheel-b', (S, p, size) => {
+    const R0 = size / 2;
+    S.poly(annulus(0.96 * R0, 0.76 * R0), { w: 0, fill: 'solid', fc: S.data(rubber(S)), fillAlpha: 0.62, wobble: 0.4 });
+    S.crayon(annulus(0.96 * R0, 0.76 * R0), { c: S.data(rubber(S, 'slate')), fa: 0.5, op: 0.45, seed: 9 });
+    wheelInner(S, R0, p.angle || 0, 6, p.c || 'c4', 'mute');
+  });
+  // (C) Tread slate: slate rubber + 40 tread ticks + inner bead ring in mute.
+  Ink.part('w1c-wheel-c', (S, p, size) => {
+    const R0 = size / 2;
+    S.poly(annulus(0.96 * R0, 0.76 * R0), { w: 0, fill: 'solid', fc: S.data(rubber(S, 'slate')), fillAlpha: 0.95, wobble: 0.4 });
+    for (let k = 0; k < 40; k++) {
+      const th = (p.angle || 0) + (360 * k) / 40, [a0, b0] = pol(0.90 * R0, th), [a1, b1] = pol(0.955 * R0, th + 2);
+      S.line(a0, b0, a1, b1, { c: S.data(rubber(S)), w: 4, wobble: 0, off: false });
+    }
+    S.circle(0, 0, 0.81 * R0, { c: 'mute', w: 2.5, a: 0.8, overshoot: 0, dash: '10 8' });
+    wheelInner(S, R0, p.angle || 0, 6, p.c || 'c4', 'ink');
+  });
+  function wheelTile(name) {
+    return (S) => {
+      S.plotBox(560, 120, 800, 840, { seed: 108 });
+      S.part(name, 960, 540, 620, { angle: 32, spokes: 6, c: 'c4' });
+    };
+  }
+
+  // =============================== 3b. SYNAPSE ===============================
+  function synTile(S) {
+    S.plotBox(SPEC.x, SPEC.y, SPEC.w, SPEC.h, { seed: 107 });
+    Ink.detail.synapse(S, SPEC_IN, { q: 1, release: 1, seed: 5150 });
+  }
+  function recBase(S) { receptorBase(S); }
+
+  // =============================== layout ===============================
+  const GROUPS = {
+    table: {
+      cols: [['A', 'Soft Pastel mini-plate + c3 bar', tableA], ['B', 'Crayon band + rule-pair header', tableB], ['C', 'Ruled ledger + pip', tableC]],
+      rows: [['rose', () => 'rose'], ['night', () => 'night']],
+    },
+    receptor: {
+      cols: [['A', 'Ring burst + spark rays', recA], ['B', 'Crayon bloom + pulse particles', recB], ['C', 'Dual aura + cytoplasm ripples', recC]],
+      rows: [['rose', () => 'rose'], ['night', (L) => REC_PAL[L]]],
+    },
+    wheel: {
+      cols: [['A', 'Deep rubber + sheen', wheelTile('w1c-wheel-a')], ['B', 'Crayon rubber, mute spokes', wheelTile('w1c-wheel-b')], ['C', 'Slate tread + bead ring', wheelTile('w1c-wheel-c')]],
+      rows: [['rose', () => 'rose'], ['night', () => 'night']],
+      extra: ['now', [['now', 'part(wheel) today · rose', wheelTile('wheel'), 'rose'], ['now', 'part(wheel) today · night (cream tyre)', wheelTile('wheel'), 'night'], ['now', 'receptor today · night', recBase, 'night']]],
+    },
+    synapse: {
+      cols: [['A', 'Teal bulb · gold transmitter · rose ions', synTile], ['B', 'Violet bulb · teal transmitter · gold ions', synTile], ['C', 'Rose bulb · gold transmitter · teal ions', synTile]],
+      rows: [['night', (L) => SYN_PAL[L]]],
+      extra: ['now', [['now', 'synapse today · rose (kept)', synTile, 'rose'], ['now', 'synapse today · night', synTile, 'night'], ['B', 'option B · rose (unchanged)', synTile, 'rose']]],
+    },
+  };
+
+  const ctrls = [], readies = [];
+  function addLab(grid, text) { const d = document.createElement('div'); d.className = 'rowlab'; d.textContent = text; grid.appendChild(d); }
+  function addTile(grid, id, letter, title, pal, draw) {
+    Ink.scene({ id, dur: 1, seed: 7, draw });
+    const tile = document.createElement('div'); tile.className = 'tile';
+    const frame = document.createElement('div'); frame.className = 'frame';
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.innerHTML = '<span>' + letter + ' · ' + title + '</span><i>' + pal + '</i>';
+    tile.appendChild(frame); tile.appendChild(meta); grid.appendChild(tile);
+    const ctrl = Ink.mount(frame, { scene: id, look: 'plate', pal, t: 1, ui: false, skipGlobal: true });
+    ctrls.push({ id, pal, ctrl }); readies.push(ctrl.ready);
+  }
+  Object.keys(GROUPS).forEach((gk) => {
+    const G = GROUPS[gk], grid = document.querySelector('[data-group="' + gk + '"]');
+    G.rows.forEach(([rowName, palFor]) => {
+      addLab(grid, rowName);
+      G.cols.forEach(([L, title, draw]) => addTile(grid, 'w1c-' + gk + '-' + L.toLowerCase() + '-' + rowName, L, title, palFor(L), draw));
+    });
+    if (G.extra) {
+      addLab(grid, G.extra[0]);
+      G.extra[1].forEach(([L, title, draw, pal], i) => addTile(grid, 'w1c-' + gk + '-x' + i, L, title, pal, draw));
+    }
+  });
+
+  const only = new URLSearchParams(location.search).get('only');
+  if (only) document.body.dataset.show = only;
+  window.__w1c = {
+    ctrls,
+    // Per-tile gate numbers from each stage's own probe.
+    gates() {
+      return ctrls.map(({ id, pal, ctrl }) => {
+        const p = ctrl.probe(1);
+        return {
+          id, pal,
+          toneBehindText: (p.toneBehindText || []).length,
+          flatBodies: (p.flatBodies || []).length,
+          flatCards: (p.flatCards || []).length,
+          ungroundedPlots: Array.isArray(p.ungroundedPlots) ? p.ungroundedPlots.length : p.ungroundedPlots,
+          regViolations: Array.isArray(p.regViolations) ? p.regViolations.length : p.regViolations,
+          glowCount: p.glowCount,
+          minFont: p.minFont,
+          smallText: (p.smallText || []).length,
+          issues: (p.issues || []).length,
+        };
+      });
+    },
+  };
+  window.__ink = {
+    ready: Promise.all(readies)
+      .then(() => document.fonts.ready)
+      .then(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)))),
+  };
+})();
+</script>
+</body>
+</html>

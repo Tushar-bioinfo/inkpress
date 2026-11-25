@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W5 Tag Pills</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E4DED2; --fg: #2B1A4F; --mute: #6c6080; --rule: #2B1A4F; --card: #F1EBE0; --tw: 1056px; --th: 594px; }
+  body.dark { --bg: #0B0918; --fg: #F5EAD3; --mute: #A79FC4; --rule: #F5EAD3; --card: #17132E; }
+  body.zoom { --tw: 1344px; --th: 756px; }
+  body.c6 { --tw: 1200px; --th: 675px; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  .sheet { padding: 22px 32px 32px; width: calc(6 * var(--tw) + 80px); }
+  body.c6 .sheet { width: calc(4 * var(--tw) + 48px); }
+  header { height: 380px; box-sizing: border-box; overflow: hidden; }
+  h1 { margin: 0; font: 900 46px/1.05 'Big Shoulders Display', sans-serif; letter-spacing: 0.02em; }
+  .sub { font: 600 22px/1.3 'Shantell Sans', sans-serif; color: var(--mute); margin: 6px 0 10px; white-space: nowrap; overflow: hidden; }
+  .cols, .grid { display: grid; grid-template-columns: repeat(6, var(--tw)); gap: 0 16px; }
+  body.c6 .cols, body.c6 .grid { grid-template-columns: repeat(4, var(--tw)); }
+  .col { background: var(--card); border-radius: 8px; padding: 10px 14px; height: 262px; box-sizing: border-box; border-top: 6px solid var(--rule); overflow: hidden; }
+  .col b { display: block; font: 900 32px/1.05 'Big Shoulders Display', sans-serif; letter-spacing: 0.03em; }
+  .col span { display: block; font: 600 16px/1.3 'Space Mono', monospace; margin-top: 6px; }
+  .col table { margin-top: 6px; border-collapse: collapse; font: 700 17px/1.25 'Space Mono', monospace; }
+  .col td { padding: 1px 10px 1px 0; }
+  .col td.ok { color: #1f8a4c; } body.dark .col td.ok { color: #5fe39a; }
+  .col td.bad { color: #c2185b; } body.dark .col td.bad { color: #ff7aa8; }
+  .sw { display: inline-block; width: 15px; height: 15px; border-radius: 50%; vertical-align: -2px; margin-right: 4px; border: 1px solid var(--fg); }
+  .row { margin-top: 18px; }
+  .row h3 { margin: 0; height: 52px; font: 700 28px/52px 'Big Shoulders Display', sans-serif; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; }
+  .vp { width: var(--tw); height: var(--th); position: relative; overflow: hidden; border-radius: 6px; }
+  .tag { position: absolute; left: 10px; top: 8px; z-index: 5; font: 900 22px 'Big Shoulders Display', sans-serif; letter-spacing: 0.05em; padding: 2px 10px; border-radius: 5px; background: var(--fg); color: var(--bg); }
+  .vp.night .tag { background: #F5EAD3; color: #0B0918; }
+</style>
+</head>
+<body>
+<div class="sheet"><header><h1 id="title"></h1><div class="sub" id="sub1"></div><div class="cols" id="cols"></div></header><div id="rows"></div></div>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../stickers/stickers.js"></script>
+<script src="../../../../engine/tiles.js"></script>
+<script src="../../../../engine/tiles-core.js"></script>
+<script src="../../../../engine/tiles-bio.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/detail-tissue.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="../../../../engine/comp.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<script src="../../../../engine/comps/stats/roc-linked.js"></script>
+<script src="../../../../engine/comps/dl/attention-scores.js"></script>
+<script src="../../../../engine/comps/dl/attention-map.js"></script>
+<script src="../../../../engine/story.js"></script>
+<script src="../../../../kit.index.js"></script>
+<script src="../../../../forms/plot.js"></script>
+<script src="../../../../patterns/build-up.js"></script>
+<script src="../../../../engine/lmath.js"></script>
+<script src="proto.js"></script>
+<script>
+(function () {
+  'use strict';
+  const T = window.W5T;
+  const SHEET = new URLSearchParams(location.search).get('sheet') || '1';
+  const state = (window.__w5 = { done: false, errors: T.errors, gates: {}, mountMs: {}, stages: 0, wcag: {} });
+  window.__ink = { ready: Promise.resolve(true) };
+  const $ = (id) => document.getElementById(id);
+  T.applyNightP1();
+  if (SHEET === '6') {
+    const r1aa = { c1: '#6880F1', c2: '#4CC9F0', c3: '#F8348D', c4: '#B95AF7', cat1: '#F8348D', cat2: '#6880F1', cat3: '#4CC9F0', cat4: '#B95AF7' };
+    Object.assign(Ink.palette('night'), r1aa);
+    if (Ink.tokens && Ink.tokens.palettes && Ink.tokens.palettes.night) Object.assign(Ink.tokens.palettes.night, r1aa);
+  }
+  const PAL = { rose: Ink.palette('rose'), night: Ink.palette('night') };
+
+  const projScene = (() => {
+    const sid = Ink.story({ id: 'w5t-plot-proj', pattern: 'build-up', form: 'plot', variant: 'projections', seed: 8, motion: 'calm', params: { angle: 30 }, data: {
+      points: [[-2.1, -1.6], [-1.4, -1.5], [-1.1, -0.4], [-0.5, -0.8], [-0.2, 0.3], [0.3, 0.1], [0.6, 1.0], [1.1, 0.6], [1.5, 1.6], [2.0, 1.4]] } }, { comp: 'static', target: 'slide' });
+    const sc = Ink._scenes[sid];
+    if (!sc) throw new Error('projections story not registered');
+    return sc;
+  })();
+
+  const KEYS = SHEET === '5' ? T.KEYS5 : SHEET === '4' ? T.KEYS4 : T.KEYS;
+  let rows, title, sub, pals, colSpecs = null;
+  if (SHEET === '6') {
+    document.body.classList.add('c6');
+    pals = ['rose', 'night'];
+    colSpecs = [
+      { k: 'cur', pal: 'rose', label: 'CURRENT · ROSE' },
+      { k: 'O', pal: 'rose', label: 'TAG O · ROSE' },
+      { k: 'cur', pal: 'night', label: 'CURRENT · NIGHT (R1 AA)' },
+      { k: 'O', pal: 'night', label: 'TAG O · NIGHT (R1 AA)' },
+    ];
+    rows = T.rows(projScene);
+    title = 'W5-P2C · Sheet C6 · Tag O (Wax Underswoosh) vs CURRENT in full figures — Rose & Night (R1 AA)';
+    sub = 'Same 5 figure rows (S.tag stack, S.table + detail.tokens, attentionMap + cue.annotate, rocLinked, plot/projections). Night uses R1 AA-lifted (c3 #F8348D, c1 #6880F1, c2 #4CC9F0, c4 #B95AF7). Live rim = locked Rose B / Night A.';
+  } else if (SHEET === '5') {
+    document.body.classList.add('zoom');
+    pals = ['rose', 'night'];
+    rows = [{ key: 'cm-rose', pal: 'rose', title: 'ROSE (light) · close-up · LIVE TAG / sibling / dimmed / focus + c1..c4', scene: T.zoomScene },
+      { key: 'cm-night', pal: 'night', title: 'NIGHT P1 (cyan c3 #3EE8DC) · close-up · LIVE TAG / sibling / dimmed / focus + c1..c4', scene: T.zoomScene }];
+    title = 'W5-P2C · Sheet C5 · Five new tag directions from the committee — Tag D (reference) vs Tag K..O';
+    sub = 'Committee: Opus 5.5 · Gemini 4 Neon · GPT-6.2 Sol (equal weight). Five print crafts: torn paper · halftone pen · press proof marks · misregistered plate · wax swoosh. Nothing inside the text box; live rim = locked Rose B / Night A (follows the hex on Tag N).';
+  } else if (SHEET === '4') {
+    document.body.classList.add('zoom');
+    pals = ['rose', 'night'];
+    rows = [{ key: 'sk-rose', pal: 'rose', title: 'ROSE (light) · close-up · LIVE TAG / sibling / dimmed / focus + c1..c4', scene: T.zoomScene },
+      { key: 'sk-night', pal: 'night', title: 'NIGHT P1 (cyan c3 #3EE8DC) · close-up · LIVE TAG / sibling / dimmed / focus + c1..c4', scene: T.zoomScene }];
+    title = 'W5-P2C · Sheet C4 · Sketch texture on the pale pill — Tag D (reference) vs Tag F..J';
+    sub = 'Same pill shape and the pale Tag A fill in F..J. Texture lives only on the border, an edge band (≤ 9 px inside the pill), or the shadow — never behind the text. Live rim = locked Rose B / Night A. S.tag size 66 on 1344 px tiles (as sheet C3).';
+  } else if (SHEET === '3') {
+    document.body.classList.add('zoom');
+    pals = ['rose', 'night'];
+    rows = [{ key: 'zoom-rose', pal: 'rose', title: 'ROSE (light) · close-up ≈1.9× sheet C1 scale · LIVE TAG / sibling / dimmed / focus + c1..c4', scene: T.zoomScene },
+      { key: 'zoom-night', pal: 'night', title: 'NIGHT P1 (cyan c3 #3EE8DC) · close-up ≈1.9× sheet C2 scale · LIVE TAG / sibling / dimmed / focus + c1..c4', scene: T.zoomScene }];
+    title = 'W5-P2C · Sheet C3 · Tag pill close-up — ROSE (top) + NIGHT P1 (bottom) — CURRENT vs Tag A..E';
+    sub = 'Same scene, S.tag size 66 on a 1344 px tile (sheet C1/C2: size 44 on a 1056 px tile) → glyphs ≈1.9× larger. Live rim = locked Rose B keyline / Night A hairline in every column; only the pill body changes.';
+  } else {
+    const pal = SHEET === '2' ? 'night' : 'rose';
+    if (pal === 'night') document.body.classList.add('dark');
+    pals = [pal];
+    rows = T.rows(projScene).map((r) => Object.assign({ pal }, r));
+    title = pal === 'night' ? 'W5-P2C · Sheet C2 · NIGHT P1 tag pills — CURRENT vs Tag A..E' : 'W5-P2C · Sheet C1 · ROSE tag pills — CURRENT vs Tag A..E';
+    sub = (pal === 'night'
+      ? 'Night P1 palette in memory: c1 #FF5C9A · c2 #FFD23F · c3 #3EE8DC · c4 #A58BFF · cat1..4 #3EE8DC / #FF5C9A / #FFD23F / #A58BFF. '
+      : 'Rose palette (engine tokens). ')
+      + 'Root cause: tagBody fill mix(hue, paper, .66 / .62) + full-hue crayon op .20 behind the text → heavy pills. Live rim = locked ' + (pal === 'night' ? 'Night A (2 px litInk hairline + tight rim ladder)' : 'Rose B (3 px spot keyline 4.5 px out)') + ' in all 6 columns.';
+  }
+  $('title').textContent = title;
+  $('sub1').textContent = sub;
+
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const headerSpecs = colSpecs || KEYS.map((k) => ({ k, pals }));
+  headerSpecs.forEach((spec) => {
+    const k = spec.k;
+    const V = T.TAGV[k];
+    const d = document.createElement('div');
+    d.className = 'col';
+    const cardPals = spec.pal ? [spec.pal] : spec.pals;
+    let html = `<b>${esc(spec.label ? `${spec.label} — ${V.name.replace(/^CURRENT · |^TAG O · /, '')}` : V.name)}</b>`;
+    if (cardPals.length === 1) html += `<span>${esc(V.params(cardPals[0] === 'night'))}</span>`;
+    html += '<table>';
+    cardPals.forEach((pn) => {
+      const W = T.wcag(PAL[pn], k);
+      state.wcag[pn] = state.wcag[pn] || {};
+      state.wcag[pn][k] = W;
+      const cell = (w) => `<td class="${w.ink >= 7 ? 'ok' : 'bad'}"><i class="sw" style="background:${w.fill}"></i>${w.tok} ${w.ink.toFixed(1)}:1</td>`;
+      html += `<tr><td>${pn === 'night' ? 'NIGHT' : 'ROSE'} ink/fill</td>${W.map(cell).join('')}</tr>`;
+      if (W[0].underWax != null) html += `<tr><td>under wax</td>${W.map((w) => `<td class="${w.underWax >= 7 ? 'ok' : 'bad'}">${w.underWax.toFixed(1)}:1</td>`).join('')}</tr>`;
+      else html += '<tr><td>under wax</td><td colspan="4">— (0 strokes behind text)</td></tr>';
+    });
+    html += '</table>';
+    d.innerHTML = html;
+    $('cols').appendChild(d);
+  });
+
+  const wrap = (base, V, pal) => Object.assign({}, base, {
+    id: `${base.id}-${V.tag}-${pal}`,
+    draw(S, t) {
+      T.activate(V, S.pal);
+      if (typeof S.focus === 'function') S.focus({ dim: S.pal && S.pal.dark ? 0.45 : 0.38 });
+      return base.draw(S, t);
+    },
+  });
+
+  const ctrls = [];
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  (async () => {
+    const t0 = performance.now();
+    const readies = [];
+    for (const row of rows) {
+      const sec = document.createElement('div');
+      sec.className = 'row';
+      sec.innerHTML = `<h3>${esc(row.title)}</h3><div class="grid"></div>`;
+      $('rows').appendChild(sec);
+      const grid = sec.querySelector('.grid');
+      const rowCols = colSpecs || KEYS.map((k) => ({ k, pal: row.pal, label: k === 'cur' ? 'CURRENT' : 'TAG ' + k }));
+      for (const spec of rowCols) {
+        const k = spec.k, pal = spec.pal;
+        const V = { tag: k };
+        const cell = document.createElement('div');
+        cell.className = 'vp ' + pal;
+        grid.appendChild(cell);
+        const badge = document.createElement('div');
+        badge.className = 'tag'; badge.textContent = spec.label;
+        const id = colSpecs ? `${row.key}-${pal}-${k}` : `${row.key}-${k}`;
+        const tm = performance.now();
+        try {
+          const ctrl = Ink.mount(cell, { scene: wrap(row.scene, V, pal), look: 'plate', pal, t: 0, ui: false, skipGlobal: true });
+          ctrls.push({ id, ctrl, cell, k });
+          cell.appendChild(badge);
+          state.mountMs[id] = Math.round(performance.now() - tm);
+          if (ctrl && ctrl.ready) readies.push(Promise.resolve(ctrl.ready).catch((e) => state.errors.push(`${id}: ${e.message || e}`)));
+        } catch (e) { state.errors.push(`${id}: ${e.message || e}`); }
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    for (const { id, ctrl, cell, k } of ctrls) {
+      try {
+        const pr = ctrl.probe(0);
+        // strokes behind text: hue wax passes clipped inside each tag pill sprite (engine crayon or W5 wax)
+        let tagSprites = 0, waxGroups = 0, waxMaxOp = 0;
+        cell.querySelectorAll('[data-riso="tag"]').forEach((tg) => {
+          tagSprites++;
+          tg.querySelectorAll('g[clip-path]').forEach((cg) => {
+            waxGroups++;
+            cg.querySelectorAll('path').forEach((p) => { const o = +p.getAttribute('stroke-opacity') || 0; if (o > waxMaxOp) waxMaxOp = o; });
+          });
+        });
+        state.gates[id] = {
+          tag: k, issues: n(pr.issues), minFont: pr.minFont, toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards),
+          ungroundedPlots: n(pr.ungroundedPlots), textOverlap: n(pr.textOverlap), outOfSafe: n(pr.outOfSafe), regViolations: n(pr.regViolations),
+          glowCount: pr.glowCount, tagSprites, waxGroups, waxMaxOp: +waxMaxOp.toFixed(3),
+          rims: cell.querySelectorAll('[data-w5="front"]').length,
+        };
+        const det = (v) => JSON.stringify(v, (kk, vv) => (typeof vv === 'number' ? Math.round(vv) : vv)).slice(0, 900);
+        if (n(pr.textOverlap)) state.gates[id].textOverlapDetail = det(pr.textOverlap);
+        if (n(pr.toneBehindText)) state.gates[id].toneDetail = det(pr.toneBehindText);
+        if (n(pr.issues)) state.gates[id].issueDetail = det(pr.issues);
+      } catch (e) { state.errors.push(`${id} probe: ${e.message || e}`); }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    await raf(); await raf();
+    const html = Array.from(document.querySelectorAll('.vp')).map((v) => v.innerHTML).join('');
+    const styled = Array.from(document.querySelectorAll('.vp *')).filter((el) => el.style && el.style.filter && el.style.filter !== 'none').length;
+    state.checks = {
+      svgFilter: (html.match(new RegExp('<' + 'filter\\b|\\s' + 'filter="', 'g')) || []).length,
+      cssFilter: (html.match(new RegExp('fil' + 'ter:\\s*(drop-shadow|blur)', 'g')) || []).length + styled,
+      mathRandomInProto: /Math\.random/.test(Object.values(window.W5T).map(String).join(' ') + Object.values(window.W5T.TAGV).map((v) => Object.values(v).map(String).join(' ')).join(' ')) ? 1 : 0,
+      pillsWithW5: document.querySelectorAll('.vp [data-w5pill]').length,
+      mathNodes: document.querySelectorAll('.vp .ink-math-item').length,
+    };
+    state.stages = ctrls.length;
+    state.totalMs = Math.round(performance.now() - t0);
+    state.done = true;
+  })().catch((e) => { state.errors.push('fatal: ' + (e.stack || e)); state.done = true; });
+})();
+</script>
+</body>
+</html>

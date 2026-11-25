@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W3-C Stage 2 Verify</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 0; width: 1944px; box-sizing: content-box; }
+  body[data-show="s2a"] #s2a, body[data-show="s2b"] #s2b, body[data-show="s2c"] #s2c { display: block; }
+  .pal { font: 700 30px 'Big Shoulders Display', sans-serif; margin: 8px 0 4px; color: var(--mute); }
+  h2 { margin: 0 0 10px; font: 700 34px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 22px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  h3 { margin: 14px 0 6px; font: 700 28px 'Big Shoulders Display', sans-serif; letter-spacing: 0.03em; }
+  .grid { display: grid; grid-template-columns: repeat(2, 960px); gap: 12px 24px; }
+  .grid.two { grid-template-columns: repeat(2, 960px); }
+  .cell .cap { font: 600 22px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 28px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 26px; margin-right: 8px; }
+  .vp { width: 960px; height: 540px; position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 1px 0 rgba(0,0,0,0.08); }
+</style>
+</head>
+<body data-show="none">
+<section id="s2a"><h2>W3-C · Stage 2 (production) · build-up · follow-one · compare-two <small>real patterns/*.js via Ink.story · rose | night</small></h2><div data-k="s2a"></div></section>
+<section id="s2b"><h2>W3-C · Stage 2 (production) · one-driver · break-it · worked-calc <small>real patterns/*.js via Ink.story · rose | night</small></h2><div data-k="s2b"></div></section>
+<section id="s2c"><h2>W3-C · Stage 2 (production) · tour <small>engine/tour.js via Ink.tourFrameScene + Ink.tour · rose | night</small></h2><div data-k="s2c"></div></section>
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../stickers/stickers.js"></script>
+<script src="../../../../engine/tiles.js"></script>
+<script src="../../../../engine/tiles-core.js"></script>
+<script src="../../../../engine/tiles-bio.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/detail-tissue.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="../../../../engine/comp.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<script src="../../../../engine/story.js"></script>
+<script src="../../../../engine/tour.js"></script>
+<script src="../../../../forms/blocks.js"></script>
+<script src="../../../../forms/dist.js"></script>
+<script src="../../../../forms/equation.js"></script>
+<script src="../../../../forms/flow.js"></script>
+<script src="../../../../forms/matrix.js"></script>
+<script src="../../../../forms/plot.js"></script>
+<script src="../../../../forms/scale.js"></script>
+<script src="../../../../forms/table.js"></script>
+<script src="../../../../forms/tree.js"></script>
+<script src="../../../../forms/vectors.js"></script>
+<script src="../../../../forms/whole.js"></script>
+<script src="../../../../patterns/break-it.js"></script>
+<script src="../../../../patterns/build-up.js"></script>
+<script src="../../../../patterns/compare-two.js"></script>
+<script src="../../../../patterns/follow-one.js"></script>
+<script src="../../../../patterns/one-driver.js"></script>
+<script src="../../../../patterns/worked-calc.js"></script>
+<script src="specs.js"></script>
+<script>
+(function () {
+  'use strict';
+  const SP = window.W3C_SPECS, PALS = ['rose', 'night'], M = Ink.tokens.motion.calm;
+  const errors = [], readies = [], ctrls = [];
+  const plotLine = { id: 'pat-tour-stop2-fig', pattern: 'build-up', seed: 6, motion: 'calm', form: 'plot', variant: 'line', title: 'Training Loss Curve',
+    data: { x: [0, 1, 2, 3, 4, 5, 6, 7], series: [{ name: 'train', y: [2.3, 1.6, 1.2, 0.9, 0.7, 0.55, 0.45, 0.4] }, { name: 'test', y: [2.4, 1.8, 1.4, 1.2, 1.1, 1.1, 1.15, 1.2] }], xl: 'epoch', yl: 'loss' } };
+  const stop1 = { id: 'pat-tour-stop1-fig', pattern: 'build-up', seed: 3, motion: 'calm', form: 'matrix', variant: 'grid', title: 'Pixel Intensity Grid', data: { a: [[2, -1, 0], [1, 3, 2], [0, 1, 4]] }, params: { row: 1, col: 2 } };
+  function tourPayload(pal) {
+    return { id: 'w3c-s2-tour-' + pal, title: 'Cell Seg Tour', intro: 'build', look: 'plate', pal, motion: 'calm', target: 'html',
+      overview: { ...SP.tourOverview, pal }, stops: [
+        { at: 'image', partIndex: 0, partName: 'image', spec: { ...stop1, pal } },
+        { at: 'U-Net', partIndex: 1, partName: 'U-Net', spec: { ...plotLine, pal } }] };
+  }
+  const story = (key, spec, comp, pal) => Ink.story({ ...spec, id: `s2-${key}-${comp}-${pal}`, look: 'plate', pal }, { comp, target: comp === 'static' ? 'slide' : 'html' });
+  const durOf = (id) => (Ink._scenes && Ink._scenes[id] ? Ink._scenes[id].dur : 1);
+  // follow-one timeline (patterns/follow-one.js): tW = 0.2 + 2 move + enter + 0.2, a stop every move + hold.
+  const tW = 0.2 + 2 * M.move + M.enter + 0.2, stepT = M.move + M.hold;
+  // worked-calc terms: the flight is the gap of one `move` between a pre-fly hold and the landing hold.
+  const flightT = (id, f) => { const hs = (Ink._meta[id] && Ink._meta[id].holds) || []; for (let i = 0; i + 1 < hs.length; i++) { const g = hs[i + 1][0] - hs[i][1]; if (Math.abs(g - M.move) < 0.05) return hs[i][1] + g * f; } return durOf(id) * 0.5; };
+  const CASES = {
+    s2a: [
+      ['build-up · plot/scatter · timed · item 2 live', (p) => { const id = story('bu', SP.buildUp, 'timed', p); return [id, 0.3 + 1 * (M.move + M.hold) + M.move]; }],
+      ['build-up · plot/line · static (badge reg group)', (p) => [story('bul', plotLine, 'static', p), 0]],
+      ['follow-one · stop 1 settled ("?" cloud, step pill)', (p) => [story('fo', SP.followOne, 'timed', p), tW + M.move + 0.4 * M.hold]],
+      ['follow-one · mid 1 → 2 (lit wire, pill, old readout)', (p) => [story('fo', SP.followOne, 'timed', p), tW + stepT + 0.5 * M.move]],
+      ['follow-one · stop 2 landed (ripple, new readout)', (p) => [story('fo', SP.followOne, 'timed', p), tW + stepT + M.move + 0.35]],
+      ['compare-two · static drafting plate', (p) => [story('ct', SP.compareTwo, 'static', p), 0]],
+      ['compare-two · timed · final frame', (p) => { const id = story('ct', SP.compareTwo, 'timed', p); return [id, durOf(id)]; }],
+    ],
+    s2b: [
+      ['one-driver · timed · late in the turn (answer chart traced so far)', (p) => { const id = story('od', SP.oneDriver, 'timed', p); return [id, durOf(id) - M.end - M.hold - 0.3]; }],   // 0.3 s before the turn lands
+      ['one-driver · timed · end', (p) => { const id = story('od', SP.oneDriver, 'timed', p); return [id, durOf(id)]; }],
+      ['one-driver · static (three states, no knob)', (p) => [story('od', SP.oneDriver, 'static', p), 0]],
+      ['break-it · timed · on the edge (last working)', (p) => { const id = story('bk', SP.breakIt, 'timed', p); const hs = (Ink._meta[id].holds) || []; return [id, durOf(id) * 0.55]; }],
+      ['break-it · timed · end (broken, hatched track)', (p) => { const id = story('bk', SP.breakIt, 'timed', p); return [id, durOf(id)]; }],
+      ['break-it · static', (p) => [story('bk', SP.breakIt, 'static', p), 0]],
+      ['worked-calc · timed · result mid-flight', (p) => { const id = story('wc', SP.workedCalc, 'timed', p); return [id, flightT(id, 0.32)]; }],
+      ['worked-calc · static', (p) => [story('wc', SP.workedCalc, 'static', p), 0]],
+    ],
+    s2c: [
+      ['tour · overview focus frame · stop 2 (lit route, bead, counter, seen tick)', (p) => { const id = 'w3c-s2-tour-focus-' + p; Ink.tourFrameScene(id, tourPayload(p), { index: 3, kind: 'focus', stopIndex: 1, partIndex: 1, partName: 'U-Net', seen: [0] }, { comp: 'static', target: 'slide' }); return [id, 0]; }],
+      ['tour · overview focus frame · stop 1 (bead, no wire yet)', (p) => { const id = 'w3c-s2-tour-focus1-' + p; Ink.tourFrameScene(id, tourPayload(p), { index: 1, kind: 'focus', stopIndex: 0, partIndex: 0, partName: 'image', seen: [] }, { comp: 'static', target: 'slide' }); return [id, 0]; }],
+      ['tour · final overview (both seen ticks)', (p) => { const id = 'w3c-s2-tour-final-' + p; Ink.tourFrameScene(id, tourPayload(p), { index: 5, kind: 'final', seen: [0, 1] }, { comp: 'static', target: 'slide' }); return [id, 0]; }],
+      ['tour · stop 2 frame (plot/line build-up)', (p) => { const id = 'w3c-s2-tour-stop2-' + p; Ink.tourFrameScene(id, tourPayload(p), { index: 4, kind: 'stop', stopIndex: 1, partIndex: 1, partName: 'U-Net', spec: tourPayload(p).stops[1].spec }, { comp: 'timed', target: 'html' }); return [id, durOf(id)]; }],
+      ['tour · timed Ink.tour · zoom-in to stop 2 (mid)', (p) => { const pl = tourPayload(p); pl.id = 'w3c-s2-tourT-' + p; const prep = Ink._prepareTourPayload(pl, { comp: 'timed', target: 'html' }); Ink.tour(pl); return [pl.id, prep.tl.marks.stops[1].zoomInMid]; }],
+    ],
+  };
+  function mount(parent, id, cap, make, pal) {
+    const cell = document.createElement('div'); cell.className = 'cell';
+    cell.innerHTML = `<div class="cap">${cap}</div><div class="vp"></div>`; parent.appendChild(cell);
+    try {
+      const [scene, t] = make(pal);
+      const ctrl = Ink.mount(cell.querySelector('.vp'), { scene, look: 'plate', pal, t, ui: false, skipGlobal: true });
+      ctrls.push({ id, ctrl, t });
+      if (ctrl && ctrl.ready) readies.push(Promise.resolve(ctrl.ready).catch((e) => errors.push(`${id}: ${e.message || e}`)));
+    } catch (e) { errors.push(`${id}: ${e.stack || e.message || e}`); }
+  }
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  function gatesOf(list) {
+    const gates = {};
+    for (const { id, ctrl, t } of list) {
+      try {
+        const pr = ctrl.probe(t);
+        gates[id] = {
+          minFont: pr.minFont, smallText: n(pr.smallText), textOverlap: n(pr.textOverlap), outOfSafe: n(pr.outOfSafe),
+          toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards), ungroundedPlots: n(pr.ungroundedPlots),
+          unpenciledHand: n(pr.unpenciledHand), inlineSlashFraction: n(pr.inlineSlashFractions), regViolations: n(pr.regViolations),
+          glowCount: pr.glowCount, glowLeak: pr.glowLeak,
+          detail: { textOverlap: pr.textOverlap, toneBehindText: pr.toneBehindText, flatBodies: pr.flatBodies, flatCards: pr.flatCards, outOfSafe: pr.outOfSafe, smallText: pr.smallText, ungroundedPlots: pr.ungroundedPlots, regViolations: pr.regViolations, unpenciledHand: pr.unpenciledHand, inlineSlashFractions: pr.inlineSlashFractions },
+        };
+      } catch (e) { errors.push(`${id} probe: ${e.message || e}`); }
+    }
+    return gates;
+  }
+  window.__s2Mount = async (g) => {
+    const i0 = ctrls.length, r0 = readies.length;
+    document.body.dataset.show = g;
+    const root = document.querySelector(`[data-k="${g}"]`);
+    CASES[g].forEach(([cap, make], i) => {
+      const h = document.createElement('div'); h.className = 'pal'; h.textContent = `${cap}  ·  rose | night`; root.appendChild(h);
+      const grid = document.createElement('div'); grid.className = 'grid'; root.appendChild(grid);
+      PALS.forEach((pal) => mount(grid, `${g}-${i}-${pal}`, `<b>${pal}</b>${cap}`, make, pal));
+    });
+    await Promise.allSettled(readies.slice(r0));
+    await document.fonts.ready; await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 500));
+    return { stages: ctrls.length - i0, errors: errors.slice(), gates: gatesOf(ctrls.slice(i0)) };
+  };
+  window.__ink = { ready: Promise.resolve(true) };
+})();
+</script>
+</body>
+</html>

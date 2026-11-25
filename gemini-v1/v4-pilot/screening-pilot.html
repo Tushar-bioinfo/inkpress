@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Screening Pilot</title>
+  <!-- ?pal=rose|night&t=0..38&ui=0|1&mute=0|1  (t includes the 2.0 s solo title; the scene body runs 36 s) -->
+  <link rel="stylesheet" href="../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: black; }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+  </style>
+  <script src="../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../engine/tokens.js"></script>
+  <script src="../../engine/ink.js"></script>
+  <script src="../../engine/looks.js"></script>
+  <script src="riso-bg.js"></script>
+  <script src="riso-pens.js"></script>
+  <script src="riso-dress.js"></script>
+  <script src="../../engine/parts.js"></script>
+  <script src="../../engine/tiles.js"></script>
+  <script src="../../engine/tiles-core.js"></script>
+  <script src="../../engine/tiles-bio.js"></script>
+  <script src="../../engine/detail-net.js"></script>
+  <script src="../../engine/detail-tissue.js"></script>
+  <script src="../../engine/micro.js"></script>
+  <script>
+    // V4 pilot only: the comps paint a panel-sized paper knockout behind themselves at size 'l'.
+    // Outside ?bg=knockout, skip panel-sized knockouts (> 120k px^2) so the plate screen runs under figures.
+    (function () {
+      var orig = Ink.micro.knockout;
+      Ink.micro.knockout = function (S, box, opts) {
+        if (window.__risoBgMode !== 'knockout' && box && box.w * box.h > 120000) return { x: box.x, y: box.y, w: box.w, h: box.h };
+        return orig.apply(this, arguments);
+      };
+    })();
+  </script>
+  <script src="../../engine/cue.js"></script>
+  <script src="../../engine/comp.js"></script>
+  <script src="../../engine/fx.js"></script>
+  <script src="../../engine/comps/stats/roc-linked.js"></script>
+  <script src="../../engine/comps/stats/bayes-population.js"></script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || 'rose').id;
+      var tParam = params.get('t');
+      var uiParam = params.get('ui');
+      var ui = uiParam === '0' ? false : uiParam === '1' ? true : (tParam == null);
+      var muteParam = params.get('mute') === '1';
+      if (muteParam) window.__inkMute = true;
+
+      // Exact parameters yielding TPR=0.90, FPR=0.15 at tau=0.6707 (muNeg=0, muPos=1.5, sd=0.6471)
+      var SD = 0.6471;
+      var TAU_START = 0.20;
+      var TAU_OPT = 0.6707;
+      var P_RARE = 0.02;
+      var P_COMMON = 0.30;
+
+      // ---------- STORY_PLAN (V3 2.1): one focal question per beat, validated before any drawing ----------
+      // show = groups kept at full alpha; every other group dims to 0.22 (rose) / 0.20 (night).
+      var STORY_PLAN = [
+        { id: 'overview', q: 'Who gets a positive test?', focus: '*', show: ['roc', 'bayes', 'ppv'], cam: 'wide', change: 'none', mark: null, hold: 2.6, dur: 4.0 },
+        { id: 'threshold', q: 'Where does the test draw its line?', focus: 'roc.blade', show: ['roc', 'bayes'], cam: 'wide', change: 'tau', changeDur: 2.4, mark: null, hold: 1.5, dur: 4.4 },
+        { id: 'sick', q: 'How many sick people test positive?', focus: 'bayes.loupe', show: ['bayes'], cam: 'wide', change: 'none', mark: { target: 'bayes.loupe', kind: 'spotlight' }, hold: 1.2, dur: 3.8 },
+        { id: 'well', q: 'How many healthy people test positive?', focus: 'bayes.fp', show: ['bayes'], cam: { to: 'bayes.fp', fit: 0.62, maxScale: 2.2 }, change: 'none', mark: { target: 'bayes.fp', kind: 'box' }, hold: 2.4, dur: 4.2 },
+        { id: 'positives', q: 'Which people got a positive test?', focus: 'bayes.posContour', show: ['bayes'], cam: 'wide', change: 'none', mark: { target: 'bayes.posContour', kind: 'corners' }, hold: 2.2, dur: 4.0 },
+        { id: 'crop', q: 'Among positives, how many are sick?', focus: 'bayes.condBar', show: ['bayes'], cam: 'wide', change: 'crop', changeDur: 2.0, mark: { target: 'bayes.condBar', kind: 'box' }, hold: 1.7, dur: 4.0 },
+        { id: 'ppv', q: 'So how sure is a positive?', focus: 'ppv', show: ['bayes', 'ppv'], cam: 'wide', change: 'none', mark: { target: 'ppv', kind: 'underline' }, hold: 2.4, dur: 3.4 },
+        { id: 'common', q: 'What if sickness were common?', focus: 'bayes', show: ['bayes', 'ppv'], cam: 'wide', change: 'p', changeDur: 2.6, mark: null, hold: 1.6, dur: 4.4 },
+        { id: 'closing', q: 'Why does how common matter?', focus: '*', show: ['roc', 'bayes', 'ppv'], cam: 'wide', change: 'none', mark: { target: 'ppv', kind: 'underline' }, hold: 2.2, dur: 3.8 },
+      ];
+      var STAGE = Ink.stage.compile(STORY_PLAN);
+      var B = STAGE.byId;
+      var DUR = Math.round(STAGE.dur * 100) / 100; // 36.0 s scene body (+2.0 s exclusive solo title)
+      function at(id, off) { return B[id].t0 + (off || 0); }
+
+      // ?pen=sketch (default): hand-inked strokes; ?pen=clean: the crisp V3 pen.
+      var PEN = params.get('pen') === 'clean' ? 'clean' : 'sketch';
+      function seg(v, a, b) { var u = (v - a) / Math.max(1e-6, b - a); return u < 0 ? 0 : u > 1 ? 1 : u; }
+
+      var cueList = [
+        ['appear', 'bayes', { at: 0.0, how: 'draw', dur: 0.6 }],
+        ['appear', 'roc', { at: 0.3, how: 'draw', dur: 0.6 }],
+        ['appear', 'ppv', { at: 0.75, how: 'pop', dur: 0.45 }],
+        // Sick beat: downward-only spotlight (crisp loupe glow on night, corner brackets on rose)
+        ['spotlight', 'bayes.loupe', { at: at('sick', 0.2), dur: 0.6, until: at('sick', 3.2) }],
+        // Healthy beat: zoom onto the FP band, settle, then mark it; zoom back out in the next beat (A -> B -> A)
+        ['camera', 'bayes.fp', { at: at('well', 0.5), dur: 1.3, until: at('positives'), revDur: 1.3, fit: 0.62, maxScale: 2.2, pad: 40 }],
+        ['mark', 'bayes.fp', 'box', { at: at('well', 2.1), dur: 0.5, until: at('well', 3.6) }],
+        ['mark', 'bayes.posContour', 'corners', { at: at('positives', 2.1), dur: 0.5, until: at('positives', 3.4) }],
+        ['mark', 'bayes.condBar', 'box', { at: at('crop', 2.5), dur: 0.5, until: at('crop', 3.5) }],
+        // PPV emphasis: a pen underline drawn under the answer (no bracket border)
+        ['mark', 'ppv', 'underline', { at: at('ppv', 0.3), dur: 0.8, until: at('ppv', 3.0) }],
+        ['mark', 'ppv', 'underline', { at: at('closing', 0.4), dur: 0.8, until: at('closing', 3.2) }],
+      ];
+      var plan = Ink.cue.compile(cueList, { dur: DUR, queue: true });
+
+      var bayesSpec = Ink.comp.get('bayesPopulation');
+      var rocSpec = Ink.comp.get('rocLinked');
+
+      // Pure beat-driven dimming: groups outside the current beat's `show` ease to DIM over 0.6 s.
+      function stageAlpha(S, gid, t, dimTo) {
+        var cur = STAGE.at(t);
+        var prev = cur.index > 0 ? STAGE.beats[cur.index - 1] : cur;
+        var target = function (b) { return (b.focus === '*' || b.show.indexOf(gid) !== -1) ? 1 : dimTo; };
+        return S.mix(target(prev), target(cur), S.tw(t, cur.t0, cur.t0 + 0.6, 'io'));
+      }
+
+      Ink.scene({
+        id: 'showcase-a-screening',
+        dur: DUR,
+        seed: 7,
+        title: { text: 'POSITIVE TEST PARADOX', hold: 'solo' },
+        draw: function (S, t) {
+          Ink.micro.beginFrame(S);
+          var muted = Boolean(muteParam || window.__inkMute);
+          var dark = Boolean(S.pal && S.pal.dark);
+          var DIM = dark ? 0.20 : 0.22;
+
+          // Driver schedules (one driver per beat): threshold tau -> crop -> prevalence p
+          var tau = S.key(t, [[0, TAU_START], [at('threshold', 0.5), TAU_START], [at('threshold', 2.9), TAU_OPT, 'io'], [DUR, TAU_OPT]]);
+          var crop = S.key(t, [[0, 0], [at('crop', 0.3), 0], [at('crop', 2.3), 1, 'io'], [DUR, 1]]);
+          var p = S.key(t, [[0, P_RARE], [at('common', 0.4), P_RARE], [at('common', 3.0), P_COMMON, 'io'], [DUR, P_COMMON]]);
+
+          // Balanced, centered 2-column grid (72 px gutter) inside the plate safe area
+          var cols = Ink.micro.layout(S, { preset: '1-1', gap: 72, left: 110, right: 110, top: 124, bottom: 108 });
+          var area = cols.area;
+          var bayesBox = { x: cols.left.x, y: cols.left.y, w: cols.left.w, h: cols.left.h };
+          var R = cols.right;
+
+          var rocState = { muNeg: 0, muPos: 1.5, sd: SD, tau: tau, trail: [TAU_START, TAU_OPT], showAuc: true, pen: PEN };
+          var rocM = rocSpec.recompute(rocState);
+          var bayesState = { p: p, sens: rocM.tpr, spec: 1 - rocM.fpr, crop: crop, showLoupe: true, fillWithCrop: true, pen: PEN };
+
+          // Geometry first (pure), so the camera can aim at bayes.fp before anything is drawn
+          var G = bayesSpec.geom(bayesBox, bayesState, 'l');
+          var sq = G.square;
+          // ROC panel: distribution top aligned with the square top; PPV row aligned with the condBar row
+          var rocPadTop = 76;
+          var ppvCy = G.condBar.y + G.condBar.h * 0.5 + 8;
+          var rocBox = { x: R.x, y: sq.y - rocPadTop, w: R.w, h: (ppvCy - 60 - 48) - (sq.y - rocPadTop) };
+          var ppvBox = { x: R.cx - 200, y: ppvCy - 66, w: 400, h: 132 };
+
+          var camPre = Ink.cue.camera(plan, t, { 'bayes.fp': G.fp });
+          var camMax = Ink.cue.camera(plan, at('well', 2.0), { 'bayes.fp': G.fp }).scale;
+          var camP = camMax > 1.0001 ? S.clamp((camPre.scale - 1) / (camMax - 1), 0, 1) : 0;
+
+          var bayesSt = Ink.cue.state(plan, t, 'bayes', { dark: dark, dimExempt: true });
+          var rocSt = Ink.cue.state(plan, t, 'roc', { dark: dark, dimExempt: true });
+          var ppvSt = Ink.cue.state(plan, t, 'ppv', { dark: dark, dimExempt: true });
+          var loupeSt = Ink.cue.state(plan, t, 'bayes.loupe', { dark: dark });
+          // Live = crisp night glow only; on rose the spotlight marker carries the focus (no live focus rings).
+          bayesState.loupeLive = dark ? loupeSt.live : 0;
+          bayesState.loupeAlpha = 1 - camP;
+          // Sick beat: count the sick positives in the loupe one by one (1 .. nTP of nSick)
+          bayesState.loupeCount = t < at('sick', 0.3) || t > at('sick', 3.8) ? 1 : seg(t, at('sick', 0.8), at('sick', 2.6));
+
+          var plate = { x: area.x - 14, y: area.y - 14, w: area.w + 28, h: area.h + 28 };
+          // Clean opaque plate (exempt from focus dimming so no background texture fogs through)
+          // V4 pilot: figure boxes feed the plate-lab background; only ?bg=knockout keeps the V3 opaque plate.
+          // The PPV card keeps the full halftone plate behind it (no fade, no wash band).
+          window.__figBoxes = [G.square, G.condBar, G.loupe].filter(Boolean);
+          if (window.__risoBgMode === 'knockout') {
+            S.g({ dim: false }, function () { Ink.micro.knockout(S, plate, { pad: 0 }); });
+          }
+
+          var rocRes = { parts: {}, anchors: {}, readouts: rocM };
+          var bayesRes = { parts: {}, anchors: {}, readouts: bayesSpec.recompute(bayesState) };
+
+          // ROC and PPV leave before the zoom starts and return after it ends, so nothing is drawn off-frame.
+          var camBack = at('positives', 1.3);
+          var hideK = S.clamp(1 - seg(t, at('well', 0), at('well', 0.5)) + seg(t, camBack, camBack + 0.5), 0, 1);
+          // The hero is the whole wide composition; zoomed frames mark no hero box.
+          var heroWrap = function (fn) { if (camP < 0.001 && typeof S.hero === 'function') S.hero(fn); else fn(); };
+          var rocA = stageAlpha(S, 'roc', t, DIM) * S.clamp(rocSt.draw * 1.6, 0, 1) * hideK;
+
+          // Clip the camera layer to the plate so a zoom never paints over the look's frame
+          S.clip(plate, function () {
+            Ink.cue.withCamera(S, camPre, function () { heroWrap(function () {
+              if (rocSt.visible && rocA > 0.004) {
+                rocRes = Ink.comp.render(S, 'rocLinked', rocBox, {
+                  size: 'l',
+                  state: rocState,
+                  cueState: rocSt,
+                  a: rocA,
+                  mute: muted,
+                  instanceId: 'roc-a',
+                });
+              }
+              if (bayesSt.visible) {
+                bayesRes = Ink.comp.render(S, 'bayesPopulation', bayesBox, {
+                  size: 'l',
+                  state: bayesState,
+                  cueState: bayesSt,
+                  a: stageAlpha(S, 'bayes', t, DIM) * S.clamp(bayesSt.draw * 1.6, 0, 1),
+                  mute: muted,
+                  instanceId: 'bayes-a',
+                });
+              }
+              // V4 pilot: ROC footprints are known only after it renders (the probe frame sets them before the bg paints).
+              var rp0 = rocRes.parts || {};
+              if (rp0.distPos && rp0.distNeg && rp0.axis) {
+                var dx0 = Math.min(rp0.distPos.x, rp0.distNeg.x), dy0 = rp0.distPos.y;
+                var dx1 = Math.max(rp0.distPos.x + rp0.distPos.w, rp0.axis.x + rp0.axis.w), dy1 = rp0.axis.y + rp0.axis.h;
+                window.__figBoxes.push({ x: dx0, y: dy0, w: dx1 - dx0, h: dy1 - dy0 });
+              }
+              if (rp0.rocPlot) window.__figBoxes.push(rp0.rocPlot);
+              // Plot boxes (distributions + ROC) get the ?plotbg= treatment; the square keeps the plain wash.
+              window.__plotBoxes = window.__figBoxes.slice(-2);
+              // Bodies that cast a corner shadow (riso-dress.js)
+              // The loupe fades out as sickness gets common (bayes-population.js loupeA), so its shadow must too.
+              var loupeOn = (1 - camP) * (1 - seg(p, 0.07, 0.12)) > 0.5;
+              window.__cornerBoxes = [G.square, loupeOn ? G.loupe : null, G.condBar, rp0.rocPlot].filter(Boolean);
+              if (!loupeOn) window.__figBoxes = window.__figBoxes.filter(function (b) { return b !== G.loupe; });
+              window.__risoSkipBoxes = [ppvBox];
+              var bp = bayesRes.parts;
+              var br = bayesRes.readouts;
+
+              // In-situ transfer for the crop beat: the TP column and FP band lift down into the bar
+              var cropP = seg(t, at('crop', 0.3), at('crop', 2.3));
+              if (Ink.fx && Ink.fx.run && bp.tp && cropP > 0.001 && cropP < 0.999) {
+                var fxA = seg(cropP, 0.40, 0.55) * (1 - seg(cropP, 0.92, 1));
+                if (fxA > 0.01) {
+                  Ink.fx.run(S, 'condCrop', {
+                    box: bp.square,
+                    keepBoxes: [
+                      { x: bp.tp.x, y: bp.tp.y, w: bp.tp.w, h: bp.tp.h, c: 'c1', weight: br.nTP },
+                      { x: bp.fp.x, y: bp.fp.y, w: bp.fp.w, h: bp.fp.h, c: 'c2', weight: br.nFP },
+                    ],
+                    dropBoxes: [],
+                  }, cropP, {
+                    a: fxA, showRatio: false, mute: muted,
+                    barX: bp.condBar.x, barY: bp.condBar.y, barW: bp.condBar.w, barH: bp.condBar.h,
+                  });
+                }
+              }
+
+              // Healthy-positives count: large readable number above the FP band, bound to readouts
+              var countA = seg(t, at('well', 2.1), at('well', 2.6)) * stageAlpha(S, 'bayes', t, DIM);
+              if (!muted && bp.fp && countA > 0.002) {
+                Ink.micro.label(S, String(br.nFP), [bp.fp.x + 4, bp.square.y - 52], {
+                  size: 40, c: 'c2', font: 'num', anchor: 'start', preserveCase: true, a: countA, prefer: 'top',
+                });
+              }
+
+              // Hero PPV readout (108 px) computed strictly from bayesRes.readouts.nTP / nPos
+              // User direction: the classic riso dot patch behind the number (engine heroPatch, exempt from
+              // toneBehindText) replaces the corner-bracket border.
+              var ppvA = ppvSt.a * stageAlpha(S, 'ppv', t, DIM) * hideK;
+              Ink.micro.reserveBox(S, ppvBox);
+              if (!muted && ppvSt.visible && ppvA > 0.004) {
+                S.g({ a: ppvA }, function () {
+                  Ink.micro.label(S, 'PPV', [R.cx - 108, ppvCy], { size: 48, c: 'ink', anchor: 'end', font: 'label', avoidObstacles: false });
+                  S.num(R.cx + 60, ppvCy, br.ppvPct, { dec: 1, unit: '%', size: 108, c: 'c3', id: 'ppv-hero' });
+                });
+              }
+
+              var anchors = Object.assign(
+                { ppv: ppvBox },
+                Ink.comp.prefixAnchors('bayes', bayesRes.anchors),
+                Ink.comp.prefixAnchors('roc', rocRes.anchors)
+              );
+              // Markers stay crisp: exempt from the engine's live-focus dim
+              S.g({ dim: false }, function () {
+                Ink.cue.overlay(S, plan, t, anchors, {
+                  mute: muted,
+                  readouts: { bayes: bayesRes.readouts, roc: rocRes.readouts },
+                });
+              });
+            }); });
+          });
+
+          if (typeof window !== 'undefined') {
+            window.__inkOverlaps = Ink.micro.checkOverlaps(S);
+          }
+        }
+      });
+
+      var root = document.getElementById('stage-root');
+      var ctrl = Ink.mount(root, {
+        scene: 'showcase-a-screening',
+        look: lookId,
+        pal: palId,
+        t: tParam != null ? parseFloat(tParam) : 0,
+        ui: ui,
+        seed: 7,
+      });
+      // Declared hold (page time, +2.0 s solo title): only the opening overview hold that Ink.stage.compile
+      // mandates (>= 2.0 s). Every other beat moves within 2 s.
+      var B0 = STAGE.beats[0];
+      if (window.__ink) window.__ink.holds = [[2.0 + B0.t1 - B0.hold, 2.0 + B0.t1]];
+      if (ui && tParam == null) ctrl.ready.then(function () { ctrl.play(); });
+    })();
+  </script>
+</body>
+</html>

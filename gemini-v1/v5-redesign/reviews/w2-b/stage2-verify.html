@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W2-B Stage 2 Verify</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  /* review-sheet chrome only (not engine code) */
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 10px; width: 3648px; box-sizing: content-box; }
+  body[data-show="all"] section { display: block; }
+  body[data-show="s1"] #s1, body[data-show="s2"] #s2, body[data-show="s3"] #s3,
+  body[data-show="s4"] #s4, body[data-show="s5"] #s5, body[data-show="s6"] #s6 { display: block; }
+  h2 { margin: 0 0 12px; font: 700 40px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 26px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1200px); gap: 16px 24px; }
+  .cell .cap { font: 600 26px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 32px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 30px; margin-right: 10px; }
+  .vp { width: 1200px; height: 675px; position: relative; overflow: hidden; border-radius: 6px; }
+  .blank { width: 1200px; height: 713px; }
+</style>
+</head>
+<body data-show="all">
+<section id="s1"><h2>W2-B · Stage 2 · live engine/fx.js · ponder · qMark · lesson.js delegate <small>rows: rose | night at rest · ponder motion rose | night</small></h2><div class="grid"></div></section>
+<section id="s2"><h2>W2-B · Stage 2 · pulse · bluntArrow (gene track) · bluntArrow (from / to, elbow + straight) <small>rows: rose | night at rest · motion rose | night</small></h2><div class="grid"></div></section>
+<section id="s3"><h2>W2-B · Stage 2 · dualSync · basisShear · gridWarp <small>rows: rose | night at rest · motion rose | night</small></h2><div class="grid"></div></section>
+<section id="s4"><h2>W2-B · Stage 2 · pulseCascade · sweep · condCrop <small>rows: rose | night at rest · motion rose | night</small></h2><div class="grid"></div></section>
+<section id="s5"><h2>W2-B · Stage 2 · travel · dock · lens <small>rows: rose | night at rest · motion rose | night</small></h2><div class="grid"></div></section>
+<section id="s6"><h2>W2-B · Stage 2 · Ink.motion curves · slide / grow / along · focus timeline <small>rows: rose | night</small></h2><div class="grid"></div></section>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../engine/tour.js"></script>
+<script src="../../../../engine/lmath.js"></script>
+<script src="../../../../engine/lesson.js"></script>
+<script>
+(function () {
+  'use strict';
+  const PALS = ['rose', 'night'];
+  const errors = [], results = [], readies = [];
+  const FX = Ink.fx, MO = Ink.motion, MI = Ink.micro;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const hand = (S, x, y, s, o) => S.label(x, y, s, Object.assign({ size: 44, font: 'hand', c: 'ink', anchor: 'middle', preserveCase: true }, o || {}));
+  const cap = (S, x, y, s, o) => hand(S, x, y, s, Object.assign({ size: 38, c: 'mute' }, o || {}));
+  const reg = (S, fn, extra) => S.g(Object.assign({ reg: true }, extra || {}), fn);
+  const pill = (S, s, at, o) => MI.label(S, s, at, Object.assign({ size: 40, font: 'hand', c: 'ink', anchor: 'middle', knockoutPill: true, fixed: true }, o || {}));
+  const title = (S, s) => S.label(960, 70, s, { size: 46, font: 'display', c: 'ink' });
+  const rr = (x, y, w, h, r) => Ink.riso.rrectPts(x, y, w, h, r, 6);
+
+  // lesson.js delegate probe: count calls that reach Ink.fx.qMark while lesson.js's own qMark runs
+  const delegate = { calls: 0, viaLesson: 0, ok: false };
+  const fxQ = FX.qMark;
+  FX.qMark = function () { delegate.calls++; return fxQ.apply(this, arguments); };
+
+  // ---------------------------------------------------------------- scenes (S, p, mute) ------------
+  // 1. ponder over a plot with KaTeX (the focus dim must reach the math overlay)
+  function ponderScene(S, p, mute) {
+    const B = { x: 170, y: 140, w: 1580, h: 800 };
+    S.plotBox(B.x, B.y, B.w, B.h, { seed: 101 });
+    const curve = []; for (let i = 0; i <= 60; i++) { const x = i / 60; curve.push([B.x + 120 + x * 1300, B.y + 650 - 520 / (1 + Math.exp(-10 * (x - 0.5)))]); }
+    reg(S, () => {
+      S.line(B.x + 100, B.y + 680, B.x + 1480, B.y + 680, { c: 'ink', w: 3, wobble: 0, noCut: true });
+      S.path(curve, { c: 'c1', w: 6, wobble: 0 });
+    });
+    if (!mute) S.math(B.x + 360, B.y + 200, 'y = \\sigma(wx + b)', { size: 64, c: 'ink' });
+    return FX.run(S, 'ponder', { box: B }, p, { prompt: 'What flips when b = −2?', mute });
+  }
+  // 2. qMark styles, sizes and alpha
+  function qMarkScene(S) {
+    S.plotBox(110, 150, 1700, 840, { seed: 102 });
+    S.focus({ dim: 0.85 }); // the neon mark is live: keep the rest of this sheet readable
+    const row = [[300, 'cloud 64', 64, {}], [620, 'cloud 44', 44, {}], [900, 'no pips', 40, { pips: false }], [1210, 'coin', 50, { style: 'coin' }], [1560, 'neon', 50, { style: 'neon' }]];
+    row.forEach(([x, name, r, o]) => {
+      FX.qMark(S, x, 400, r, Object.assign({ style: 'cloud' }, o));
+      cap(S, x, 560, name, { c: 'ink' });
+    });
+    [0.25, 0.5, 0.75, 1].forEach((a, i) => {
+      FX.qMark(S, 420 + i * 360, 790, 40, { a, c: i % 2 ? 'c3' : 'c1' });
+      cap(S, 420 + i * 360, 900, `a ${a}`);
+    });
+  }
+  // 3. lesson.js qMark -> Ink.fx.qMark delegate
+  function delegateScene(S) {
+    S.plotBox(210, 170, 1500, 780, { seed: 103 });
+    const before = delegate.calls;
+    const out = Ink.lessonInternals.qMark(S, 700, 470, 110, 1);
+    const card = { x: 1060, y: 360, w: 520, h: 220 };
+    S.plotBox(card.x, card.y, card.w, card.h, { seed: 104 });
+    Ink.lessonInternals.qMark(S, card.x + 6, card.y + 4, 30, 1);
+    const n = delegate.calls - before;
+    delegate.viaLesson = Math.max(delegate.viaLesson, n);
+    delegate.ok = n >= 2 && Boolean(out && out.box);
+    hand(S, card.x + card.w / 2 + 14, card.y + card.h / 2, 'think stop', { size: 52 });
+    cap(S, 700, 700, 'lessonInternals.qMark(...)', { c: 'ink' });
+    cap(S, 960, 860, delegate.ok ? `delegates to Ink.fx.qMark: ${n} calls` : 'NOT delegated', { c: delegate.ok ? 'c4' : 'c2', size: 44 });
+  }
+
+  // 4. pulse: box (its own outline) + point (circular)
+  const PBOX = { x: 200, y: 210, w: 760, h: 300 }, PPT = { cx: 360, cy: 800, r: 42 };
+  function pulseScene(S, p, mute) {
+    S.plotBox(PBOX.x, PBOX.y, PBOX.w, PBOX.h, { seed: 111 });
+    if (!mute) {
+      reg(S, () => hand(S, PBOX.x + 240, PBOX.y + PBOX.h / 2, 'token 7', { size: 66 }));
+      S.tag(PBOX.x + 570, PBOX.y + PBOX.h / 2, '0.81', { c: 'c1', size: 50, rot: 0, preserveCase: true });
+    } else {
+      [0, 1, 2].forEach((i) => S.pip(PBOX.x + 180 + i * 200, PBOX.y + PBOX.h / 2, [34, 46, 28][i], { c: i === 1 ? 'c1' : 'c4', seed: 113 + i }));
+    }
+    FX.run(S, 'pulse', { at: PBOX }, p, { n: 1 });
+    S.pip(PPT.cx, PPT.cy, PPT.r, { c: 'c1', seed: 112 });
+    const r = FX.run(S, 'pulse', { at: PPT }, p, { n: 1 });
+    if (!mute) MI.leader(S, { cx: PPT.cx, cy: PPT.cy, r: PPT.r + r.reach + 4 }, [780, PPT.cy], { label: 'fixed point x*', size: 52, font: 'hand', c: 'mute', labelC: 'ink', w: 3 });
+    if (!mute) {
+      S.plotBox(1200, 300, 560, 420, { seed: 116 });
+      hand(S, 1480, 380, 'pulse returns', { size: 44 });
+      hand(S, 1480, 470, `s ${r.s.toFixed(2)}`, { size: 44, font: 'num', c: 'c3' });
+      hand(S, 1480, 560, `reach ${Math.round(r.reach)} px`, { size: 44, font: 'num', c: 'c3' });
+    }
+  }
+  // 5. bluntArrow on a gene track (verification-only biology; fx.js stays generic)
+  const SRC = { cx: 1000, cy: 330, r: 120 }, TRACK = 830;
+  function geneScene(S, p, mute) {
+    S.cell(Ink.riso.blobPts(SRC.cx, SRC.cy, SRC.r, 51, 12), { c: 'c2', seed: 52 });
+    reg(S, () => S.line(1010, TRACK, 1840, TRACK, { c: 'ink', w: 5, a: 0.8, wobble: 0, noCut: true }));
+    S.cell(rr(1070, TRACK - 22, 100, 44, 12), { c: 'c4', seed: 55 });
+    const q = (a, c, b, n) => { const o = []; for (let i = 0; i <= n; i++) o.push(MO.qbez(a, c, b, i / n)); return o; };
+    const route = q([SRC.cx + 30, SRC.cy + SRC.r - 4], [1126, SRC.cy + 200], [1120, TRACK - 52], 30);
+    const r = FX.run(S, 'bluntArrow', { pts: route }, p, { c: 'c2' });
+    const quiet = r ? r.quiet : 0;
+    reg(S, () => {
+      S.path([[1240, TRACK], [1240, TRACK - 84], [1292, TRACK - 84]], { c: 'ink', w: 5, wobble: 0, a: 1 - 0.55 * quiet });
+      S.path([[1276, TRACK - 98], [1296, TRACK - 84], [1276, TRACK - 70]], { c: 'ink', w: 5, wobble: 0, a: 1 - 0.55 * quiet });
+    });
+    S.g({ a: 1 - 0.6 * quiet }, () => S.cell(rr(1340, TRACK - 38, 460, 76, 18), { c: 'c1', seed: 56 }));
+    if (!mute) {
+      reg(S, () => {
+        hand(S, SRC.cx, SRC.cy, 'LacI', { size: 60 });
+        hand(S, 1570, TRACK - 92, 'lacZ', { size: 58, a: 1 - 0.55 * quiet });
+        hand(S, 1120, TRACK + 70, 'lacO', { size: 44, c: 'c4' });
+      });
+      if (quiet > 0.4) S.tag(1570, TRACK + 100, 'silenced', { c: 'c2', size: 42, rot: 0, preserveCase: true, a: quiet });
+      cap(S, 420, 540, `done ${r && r.done} · quiet ${quiet.toFixed(2)}`, { c: 'ink' });
+    }
+    return r;
+  }
+  // 6. bluntArrow from / to anchors, auto edge-trimmed: elbow + straight
+  function arrowAnchorScene(S, p, mute) {
+    const A = { x: 160, y: 180, w: 360, h: 200 }, T1 = { x: 1180, y: 560, w: 520, h: 300 };
+    const A2 = { x: 160, y: 640, w: 360, h: 200 }, T2 = { x: 760, y: 640, w: 280, h: 200 };
+    [A, T1, A2, T2].forEach((b, i) => S.plotBox(b.x, b.y, b.w, b.h, { seed: 121 + i }));
+    const r1 = FX.run(S, 'bluntArrow', { from: A, to: T1 }, p, { route: 'elbow', c: 'c2' });
+    const r2 = FX.run(S, 'bluntArrow', { from: A2, to: T2 }, p, { c: 'c2', bar: 40 });
+    S.g({ a: 1 - 0.6 * (r1 ? r1.quiet : 0) }, () => S.pip(T1.x + T1.w / 2, T1.y + T1.h / 2, 46, { c: 'c1', seed: 126 }));
+    S.g({ a: 1 - 0.6 * (r2 ? r2.quiet : 0) }, () => S.pip(T2.x + T2.w / 2, T2.y + T2.h / 2, 38, { c: 'c1', seed: 127 }));
+    if (!mute) {
+      reg(S, () => {
+        hand(S, A.x + A.w / 2, A.y + A.h / 2, 'repressor', { size: 48 });
+        hand(S, A2.x + A2.w / 2, A2.y + A2.h / 2, 'inhibitor', { size: 48 });
+      });
+      cap(S, 1440, 940, "route: 'elbow'", { c: 'ink' });
+      cap(S, 900, 900, 'straight', { c: 'ink' });
+    }
+  }
+
+  // 7. dualSync with twin gauges + carry
+  const DA = { x: 180, y: 330, w: 520, h: 300 }, DB = { x: 1220, y: 330, w: 520, h: 300 };
+  function syncScene(S, p, mute) {
+    S.plotBox(DA.x, DA.y, DA.w, DA.h, { seed: 131 });
+    S.plotBox(DB.x, DB.y, DB.w, DB.h, { seed: 132 });
+    if (!mute) reg(S, () => { hand(S, DA.x + DA.w / 2, DA.y + 90, 'source', { size: 54 }); hand(S, DB.x + DB.w / 2, DB.y + 90, 'target', { size: 54 }); });
+    const r = FX.run(S, 'dualSync', { from: DA, to: DB }, p, { value: 0.74, carry: '0.74', arcLift: 150, mute });
+    if (!mute) cap(S, 960, 900, `fillFrac ${r.fillFrac.toFixed(2)}`, { c: 'ink' });
+    return r;
+  }
+  // 8. basisShear: F carried, ghost grid, crayon det area, labels, det tag
+  function shearScene(S, p, mute, mat) {
+    const B = { x: 500, y: 110, w: 920, h: 880 };
+    S.plotBox(B.x, B.y, B.w, B.h, { seed: 141 });
+    return FX.run(S, 'basisShear', { box: B }, p, { shape: 'F', labels: !mute, mute, mat: mat || [[1.35, 0.55], [-0.25, 1.05]] });
+  }
+  function shearParScene(S, p, mute, mat) {
+    const B = { x: 500, y: 110, w: 920, h: 880 };
+    S.plotBox(B.x, B.y, B.w, B.h, { seed: 142 });
+    return FX.run(S, 'basisShear', { box: B }, p, { mute, mat });
+  }
+  // 9. gridWarp: zoomed, ghost, unit cell, vectors, house body via drawFn, keep-out label
+  function warpScene(S, p, mute) {
+    const B = { x: 330, y: 110, w: 1260, h: 880 };
+    S.plotBox(B.x, B.y, B.w, B.h, { seed: 151 });
+    const inner = { x: B.x + 14, y: B.y + 14, w: B.w - 28, h: B.h - 28 };
+    const keep = mute ? [] : [{ x: B.x + B.w - 330, y: B.y + 40, w: 290, h: 80 }];
+    const H = [[0.3, 0], [1.5, 0], [1.5, 1], [0.9, 1.6], [0.3, 1]];
+    const r = FX.run(S, 'gridWarp', { box: inner }, p, {
+      mat: [[1.15, 0.6], [0.1, 1]], unitCell: 'c3', vectors: true, keep,
+      drawFn: (mp, SS) => SS.cell(H.map(mp), { c: 'c1', seed: 711 }),
+    });
+    if (!mute) reg(S, () => hand(S, B.x + B.w - 185, B.y + 80, 'M carries it', { size: 44 }));
+    return r;
+  }
+
+  // 10. pulseCascade +/- with arrival ripples
+  function cascadeScene(S, p, mute) {
+    S.plotBox(140, 160, 1640, 800, { seed: 161 });
+    const N = [[340, 560], [960, 330], [1580, 620]];
+    const e1 = MO.cr([N[0], [620, 380], N[1]], 12), e2 = MO.cr([N[1], [1300, 380], N[2]], 12);
+    FX.run(S, 'pulseCascade', { pts: e1 }, p, { weight: 0.9 });
+    FX.run(S, 'pulseCascade', { pts: e2 }, p, { weight: -0.6 });
+    N.forEach(([x, y], i) => S.pip(x, y, 40, { c: i === 1 ? 'c3' : 'c4', seed: 162 + i }));
+    if (!mute) {
+      pill(S, '+0.9', [600, 300], { c: 'c1', font: 'num' });
+      pill(S, '−0.6', [1330, 300], { c: 'c2', font: 'num' });
+      cap(S, 960, 860, 'tapered wake · dashed when negative · broken ripple on arrival', { c: 'ink' });
+    }
+  }
+  // 11. sweep over a 6 x 6 grid with elimination
+  const SW = { x: 560, y: 190, w: 720, h: 720 };
+  function sweepScene(S, p, mute) {
+    S.plotBox(SW.x - 30, SW.y - 30, SW.w + 60, SW.h + 60, { seed: 171 });
+    const cw = SW.w / 6;
+    reg(S, () => {
+      for (let i = 0; i <= 6; i++) {
+        S.line(SW.x + i * cw, SW.y, SW.x + i * cw, SW.y + SW.h, { c: 'mute', w: 1.6, a: 0.5, wobble: 0, noCut: true });
+        S.line(SW.x, SW.y + i * cw, SW.x + SW.w, SW.y + i * cw, { c: 'mute', w: 1.6, a: 0.5, wobble: 0, noCut: true });
+      }
+    });
+    if (!mute) reg(S, () => { for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) S.label(SW.x + (c + 0.5) * cw, SW.y + (r + 0.5) * cw, String((r * 7 + c * 3) % 10), { size: 44, font: 'num', c: 'ink', anchor: 'middle' }); });
+    else reg(S, () => { for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) S.dot(SW.x + (c + 0.5) * cw, SW.y + (r + 0.5) * cw, 8, { c: 'ink', fc: 'ink', fill: 'solid', w: 0 }); });
+    return FX.run(S, 'sweep', { box: SW }, p, { rows: 6, cols: 6, window: [3, 3], eliminate: true });
+  }
+  // 12. condCrop: auto split -> normalised wax bar + pill readout
+  function cropScene(S, p, mute) {
+    const B = { x: 520, y: 200, w: 880, h: 560 };
+    S.plotBox(B.x - 30, B.y - 30, B.w + 60, B.h + 60, { seed: 181 });
+    const r = FX.run(S, 'condCrop', { box: B }, p, { mute });
+    if (!mute) cap(S, 960, 950, 'drop boxes fade · kept cells crop into a wax bar', { c: 'ink' });
+    return r;
+  }
+
+  // 13. travel with carry, edge-trimmed
+  const TA = { x: 180, y: 600, w: 460, h: 260 }, TB = { x: 1280, y: 260, w: 460, h: 260 };
+  function travelScene(S, p, mute) {
+    S.plotBox(TA.x, TA.y, TA.w, TA.h, { seed: 191 });
+    S.plotBox(TB.x, TB.y, TB.w, TB.h, { seed: 192 });
+    if (!mute) reg(S, () => { hand(S, TA.x + TA.w / 2, TA.y + TA.h / 2, 'layer 1', { size: 56 }); hand(S, TB.x + TB.w / 2, TB.y + TB.h / 2, 'layer 2', { size: 56 }); });
+    return FX.run(S, 'travel', { from: TA, to: TB }, p, { carry: '0.74', via: [[960, 380]], mute });
+  }
+  // 14. dock: organic ligand into a receptor cleft, lock-in ripple
+  function dockScene(S, p, mute) {
+    S.plotBox(120, 140, 1680, 820, { seed: 201 });
+    S.cell(Ink.riso.blobPts(1260, 700, 200, 61, 14), { c: 'c4', seed: 202 });
+    const pose = FX.run(S, 'dock', { from: [380, 760], to: [1260, 470] }, p, { size: 110, lift: 260, s0: 0.7, s1: 1, r1: 0.4 });
+    if (!mute) {
+      reg(S, () => hand(S, 1260, 760, 'receptor', { size: 54 }));
+      cap(S, 420, 880, pose.docked ? 'docked · lock-in ripple' : 'in flight · guide ahead', { c: 'ink' });
+    }
+    return pose;
+  }
+  // 15. lens: loupe -> highlighted detail box with tangent rays
+  function lensScene(S, p, mute) {
+    S.plotBox(120, 200, 680, 680, { seed: 211 });
+    [[300, 380, 30], [460, 520, 38], [640, 420, 26], [420, 720, 34], [620, 700, 28]].forEach(([x, y, r], i) => S.pip(x, y, r, { c: i === 1 ? 'c1' : 'c4', seed: 212 + i }));
+    const box = { x: 1080, y: 200, w: 680, h: 560 };
+    S.plotBox(box.x, box.y, box.w, box.h, { seed: 218 });
+    const L = FX.run(S, 'lens', { ring: { cx: 460, cy: 520, r: 60 }, box }, p, {
+      drawFn: (c, SS) => { SS.pip(c.x, c.y, 150 * c.s, { c: 'c1', a: c.o, seed: 219 }); },
+    });
+    if (!mute) reg(S, () => hand(S, box.x + box.w / 2, box.y + box.h + 70, 'one cell, zoomed', { size: 48 }));
+    return L;
+  }
+
+  // 16. Ink.motion curves (E.io, E.out, E.back, E.spring, spring(damp 3, freq 2))
+  function curvesScene(S) {
+    const B = { x: 200, y: 150, w: 1180, h: 800 };
+    S.plotBox(B.x, B.y, B.w, B.h, { seed: 221 });
+    const X0 = B.x + 120, Y0 = B.y + 650, Wd = 960, Ht = 460;
+    const P = (t, v) => [X0 + t * Wd, Y0 - v * Ht];
+    reg(S, () => {
+      S.line(X0, Y0, X0 + Wd, Y0, { c: 'ink', w: 3, wobble: 0, noCut: true });
+      S.line(X0, Y0, X0, Y0 - Ht - 80, { c: 'ink', w: 3, wobble: 0, noCut: true });
+      S.line(X0, Y0 - Ht, X0 + Wd, Y0 - Ht, { c: 'mute', w: 1.6, dash: [6, 8], wobble: 0, noCut: true });
+    });
+    const curves = [['io', MO.E.io, 'c4'], ['out', MO.E.out, 'c1'], ['back', MO.E.back, 'c2'], ['spring', MO.E.spring, 'c3']];
+    const ends = [];
+    curves.forEach(([n, f, c]) => {
+      const pts = []; for (let i = 0; i <= 80; i++) pts.push(P(i / 80, f(i / 80)));
+      reg(S, () => S.path(pts, { c, w: 5, wobble: 0 }));
+      ends.push([n, c]);
+    });
+    const sp = []; for (let i = 0; i <= 80; i++) sp.push(P(i / 80, MO.spring(i / 80, { damp: 3, freq: 2 })));
+    reg(S, () => S.path(sp, { c: 'c3', w: 3, dash: [8, 8], wobble: 0, a: 0.8 }));
+    S.plotBox(1440, 170, 360, 650, { seed: 222 });
+    ends.concat([['spring(3, 2)', 'c3']]).forEach(([n, c], i) => hand(S, 1620, 260 + i * 120, n, { size: 46, c, font: n.length > 6 ? 'num' : 'hand' }));
+    cap(S, X0 + Wd / 2, Y0 + 70, `spring(0) = ${MO.E.spring(0)} · spring(1) = ${MO.E.spring(1)}`, { c: 'ink', font: 'num' });
+  }
+  // 17. slide / grow / along
+  function slideScene(S) {
+    S.plotBox(140, 150, 1640, 820, { seed: 231 });
+    const path = MO.cr([[260, 760], [560, 360], [960, 620], [1360, 300], [1660, 520]], 16);
+    [0.3, 0.65, 1].forEach((q, i) => {
+      const g = MO.grow(path, q);
+      reg(S, () => S.path(g, { c: ['c4', 'c1', 'c3'][i], w: 14 - i * 4, wobble: 0, a: 0.5 + 0.25 * i }));
+      const at = MO.along(path, q);
+      S.pip(at[0], at[1], 20, { c: ['c4', 'c1', 'c3'][i], seed: 232 + i });
+      const b0 = MO.along(path, Math.max(0, q - 0.02)), tx = at[0] - b0[0], ty = at[1] - b0[1], tl = Math.hypot(tx, ty) || 1;
+      const nx = ty / tl, ny = -tx / tl, sg = ny <= 0 ? 1 : -1; // normal pointing up
+      pill(S, `along ${q}`, [at[0] + nx * sg * 120, at[1] + ny * sg * 120], { font: 'num', size: 38, c: ['c4', 'c1', 'c3'][i] });
+    });
+    [0.25, 0.5, 1].forEach((q, i) => {
+      const v = MO.slide(q, 0.2, 0.9);
+      S.bar(300 + i * 480, 860, 380, 30, v, { c: 'c1', fc: 'c1' });
+      cap(S, 490 + i * 480, 930, `slide(${q}) = ${v.toFixed(2)}`, { c: 'ink', font: 'num' });
+    });
+  }
+  // 18. focus timeline: alpha of three parts over three beats
+  function focusScene(S) {
+    const B = { x: 140, y: 150, w: 1640, h: 820 };
+    S.plotBox(B.x, B.y, B.w, B.h, { seed: 241 });
+    const F = MO.focus([{ id: 'a', d: 1, live: ['x'] }, { id: 'b', d: 1, live: ['y'] }, { id: 'c', d: 1, live: ['x', 'y', 'z'] }], { dim: 0.22 });
+    const X0 = 420, Wd = 1260, Y0 = 760, Ht = 480;
+    reg(S, () => {
+      S.line(X0, Y0, X0 + Wd, Y0, { c: 'ink', w: 3, wobble: 0, noCut: true });
+      [1, 2].forEach((b) => S.line(X0 + b / 3 * Wd, Y0, X0 + b / 3 * Wd, Y0 - Ht - 20, { c: 'mute', w: 1.6, dash: [6, 8], wobble: 0, noCut: true }));
+    });
+    [['x', 'c1'], ['y', 'c4'], ['z', 'c3']].forEach(([n, c], k) => {
+      const pts = []; for (let i = 0; i <= 120; i++) { const t = i / 120 * F.dur; pts.push([X0 + i / 120 * Wd, Y0 - F.alpha(t, n) * Ht + k * 6]); }
+      reg(S, () => S.path(pts, { c, w: 5, wobble: 0 }));
+      S.pip(250, 320 + k * 150, 34, { c, seed: 242 + k, a: F.alpha(1.6, n) });
+      hand(S, 320, 320 + k * 150, n, { size: 48, c, anchor: 'start' });
+    });
+    ['beat a', 'beat b', 'beat c'].forEach((s, i) => cap(S, X0 + (i + 0.5) / 3 * Wd, Y0 + 60, s, { c: 'ink' }));
+    cap(S, 290, 820, 'alpha at t 1.6', { size: 36 });
+  }
+
+  // strip: four frames of a scene, scaled, muted (no text inside frames; captions at full size)
+  function strip(fn, frames, name, extra) {
+    const draw = (S) => {
+      frames.forEach(([p, nm], i) => {
+        const sc = 0.37, x0 = 210 + (i % 2) * 790, y0 = 90 + Math.floor(i / 2) * 470;
+        S.g({ x: x0, y: y0, scale: sc }, () => fn(S, p, true, extra && extra[i]));
+        S.g({ dim: false }, () => cap(S, x0 + 960 * sc, y0 + 1080 * sc + 34, `p ${p.toFixed(2).replace(/^0/, '')}${nm ? ' · ' + nm : ''}`));
+      });
+    };
+    draw.stripName = name;
+    return draw;
+  }
+
+  const SECTIONS = {
+    s1: { key: [['ponder', (S) => ponderScene(S, 1, false)], ['qMark styles', qMarkScene], ['lesson.js qMark → Ink.fx.qMark', delegateScene]],
+      motion: [['ponder', strip(ponderScene, [[0.1, 'veil starts'], [0.3, 'card fades in'], [0.55, 'mark + dim'], [1, 'held']], 'ponder · veil → card → cloud ?')], null, null] },
+    s2: { key: [['pulse (box + point)', (S) => pulseScene(S, 0.5, false)], ['bluntArrow · gene track', (S) => geneScene(S, 1, false)], ['bluntArrow · from / to', (S) => arrowAnchorScene(S, 1, false)]],
+      motion: [['pulse', strip(pulseScene, [[0, 'rest'], [0.25, 'breathe in'], [0.5, 'peak'], [0.75, 'breathe out']], 'pulse · broken ripples breathe')],
+        ['bluntArrow', strip(geneScene, [[0.3, 'draws on'], [0.58, 'bar snaps'], [0.75, 'recoil'], [1, 'settled']], 'bluntArrow · draw on → snap → recoil → settle')],
+        ['bluntArrow anchors', strip(arrowAnchorScene, [[0.3, 'draws on'], [0.58, 'bar snaps'], [0.75, 'recoil'], [1, 'settled']], 'bluntArrow · auto edge-trimmed routes')]] },
+    s3: { key: [['dualSync', (S) => syncScene(S, 0.62, false)], ['basisShear', (S) => shearScene(S, 1, false)], ['gridWarp', (S) => warpScene(S, 1, false)]],
+      motion: [['dualSync', strip(syncScene, [[0.2, 'leaves'], [0.5, 'mid'], [0.85, 'arrives'], [1, 'filled']], 'dualSync · wax trail behind, guide ahead')],
+        ['basisShear', strip(shearParScene, [[0.5, '+det'], [1, '+det'], [0.5, '−det'], [1, '−det (hatch)']], 'basisShear · crayon area (+) / hatch (−)', [[[1.35, 0.55], [-0.25, 1.05]], [[1.35, 0.55], [-0.25, 1.05]], [[-1, 0.3], [0.2, 1]], [[-1, 0.3], [0.2, 1]]])],
+        ['gridWarp', strip(warpScene, [[0, 'identity'], [0.35, ''], [0.7, ''], [1, 'warped']], 'gridWarp · identity ghost stays put')]] },
+    s4: { key: [['pulseCascade', (S) => cascadeScene(S, 0.85, false)], ['sweep', (S) => sweepScene(S, 7 / 15, false)], ['condCrop', (S) => cropScene(S, 1, false)]],
+      motion: [['pulseCascade', strip(cascadeScene, [[0.2, ''], [0.5, ''], [0.8, 'arrives'], [1, 'ripple']], 'pulseCascade · head, wake, ripple')],
+        ['sweep', strip(sweepScene, [[0, ''], [5 / 15, ''], [10 / 15, ''], [1, '']], 'sweep · window slides, eliminated stretch washes out')],
+        ['condCrop', strip(cropScene, [[0.3, 'drop'], [0.55, 'crop'], [0.75, ''], [1, 'bar']], 'condCrop · drop → crop → bar')]] },
+    s5: { key: [['travel', (S) => travelScene(S, 0.55, false)], ['dock', (S) => dockScene(S, 0.9, false)], ['lens', (S) => lensScene(S, 0.85, false)]],
+      motion: [['travel', strip(travelScene, [[0.15, 'fades in'], [0.45, ''], [0.75, ''], [1, 'settled']], 'travel · edge-trimmed wax trail + bead')],
+        ['dock', strip(dockScene, [[0.3, ''], [0.6, 'guide ahead'], [0.88, 'docked'], [1, 'locked']], 'dock · flies, overshoots, locks in')],
+        ['lens', strip(lensScene, [[0.2, ''], [0.5, ''], [0.75, 'rays'], [1, 'opened']], 'lens · loupe travels, rays open the box')]] },
+    s6: { key: [['Ink.motion curves', curvesScene], ['slide / grow / along', slideScene], ['focus timeline', focusScene]], motion: [] },
+  };
+
+  const GATES = (p) => ({
+    toneBehindText: (p.toneBehindText || []).length,
+    glowCount: p.glowCount, glowAreaFrac: Number((p.glowAreaFrac || 0).toFixed(4)),
+    glowLeak: (p.glowCount || 0) > 12 || (p.glowAreaFrac || 0) > 0.12,
+    flatBodies: (p.flatBodies || []).length, flatCards: (p.flatCards || []).length,
+    ungroundedPlots: Array.isArray(p.ungroundedPlots) ? p.ungroundedPlots.length : (p.ungroundedPlots || 0),
+    regViolations: (p.regViolations || []).length, minFont: p.minFont,
+    onLine: (p.onLine || []).length, textOverlap: p.textOverlap, smallText: (p.smallText || []).length,
+    detail: { flatCards: (p.flatCards || []).slice(), flatBodies: (p.flatBodies || []).slice(), onLine: (p.onLine || []).map((q) => `${q.str}${q.what ? '/' + q.what : ''}`), reg: (p.regViolations || []).map((q) => q.what), tone: (p.toneBehindText || []).map((q) => `${q.str}@${q.fillKind}`), overlap: p.textOverlap },
+  });
+
+  function mountCell(grid, label, palId, sceneFn, id) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.innerHTML = `<div class="cap"><b>${label} · ${palId}</b></div><div class="vp"></div>`;
+    grid.appendChild(cell);
+    const el = cell.querySelector('.vp');
+    try {
+      const ctrl = Ink.mount(el, { scene: { id, dur: 1, seed: 40, static: true, draw: sceneFn }, look: 'plate', pal: palId, t: 0, ui: false, skipGlobal: true });
+      readies.push(Promise.resolve(ctrl && ctrl.ready).then(() => {
+        try { results.push(Object.assign({ id }, GATES(ctrl.probe(0)))); } catch (e) { errors.push(`${id} probe: ${e.message || e}`); }
+      }).catch((e) => errors.push(`${id}: ${e.message || e}`)));
+    } catch (e) { errors.push(`${id}: ${e.stack || e.message || e}`); }
+  }
+  const only = new URLSearchParams(location.search).get('only');
+  if (only) document.body.dataset.show = only;
+  const t0 = performance.now();
+  Object.entries(SECTIONS).filter(([sid]) => !only || sid === only).forEach(([sid, sec]) => {
+    const grid = document.querySelector(`#${sid} .grid`);
+    PALS.forEach((palId) => sec.key.forEach(([label, fn], i) => mountCell(grid, label, palId, fn, `${sid}-k${i}-${palId}`)));
+    if (sec.motion.length) PALS.forEach((palId) => sec.motion.forEach((m, i) => {
+      if (!m) { const b = document.createElement('div'); b.className = 'blank'; grid.appendChild(b); return; }
+      mountCell(grid, `${m[0]} · motion · ${m[1].stripName}`, palId, m[1], `${sid}-m${i}-${palId}`);
+    }));
+  });
+
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  window.__w2b = (async () => {
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 300));
+    return { stages: results.length, mountMs: Math.round(performance.now() - t0), errors, results, delegate: Object.assign({}, delegate), qMarkExport: typeof fxQ === 'function', springEnds: [MO.E.spring(0), MO.E.spring(1)] };
+  })();
+  window.__ink = { ready: window.__w2b };
+})();
+</script>
+</body>
+</html>

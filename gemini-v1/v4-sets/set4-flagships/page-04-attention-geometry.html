@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Attention Geometry</title>
+  <!-- V4 Set 4, page 4: one attention step as geometry. Split flow on the oil-pastel plate.
+       One model: q = (1.2, 0.4); keys k1 = (1, 0.2), k2 = (0.2, 1.4), k3 = (-0.8, 0.6); values v1 = (0.9, 0.1), v2 = (-0.4, 0.8), v3 = (0.2, -0.6).
+       score_i = q.k_i / sqrt(2); w = softmax(score); output y = sum_i w_i v_i. Every vector, projection, bar width and the hero come from here.
+       Kit: set4-kit.js (verbatim copy of the V4 pilot kit). Query: ?bg=pastel (default), ?pi=0.6, ?plotbg= (default soft pastel, locked). -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="set4-kit.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  const Q = new URLSearchParams(location.search);
+  const PLOTBG = Q.get('plotbg'); // null -> locked default (soft pastel)
+  const K = Set4Kit({ pal: Ink.tokens.palettes.rose, bg: Q.get('bg') || 'pastel', pi: +(Q.get('pi') || 0.6) });
+  const { PAL, RP, pathD, seg, edges, txt, heroTxt, crayon, hatch, brace, arrow, shadowBox, dotPatch, paintBg, ring, polyArrow, vec, dashed, clipLine, inside, headAt, pen } = K;
+
+  // ---------- one model ----------
+  const M = { q: [1.2, 0.4], K: [[1.0, 0.2], [0.2, 1.4], [-0.8, 0.6]], V: [[0.9, 0.1], [-0.4, 0.8], [0.2, -0.6]] };
+  M.raw = M.K.map((k) => k[0] * M.q[0] + k[1] * M.q[1]);
+  M.scaled = M.raw.map((r) => r / Math.sqrt(M.q.length));
+  const ex = M.scaled.map(Math.exp), Z = ex.reduce((a, b) => a + b, 0);
+  M.w = ex.map((e) => e / Z);
+  // tip-to-tail order k3, k1, k2 (the sum is the same in any order; this one never doubles back)
+  M.order = [2, 0, 1];
+  M.chain = [[0, 0]]; M.order.forEach((i, j) => { const p = M.chain[j], v = M.V[i]; M.chain.push([p[0] + M.w[i] * v[0], p[1] + M.w[i] * v[1]]); });
+  M.y = M.chain[3];
+  const pct = (v) => Math.round(v * 100) + '%';
+  const COL = [PAL.c1, PAL.c2, PAL.mute];
+
+  function page() {
+    let s = '';
+    // ---- left group: query and keys; a key's score is its shadow on q ----
+    const bx = 140, by = 170, B = 480, x0 = -1.0, y0 = -0.6, sc = B / 2.8;
+    const X = (u) => bx + (u - x0) * sc, Y = (v) => by + B - (v - y0) * sc, P = (p) => [X(p[0]), Y(p[1])];
+    s += shadowBox(bx, by, B, B) + K.plotFill(bx, by, B, B, PLOTBG);
+    const qn = Math.hypot(M.q[0], M.q[1]), qh = [M.q[0] / qn, M.q[1] / qn];
+    const foot = (k) => { const t = (k[0] * qh[0] + k[1] * qh[1]); return [qh[0] * t, qh[1] * t]; };
+    // q's line, extended back through the origin (where k3 lands)
+    const fk3 = foot(M.K[2]);
+    s += K.dashed(P([fk3[0] - qh[0] * 0.12, fk3[1] - qh[1] * 0.12]), P([0, 0]), { c: PAL.ink, w: 2.4, op: 0.55, n: 'q line' });
+    M.K.forEach((k, i) => { s += K.dashed(P(k), P(foot(k)), { c: COL[i], w: 2.6, op: 0.85, step: 16, on: 9, n: 'projection' }); });
+    M.K.forEach((k, i) => { s += vec(P([0, 0]), P(k), { c: COL[i], w: 5, head: 22 }); });
+    s += vec(P([0, 0]), P(M.q), { c: PAL.ink, w: 6, head: 26 });
+    M.K.forEach((k, i) => { s += ring(...P(foot(k)), 7, { fill: COL[i], c: PAL.ink, w: 2.6, n: 'foot' }); });
+    s += edges(bx, by, B, B, { w: 4.4 });
+    const qt = P(M.q), k1 = P(M.K[0]), k2 = P(M.K[1]), k3 = P(M.K[2]);
+    s += txt(qt[0] + 30, qt[1] + 10, 'Q', { size: 50, anchor: 'start' });
+    s += txt(k1[0] + 10, k1[1] + 72, 'K1', { size: 46, c: PAL.c1 });
+    s += txt(k2[0], k2[1] - 34, 'K2', { size: 46, c: PAL.c2 });
+    s += txt(k3[0] + 4, k3[1] - 40, 'K3', { size: 46, c: PAL.mute });
+
+    // ---- middle: softmax weights as one bar ----
+    const wx = 720, wy = 372, WW = 480, WH = 60;
+    s += shadowBox(wx, wy, WW, WH) + K.plotFill(wx, wy, WW, WH, PLOTBG);
+    let xx = wx; const parts = [];
+    M.w.forEach((w, i) => {
+      const pw = WW * w, poly = K.rect(xx, wy, pw, WH);
+      s += i < 2 ? crayon(poly, COL[i], { a: 0.4, op: 0.4, ang: -70, gap: 4.5 }) : hatch(poly, { c: PAL.ink, gap: 9 });
+      parts.push([xx, pw]); xx += pw;
+    });
+    s += edges(wx, wy, WW, WH, { w: 4 });
+    parts.slice(1).forEach(([x]) => { s += seg([x, wy], [x, wy + WH], { w: 3, overshoot: 5 }); });
+    s += txt(wx + WW / 2, wy - 44, 'SOFTMAX', { size: 46 });
+    s += txt(parts[1][0] + parts[1][1] / 2, wy + WH + 64, pct(M.w[1]), { font: 'num', size: 46, c: PAL.c2 });
+    s += txt(parts[2][0] + parts[2][1] / 2, wy + WH + 64, pct(M.w[2]), { font: 'num', size: 46, c: PAL.mute });
+    s += arrow([638, 420], [672, 392], [700, 404], { c: PAL.ink, head: 18 });
+
+    // ---- right group: values, mixed by the weights (tip to tail) into y ----
+    const rx = 1300, ry = 170, R0 = -0.25, S0 = -0.3, rs = B / 1.0; // zoomed on the mix; full values run off the box
+    const RX = (u) => rx + (u - R0) * rs, RY = (v) => ry + B - (v - S0) * rs, RP2 = (p) => [RX(p[0]), RY(p[1])];
+    s += shadowBox(rx, ry, B, B) + K.plotFill(rx, ry, B, B, PLOTBG);
+    const rbox = { x0: rx + 4, y0: ry + 4, x1: rx + B - 4, y1: ry + B - 4 };
+    M.V.forEach((v, i) => { const l = clipLine(RP2([0, 0]), RP2(v), rbox); s += K.dashed(l[0], l[1], { c: COL[i], w: 3, op: 0.6, step: 20, on: 12, n: 'value' }); });
+    M.chain.slice(1).forEach((p, j) => {
+      const i = M.order[j], a = RP2(M.chain[j]); let b = RP2(p);
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (j === 2) b = [b[0] - (b[0] - a[0]) / L * 18, b[1] - (b[1] - a[1]) / L * 18]; // stop short of the output dot
+      s += L > 60 ? vec(a, b, { c: COL[i], w: 6, head: 24, halo: true }) : vec(a, b, { c: COL[i], w: 5, head: 14 });
+    });
+    const yp = RP2(M.y);
+    s += ring(yp[0], yp[1], 10, { fill: PAL.ink, c: PAL.ink, n: 'output' });
+    s += edges(rx, ry, B, B, { w: 4.4 });
+    s += txt(yp[0] + 34, yp[1] + 18, 'Y', { size: 50, anchor: 'start' });
+    s += arrow([1220, 404], [1250, 392], [1282, 420], { c: PAL.ink, head: 18 });
+
+    // ---- bottom group: the answer ----
+    s += dotPatch(752, 744, 416, 236);
+    s += heroTxt(960, 945, pct(M.w[0]), 210);
+    s += txt(722, 880, 'ON K1', { size: 54, anchor: 'end', c: PAL.c1 });
+    s += txt(1226, 868, 'closest', { font: 'hand', size: 46, c: PAL.c3, anchor: 'start', rot: -3 });
+    s += txt(1226, 922, 'to Q', { font: 'hand', size: 46, c: PAL.c3, anchor: 'start', rot: -3 });
+    s += arrow([wx + parts[0][1] / 2, wy + WH + 26], [wx + parts[0][1] / 2 - 30, 640], [wx + parts[0][1] / 2 + 6, 732], { c: PAL.c1 });
+    paintBg([{ x: bx, y: by, w: B, h: B }, { x: rx, y: ry, w: B, h: B }, { x: wx, y: wy - 80, w: WW, h: WH + 160 }], [{ x: bx, y: by, w: B, h: B }, { x: rx, y: ry, w: B, h: B }]);
+    return s;
+  }
+
+  K.mount(page());
+  window.__M = { raw: M.raw.map((v) => +v.toFixed(4)), w: M.w.map((v) => +v.toFixed(4)), y: M.y.map((v) => +v.toFixed(4)) };
+  // hand notes in the same Soft 4B pencil as the art (after fonts load, before any check or capture)
+  window.__ink = { ready: document.fonts.ready.then(() => { RP.pencilizeHandText(document.getElementById('fg'), PAL); return true; }) };
+})();
+</script>
+</body>
+</html>

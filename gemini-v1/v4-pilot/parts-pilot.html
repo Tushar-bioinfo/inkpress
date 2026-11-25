@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress parts catalogue</title>
+  <!-- Every part and sticker at ~250-280 px, each looping its own parameter.
+       ?look=plate|poster&pal=rose|night  [&t=2.6 to freeze a frame]  [&ui=0] -->
+  <link rel="stylesheet" href="../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0B0C0E; }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+  </style>
+  <script src="../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../engine/tokens.js"></script>
+  <script src="../../engine/ink.js"></script>
+  <script src="../../engine/looks.js"></script>
+  <script src="riso-bg.js"></script>
+  <script src="riso-dress.js"></script>
+  <script src="../../engine/parts.js"></script>
+  <script src="../../stickers/stickers.js"></script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+    (function () {
+      var COLS = [232, 596, 960, 1324, 1688];
+      var ROWS = [196, 516, 836];
+      var LABEL_DY = 152;
+      var SIZE = 250;
+
+      // One cell per part / helper / sticker: name + a draw(S, x, y, t, osc) that loops a parameter.
+      var cells = [
+        ['lamp', function (S, x, y, t, o) { S.part('lamp', x - 10, y, SIZE, { on: o, c: 'c1' }); }],
+        ['photon', function (S, x, y, t) { S.part('photon', x, y, 0, { len: 290, amp: 34, phase: t * 7, c: 'c3' }); }],
+        ['atom', function (S, x, y, t, o) {
+          S.part('atom', x, y, SIZE, { orbits: [62, 118], er: S.mix(62, 118, o), ea: t * 140, nr: 22, r: 14, trail: 70, cn: 'c2', c: 'c1' });
+        }],
+        ['dial', function (S, x, y, t, o) { S.part('dial', x, y, SIZE, { v: o, c: 'c4' }); }],
+        ['gauge', function (S, x, y, t, o) { S.part('gauge', x, y, SIZE, { v: o, c: 'c1' }); }],
+        ['cuvette', function (S, x, y, t, o) {
+          S.part('cuvette', x, y, SIZE, { w: 230, h: 250, n: 24 * o, tone: o < 0.4 ? 'tone1' : o < 0.75 ? 'tone2' : 'tone3', c: 'c2', seed: 3, wave: t * 2, pr: 7 });
+        }],
+        ['wheel', function (S, x, y, t) { S.part('wheel', x, y, SIZE, { angle: t * 60, c: 'c4' }); }],
+        ['ladder', function (S, x, y, t, o) {
+          S.part('ladder', x + 40, y, SIZE, { at: o * 2, c: 'c1', w: 150, size: 40,
+            levels: [{ y: 95, math: 'n=1' }, { y: 0, math: 'n=2' }, { y: -95, math: 'n=3' }] });
+        }],
+        ['medallion', function (S, x, y, t, o) {
+          S.part('medallion', x, y, SIZE, { c: 'c1', sticker: 'fox_anchor', draw: S.clamp(o * 1.6, 0, 1) });
+        }],
+        ['bar', function (S, x, y, t, o) {
+          S.bar(x - 140, y - 70, 280, 56, o);
+          S.bar(x - 140, y + 20, 280, 56, [{ frac: 0.2 + 0.4 * o, c: 'c1' }, { frac: 0.3, c: 'c2', fill: 'hatch' }, { frac: 0.4 - 0.3 * o, c: 'c4', fill: 'shade' }]);
+        }],
+        ['brace + tag', function (S, x, y, t, o) {
+          var tip = S.brace(x - 130, x + 130, y - 70, { dir: 'down', c: 'ink', draw: S.clamp(o * 1.5, 0, 1) });
+          S.tag(tip[0], tip[1] + 70, 'E=h\\nu', { math: true, size: 52, c: 'c1' });
+        }],
+      ];
+      ['fox_anchor', 'fox_positive', 'owl_negative', 'crow_negative'].forEach(function (name, i) {
+        if (!Ink._stickers[name]) return;
+        cells.push([name, function (S, x, y, t, o) {
+          S.g({ x: x, y: y, rot: 5 * Math.sin(t * 1.6 + i) }, function () {
+            S.sticker(name, 0, 0, SIZE, { c: ['c1', 'c3', 'c2', 'c4'][i], toneA: 0.35 + 0.65 * o, shade: true });
+          });
+        }]);
+      });
+
+      Ink.scene({
+        id: '_parts', dur: 8, seed: 5, layout: 'solo', title: null,
+        draw: function (S, t) {
+          var o = 0.5 - 0.5 * Math.cos((2 * Math.PI * t) / 4);
+          // V4 pilot: one wash band per cell (riso-bg.js)
+          window.__figBoxes = cells.map(function (c, k) { return { x: COLS[k % 5] - 140, y: ROWS[Math.floor(k / 5)] - 140, w: 280, h: 280 }; })
+            .filter(function (b) { return b.y < 1000; });
+          cells.forEach(function (cell, k) {
+            var x = COLS[k % 5], y = ROWS[Math.floor(k / 5)];
+            if (y == null) return;
+            cell[1](S, x, y, t, o);
+            S.label(x, y + LABEL_DY, cell[0], { size: 34, c: 'ink' });
+          });
+        },
+      });
+
+      var params = new URLSearchParams(window.location.search);
+      // Locked set: looks plate | poster, palettes rose | night. An unknown or parked name
+      // falls back to plate / rose (the engine warns once).
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || Ink.look(lookId).defaultPalettes[0]).id;
+      var tParam = params.get('t');
+      var ctrl = Ink.mount(document.getElementById('stage-root'), {
+        scene: '_parts', look: lookId, pal: palId,
+        t: tParam != null ? parseFloat(tParam) : 0,
+        ui: params.get('ui') === '1' || (tParam == null && params.get('ui') !== '0'),
+      });
+      if (tParam == null) ctrl.ready.then(function () { ctrl.play(); });
+    })();
+  </script>
+</body>
+</html>

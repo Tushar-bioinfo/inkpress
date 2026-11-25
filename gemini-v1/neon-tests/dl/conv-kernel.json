@@ -1,0 +1,26 @@
+{
+  "id": "conv-kernel",
+  "pattern": "one-driver",
+  "slot": "conv-kernel.slot.js",
+  "seed": 3,
+  "data": {
+    "grid": [
+      [0, 1, 2, 1, 0],
+      [0, 2, 2, 0, 0],
+      [0, 2, 1, 0, 0],
+      [1, 2, 1, 0, 0],
+      [2, 1, 0, 0, 0]
+    ],
+    "kernel": [
+      [1, 0, -1],
+      [2, 0, -2],
+      [1, 0, -1]
+    ]
+  },
+  "driver": {
+    "param": "pos",
+    "from": 0,
+    "to": 8
+  },
+  "question": "How does a 3x3 edge kernel respond as it slides across the image?"
+}

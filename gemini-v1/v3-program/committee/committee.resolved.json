@@ -1,0 +1,86 @@
+{
+  "tier": "premium",
+  "scoring_specialist": "research-logic-critic",
+  "one_per_lab": true,
+  "size": 3,
+  "weighted_score": 58.6,
+  "total_cost_per_task": 18.91,
+  "needs_approval": true,
+  "approval_reasons": [
+    "uses premium committee"
+  ],
+  "workspace": "/home/tusharsingh/Work/Project/v2-fabel/inkpress",
+  "question": "CRITICAL VM GUARDRAIL: Do NOT launch Chrome/Chromium or any headless browser during this review (11 GiB RAM, 0 B swap); inspect the 14 existing PNG screenshots in gemini-v1/v3-program/feedback-shots/ directly and read source files only. Do NOT edit any project files.\n\nInkpress V3 Visual & Design Overhaul \u2014 audit DESIGN.md, the shared engine (engine/ink.js, engine/looks.js, engine/lesson.js, lesson.html, engine/micro.js, engine/cue.js, engine/comp.js, tools/lint.mjs, cli/catalog.mjs, plugin*/SKILL.md, gemini-v1/motion-lab/effects-ext.js), the 3 V2 showcases, and all 14 user-annotated feedback screenshots in gemini-v1/v3-program/feedback-shots/ (summarized in LEAD-BRIEF.md \u00a73.3). Provide a concrete, evidence-backed architecture & design verdict covering all five dimensions:\n\n(a) 5-year-old story-first pacing & attention-staging grammar: Current visuals move too fast and crowd too many simultaneous events (Shots 06, 08, 09). Using Showcase B (Slide to Stain Maps, Shot 08) as the canonical exemplar \u2014 (1) calm big-picture overview of all connected components, (2) smooth zoom into the tissue patch, (3) tasteful EPITHELIUM marker, (4) dim background/distractors and show a rich physical effect of light hitting and being absorbed by the patch (never moving a tiny ugly ball/patch across screen), (5) clear unclipped OD plots in focus, (6) zoom back out coupled \u2014 define the exact pre-code story/beat-plan contract, camera/zoom/dim choreography APIs, and pacing thresholds.\n\n(b) Root causes of agent drift & mechanical adherence guardrails (zero token bloat): Why did agents forget theme/style/user choices and ship off-theme plots (Shot 08), crammed/uncentered layouts (Shots 02, 06, 09), noisy dot fills behind numbers (Shots 03, 05, 07), text/leader/axis collisions (Shots 05, 06, 08, 13, 14), low-detail assets (Shots 01, 02, 10, 11, 14), and truncated captions (Shot 13)? Specify exact mechanical checks/defaults in tools/lint.mjs, engine/*, lesson.html, cli/catalog.mjs, and plugin*/SKILL.md that catch these failures automatically without inflating agent prompt tokens.\n\n(c) Concrete Inkpress visual craft upgrades with exact specs & file:line targets:\n  1. Riso-native annotation markers (Shots 05, 08): replace raw pink lines/circles in engine/cue.js (mark, spotlight, annotate) with a thin marker + subtle offset shadow matching Inkpress print craft (exact stroke widths, offset dx/dy, alpha, rose/night tokens, label clearance).\n  2. Night glow quality (Shot 12): replace the muddy CSS double drop-shadow fog in engine/ink.js (glowCss / live targeting) with crisp, restrained focus glow that lights only the active focal mark/digits, never whole containers/frames/white lines.\n  3. Clean readable numeric & matrix cell backgrounds (Shots 03, 05, 07): forbid halftone dot patterns (tone1..4) directly behind digits/labels or stacked under pip grids; specify exact encoding for signed kernel weights (-2..+2), feature maps, and Bayes population/ratio bars on both rose and night.\n  4. Centered opening title -> disappear -> main scene reveal (Shots 04, 08): exact lifecycle in engine/ink.js + engine/looks.js so an opening title owns the centered stage cleanly, exits completely, and only then reveals the main scene (no floating PPV/elements during the title).\n  5. Caption & layout integrity (Shots 06, 09, 13, 14): fix lesson.html #say truncation (white-space: nowrap / ellipsis), engine/lesson.js flyTrail axis overlap, and centering/breathing budgets.\n\n(d) Transferable motion effects & detailed library assets (Shots 01, 02, 10, 11, 14): How to refactor gemini-v1/motion-lab/effects-ext.js (residualSquare, dualSync, basisShear, pulseCascade, sweep, condCrop, ghostTrail, ponder, bluntArrow, texMorph) so motions attach cleanly to ANY Ink.comp asset or sub-part anchor (via Ink.cue / Ink.fx) rather than hardcoding toy shapes, AND how to structure detailed LOD versions of library assets (parts-ext.js, tiles-ext.js, 8 flagships, domain stress-tests) so they are rich, crisp, and legible instead of tiny/blobby.\n\n(e) Strict token & RSS efficiency: Confirm how V3 cards, cli/catalog.mjs, skills, and lint checks preserve 73-98% progressive-disclosure token savings and strict single-Chrome VM safety.",
+  "members": [
+    {
+      "id": "committee-1",
+      "seat": 1,
+      "model": "gemini-4-carbon-high",
+      "label": "Gemini 4 Carbon high",
+      "lab": "Google",
+      "weight": 0.5,
+      "normalized_weight": 0.2,
+      "score": 58.8,
+      "tie_group": 3,
+      "status": "ranked",
+      "cost_per_task": 7.76,
+      "routable": true,
+      "route": {
+        "cli": "agy",
+        "model": "gemini-4-carbon-high",
+        "effort": "high"
+      },
+      "role": "worker",
+      "flags": [
+        "agy reviewer can write; check git status after it"
+      ],
+      "command": "python3 /home/tusharsingh/.agents/harness/shared/skills/agent-delegate/scripts/delegate.py --to agy --model gemini-4-carbon-high --effort high --role worker --workspace /home/tusharsingh/Work/Project/v2-fabel/inkpress --timeout 1800 < /tmp/committee/inkpress-v3-overhaul/committee-1.md > /tmp/committee/inkpress-v3-overhaul/committee-1.out.json"
+    },
+    {
+      "id": "committee-2",
+      "seat": 2,
+      "model": "claude-fable-5-2-high",
+      "label": "Claude Fable 5.2 high",
+      "lab": "Anthropic",
+      "weight": 1.0,
+      "normalized_weight": 0.4,
+      "score": 63.3,
+      "tie_group": 2,
+      "status": "ranked",
+      "cost_per_task": 9.08,
+      "routable": true,
+      "route": {
+        "cli": "claude",
+        "model": "claude-fable-5-2",
+        "effort": "high"
+      },
+      "role": "reviewer",
+      "flags": [],
+      "command": "python3 /home/tusharsingh/.agents/harness/shared/skills/agent-delegate/scripts/delegate.py --to claude --model claude-fable-5-2 --effort high --role reviewer --workspace /home/tusharsingh/Work/Project/v2-fabel/inkpress --timeout 1800 < /tmp/committee/inkpress-v3-overhaul/committee-2.md > /tmp/committee/inkpress-v3-overhaul/committee-2.out.json"
+    },
+    {
+      "id": "committee-3",
+      "seat": 3,
+      "model": "gpt-6-2-astra-high",
+      "label": "GPT-6.2 Astra high",
+      "lab": "OpenAI",
+      "weight": 1.0,
+      "normalized_weight": 0.4,
+      "score": 53.9,
+      "tie_group": 5,
+      "status": "ranked",
+      "cost_per_task": 2.07,
+      "routable": true,
+      "route": {
+        "cli": "codex",
+        "model": "gpt-6.2-astra",
+        "effort": "high"
+      },
+      "role": "reviewer",
+      "flags": [
+        "codex reviewer is unsandboxed; check git status after it"
+      ],
+      "command": "python3 /home/tusharsingh/.agents/harness/shared/skills/agent-delegate/scripts/delegate.py --to codex --model gpt-6.2-astra --effort high --role reviewer --workspace /home/tusharsingh/Work/Project/v2-fabel/inkpress --timeout 1800 < /tmp/committee/inkpress-v3-overhaul/committee-3.md > /tmp/committee/inkpress-v3-overhaul/committee-3.out.json"
+    }
+  ]
+}

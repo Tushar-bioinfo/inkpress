@@ -1,0 +1,4491 @@
+{
+ "pageErrors": [],
+ "errors": [],
+ "stages": 34,
+ "checks": {
+  "stages": 34,
+  "filters": 0,
+  "tonePatterns": 0,
+  "handWeights": [],
+  "mathItems": 236,
+  "rawHexInSrc": 0,
+  "mathRandomInSrc": 0,
+  "cardLines": {
+   "attention-scores": 15,
+   "attention-map": 14,
+   "attention-geometry": 14,
+   "conv-window": 14
+  }
+ },
+ "totals": {
+  "smallText": 0,
+  "textOverlap": 0,
+  "onLine": 0,
+  "outOfSafe": 0,
+  "toneBehindText": 0,
+  "flatBodies": 0,
+  "flatCards": 0,
+  "ungroundedPlots": 0,
+  "unpenciledHand": 0,
+  "inlineSlashFraction": 0,
+  "regViolations": 0,
+  "glowLeak": false,
+  "minFont": 34,
+  "issues": 0
+ },
+ "nonzero": {},
+ "gates": {
+  "scores-l-rose": {
+   "minFont": 50,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.029,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "scores-l-night": {
+   "minFont": 50,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.029,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "map-l-rose": {
+   "minFont": 46,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.029,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "map-l-night": {
+   "minFont": 46,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.029,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "geo-l-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 5,
+   "glowAreaFrac": 0.029,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "geo-l-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 5,
+   "glowAreaFrac": 0.029,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "geo-shift-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 5,
+   "glowAreaFrac": 0.029,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "geo-shift-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 5,
+   "glowAreaFrac": 0.029,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "scores-custom-rose": {
+   "minFont": 50,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.026,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "scores-custom-night": {
+   "minFont": 50,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.026,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "map-custom-rose": {
+   "minFont": 46,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.026,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "map-custom-night": {
+   "minFont": 46,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.026,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "geo-parts-rose": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.01,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "geo-parts-night": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.01,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "scores-noraw-rose": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.009,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "scores-noraw-night": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.009,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "conv-mid-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.013,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "conv-mid-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.013,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "conv-noprod-rose": {
+   "minFont": 37,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.013,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "conv-noprod-night": {
+   "minFont": 37,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.013,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "conv-done-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.013,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "conv-done-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.013,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "conv-l-small-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.01,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "conv-l-small-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.01,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "lod-attn-s-rose": {
+   "minFont": null,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 6,
+   "glowAreaFrac": 0.012,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "lod-attn-s-night": {
+   "minFont": null,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 6,
+   "glowAreaFrac": 0.012,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "lod-attn-m-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 7,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "lod-attn-m-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 7,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "lod-conv-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.018,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "lod-conv-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.018,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "focus-conv-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.013,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "focus-conv-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.013,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "focus-attn-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 6,
+   "glowAreaFrac": 0.035,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  },
+  "focus-attn-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 6,
+   "glowAreaFrac": 0.035,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "flat": [],
+    "regViolations": [],
+    "smallText": []
+   }
+  }
+ },
+ "results": {
+  "scores-l-rose": {
+   "lod": "l",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0
+   }
+  },
+  "scores-l-night": {
+   "lod": "l",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0
+   }
+  },
+  "map-l-rose": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0,
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "blendTipPx": [
+     1480.7507019250647,
+     516.8724373915912
+    ],
+    "yTargetPx": [
+     1480.7507019250647,
+     516.8724373915912
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "map-l-night": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0,
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "blendTipPx": [
+     1480.7507019250647,
+     516.8724373915912
+    ],
+    "yTargetPx": [
+     1480.7507019250647,
+     516.8724373915912
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "geo-l-rose": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "best": 0,
+    "blendTipPx": [
+     1289.790762575035,
+     344.931312441626
+    ],
+    "yTargetPx": [
+     1289.790762575035,
+     344.931312441626
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "geo-l-night": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "best": 0,
+    "blendTipPx": [
+     1289.790762575035,
+     344.931312441626
+    ],
+    "yTargetPx": [
+     1289.790762575035,
+     344.931312441626
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "geo-shift-rose": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     1.6
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.52,
+     2.4799999999999995,
+     0
+    ],
+    "scaled": [
+     1.0748023074035522,
+     1.7536248173426374,
+     0
+    ],
+    "exp": [
+     2.9294137198813712,
+     5.7754999110344265,
+     1
+    ],
+    "Z": 9.704913630915797,
+    "w": [
+     0.3018485100732359,
+     0.5951109026499832,
+     0.10304058727678092
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.2716636590659123,
+      0.03018485100732359
+     ],
+     [
+      0.03361929800591898,
+      0.5062735731273101
+     ],
+     [
+      0.054227415461275165,
+      0.4444492207612416
+     ]
+    ],
+    "y": [
+     0.054227415461275165,
+     0.4444492207612416
+    ],
+    "best": 1,
+    "blendTipPx": [
+     1229.656342479276,
+     319.8219393090752
+    ],
+    "yTargetPx": [
+     1229.656342479276,
+     319.8219393090752
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "geo-shift-night": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     1.6
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.52,
+     2.4799999999999995,
+     0
+    ],
+    "scaled": [
+     1.0748023074035522,
+     1.7536248173426374,
+     0
+    ],
+    "exp": [
+     2.9294137198813712,
+     5.7754999110344265,
+     1
+    ],
+    "Z": 9.704913630915797,
+    "w": [
+     0.3018485100732359,
+     0.5951109026499832,
+     0.10304058727678092
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.2716636590659123,
+      0.03018485100732359
+     ],
+     [
+      0.03361929800591898,
+      0.5062735731273101
+     ],
+     [
+      0.054227415461275165,
+      0.4444492207612416
+     ]
+    ],
+    "y": [
+     0.054227415461275165,
+     0.4444492207612416
+    ],
+    "best": 1,
+    "blendTipPx": [
+     1229.656342479276,
+     319.8219393090752
+    ],
+    "yTargetPx": [
+     1229.656342479276,
+     319.8219393090752
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "scores-custom-rose": {
+   "lod": "l",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     -0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.1199999999999999,
+     -0.31999999999999995,
+     -1.2
+    ],
+    "scaled": [
+     0.7919595949289331,
+     -0.22627416997969516,
+     -0.8485281374238569
+    ],
+    "exp": [
+     2.2077184240186627,
+     0.7974994212891052,
+     0.4280444911902349
+    ],
+    "Z": 3.433262336498003,
+    "w": [
+     0.6430380808798258,
+     0.23228618821554162,
+     0.12467573090463252
+    ],
+    "best": 0
+   }
+  },
+  "scores-custom-night": {
+   "lod": "l",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     -0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.1199999999999999,
+     -0.31999999999999995,
+     -1.2
+    ],
+    "scaled": [
+     0.7919595949289331,
+     -0.22627416997969516,
+     -0.8485281374238569
+    ],
+    "exp": [
+     2.2077184240186627,
+     0.7974994212891052,
+     0.4280444911902349
+    ],
+    "Z": 3.433262336498003,
+    "w": [
+     0.6430380808798258,
+     0.23228618821554162,
+     0.12467573090463252
+    ],
+    "best": 0
+   }
+  },
+  "map-custom-rose": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y"
+   ],
+   "readouts": {
+    "q": [
+     0.5,
+     1.1
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     0.72,
+     1.6400000000000001,
+     0.26
+    ],
+    "scaled": [
+     0.5091168824543142,
+     1.1596551211459378,
+     0.18384776310850234
+    ],
+    "exp": [
+     1.6638211962593068,
+     3.1888333252691794,
+     1.2018328458721577
+    ],
+    "Z": 6.054487367400644,
+    "w": [
+     0.27480793918538315,
+     0.5266892358945051,
+     0.19850282492011165
+    ],
+    "best": 1,
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.24732714526684485,
+      0.027480793918538318
+     ],
+     [
+      0.03665145090904279,
+      0.44883218263414243
+     ],
+     [
+      0.07635201589306512,
+      0.32973048768207547
+     ]
+    ],
+    "y": [
+     0.07635201589306512,
+     0.32973048768207547
+    ],
+    "blendTipPx": [
+     1410.411849410122,
+     500.35027688176774
+    ],
+    "yTargetPx": [
+     1410.411849410122,
+     500.35027688176774
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "map-custom-night": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y"
+   ],
+   "readouts": {
+    "q": [
+     0.5,
+     1.1
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     0.72,
+     1.6400000000000001,
+     0.26
+    ],
+    "scaled": [
+     0.5091168824543142,
+     1.1596551211459378,
+     0.18384776310850234
+    ],
+    "exp": [
+     1.6638211962593068,
+     3.1888333252691794,
+     1.2018328458721577
+    ],
+    "Z": 6.054487367400644,
+    "w": [
+     0.27480793918538315,
+     0.5266892358945051,
+     0.19850282492011165
+    ],
+    "best": 1,
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.24732714526684485,
+      0.027480793918538318
+     ],
+     [
+      0.03665145090904279,
+      0.44883218263414243
+     ],
+     [
+      0.07635201589306512,
+      0.32973048768207547
+     ]
+    ],
+    "y": [
+     0.07635201589306512,
+     0.32973048768207547
+    ],
+    "blendTipPx": [
+     1410.411849410122,
+     500.35027688176774
+    ],
+    "yTargetPx": [
+     1410.411849410122,
+     500.35027688176774
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "geo-parts-rose": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     -0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.1199999999999999,
+     -0.31999999999999995,
+     -1.2
+    ],
+    "scaled": [
+     0.7919595949289331,
+     -0.22627416997969516,
+     -0.8485281374238569
+    ],
+    "exp": [
+     2.2077184240186627,
+     0.7974994212891052,
+     0.4280444911902349
+    ],
+    "Z": 3.433262336498003,
+    "w": [
+     0.6430380808798258,
+     0.23228618821554162,
+     0.12467573090463252
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.5787342727918433,
+      0.06430380808798258
+     ],
+     [
+      0.48581979750562665,
+      0.2501327586604159
+     ],
+     [
+      0.5107549436865532,
+      0.1753273201176364
+     ]
+    ],
+    "y": [
+     0.5107549436865532,
+     0.1753273201176364
+    ],
+    "best": 0,
+    "blendTipPx": null,
+    "tipErrorPx": 0
+   }
+  },
+  "geo-parts-night": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     -0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.1199999999999999,
+     -0.31999999999999995,
+     -1.2
+    ],
+    "scaled": [
+     0.7919595949289331,
+     -0.22627416997969516,
+     -0.8485281374238569
+    ],
+    "exp": [
+     2.2077184240186627,
+     0.7974994212891052,
+     0.4280444911902349
+    ],
+    "Z": 3.433262336498003,
+    "w": [
+     0.6430380808798258,
+     0.23228618821554162,
+     0.12467573090463252
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.5787342727918433,
+      0.06430380808798258
+     ],
+     [
+      0.48581979750562665,
+      0.2501327586604159
+     ],
+     [
+      0.5107549436865532,
+      0.1753273201176364
+     ]
+    ],
+    "y": [
+     0.5107549436865532,
+     0.1753273201176364
+    ],
+    "best": 0,
+    "blendTipPx": null,
+    "tipErrorPx": 0
+   }
+  },
+  "scores-noraw-rose": {
+   "lod": "l",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0
+   }
+  },
+  "scores-noraw-night": {
+   "lod": "l",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0
+   }
+  },
+  "conv-mid-rose": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 2,
+    "wr": 0,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "conv-mid-night": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 2,
+    "wr": 0,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "conv-noprod-rose": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": -3,
+    "y": -3,
+    "at": 9,
+    "wr": 1,
+    "wc": 4,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "conv-noprod-night": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": -3,
+    "y": -3,
+    "at": 9,
+    "wr": 1,
+    "wc": 4,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "conv-done-rose": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 24,
+    "wr": 4,
+    "wc": 4,
+    "map": [
+     [
+      2,
+      -3,
+      -2,
+      -2,
+      -1
+     ],
+     [
+      2,
+      2,
+      2,
+      3,
+      -2
+     ],
+     [
+      -1,
+      -1,
+      -1,
+      -2,
+      3
+     ],
+     [
+      -1,
+      0,
+      0,
+      -1,
+      2
+     ],
+     [
+      4,
+      -2,
+      -1,
+      -2,
+      3
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "conv-done-night": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 24,
+    "wr": 4,
+    "wc": 4,
+    "map": [
+     [
+      2,
+      -3,
+      -2,
+      -2,
+      -1
+     ],
+     [
+      2,
+      2,
+      2,
+      3,
+      -2
+     ],
+     [
+      -1,
+      -1,
+      -1,
+      -2,
+      3
+     ],
+     [
+      -1,
+      0,
+      0,
+      -1,
+      2
+     ],
+     [
+      4,
+      -2,
+      -1,
+      -2,
+      3
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "conv-l-small-rose": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": -4,
+    "y": -4,
+    "at": 4,
+    "wr": 0,
+    "wc": 4,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "conv-l-small-night": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": -4,
+    "y": -4,
+    "at": 4,
+    "wr": 0,
+    "wc": 4,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "lod-attn-s-rose-geo-s": {
+   "lod": "s",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "best": 0,
+    "blendTipPx": [
+     415.32733671256165,
+     358.5081972555118
+    ],
+    "yTargetPx": [
+     415.32733671256165,
+     358.5081972555118
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "lod-attn-s-rose-scores-s": {
+   "lod": "s",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0
+   }
+  },
+  "lod-attn-s-rose-map-s": {
+   "lod": "s",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0,
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "blendTipPx": [
+     1418.8708842498222,
+     410.05423864083593
+    ],
+    "yTargetPx": [
+     1418.8708842498222,
+     410.05423864083593
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "lod-attn-s-night-geo-s": {
+   "lod": "s",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "best": 0,
+    "blendTipPx": [
+     415.32733671256165,
+     358.5081972555118
+    ],
+    "yTargetPx": [
+     415.32733671256165,
+     358.5081972555118
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "lod-attn-s-night-scores-s": {
+   "lod": "s",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0
+   }
+  },
+  "lod-attn-s-night-map-s": {
+   "lod": "s",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0,
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "blendTipPx": [
+     1418.8708842498222,
+     410.05423864083593
+    ],
+    "yTargetPx": [
+     1418.8708842498222,
+     410.05423864083593
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "lod-attn-m-rose-map-m": {
+   "lod": "m",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0,
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "blendTipPx": [
+     621.7729049926729,
+     301.3705820645123
+    ],
+    "yTargetPx": [
+     621.7729049926729,
+     301.3705820645123
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "lod-attn-m-rose-scores-m": {
+   "lod": "m",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0
+   }
+  },
+  "lod-attn-m-rose-geo-m": {
+   "lod": "m",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "best": 0,
+    "blendTipPx": [
+     1533.4324548970892,
+     373.50898279244836
+    ],
+    "yTargetPx": [
+     1533.4324548970892,
+     373.50898279244836
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "lod-attn-m-night-map-m": {
+   "lod": "m",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0,
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "blendTipPx": [
+     621.7729049926729,
+     301.3705820645123
+    ],
+    "yTargetPx": [
+     621.7729049926729,
+     301.3705820645123
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "lod-attn-m-night-scores-m": {
+   "lod": "m",
+   "parts": [
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "best": 0
+   }
+  },
+  "lod-attn-m-night-geo-m": {
+   "lod": "m",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "best": 0,
+    "blendTipPx": [
+     1533.4324548970892,
+     373.50898279244836
+    ],
+    "yTargetPx": [
+     1533.4324548970892,
+     373.50898279244836
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "lod-conv-rose-s": {
+   "lod": "s",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 2,
+    "wr": 0,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "lod-conv-rose-m": {
+   "lod": "m",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 2,
+    "wr": 0,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "lod-conv-rose-m2": {
+   "lod": "m",
+   "parts": [
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": -2,
+    "y": -2,
+    "at": 12,
+    "wr": 2,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "lod-conv-night-s": {
+   "lod": "s",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 2,
+    "wr": 0,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "lod-conv-night-m": {
+   "lod": "m",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 2,
+    "wr": 0,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "lod-conv-night-m2": {
+   "lod": "m",
+   "parts": [
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": -2,
+    "y": -2,
+    "at": 12,
+    "wr": 2,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "focus-conv-rose": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 2,
+    "wr": 0,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "focus-conv-night": {
+   "lod": "l",
+   "parts": [
+    "input",
+    "window",
+    "map",
+    "map.cell",
+    "kernel",
+    "products",
+    "sum"
+   ],
+   "readouts": {
+    "sum": 3,
+    "y": 3,
+    "at": 2,
+    "wr": 0,
+    "wc": 2,
+    "map": [
+     [
+      1,
+      1,
+      3,
+      1,
+      -4
+     ],
+     [
+      1,
+      3,
+      2,
+      -2,
+      -3
+     ],
+     [
+      3,
+      4,
+      -2,
+      -4,
+      -1
+     ],
+     [
+      4,
+      2,
+      -4,
+      -3,
+      0
+     ],
+     [
+      4,
+      -2,
+      -4,
+      -1,
+      0
+     ]
+    ],
+    "maxAbs": 4
+   }
+  },
+  "focus-attn-rose": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "best": 0,
+    "blendTipPx": [
+     1267.9556692926797,
+     343.5241653867268
+    ],
+    "yTargetPx": [
+     1267.9556692926797,
+     343.5241653867268
+    ],
+    "tipErrorPx": 0
+   }
+  },
+  "focus-attn-night": {
+   "lod": "l",
+   "parts": [
+    "plane",
+    "plane.k1",
+    "plane.k2",
+    "plane.k3",
+    "plane.q",
+    "plane.keys",
+    "plane.k1.shadow",
+    "blend",
+    "blend.y",
+    "scores",
+    "scores.s1",
+    "lift",
+    "lift.sqrtd",
+    "weights",
+    "weights.w"
+   ],
+   "readouts": {
+    "q": [
+     1.2,
+     0.4
+    ],
+    "K": [
+     [
+      1,
+      0.2
+     ],
+     [
+      0.2,
+      1.4
+     ],
+     [
+      -0.8,
+      0.6
+     ]
+    ],
+    "V": [
+     [
+      0.9,
+      0.1
+     ],
+     [
+      -0.4,
+      0.8
+     ],
+     [
+      0.2,
+      -0.6
+     ]
+    ],
+    "dk": 2,
+    "invSqrtD": 0.7071067811865475,
+    "raw": [
+     1.28,
+     0.7999999999999999,
+     -0.72
+    ],
+    "scaled": [
+     0.9050966799187807,
+     0.5656854249492379,
+     -0.5091168824543142
+    ],
+    "exp": [
+     2.472170920787979,
+     1.7606541655241787,
+     0.6010261212251979
+    ],
+    "Z": 4.833851207537355,
+    "w": [
+     0.5114288410311757,
+     0.36423424924185,
+     0.12433690972697431
+    ],
+    "chain": [
+     [
+      0,
+      0
+     ],
+     [
+      0.4602859569280581,
+      0.05114288410311757
+     ],
+     [
+      0.3145922572313181,
+      0.3425302834965976
+     ],
+     [
+      0.33945963917671296,
+      0.267928137660413
+     ]
+    ],
+    "y": [
+     0.33945963917671296,
+     0.267928137660413
+    ],
+    "best": 0,
+    "blendTipPx": [
+     1267.9556692926797,
+     343.5241653867268
+    ],
+    "yTargetPx": [
+     1267.9556692926797,
+     343.5241653867268
+    ],
+    "tipErrorPx": 0
+   }
+  }
+ }
+}

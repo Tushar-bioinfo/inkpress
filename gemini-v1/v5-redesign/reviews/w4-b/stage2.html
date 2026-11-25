@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W4-B Stage 2 Production</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 0; width: 2928px; box-sizing: content-box; }
+  body[data-show="all"] section, body[data-show="g1"] #g1, body[data-show="g2"] #g2, body[data-show="g3"] #g3, body[data-show="g4"] #g4 { display: block; }
+  h2 { margin: 0 0 10px; font: 700 34px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 22px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1440px); gap: 12px 24px; }
+  .cell .cap { font: 600 22px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 28px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 26px; margin-right: 8px; }
+  .vp { width: 1440px; height: 810px; position: relative; overflow: hidden; border-radius: 6px; }
+</style>
+</head>
+<body data-show="all">
+<section id="g1"><h2>W4-B · Stage 2 · attention split (production Ink.comp.render) <small>attentionScores (C squeeze gauges) · attentionMap (C1 map + blend) · composed attentionGeometry</small></h2>
+  <div class="grid" data-k="attn"></div>
+</section>
+<section id="g2"><h2>W4-B · Stage 2 · attention custom labels &amp; parts <small>domain labels from params · q array · parts toggles · showFormula</small></h2>
+  <div class="grid" data-k="attn2"></div>
+</section>
+<section id="g3"><h2>W4-B · Stage 2 · convWindow B (kernel over products) <small>labels.* · showProducts:false reflow · showAllMap · custom labels</small></h2>
+  <div class="grid" data-k="conv"></div>
+</section>
+<section id="g4"><h2>W4-B · Stage 2 · LODs s / m &amp; direct focus <small>s = no text · m ≤ 3 texts (attention) / no KERNEL title (conv) · o.focus lifts the part with C1 glow (no felt ring)</small></h2>
+  <div class="grid" data-k="lod"></div>
+</section>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="../../../../engine/comp.js"></script>
+<script src="../../../../engine/comps/dl/attention-scores.js"></script>
+<script src="../../../../engine/comps/dl/attention-map.js"></script>
+<script src="../../../../engine/comps/dl/attention-geometry.js"></script>
+<script src="../../../../engine/comps/dl/conv-window.js"></script>
+<script>
+(function () {
+  'use strict';
+  const PALS = ['rose', 'night'];
+  const WITHIN = { x: 74, y: 74, w: 1772, h: 932 };
+  const BOX = { x: 130, y: 130, w: 1660, h: 820 };
+  const errors = [], readies = [], ctrls = [], results = {};
+  const frame = (S) => { Ink.micro.beginFrame(S, { within: WITHIN }); S.focus({ style: 'neon', dim: 0.45 }); };
+  const R = (id, S, comp, box, opts) => { const r = Ink.comp.render(S, comp, box, opts); results[id] = { lod: r.lod, parts: Object.keys(r.parts), readouts: r.readouts }; return r; };
+  // Custom (non-attention-paper) domain: a reader u matching 3 shelf topics with payoff vectors.
+  const CUSTOM_ATT = {
+    queryLabel: '\\mathbf{u}', keyLabels: ['\\mathbf{a}_1', '\\mathbf{a}_2', '\\mathbf{a}_3'], valueLabels: ['\\mathbf{b}_1', '\\mathbf{b}_2', '\\mathbf{b}_3'],
+    outLabel: '\\mathbf{z}', planeLabel: '\\mathbf{u}\\cdot\\mathbf{a}_i', blendFormula: '\\mathbf{z}=\\sum_i p_i\\,\\mathbf{b}_i',
+    columnLabels: { raw: '\\mathbf{u}\\cdot\\mathbf{a}_i', scaled: '\\dfrac{\\mathbf{u}\\cdot\\mathbf{a}_i}{\\sqrt{2}}', weights: 'p_i' },
+    formula: 'p_i=\\mathrm{softmax}_i\\!\\left(\\dfrac{\\mathbf{u}\\cdot\\mathbf{a}_i}{\\sqrt{2}}\\right)',
+  };
+  const S_ = (id, draw) => ({ id, dur: 1, seed: 71, static: true, draw(S) { frame(S); draw(S, id); } });
+  const SCENES = {
+    attn: [
+      ['scores-l', 'attentionScores · L · base', (S, id) => R(id, S, 'attentionScores', BOX, { size: 'l', state: 'base' })],
+      ['map-l', 'attentionMap · L · base', (S, id) => R(id, S, 'attentionMap', BOX, { size: 'l', state: 'base' })],
+      ['geo-l', 'attentionGeometry · L · composed (atlas box 1400×860)', (S, id) => R(id, S, 'attentionGeometry', { x: 260, y: 120, w: 1400, h: 860 }, { size: 'l', state: 'base' })],
+      ['geo-shift', 'attentionGeometry · L · shift (q2 = 1.6)', (S, id) => R(id, S, 'attentionGeometry', BOX, { size: 'l', state: 'shift' })],
+    ],
+    attn2: [
+      ['scores-custom', 'attentionScores · neg · custom labels + showFormula', (S, id) => R(id, S, 'attentionScores', BOX, Object.assign({ size: 'l', state: 'neg', showFormula: true }, CUSTOM_ATT))],
+      ['map-custom', 'attentionMap · q = [0.5, 1.1] · custom labels', (S, id) => R(id, S, 'attentionMap', BOX, Object.assign({ size: 'l', q: [0.5, 1.1] }, CUSTOM_ATT))],
+      ['geo-parts', 'attentionGeometry · parts [plane, scores] · custom', (S, id) => R(id, S, 'attentionGeometry', BOX, Object.assign({ size: 'l', parts: ['plane', 'scores'], state: 'neg' }, CUSTOM_ATT))],
+      ['scores-noraw', 'attentionScores · parts [scaled, weights] · 920×740 box', (S, id) => R(id, S, 'attentionScores', { x: 500, y: 170, w: 920, h: 740 }, { size: 'l', parts: ['scaled', 'weights'] })],
+    ],
+    conv: [
+      ['conv-mid', 'convWindow · L · mid (at 2) · all 4 cards', (S, id) => R(id, S, 'convWindow', { x: 180, y: 125, w: 1560, h: 850 }, { size: 'l', state: 'mid' })],
+      ['conv-noprod', 'convWindow · showProducts:false · custom labels', (S, id) => R(id, S, 'convWindow', { x: 180, y: 125, w: 1560, h: 850 }, { size: 'l', at: 9, showProducts: false, labels: { input: 'IMAGE', patch: 'WINDOW', kernel: 'FILTER', map: 'RESPONSE' } })],
+      ['conv-done', 'convWindow · done (showAllMap) · digit5 + laplace', (S, id) => R(id, S, 'convWindow', { x: 180, y: 125, w: 1560, h: 850 }, { size: 'l', state: 'done', image: 'digit5', kernel: 'laplace' })],
+      ['conv-l-small', 'convWindow · L in a 920×740 box · at 4', (S, id) => R(id, S, 'convWindow', { x: 500, y: 170, w: 920, h: 740 }, { size: 'l', at: 4 })],
+    ],
+    lod: [
+      ['lod-attn-s', 'attention · s (no text) · geometry 260² · scores 300×220 · map 360×220', (S, id) => {
+        R(id + '-geo-s', S, 'attentionGeometry', { x: 200, y: 300, w: 260, h: 260 }, { size: 's' });
+        R(id + '-scores-s', S, 'attentionScores', { x: 640, y: 320, w: 300, h: 220 }, { size: 's' });
+        R(id + '-map-s', S, 'attentionMap', { x: 1120, y: 320, w: 360, h: 220 }, { size: 's' });
+      }],
+      ['lod-attn-m', 'attention · m (≤ 3 texts) · map 600×380 · scores 600×380 · geometry 700×600', (S, id) => {
+        R(id + '-map-m', S, 'attentionMap', { x: 130, y: 140, w: 600, h: 380 }, { size: 'm' });
+        R(id + '-scores-m', S, 'attentionScores', { x: 130, y: 590, w: 600, h: 380 }, { size: 'm' });
+        R(id + '-geo-m', S, 'attentionGeometry', { x: 960, y: 240, w: 700, h: 600 }, { size: 'm' });
+      }],
+      ['lod-conv', 'convWindow · s (360×200) · m (700×420) · m without input', (S, id) => {
+        R(id + '-s', S, 'convWindow', { x: 120, y: 160, w: 360, h: 200 }, { size: 's' });
+        R(id + '-m', S, 'convWindow', { x: 600, y: 120, w: 760, h: 440 }, { size: 'm' });
+        R(id + '-m2', S, 'convWindow', { x: 600, y: 600, w: 620, h: 380 }, { size: 'm', parts: ['kernel', 'map'], at: 12 });
+      }],
+      ['focus-conv', 'convWindow · o.focus = map.cell', (S, id) => R(id, S, 'convWindow', { x: 180, y: 125, w: 1560, h: 850 }, { size: 'l', state: 'mid', focus: 'map.cell' })],
+      ['focus-attn', 'attentionGeometry · o.focus = weights.w', (S, id) => R(id, S, 'attentionGeometry', BOX, { size: 'l', state: 'base', focus: 'weights.w' })],
+    ],
+  };
+  const only = new URLSearchParams(location.search).get('g');
+  if (only) document.body.dataset.show = only;
+  document.querySelectorAll('.grid').forEach((grid) => {
+    const k = grid.dataset.k;
+    if (only && grid.parentElement.id !== only) return;
+    SCENES[k].forEach(([sid, cap, draw]) => PALS.forEach((palId) => {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.innerHTML = `<div class="cap"><b>${palId}</b>${cap}</div><div class="vp"></div>`;
+      grid.appendChild(cell);
+      const el = cell.querySelector('.vp');
+      const id = `${sid}-${palId}`;
+      try {
+        const ctrl = Ink.mount(el, { scene: S_(id, draw), look: 'plate', pal: palId, t: 0, ui: false, skipGlobal: true });
+        ctrls.push({ id, ctrl });
+        if (ctrl && ctrl.ready) readies.push(Promise.resolve(ctrl.ready).catch((e) => errors.push(`${id}: ${e.message || e}`)));
+      } catch (e) { errors.push(`${id}: ${e.message || e}`); }
+    }));
+  });
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  window.__w4b = (async () => {
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 400));
+    const gates = {};
+    for (const { id, ctrl } of ctrls) {
+      try {
+        const pr = ctrl.probe(0);
+        gates[id] = {
+          minFont: pr.minFont, smallText: n(pr.smallText), textOverlap: n(pr.textOverlap), onLine: n(pr.onLine), outOfSafe: n(pr.outOfSafe),
+          toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards), ungroundedPlots: n(pr.ungroundedPlots),
+          unpenciledHand: n(pr.unpenciledHand), inlineSlashFraction: n(pr.inlineSlashFractions), regViolations: n(pr.regViolations),
+          glowCount: pr.glowCount, glowAreaFrac: pr.glowAreaFrac != null ? +Number(pr.glowAreaFrac).toFixed(3) : null,
+          glowLeak: (pr.glowCount || 0) > 12 || (pr.glowAreaFrac || 0) > 0.12,
+          issues: (pr.issues || []).map((x) => (typeof x === 'string' ? x : JSON.stringify(x).slice(0, 220))),
+          detail: {
+            textOverlap: [].concat(pr.textOverlap || []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 200)),
+            onLine: [].concat(pr.onLine || []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 200)),
+            outOfSafe: [].concat(pr.outOfSafe || []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 200)),
+            flat: [].concat(pr.flatBodies || [], pr.flatCards || []).slice(0, 4),
+            regViolations: [].concat(pr.regViolations || []).slice(0, 3).map((x) => JSON.stringify(x).slice(0, 200)),
+            smallText: [].concat(pr.smallText || []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 200)),
+          },
+        };
+      } catch (e) { errors.push(`${id} probe: ${e.message || e}`); }
+    }
+    const svgs = Array.from(document.querySelectorAll('.vp svg'));
+    const feltRings = svgs.reduce((s, sv) => s + sv.querySelectorAll('[data-ink-focus-ring]').length, 0);
+    return { stages: ctrls.length, errors, gates, results, feltRings };
+  })();
+  window.__ink = { ready: window.__w4b };
+})();
+</script>
+</body>
+</html>

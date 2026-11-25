@@ -1,0 +1,389 @@
+{
+ "mountMs": {
+  "roc-MID-A-rose": 2121,
+  "roc-MID-B-rose": 738,
+  "roc-MID-C-rose": 1957,
+  "roc-MID-A-night": 2479,
+  "roc-MID-B-night": 528,
+  "roc-MID-C-night": 2103,
+  "roc-ALT-A-rose": 572,
+  "roc-ALT-B-rose": 476,
+  "roc-ALT-C-rose": 835,
+  "roc-ALT-A-night": 2021,
+  "roc-ALT-B-night": 1876,
+  "roc-ALT-C-night": 1864
+ },
+ "totalMs": 25138,
+ "pageErrors": [],
+ "errors": [
+  "roc-ALT-B-rose probe: (pr.textOverlap || []).slice is not a function"
+ ],
+ "stages": 12,
+ "checks": {
+  "stages": 12,
+  "filters": 0,
+  "tonePatterns": 16,
+  "rawHexInProto": 0,
+  "handWeights": [],
+  "shantellWeights": [],
+  "mathItems": 11,
+  "mathRandomInProto": 0
+ },
+ "totals": {
+  "smallText": 0,
+  "textOverlap": 0,
+  "onLine": 7,
+  "outOfSafe": 0,
+  "toneBehindText": 6,
+  "flatBodies": 0,
+  "flatCards": 0,
+  "ungroundedPlots": 0,
+  "unpenciledHand": 0,
+  "inlineSlashFraction": 0,
+  "regViolations": 0,
+  "glowLeak": false,
+  "minFont": 34,
+  "issues": 0
+ },
+ "nonzero": {
+  "roc-MID-A-rose": {
+   "toneBehindText": 1
+  },
+  "roc-MID-B-rose": {
+   "onLine": 1
+  },
+  "roc-MID-C-rose": {
+   "onLine": 1
+  },
+  "roc-MID-A-night": {
+   "toneBehindText": 1
+  },
+  "roc-MID-B-night": {
+   "onLine": 1
+  },
+  "roc-MID-C-night": {
+   "onLine": 1
+  },
+  "roc-ALT-A-rose": {
+   "onLine": 1,
+   "toneBehindText": 3
+  },
+  "roc-ALT-C-rose": {
+   "onLine": 2
+  },
+  "roc-ALT-A-night": {
+   "toneBehindText": 1
+  }
+ },
+ "gates": {
+  "roc-MID-A-rose": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 1,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "toneBehindText": [
+     "{\"i\":5,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":172,\"y\":571.4000244140625,\"w\":221.453125,\"h\":46},\"fillKind\":\"hatch\"}"
+    ],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-MID-B-rose": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 1,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [
+     "{\"i\":6,\"kind\":\"label\",\"str\":\"TP\",\"box\":{\"x\":765.612548828125,\"y\":589.4000244140625,\"w\":55.375,\"h\":37}}"
+    ],
+    "outOfSafe": [],
+    "toneBehindText": [],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-MID-C-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 1,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [
+     "{\"i\":3,\"kind\":\"label\",\"str\":\"positive\",\"box\":{\"x\":896,\"y\":141,\"w\":221.453125,\"h\":46}}"
+    ],
+    "outOfSafe": [],
+    "toneBehindText": [],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-MID-A-night": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 1,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "toneBehindText": [
+     "{\"i\":5,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":172,\"y\":571.39990234375,\"w\":221.453125,\"h\":46},\"fillKind\":\"hatch\"}"
+    ],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-MID-B-night": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 1,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [
+     "{\"i\":6,\"kind\":\"label\",\"str\":\"TP\",\"box\":{\"x\":765.612548828125,\"y\":589.39990234375,\"w\":55.375,\"h\":37}}"
+    ],
+    "outOfSafe": [],
+    "toneBehindText": [],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-MID-C-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 1,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [
+     "{\"i\":3,\"kind\":\"label\",\"str\":\"positive\",\"box\":{\"x\":896,\"y\":141,\"w\":221.453125,\"h\":46}}"
+    ],
+    "outOfSafe": [],
+    "toneBehindText": [],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-ALT-A-rose": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 1,
+   "outOfSafe": 0,
+   "toneBehindText": 3,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [
+     "{\"i\":11,\"kind\":\"label\",\"str\":\"TPR\",\"box\":{\"x\":1251.5546875,\"y\":204.5,\"w\":78.890625,\"h\":35}}"
+    ],
+    "outOfSafe": [],
+    "toneBehindText": [
+     "{\"i\":4,\"kind\":\"label\",\"str\":\"fraud\",\"box\":{\"x\":172,\"y\":245.800048828125,\"w\":138.40625,\"h\":38},\"fillKind\":\"hatch\"}",
+     "{\"i\":5,\"kind\":\"label\",\"str\":\"legit\",\"box\":{\"x\":172,\"y\":571.39990234375,\"w\":138.40625,\"h\":46},\"fillKind\":\"hatch\"}",
+     "{\"i\":6,\"kind\":\"label\",\"str\":\"caught\",\"box\":{\"x\":703.953125,\"y\":401.60009765625,\"w\":166.09375,\"h\":45},\"fillKind\":\"hatch\"}"
+    ],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-ALT-C-rose": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 2,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 3,
+   "glowAreaFrac": 0.025,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [
+     "{\"i\":3,\"kind\":\"label\",\"str\":\"fraud\",\"box\":{\"x\":896,\"y\":145,\"w\":138.40625,\"h\":38}}",
+     "{\"i\":11,\"kind\":\"label\",\"str\":\"TPR\",\"box\":{\"x\":184.5546875,\"y\":242.5,\"w\":78.890625,\"h\":35}}"
+    ],
+    "outOfSafe": [],
+    "toneBehindText": [],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-ALT-A-night": {
+   "minFont": 36,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 1,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.023,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "toneBehindText": [
+     "{\"i\":5,\"kind\":\"label\",\"str\":\"negative\",\"box\":{\"x\":172,\"y\":571.39990234375,\"w\":221.453125,\"h\":46},\"fillKind\":\"hatch\"}"
+    ],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-ALT-B-night": {
+   "minFont": 38,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 1,
+   "glowAreaFrac": 0.002,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "toneBehindText": [],
+    "flat": [],
+    "regViolations": []
+   }
+  },
+  "roc-ALT-C-night": {
+   "minFont": 34,
+   "smallText": 0,
+   "textOverlap": 0,
+   "onLine": 0,
+   "outOfSafe": 0,
+   "toneBehindText": 0,
+   "flatBodies": 0,
+   "flatCards": 0,
+   "ungroundedPlots": 0,
+   "unpenciledHand": 0,
+   "inlineSlashFraction": 0,
+   "regViolations": 0,
+   "glowCount": 2,
+   "glowAreaFrac": 0.023,
+   "glowLeak": false,
+   "issues": [],
+   "detail": {
+    "textOverlap": [],
+    "onLine": [],
+    "outOfSafe": [],
+    "toneBehindText": [],
+    "flat": [],
+    "regViolations": []
+   }
+  }
+ }
+}

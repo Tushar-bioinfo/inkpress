@@ -1,0 +1,29 @@
+# V4 Style Lock (Single Source of Truth)
+
+Locked across Sets 1–6 (18 approved/settled pages). Applies to **every** new set (7–10) and Phase 3 global `engine/` port.
+
+## 1. Locked Style Rules
+| Part | Locked Rule | Reference |
+|---|---|---|
+| **Background** | **Oil-pastel ONLY** (`bg=pastel, pi=0.6`), seeded, thinning near figures. **NO** page-wide dot screen. | `layouts.html` (`pastelLayer`) |
+| **Cream band** | Soft `PAL.paper` wash (`blur(22px)`, `opacity: 0.7`) behind **figure / plot / specimen boxes ONLY** (not pink, not white); let the normal oil-pastel bg flow uninterrupted behind bare text, equations, and numbers. | `layouts.html` (`paintBg`) |
+| **Layouts** | **Direct-on-plate ONLY** (`pastel-B-pastel.png` look, <= 3 groups). **NO** collage sheets, taped notes, or cards. | `layouts.html?v=A\|B&bg=pastel` |
+| **Plot / box ground** | **Soft Pastel stock ONLY** on every plot/matrix/specimen box: `shadowBox(x,y,w,h) + RisoPens.plotFill(x,y,w,h,PAL,defs) + edges()`. **NO** flat `PAL.paper` cards; **NO** bare open-axes plots directly on oil-pastel. | `RisoPens.plotFill()` |
+| **Pen & edges** | Soft 4B pencil `RisoPens.draw('sketch','soft',...)`; closed shapes wobble, open curves stay exact. Box edges use `seg()` with overshoot `8`. | `riso-pens.js` |
+| **Shadow** | One uniform 12 px down-right plate shadow (`c4` at `0.30` + grain, cut at casting outline). | `RisoPens.plateShadow` |
+| **Fills & hatch** | Crayon tint + clipped `-24°` wax strokes + flecks (`3 px` misregister). Hatch = negative/absent (TN/FN). | `crayon()`, `hatch()` |
+| **Small bodies** | Cells, nuclei, pips, dots, particles MUST use `RisoPens.cell()` + `RisoPens.blobPts()` (never flat `fill` + hairline `stroke`). At scale `k < 1`, use thinner coloured pencil (`w ~ 0.95`) + stronger fill. | `RisoPens.cell()`, `blobPts()` |
+| **Hero & type** | Hero (`140–240 px`): `Big Shoulders Display 900`, dual-plate (`c1` `+6,+5` at `0.6` under `c3`) on `c1` `dotPatch`. Labels: primary headers `>= 40 px`, **outside-table / secondary mono labels `34–36 px`** (floor `34 px`, `<= 12` words, `Space Mono 700` caps). Math: standalone KaTeX `80–100 px`, **companion / beside-table KaTeX equations `60–72 px`** (never oversized next to tables/plots). **LOCKED: NEVER write fractions as inline slash `a / b`** in equations, labels, or value rows — always stack numerator over denominator with KaTeX `\frac`/`\dfrac` (or words like `OVER` in mono titles). | `heroTxt()`, `dotPatch()` |
+| **Hand notes** | `Shantell Sans 600` (**never `700`** — `fonts.css` has `600` only; `700` causes faux-bold); **outside-table hand notes `36–38 px`**. Convert via `RisoPens.pencilizeHandText(fg, PAL)` inside `window.__ink.ready` after `document.fonts.ready`. | `RisoPens.pencilizeHandText()` |
+| **Lesson UI chrome** | Matching **cream paper** (`PAL.paper`/`PAL.paper2`, never bright white). Two modes: **(1) Class reading** (`page-02-lesson-softmax-class.html` + `softmax-stage.js`): **pinned left column (`V4 figure` + boxless 3-col `board.css` slider rows [pink symbol · aligned filled track · mono value] + `Back / move-dots / Next` bar below, scaling together with viewport height)** separated by `board.js`'s `20 px` `70/30` drag divider (`←`/`→` 5%, `Home`/`End`, dblclick/`Enter` reset, `<300px`/`<240px` cover, persisted) from **one 19 px airy reading column**. **NO** floating panes, side swapping, separate notes pane, or header buttons; `"Try it"` points to the sliders under the figure + 1 reset link; Notes sit in final `"Keep this"`; zero greyed-out prose; **reading line ONLY sets active step (no hover jumps)**; colored margin bar; consistent symbol colors (`z` pink, `e^z` purple, `s` plum, `p` magenta); padded cream equation cards (`our numbers` → `the formula` → terms, stacked fractions only). Think stops mask totals as `?` in both figure and prose until `Show answer` / `Next` (which reveals first) / scroll past; prose & URL params (`0.1`-snapped) follow live sliders. **(2) Step-player** (`page-01-lesson-softmax.html`): responsive scaling, `#say`/`#bar`, `t`/`h`/`n` toggles. | `set7-lesson-ui/` |
+
+## 2. Mechanical Check & Placement Rules (`ann-check.js`)
+Every page MUST report **all zeros** before User review (`errors 0, warnings 0, pageErrors 0, flatBodies 0, flatCards 0, unpenciledHand 0, ungroundedPlots 0`):
+- Errors: text-text / text-stroke / text-fill / text-shadow overlap; text outside `60 px` inner frame; `flatBodies`; `flatCards` (`PAL.paper` rect `>= 60x24` outside `[data-riso]`); `ungroundedPlots` (plot axes without `[data-riso="stock"]`); `unpenciledHand` (`text[data-font=hand]` without `data-pencilized="1"`).
+- Placement & dynamic crowding: hand notes live in `>= 160 px` gutters (2–3 short stacked lines, clear of shadows/edges); labels outside 12 px box shadows; braces bulge away from figures (`+48 px` label); arrows stop short of text; visually inspect `2×` zoom crops of smallest shapes & arrows. With live sliders (`z₁`/`z₃`), curve value labels must relocate clear of the curve/dots, nearby axis ticks spread apart, and long hero numbers auto-scale inside `dotPatch`.
+- **Golden spacing & alignment:** whenever an element or column (equations, hero, caption) sits between two boundaries (e.g. table/plot right edge and plate border), optically center it between those boundaries and align stacked companion elements on one shared vertical axis with balanced left/right breathing room.
+
+## 3. Worker & Chrome Limits
+- **Strictly 1 worker & 1 headless Chrome at a time** (`11 GiB RAM`, `0 swap`): `TMPDIR=/tmp INKPRESS_MAX_BROWSERS=1` via `tools/chrome.mjs`.
+- Verify `ps -eo pid,comm | grep -E '[c]hromium|[g]oogle-chrome|headless_shell' || echo no-chrome` **before and after** every render.
+- Stay inside your assigned `gemini-v1/v4-sets/<dir>/`; **no `git commit` or `git push`**.

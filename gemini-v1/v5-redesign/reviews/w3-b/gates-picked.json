@@ -1,0 +1,311 @@
+{
+ "summary": {
+  "stages": 10,
+  "pageErrors": 0,
+  "sceneErrors": 0,
+  "filters": 0,
+  "handWeights": [
+   "600"
+  ],
+  "shantellWeights": [
+   "600"
+  ],
+  "minFont": 36,
+  "toneBehindText": 0,
+  "flatBodies": 0,
+  "flatCards": 0,
+  "unpenciledHand": 0,
+  "ungroundedPlots": 0,
+  "inlineSlashFraction": 0,
+  "regViolation": 0,
+  "glowLeak": false,
+  "textOverlap": 0,
+  "onLine": 0,
+  "outOfSafe": 0,
+  "smallText": 0
+ },
+ "checks": {
+  "stages": 10,
+  "filters": 0,
+  "tonePatterns": 0,
+  "handWeights": [
+   "600"
+  ],
+  "shantellWeights": [
+   "600"
+  ],
+  "textFamilies": [
+   "\"Space Mono\" 700",
+   "\"Big Shoulders Display\" 900",
+   "\"Shantell Sans\" 600"
+  ],
+  "mathItems": 14
+ },
+ "pageErrors": [],
+ "info": {
+  "stages": 10,
+  "errors": [],
+  "gates": {
+   "picked1-flow-A-rose": {
+    "minFont": 36,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 0,
+    "glowAreaFrac": 0,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   },
+   "picked1-pipe-A-rose": {
+    "minFont": 42,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 0,
+    "glowAreaFrac": 0,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   },
+   "picked1-whole-A-rose": {
+    "minFont": 36,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 5,
+    "glowAreaFrac": 0.019,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   },
+   "picked1-flow-A-night": {
+    "minFont": 36,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 0,
+    "glowAreaFrac": 0,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   },
+   "picked1-pipe-A-night": {
+    "minFont": 42,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 0,
+    "glowAreaFrac": 0,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   },
+   "picked1-whole-A-night": {
+    "minFont": 36,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 5,
+    "glowAreaFrac": 0.019,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   },
+   "picked2-op-C-rose": {
+    "minFont": 38,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 0,
+    "glowAreaFrac": 0,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   },
+   "picked2-bars-C-rose": {
+    "minFont": 40,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 0,
+    "glowAreaFrac": 0,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   },
+   "picked2-op-C-night": {
+    "minFont": 38,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 0,
+    "glowAreaFrac": 0,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   },
+   "picked2-bars-C-night": {
+    "minFont": 40,
+    "smallText": 0,
+    "textOverlap": 0,
+    "onLine": 0,
+    "outOfSafe": 0,
+    "toneBehindText": 0,
+    "flatBodies": 0,
+    "flatCards": 0,
+    "ungroundedPlots": 0,
+    "unpenciledHand": 0,
+    "inlineSlashFraction": 0,
+    "regViolations": 0,
+    "glowCount": 0,
+    "glowAreaFrac": 0,
+    "glowLeak": false,
+    "detail": {
+     "overlapPairs": [],
+     "onLine": [],
+     "flatBodies": [],
+     "flatCards": [],
+     "reg": [],
+     "tone": []
+    },
+    "issues": []
+   }
+  }
+ }
+}

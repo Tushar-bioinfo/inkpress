@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fill Recipe Lab</title>
+  <!-- V4 pilot: six fill recipes on the same three shapes, rose palette, plate paper + dot screen.
+       Standalone SVG generator (seeded, no Math.random, no filters) so options can be compared before
+       anything is ported into engine/ink.js as fill kinds. -->
+  <link rel="stylesheet" href="../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../engine/tokens.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  var PAL = Ink.tokens.palettes[new URLSearchParams(location.search).get('pal') || 'rose'];
+
+  // ---------- seeded helpers ----------
+  function rng(seed) {
+    var a = seed >>> 0 || 1;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hex2rgb(h) { var n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  function mixHex(a, b, t) {
+    var A = hex2rgb(a), B = hex2rgb(b);
+    return '#' + A.map(function (v, i) { return Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0'); }).join('');
+  }
+  function f(v) { return Math.round(v * 10) / 10; }
+  function smooth(e0, e1, x) { var t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); }
+
+  // ---------- geometry ----------
+  function resample(pts, step, closed) {
+    var out = [], n = pts.length, segs = closed ? n : n - 1;
+    for (var i = 0; i < segs; i++) {
+      var p = pts[i], q = pts[(i + 1) % n];
+      var L = Math.hypot(q[0] - p[0], q[1] - p[1]), k = Math.max(1, Math.round(L / step));
+      for (var j = 0; j < k; j++) out.push([p[0] + (q[0] - p[0]) * j / k, p[1] + (q[1] - p[1]) * j / k]);
+    }
+    if (!closed) out.push(pts[n - 1]);
+    return out;
+  }
+  // Felt wobble: displace along the normal by smooth seeded noise (wavelength ~90 px).
+  function wobble(pts, amp, seed, closed) {
+    if (!amp) return pts;
+    var R = rng(seed), ph = [R() * 6.28, R() * 6.28, R() * 6.28], s = 0;
+    return pts.map(function (p, i) {
+      var a = pts[(i - 1 + pts.length) % pts.length], b = pts[(i + 1) % pts.length];
+      if (!closed && i === 0) a = p; if (!closed && i === pts.length - 1) b = p;
+      var tx = b[0] - a[0], ty = b[1] - a[1], L = Math.hypot(tx, ty) || 1;
+      if (i > 0) s += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
+      var d = amp * (0.6 * Math.sin(s / 90 * 6.28 + ph[0]) + 0.3 * Math.sin(s / 37 * 6.28 + ph[1]) + 0.1 * Math.sin(s / 13 * 6.28 + ph[2]));
+      return [p[0] - ty / L * d, p[1] + tx / L * d];
+    });
+  }
+  function pathD(pts, closed) {
+    return 'M' + pts.map(function (p) { return f(p[0]) + ' ' + f(p[1]); }).join('L') + (closed ? 'Z' : '');
+  }
+  function bbox(pts) {
+    var b = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+    pts.forEach(function (p) { b.x0 = Math.min(b.x0, p[0]); b.y0 = Math.min(b.y0, p[1]); b.x1 = Math.max(b.x1, p[0]); b.y1 = Math.max(b.y1, p[1]); });
+    return b;
+  }
+  function circlePts(cx, cy, r, n) {
+    var o = []; for (var i = 0; i < n; i++) { var a = i / n * Math.PI * 2; o.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } return o;
+  }
+  function roundRectPts(x0, y0, x1, y1, r) {
+    var o = [];
+    function arc(cx, cy, a0, a1) { for (var i = 0; i <= 6; i++) { var a = a0 + (a1 - a0) * i / 6; o.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } }
+    arc(x1 - r, y0 + r, -Math.PI / 2, 0); arc(x1 - r, y1 - r, 0, Math.PI / 2);
+    arc(x0 + r, y1 - r, Math.PI / 2, Math.PI); arc(x0 + r, y0 + r, Math.PI, 1.5 * Math.PI);
+    return o;
+  }
+
+  // Light from the top-left: t = 0 on the lit side, 1 on the far side.
+  var LX = 0.62, LY = 0.78;
+  function rampOf(pts) {
+    var mn = 1e9, mx = -1e9;
+    pts.forEach(function (p) { var v = p[0] * LX + p[1] * LY; mn = Math.min(mn, v); mx = Math.max(mx, v); });
+    return { mn: mn, mx: mx, t: function (x, y) { return (x * LX + y * LY - mn) / (mx - mn); } };
+  }
+
+  var uid = 0;
+  var defs = [];
+  function clipFor(d) { var id = 'cl' + (uid++); defs.push('<clipPath id="' + id + '"><path d="' + d + '"/></clipPath>'); return id; }
+  function rampMask(rp, t0, t1, maxA) {
+    var id = 'mk' + (uid++);
+    var x1 = rp.mn * LX, y1 = rp.mn * LY, x2 = rp.mx * LX, y2 = rp.mx * LY;
+    defs.push('<linearGradient id="' + id + 'g" gradientUnits="userSpaceOnUse" x1="' + f(x1) + '" y1="' + f(y1) + '" x2="' + f(x2) + '" y2="' + f(y2) + '">'
+      + '<stop offset="' + t0 + '" stop-color="#fff" stop-opacity="0"/><stop offset="' + t1 + '" stop-color="#fff" stop-opacity="' + maxA + '"/></linearGradient>'
+      + '<mask id="' + id + '" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080"><rect width="1920" height="1080" fill="url(#' + id + 'g)"/></mask>');
+    return id;
+  }
+
+  // ---------- textures (all clipped to the fill shape) ----------
+  function halftone(b, rp, hue) {
+    var s = '', pitch = 9, ang = 18 * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+    var cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, Rr = Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 2 + pitch;
+    for (var u = -Rr; u <= Rr; u += pitch) for (var v = -Rr; v <= Rr; v += pitch) {
+      var x = cx + u * ca - v * sa, y = cy + u * sa + v * ca, t = rp.t(x, y);
+      var r = 3.4 * smooth(0.5, 1.0, t);
+      if (r > 0.5) s += '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(r) + '"/>';
+    }
+    return '<g fill="' + hue + '" fill-opacity="0.95">' + s + '</g>';
+  }
+  // Crayon grain: short directional strokes; light streaks on the lit side, dark on the far side.
+  function grain(b, rp, hue, seed, k) {
+    var R = rng(seed), dark = mixHex(hue, PAL.ink, 0.45), s = '';
+    var area = (b.x1 - b.x0) * (b.y1 - b.y0), n = Math.round(area / 70 * (k || 1));
+    for (var i = 0; i < n; i++) {
+      var x = b.x0 + R() * (b.x1 - b.x0), y = b.y0 + R() * (b.y1 - b.y0), t = rp.t(x, y);
+      var ang = (-9 + (R() - 0.5) * 7) * Math.PI / 180, L = 14 + R() * 46;
+      var x2 = x + Math.cos(ang) * L, y2 = y + Math.sin(ang) * L, bend = (R() - 0.5) * 3;
+      var isDark = R() < 0.15 + 0.7 * smooth(0.35, 1, t);
+      var col = isDark ? dark : PAL.paper;
+      var op = isDark ? 0.12 + 0.22 * R() : 0.16 + 0.24 * R() * (1 - t);
+      s += '<path d="M' + f(x) + ' ' + f(y) + 'Q' + f((x + x2) / 2) + ' ' + f((y + y2) / 2 + bend) + ' ' + f(x2) + ' ' + f(y2)
+        + '" stroke="' + col + '" stroke-opacity="' + op.toFixed(2) + '" stroke-width="' + f(1.2 + R() * 1.6) + '"/>';
+    }
+    return '<g fill="none" stroke-linecap="round">' + s + '</g>';
+  }
+  // Pencil form-hatch: fine parallel strokes in a darker shade of the hue, far side only (ramped).
+  function hatchShade(b, rp, hue, seed, t0, maxA) {
+    var R = rng(seed), dark = mixHex(hue, PAL.ink, 0.5), s = '', gap = 6.5;
+    var ang = 58 * Math.PI / 180, dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
+    var cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, Rr = Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 2 + 10;
+    for (var o = -Rr; o <= Rr; o += gap) {
+      var j0 = -Rr + R() * 18, j1 = Rr - R() * 18, ox = cx + nx * o, oy = cy + ny * o;
+      s += '<path d="M' + f(ox + dx * j0) + ' ' + f(oy + dy * j0) + 'L' + f(ox + dx * j1 + (R() - 0.5) * 3) + ' ' + f(oy + dy * j1) + '"/>';
+    }
+    var m = rampMask(rp, t0, 1, maxA);
+    return '<g mask="url(#' + m + ')" fill="none" stroke="' + dark + '" stroke-width="1.7" stroke-linecap="round">' + s + '</g>';
+  }
+  function stipple(b, rp, hue, seed) {
+    var R = rng(seed), dark = mixHex(hue, PAL.ink, 0.5), s = '';
+    var area = (b.x1 - b.x0) * (b.y1 - b.y0), n = Math.round(area / 9);
+    for (var i = 0; i < n; i++) {
+      var x = b.x0 + R() * (b.x1 - b.x0), y = b.y0 + R() * (b.y1 - b.y0);
+      var p = Math.pow(smooth(0.3, 1, rp.t(x, y)), 1.7);
+      if (R() < p) s += '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(0.8 + R() * 1.1) + '"/>';
+    }
+    return '<g fill="' + dark + '" fill-opacity="0.85">' + s + '</g>';
+  }
+  // Cast shadow as ink crosshatch (the window shadow in the reference), offset down-right.
+  function xShadow(pts, seed, off) {
+    var sh = pts.map(function (p) { return [p[0] + off, p[1] + off * 1.15]; });
+    var d = pathD(wobble(resample(sh, 6, true), 1.2, seed, true), true);
+    var c = clipFor(d), b = bbox(sh), R = rng(seed + 9), s = '';
+    [[40, 5.5], [-40, 7]].forEach(function (A) {
+      var ang = A[0] * Math.PI / 180, dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
+      var cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, Rr = Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 2 + 10;
+      for (var o = -Rr; o <= Rr; o += A[1]) {
+        var ox = cx + nx * o, oy = cy + ny * o, j = (R() - 0.5) * 6;
+        s += '<path d="M' + f(ox - dx * Rr) + ' ' + f(oy - dy * Rr + j) + 'L' + f(ox + dx * Rr) + ' ' + f(oy + dy * Rr) + '"/>';
+      }
+    });
+    return '<g clip-path="url(#' + c + ')" fill="none" stroke="' + PAL.ink + '" stroke-opacity="0.42" stroke-width="1.3">' + s + '</g>';
+  }
+
+  // ---------- recipes ----------
+  var RECIPES = [
+    { key: 'v3', name: 'V3 NOW', sub: 'thin, registered, flat', line: 2.5, amp: 0, off: 0, key0: false, fillA: 0.94 },
+    { key: 'riso', name: 'ORIGINAL RISO', sub: 'offset 8 · halftone', line: 6, amp: 1.4, off: 8, key0: false, fillA: 0.72, tex: 'halftone' },
+    { key: 'grain', name: 'CRAYON GRAIN', sub: 'offset 4 · streaks', line: 5.5, amp: 1.1, off: 4, key0: true, fillA: 0.86, tex: 'grain' },
+    { key: 'hatch', name: 'PENCIL HATCH', sub: 'offset 2 · hatch shadow', line: 5.5, amp: 1.1, off: 2, key0: true, fillA: 0.8, tex: 'hatch', shadow: true },
+    { key: 'stip', name: 'STIPPLE', sub: 'offset 3 · stipple', line: 5.5, amp: 1.1, off: 3, key0: true, fillA: 0.8, tex: 'stipple' },
+    { key: 'mix', name: 'MIX', sub: 'offset 4 · grain+hatch', line: 5.5, amp: 1.1, off: 4, key0: true, fillA: 0.86, tex: 'mix', shadow: true },
+  ];
+
+  // One shape: optional cast shadow, paper keyline, offset fill + texture, felt outline.
+  function shape(raw, hue, rc, seed, opts) {
+    opts = opts || {};
+    var base = resample(raw, 6, true), out = '';
+    var outline = wobble(base, rc.amp, seed, true);
+    var oD = pathD(outline, true);
+    var scale = opts.small ? 0.5 : 1;
+    if (rc.shadow && !opts.noShadow) out += xShadow(raw, seed + 3, 12 * scale);
+    if (rc.key0 && !opts.noKey) out += '<path d="' + oD + '" fill="none" stroke="' + PAL.paper + '" stroke-width="' + (rc.line + 12) + '" stroke-linejoin="round"/>';
+    if (!opts.noFill) {
+      var off = rc.off * scale;
+      var fillPts = wobble(base, rc.amp * 0.75, seed + 17, true).map(function (p) { return [p[0] + off, p[1] + off]; });
+      var fD = pathD(fillPts, true), fb = bbox(fillPts), rp = rampOf(fillPts);
+      out += '<path d="' + fD + '" fill="' + hue + '" fill-opacity="' + (opts.fillA || rc.fillA) + '"/>';
+      var tex = '';
+      if (rc.tex === 'halftone') tex = halftone(fb, rp, hue);
+      if (rc.tex === 'grain') tex = grain(fb, rp, hue, seed + 5);
+      if (rc.tex === 'hatch') tex = hatchShade(fb, rp, hue, seed + 6, 0.45, 0.85);
+      if (rc.tex === 'stipple') tex = stipple(fb, rp, hue, seed + 7);
+      if (rc.tex === 'mix') tex = grain(fb, rp, hue, seed + 5, 0.8) + hatchShade(fb, rp, hue, seed + 6, 0.6, 0.6);
+      if (tex && !opts.noTex) out += '<g clip-path="url(#' + clipFor(fD) + ')">' + tex + '</g>';
+    }
+    out += '<path d="' + oD + '" fill="none" stroke="' + PAL.ink + '" stroke-width="' + (opts.line || rc.line) + '" stroke-linejoin="round" stroke-linecap="round"/>';
+    return out;
+  }
+
+  // ---------- motifs (centred at cx, cy) ----------
+  function arrow(cx, cy, rc, seed) {
+    var P = [[-118, -30], [52, -30], [52, -62], [122, 0], [52, 62], [52, 30], [-118, 30]].map(function (p) { return [cx + p[0], cy + p[1]]; });
+    return shape(P, PAL.c1, rc, seed);
+  }
+  function vial(cx, cy, rc, seed) {
+    var out = '';
+    var glass = roundRectPts(cx - 78, cy - 108, cx + 78, cy + 88, 14);
+    var liquid = roundRectPts(cx - 78, cy - 18, cx + 78, cy + 88, 14);
+    out += shape(glass, PAL.paper, rc, seed, { noTex: true, fillA: 1 });
+    out += shape(liquid, PAL.c2, rc, seed + 40, { line: 0.01, noShadow: true });
+    // Re-ink the glass outline on top so the liquid sits inside it; meniscus line in instrument register.
+    out += shape(glass, PAL.paper, rc, seed, { noFill: true, noShadow: true });
+    out += '<path d="M' + (cx - 76) + ' ' + (cy - 18) + 'L' + (cx + 76) + ' ' + (cy - 18) + '" stroke="' + PAL.ink + '" stroke-width="3"/>';
+    var R = rng(seed + 99);
+    for (var i = 0; i < 9; i++) out += '<circle cx="' + f(cx - 60 + R() * 120) + '" cy="' + f(cy - 4 + R() * 78) + '" r="5" fill="' + PAL.ink + '"/>';
+    return out;
+  }
+  function cell(cx, cy, rc, seed) {
+    var out = shape(circlePts(cx, cy, 96, 140), PAL.c1, rc, seed);
+    out += shape(circlePts(cx - 18, cy - 14, 34, 60), PAL.c2, rc, seed + 21, { small: true, noShadow: true, noKey: true, line: Math.max(2, rc.line * 0.7) });
+    return out;
+  }
+
+  // ---------- background: plate paper, tooth and dot screen ----------
+  (function paintBg() {
+    var c = document.getElementById('bg').getContext('2d'), R = rng(7);
+    c.fillStyle = PAL.paper; c.fillRect(0, 0, 1920, 1080);
+    var p2 = hex2rgb(PAL.paper2), ik = hex2rgb(PAL.ink), c1 = hex2rgb(PAL.c1);
+    c.fillStyle = 'rgba(' + p2 + ',0.34)'; for (var i = 0; i < 9500; i++) { var s = 1 + R() * 1.4; c.fillRect(R() * 1920, R() * 1080, s, s); }
+    c.fillStyle = 'rgba(' + ik + ',0.026)'; for (i = 0; i < 4500; i++) { s = 1 + R() * 1.1; c.fillRect(R() * 1920, R() * 1080, s, s); }
+    c.fillStyle = 'rgba(' + c1 + ',0.24)'; c.beginPath();
+    var ang = 18 * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+    for (var u = -1200; u < 1200; u += 14) for (var v = -1200; v < 1200; v += 14) {
+      var x = 960 + u * ca - v * sa, y = 540 + u * sa + v * ca;
+      if (x < 40 || x > 1880 || y < 40 || y > 1040) continue;
+      c.moveTo(x + 1.8, y); c.arc(x, y, 1.8, 0, 6.2832);
+    }
+    c.fill();
+  })();
+
+  // ---------- compose ----------
+  var body = '';
+  var COLW = 300, X0 = 60 + COLW / 2, ROWS = [300, 590, 880];
+  RECIPES.forEach(function (rc, i) {
+    var cx = X0 + i * COLW;
+    body += '<text x="' + cx + '" y="92" text-anchor="middle" font-family="Space Mono, monospace" font-weight="700" font-size="27" letter-spacing="2" fill="' + PAL.ink + '">' + rc.name + '</text>';
+    body += '<text x="' + cx + '" y="128" text-anchor="middle" font-family="Space Mono, monospace" font-weight="700" font-size="19" letter-spacing="1" fill="' + PAL.c2 + '">' + rc.sub.toUpperCase() + '</text>';
+    body += arrow(cx - 6, ROWS[0], rc, 100 + i);
+    body += vial(cx - 4, ROWS[1], rc, 200 + i);
+    body += cell(cx - 6, ROWS[2], rc, 300 + i);
+    if (i > 0) body += '<path d="M' + (cx - COLW / 2) + ' 160L' + (cx - COLW / 2) + ' 1010" stroke="' + PAL.mute + '" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="10 8"/>';
+  });
+  document.getElementById('fg').innerHTML = '<defs>' + defs.join('') + '</defs>' + body;
+  window.__ink = { ready: document.fonts ? document.fonts.ready.then(function () { return true; }) : Promise.resolve(true) };
+})();
+</script>
+</body>
+</html>

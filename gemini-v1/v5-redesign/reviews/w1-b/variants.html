@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>W1-B micro variants</title>
+  <!-- Stage 1 prototype sheet for Worker W1-B (Ink.micro.* V5 redesign).
+       Three groups x Options A / B / C x rose / night, one page, one Chrome load (capture.mjs).
+       Every prototype composes public S.* and Ink.riso.* only; nothing here edits engine/. -->
+  <link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+  <style>
+    :root { --wall: #0B0C0E; --txt: #E8E2D6; --sub: #A9A39A; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--wall); color: var(--txt); width: 1920px; }
+    .group { height: 1660px; padding: 18px 20px 0 20px; overflow: hidden; }
+    .group h1 { font: 700 30px 'Space Grotesk', sans-serif; margin: 0 0 4px 0; }
+    .group p { font: 500 19px 'Space Grotesk', sans-serif; margin: 0 0 12px 0; color: var(--sub); }
+    .grid { display: grid; grid-template-columns: 86px 880px 880px; column-gap: 14px; row-gap: 12px; align-items: center; }
+    .colhead { font: 700 22px 'Space Mono', monospace; text-align: center; color: var(--sub); letter-spacing: 0.06em; }
+    .opt { font: 800 54px 'Big Shoulders Display', sans-serif; text-align: center; line-height: 1; }
+    .opt small { display: block; font: 600 15px 'Space Grotesk', sans-serif; color: var(--sub); margin-top: 6px; line-height: 1.2; }
+    .frame { width: 880px; height: 495px; position: relative; overflow: hidden; outline: 1px solid rgba(255, 255, 255, 0.14); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="../../../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../../../engine/tokens.js"></script>
+  <script src="../../../../engine/riso.js"></script>
+  <script src="../../../../engine/ink.js"></script>
+  <script src="../../../../engine/looks.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    const R = Ink.riso;
+    const TAU = Math.PI * 2;
+
+    // ====================================================================================
+    // Shared geometry + token helpers (would live privately inside engine/micro.js)
+    // ====================================================================================
+    const dark = (S) => Boolean(S.pal && S.pal.dark);
+    // Plate-shadow ink: DEEP (#070512, fixed riso stock) on night, c4 on rose. Resolved, never baked.
+    const shadeTok = (S) => (dark(S) ? S.data(R.DEEP) : 'c4');
+    const reg = (S, fn) => S.g({ reg: true }, fn);
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    function rr(x, y, w, h, r, n) {
+      const k = n || 5;
+      const q = Math.max(0.5, Math.min(r, w / 2, h / 2));
+      const p = [];
+      const arc = (cx, cy, a0) => { for (let i = 0; i <= k; i++) { const a = a0 + (i / k) * Math.PI / 2; p.push([cx + q * Math.cos(a), cy + q * Math.sin(a)]); } };
+      arc(x + w - q, y + q, -Math.PI / 2); arc(x + w - q, y + h - q, 0); arc(x + q, y + h - q, Math.PI / 2); arc(x + q, y + q, Math.PI);
+      return p;
+    }
+    // Stadium (capsule) centred at (cx, cy) along unit axis (ax, ay): half-length hl, half-thickness ht.
+    function stadium(cx, cy, ax, ay, hl, ht) {
+      const nx = -ay, ny = ax, pts = [];
+      const L = Math.max(0, hl - ht);
+      for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; const u = Math.cos(a) * ht, v = Math.sin(a) * ht; pts.push([cx + ax * (L + u) + nx * v, cy + ay * (L + u) + ny * v]); }
+      for (let i = 0; i <= 8; i++) { const a = Math.PI / 2 + (i / 8) * Math.PI; const u = Math.cos(a) * ht, v = Math.sin(a) * ht; pts.push([cx + ax * (-L + u) + nx * v, cy + ay * (-L + u) + ny * v]); }
+      return pts;
+    }
+    const rectPts = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+    function textBox(S, str, size, font) {
+      const F = S.look.fonts, fk = font || 'label';
+      const fam = F[fk] || F.label;
+      const wt = F[fk + 'Weight'] || (fk === 'display' || fk === 'num' ? 800 : 600);
+      const tr = String(F[fk + 'Tracking'] || '0em').trim();
+      const trackPx = tr.endsWith('em') ? parseFloat(tr) * size : tr.endsWith('px') ? parseFloat(tr) : 0;
+      return { w: R.textWidth(String(str), size, fam, wt) + trackPx * String(str).length, h: size * 0.92 };
+    }
+    const T = (S, x, y, s, o) => S.label(x, y, s, Object.assign({ size: 34, c: 'ink', anchor: 'middle', preserveCase: true, font: 'label' }, o || {}));
+    function fmtV(v, dec) {
+      if (Math.abs(v) < 1e-9) return '0.0';
+      return (v > 0 ? '+' : '−') + Math.abs(v).toFixed(dec == null ? 2 : dec);
+    }
+    function segHitsBox(x0, y0, x1, y1, b) {
+      let t0 = 0, t1 = 1; const dx = x1 - x0, dy = y1 - y0;
+      for (const [pp, qq] of [[-dx, x0 - b.x], [dx, b.x + b.w - x0], [-dy, y0 - b.y], [dy, b.y + b.h - y0]]) {
+        if (pp === 0) { if (qq < 0) return false; } else { const tt = qq / pp; if (pp < 0) { if (tt > t1) return false; if (tt > t0) t0 = tt; } else { if (tt < t0) return false; if (tt < t1) t1 = tt; } }
+      }
+      return true;
+    }
+    const grow = (b, p) => ({ x: b.x - p, y: b.y - p, w: b.w + 2 * p, h: b.h + 2 * p });
+    const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+    // ====================================================================================
+    // GROUP 1 · Ink.micro.cell  — three treatments
+    // ====================================================================================
+    const CELL = {
+      // A · Paper stock cell: rounded paper stock + soft crayon polarity tint + 4B frame + corner polarity pip.
+      A(S, b, v, o) {
+        o = o || {};
+        const z = Math.abs(v) < 1e-9, mag = clamp(Math.abs(v) / (o.maxAbs || 1), 0, 1), hue = v > 0 ? 'c1' : 'c2';
+        const r = Math.min(18, b.h * 0.2);
+        S.cell(rr(b.x, b.y, b.w, b.h, r), { hollow: true, fillAlpha: 1, lc: o.active ? 'c3' : 'mute', w: o.active ? 2.4 : 1.4, seed: o.seed });
+        if (!z) S.crayon(rr(b.x + 6, b.y + 6, b.w - 12, b.h - 12, r - 3), { c: hue, fa: 0.07 + 0.15 * mag, op: 0.10 + 0.16 * mag, mis: 2, seed: o.seed });
+        if (!z) S.pip(b.x + 17, b.y + 17, 7, { c: hue, filled: v > 0, seed: o.seed });
+        if (o.active) S.cell(rr(b.x - 8, b.y - 8, b.w + 16, b.h + 16, r + 6), { hollow: true, fillAlpha: 0, lc: 'c3', w: 2.4, seed: (o.seed || 1) + 9 });
+        T(S, b.x + b.w / 2, b.y + b.h / 2, fmtV(v), { font: 'num', size: o.size || 44 });
+      },
+      // B · Soft pastel swatch: faint crayon swatch + thick end-capped polarity bar (+ bottom, − top) + clean digits.
+      B(S, b, v, o) {
+        o = o || {};
+        const z = Math.abs(v) < 1e-9, mag = clamp(Math.abs(v) / (o.maxAbs || 1), 0, 1), hue = v > 0 ? 'c1' : 'c2';
+        const bh = o.small ? 9 : 12, pad = o.small ? 9 : 12;
+        S.cell(rr(b.x, b.y, b.w, b.h, 10), { hollow: true, fillAlpha: 1, lc: 'mute', w: 1.1, seed: o.seed });
+        if (!z) S.crayon(rr(b.x + 3, b.y + 3, b.w - 6, b.h - 6, 8), { c: hue, fa: 0.11 + 0.13 * mag, op: 0.05 + 0.07 * mag, mis: 0, gap: 9, seed: o.seed });
+        if (!z) {
+          const len = Math.max(bh * 2, (b.w - 2 * pad - bh) * mag);
+          const by = v > 0 ? b.y + b.h - pad - bh : b.y + pad;
+          S.cell(rr(b.x + pad, by, len, bh, bh / 2), { c: hue, fillAlpha: 0.9, lc: hue, w: 1, seed: o.seed });
+          S.pip(b.x + pad + len, by + bh / 2, bh * 0.78, { c: hue, seed: (o.seed || 1) + 3 });
+        } else {
+          S.cell(rr(b.x + b.w / 2 - 16, b.y + b.h - pad - 7, 32, 7, 3.5), { hollow: true, fillAlpha: 0, lc: 'mute', w: 1.2, seed: o.seed });
+        }
+        if (o.active) S.cell(rr(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 14), { hollow: true, fillAlpha: 0, lc: 'c3', w: 3.4, seed: (o.seed || 1) + 9 });
+        const dy = z ? 0 : (v > 0 ? -bh * 0.55 : bh * 0.55);
+        T(S, b.x + b.w / 2, b.y + b.h / 2 + dy, fmtV(v), { font: 'num', size: o.size || 44 });
+      },
+      // C · Layered micro-card: V4 stock (plate shadow + stock + 4B edges), crayon wash clipped to the foot
+      //     band only (never behind digits), crisp diverging polarity bar from the centre notch.
+      C(S, b, v, o) {
+        o = o || {};
+        const z = Math.abs(v) < 1e-9, mag = clamp(Math.abs(v) / (o.maxAbs || 1), 0, 1), hue = v > 0 ? 'c1' : 'c2';
+        S.plotBox(b.x, b.y, b.w, b.h, { seed: o.seed });
+        const bandH = Math.max(16, b.h * 0.24);
+        const band = { x: b.x + 7, y: b.y + b.h - bandH - 6, w: b.w - 14, h: bandH };
+        if (!z) S.crayon(rr(band.x, band.y, band.w, band.h, 5), { c: hue, fa: 0.22 + 0.22 * mag, op: 0.22 + 0.2 * mag, mis: 0, seed: o.seed });
+        const cx = b.x + b.w / 2, yb = band.y - 1, half = (b.w / 2 - 12) * mag;
+        reg(S, () => {
+          if (!z) S.poly(rectPts(v > 0 ? cx : cx - half, yb - 4, half, 8), { sharp: true, c: hue, fc: hue, fill: 'solid', w: 0 });
+          S.line(cx, yb - 8, cx, yb + 8, { c: 'ink', w: 2, a: 0.7 });
+          if (o.active) {
+            const ring = rr(b.x - 9, b.y - 9, b.w + 18, b.h + 18, 12);
+            S.poly(ring.map((p) => [p[0] + 3, p[1] + 3]), { c: shadeTok(S), w: 3.2, a: 0.55 });
+            S.poly(ring, { c: 'c3', w: 3.2 });
+          }
+        });
+        T(S, cx, b.y + (b.h - bandH - 6) / 2 + 3, fmtV(v), { font: 'num', size: o.size || 44 });
+      },
+    };
+
+    function drawCellStage(S, opt) {
+      const f = CELL[opt];
+      const hero = [
+        { v: 0.84, cap: 'positive' }, { v: -0.42, cap: 'negative' },
+        { v: 0.0, cap: 'zero' }, { v: 0.61, cap: 'active: true', active: true },
+      ];
+      const W = 300, H = 176, X0 = 150, GAP = 140;
+      hero.forEach((h, i) => {
+        const b = { x: X0 + i * (W + GAP), y: 150, w: W, h: H };
+        f(S, b, h.v, { active: h.active, size: 56, seed: 30 + i });
+        T(S, b.x + W / 2, b.y + H + 50, h.cap, { c: 'mute' });
+      });
+      // Dense matrix (attention / conv-window fan-out) at the 34 px floor.
+      const M = [
+        [0.92, -0.45, 0.18, -0.88, 0.07, 0.33],
+        [-0.24, 0.76, 0.0, 0.54, -0.61, 0.12],
+        [0.35, -0.68, 0.85, -0.15, 0.0, -0.29],
+      ];
+      const cw = 186, ch = 104, g = 18, mx = (1920 - (6 * cw + 5 * g)) / 2, my = 520;
+      if (opt !== 'C') S.plotBox(mx - 30, my - 26, 6 * cw + 5 * g + 60, 3 * ch + 2 * g + 52, { seed: 77 });
+      M.forEach((row, r) => row.forEach((v, c) => {
+        const b = { x: mx + c * (cw + g), y: my + r * (ch + g), w: cw, h: ch };
+        f(S, b, v, { size: 38, small: true, active: r === 1 && c === 1, seed: 100 + r * 7 + c });
+      }));
+      T(S, 960, 958, 'matrix fan-out · 38 px digits · active (1,1)', { c: 'mute' });
+    }
+
+    // ====================================================================================
+    // GROUP 2 · knockout + label + leader + marker
+    // ====================================================================================
+    // knockout(S, box, {pad}) -> padded box. Never a flat paper rect.
+    const KO = {
+      // A · paper pill: paper stock capsule with a quiet 4B rim.
+      A(S, b, o) { const p = (o && o.pad) != null ? o.pad : 14; const k = grow(b, p); S.cell(rr(k.x, k.y, k.w, k.h, Math.min(26, k.h / 2)), { hollow: true, fillAlpha: 0.97, lc: 'mute', w: 1.2, seed: 5 }); return k; },
+      // B · stock chip: the full V4 Soft Pastel stock (plate shadow + stock + 4B edges).
+      B(S, b, o) { const p = (o && o.pad) != null ? o.pad : 14; const k = grow(b, p); S.plotBox(k.x, k.y, k.w, k.h, { seed: 9 }); return k; },
+      // C · feathered paper window: three stacked paper layers whose 4B rims are drawn in paper (grainy feather, no line).
+      C(S, b, o) {
+        const p = (o && o.pad) != null ? o.pad : 14; const k = grow(b, p);
+        [[14, 0.38], [7, 0.66], [0, 0.97]].forEach(([e, fa], i) => {
+          S.cell(rr(k.x - e, k.y - e, k.w + 2 * e, k.h + 2 * e, Math.min(30, k.h / 2) + e * 0.5), { hollow: true, fillAlpha: fa, lc: 'paper', w: 2.6, seed: 11 + i });
+        });
+        return k;
+      },
+    };
+    // label(S, text, [x, y], {c, size, knockout}) -> drawn box.
+    function labelK(S, opt, str, x, y, o) {
+      o = o || {};
+      const size = Math.max(34, o.size || 34);
+      const m = textBox(S, str, size, o.font);
+      const b = { x: x - m.w / 2, y: y - m.h / 2, w: m.w, h: m.h };
+      if (o.knockout !== false) KO[opt](S, b, { pad: o.pad != null ? o.pad : 10 });
+      if (opt === 'B' && o.knockout !== false) reg(S, () => S.line(b.x, b.y + b.h + 5, b.x + Math.min(40, b.w), b.y + b.h + 5, { c: o.c || 'ink', w: 3 }));
+      T(S, x, y, str, { size, c: o.c || 'ink', font: o.font || 'label' });
+      return b;
+    }
+
+    // leader(S, target, labelPos, {label, within, size, c}) with robust within-clamp:
+    //   1) measure label  2) search candidate centres inside `within` (pad 12) nearest the requested spot,
+    //   rejecting any that hit the target (+28 px)  3) shaft ends on the label box's nearest point (+gap),
+    //   so by convexity it can never cross the text.
+    function placeLeader(S, tgt, want, str, o) {
+      const size = Math.max(34, o.size || 34);
+      const m = textBox(S, str, size, 'label');
+      const kp = o.kpad != null ? o.kpad : 10;
+      const W = o.within, pad = 12;
+      const bw = m.w + 2 * kp, bh = m.h + 2 * kp;
+      const lo = [W.x + pad + bw / 2, W.y + pad + bh / 2], hi = [W.x + W.w - pad - bw / 2, W.y + W.h - pad - bh / 2];
+      const CL = o.minLen != null ? o.minLen : 52;
+      const tBox = { x: tgt.cx - tgt.r - CL, y: tgt.cy - tgt.r - CL, w: 2 * tgt.r + 2 * CL, h: 2 * tgt.r + 2 * CL };
+      let best = null, bestD = Infinity;
+      for (let dy = -360; dy <= 360; dy += 12) {
+        for (let dx = -640; dx <= 640; dx += 12) {
+          const cx = clamp(want[0], lo[0], hi[0]) + dx, cy = clamp(want[1], lo[1], hi[1]) + dy;
+          if (cx < lo[0] || cx > hi[0] || cy < lo[1] || cy > hi[1]) continue;
+          const kb = { x: cx - bw / 2, y: cy - bh / 2, w: bw, h: bh };
+          if (overlap(kb, tBox)) continue;
+          if (o.avoid && o.avoid.some((a) => overlap(kb, grow(a, 10)))) continue;
+          const d = Math.hypot(cx - want[0], cy - want[1]);
+          if (d < bestD) { bestD = d; best = [cx, cy]; }
+        }
+      }
+      if (!best) best = [clamp(want[0], lo[0], hi[0]), clamp(want[1], lo[1], hi[1])];
+      const kb = { x: best[0] - bw / 2, y: best[1] - bh / 2, w: bw, h: bh };
+      const gap = 8;
+      const ex = clamp(tgt.cx, kb.x - gap, kb.x + kb.w + gap), ey = clamp(tgt.cy, kb.y - gap, kb.y + kb.h + gap);
+      const d = Math.hypot(ex - tgt.cx, ey - tgt.cy) || 1;
+      const sx = tgt.cx + (ex - tgt.cx) / d * (tgt.r + 6), sy = tgt.cy + (ey - tgt.cy) / d * (tgt.r + 6);
+      return { center: best, kb, textBox: { x: best[0] - m.w / 2, y: best[1] - m.h / 2, w: m.w, h: m.h }, start: [sx, sy], end: [ex, ey], size, clamped: want[0] < lo[0] || want[0] > hi[0] || want[1] < lo[1] || want[1] > hi[1] };
+    }
+    const LEAD = {
+      // A · straight fine-ink shaft, filled crayon pip anchor, paper-pill label.
+      A(S, tgt, L, str, o) {
+        reg(S, () => S.line(L.start[0], L.start[1], L.end[0], L.end[1], { c: o.c || 'ink', w: 2.4 }));
+        S.pip(L.start[0], L.start[1], 6, { c: o.c || 'ink' });
+        KO.A(S, L.textBox, { pad: 10 });
+        T(S, L.center[0], L.center[1], str, { size: L.size, c: 'ink' });
+        return [[L.start, L.end]];
+      },
+      // B · registered elbow: vertical drop then horizontal run, with a plate-offset shadow pass and a landing shelf.
+      B(S, tgt, L, str, o) {
+        const [sx, sy] = L.start, [ex, ey] = L.end;
+        const inX = sx >= L.kb.x && sx <= L.kb.x + L.kb.w;
+        const pts = inX ? [[sx, sy], [sx, ey]] : [[sx, sy], [sx, ey], [ex, ey]];
+        reg(S, () => {
+          S.path(pts.map((p) => [p[0] + 3, p[1] + 3]), { c: shadeTok(S), w: 3, a: 0.45 });
+          S.path(pts, { c: o.c || 'c4', w: 3 });
+          S.circle(sx, sy, 7, { c: o.c || 'c4', w: 3, fill: null });
+        });
+        KO.B(S, L.textBox, { pad: 10 });
+        T(S, L.center[0], L.center[1], str, { size: L.size, c: 'ink' });
+        const segs = []; for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1], pts[i]]); return segs;
+      },
+      // C · gentle curve (falls back to straight if any sample would touch the label), hollow 4B ring anchor, feathered window.
+      C(S, tgt, L, str, o) {
+        const [sx, sy] = L.start, [ex, ey] = L.end;
+        const mx = (sx + ex) / 2, my = (sy + ey) / 2, dx = ex - sx, dy = ey - sy, len = Math.hypot(dx, dy) || 1;
+        const bend = Math.min(40, len * 0.18);
+        const cxp = mx - dy / len * bend, cyp = my + dx / len * bend;
+        let pts = [];
+        for (let i = 0; i <= 16; i++) { const u = i / 16; pts.push([(1 - u) * (1 - u) * sx + 2 * u * (1 - u) * cxp + u * u * ex, (1 - u) * (1 - u) * sy + 2 * u * (1 - u) * cyp + u * u * ey]); }
+        const bad = pts.slice(0, -1).some((p, i) => segHitsBox(p[0], p[1], pts[i + 1][0], pts[i + 1][1], grow(L.textBox, 4)));
+        if (bad) pts = [[sx, sy], [ex, ey]];
+        reg(S, () => S.path(pts, { c: o.c || 'c2', w: 2.6 }));
+        S.pip(sx, sy, 8, { c: o.c || 'c2', filled: false });
+        KO.C(S, L.textBox, { pad: 10 });
+        T(S, L.center[0], L.center[1], str, { size: L.size, c: 'ink' });
+        const segs = []; for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1], pts[i]]); return segs;
+      },
+    };
+
+    // marker(S, box, {kind:'box'|'underline'|'focus'|'highlight', c}). Draw before the target text.
+    const MARK = {
+      A: { // 4B pencil
+        box(S, b, c) { S.cell(rr(b.x - 14, b.y - 10, b.w + 28, b.h + 20, 14), { hollow: true, fillAlpha: 0, lc: c, w: 2.6, seed: 21 }); },
+        underline(S, b, c) { S.cell(rr(b.x - 6, b.y + b.h + 8, b.w + 12, 8, 4), { c, fillAlpha: 0.9, lc: c, w: 1.1, seed: 22 }); },
+        focus(S, b) { S.plotBox(b.x - 18, b.y - 12, b.w + 36, b.h + 24, { seed: 23 }); },
+        highlight(S, b, c) { S.crayon(rr(b.x - 10, b.y + b.h * 0.42, b.w + 20, b.h * 0.66, 6), { c, fa: 0.24, op: 0.28, seed: 24 }); },
+      },
+      B: { // registered plate (crisp + misregistered shadow pass)
+        box(S, b, c) { reg(S, () => { const p = rr(b.x - 14, b.y - 10, b.w + 28, b.h + 20, 10); S.poly(p.map((q) => [q[0] + 3, q[1] + 3]), { c: shadeTok(S), w: 3, a: 0.45 }); S.poly(p, { c, w: 3 }); }); },
+        underline(S, b, c) { reg(S, () => { const y = b.y + b.h + 12; S.line(b.x - 4 + 3, y + 3, b.x + b.w + 4 + 3, y + 3, { c: shadeTok(S), w: 7, a: 0.45 }); S.line(b.x - 4, y, b.x + b.w + 4, y, { c, w: 7 }); }); },
+        focus(S, b, c) { S.cell(rr(b.x - 26, b.y - 6, 11, b.h + 12, 5.5), { c, fillAlpha: 0.92, lc: c, w: 1, seed: 33 }); reg(S, () => S.line(b.x - 8, b.y + b.h + 10, b.x + b.w + 8, b.y + b.h + 10, { c: 'mute', w: 1.6, dash: [6, 6] })); },
+        highlight(S, b, c) { reg(S, () => S.poly(rectPts(b.x - 10, b.y + b.h * 0.40, b.w + 20, b.h * 0.68), { sharp: true, c, fc: c, fill: 'solid', fillAlpha: 0.26, w: 0 })); },
+      },
+      C: { // crayon
+        box(S, b, c) {
+          const x0 = b.x - 16, y0 = b.y - 12, x1 = b.x + b.w + 16, y1 = b.y + b.h + 12, t = 8;
+          [[x0, y0, x1 - x0, t], [x0, y1 - t, x1 - x0, t], [x0, y0, t, y1 - y0], [x1 - t, y0, t, y1 - y0]].forEach((s, i) => S.crayon(rr(s[0], s[1], s[2], s[3], 3), { c, fa: 0.55, op: 0.5, mis: 1, seed: 40 + i }));
+        },
+        underline(S, b, c) { S.crayon(stadium(b.x + b.w / 2, b.y + b.h + 14, Math.cos(-0.025), Math.sin(-0.025), b.w / 2 + 10, 8), { c, fa: 0.6, op: 0.55, mis: 1, seed: 45 }); },
+        focus(S, b, c) { const pts = R.blobPts(0, 0, 1, 61, 14).map((p) => [b.x + b.w / 2 + p[0] * (b.w / 2 + 34), b.y + b.h / 2 + p[1] * (b.h / 2 + 22)]); S.crayon(pts, { c, fa: 0.14, op: 0.16, seed: 46 }); },
+        highlight(S, b, c) { S.crayon(rr(b.x - 10, b.y - 4, b.w + 20, b.h + 8, 6), { c, fa: 0.2, op: 0.24, seed: 47 }); },
+      },
+    };
+
+    function busyField(S, box, seed) {
+      const rng = R.rng(seed);
+      S.clip(grow(box, -12), () => {
+        for (let i = 0; i < 26; i++) {
+          const cx = box.x + rng() * box.w, cy = box.y + rng() * box.h, r = 18 + rng() * 26;
+          S.cell(R.blobPts(cx, cy, r, seed + i * 7, 11), { c: ['c1', 'c2', 'c4'][i % 3], fillAlpha: 0.32, seed: seed + i * 7 });
+        }
+        reg(S, () => {
+          for (let x = box.x + 20; x < box.x + box.w; x += 56) S.line(x, box.y, x, box.y + box.h, { c: 'mute', w: 1.5, a: 0.4 });
+          for (let y = box.y + 20; y < box.y + box.h; y += 56) S.line(box.x, y, box.x + box.w, y, { c: 'mute', w: 1.5, a: 0.4 });
+        });
+      });
+    }
+
+    const LEADER_LOG = {};
+    function drawAnnStage(S, opt, sid) {
+      // Panel 1: knockout + label over a busy crayon field.
+      S.plotBox(100, 150, 840, 440, { seed: 3 });
+      busyField(S, { x: 100, y: 150, w: 840, h: 440 }, 300);
+      T(S, 520, 112, 'knockout · label', { c: 'mute' });
+      labelK(S, opt, 'dense region', 520, 300, { size: 44, pad: 18 });
+      labelK(S, opt, 'nucleus 12 µm', 360, 470, { c: 'c3' });
+      labelK(S, opt, 'c1 label', 730, 470, { c: 'c1' });
+
+      // Panel 2: leaders with robust within-clamp (dashed frame = within).
+      S.plotBox(980, 150, 840, 440, { seed: 4 });
+      const within = { x: 1000, y: 170, w: 800, h: 400 };
+      reg(S, () => S.poly(rectPts(within.x, within.y, within.w, within.h), { c: 'mute', w: 1.6, dash: [8, 7], a: 0.8 }));
+      T(S, 1400, 112, 'leader · within clamp', { c: 'mute' });
+      const targets = [
+        { cx: 1768, cy: 204, r: 16, c: 'c3', want: [1905, 120], str: 'edge cell' },
+        { cx: 1300, cy: 546, r: 16, c: 'c1', want: [1300, 660], str: 'near floor' },
+        { cx: 1150, cy: 330, r: 18, c: 'c4', want: [1420, 330], str: 'free' },
+      ];
+      const log = [];
+      const placed = [];
+      targets.forEach((tg, i) => {
+        S.cell(R.blobPts(tg.cx, tg.cy, tg.r, 500 + i, 10), { c: tg.c, fillAlpha: 0.6, seed: 500 + i });
+        const L = placeLeader(S, tg, tg.want, tg.str, { within, size: 36, avoid: placed.concat(targets.filter((q) => q !== tg).map((q) => ({ x: q.cx - q.r, y: q.cy - q.r, w: 2 * q.r, h: 2 * q.r }))) });
+        placed.push(L.kb);
+        // ghost of the requested (out-of-bounds) spot: a small mute cross, no text
+        if (L.clamped) reg(S, () => {
+          const gx = clamp(tg.want[0], within.x - 22, within.x + within.w + 24), gy = clamp(tg.want[1], within.y - 8, within.y + within.h + 14);
+          if (tg.want[0] > within.x + within.w || tg.want[1] > within.y + within.h || tg.want[1] < within.y) {
+            S.line(gx - 11, gy - 11, gx + 11, gy + 11, { c: 'ink', w: 3, a: 0.7 }); S.line(gx - 11, gy + 11, gx + 11, gy - 11, { c: 'ink', w: 3, a: 0.7 });
+          }
+        });
+        const segs = LEAD[opt](S, tg, L, tg.str, { c: opt === 'A' ? 'ink' : opt === 'B' ? 'c4' : 'c2' });
+        const crosses = segs.some(([p, q]) => segHitsBox(p[0], p[1], q[0], q[1], L.textBox));
+        const inBounds = L.kb.x >= within.x && L.kb.y >= within.y && L.kb.x + L.kb.w <= within.x + within.w && L.kb.y + L.kb.h <= within.y + within.h;
+        log.push({ str: tg.str, clamped: L.clamped, inBounds, crosses });
+      });
+      LEADER_LOG[sid] = log;
+
+      // Panel 3: marker kinds (box and underline preserved; focus + highlight replace circle/bracket/corners).
+      S.plotBox(100, 640, 1720, 370, { seed: 6 });
+      const kinds = [['box', 'attention', 'c3'], ['underline', 'softmax', 'c1'], ['focus', 'query', 'c4'], ['highlight', 'key', 'c2']];
+      kinds.forEach(([k, word, c], i) => {
+        const cx = 315 + i * 430, cy = 790;
+        const m = textBox(S, word, 48, 'label');
+        const b = { x: cx - m.w / 2, y: cy - m.h / 2, w: m.w, h: m.h };
+        MARK[opt][k](S, b, c);
+        T(S, cx, cy, word, { size: 48, c: 'ink' });
+        T(S, cx, 935, k, { c: 'mute' });
+      });
+    }
+
+    // ====================================================================================
+    // GROUP 3 · dimLine + scaleBar + bluntArrow + s-dim-live-clip col 1
+    // ====================================================================================
+    const DIM = {
+      // dimLine(S, x1, y1, x2, y2, {label, side, c}) — horizontal demo; label never sits on the line.
+      A(S, x1, y, x2, str, o) { // drafting: witness lines, pip ends, broken line around paper-pill label
+        const m = textBox(S, str, 36, 'num');
+        const mid = (x1 + x2) / 2, half = m.w / 2 + 18;
+        reg(S, () => {
+          S.line(x1, y - 16, x1, y + 34, { c: 'mute', w: 1.6, dash: [5, 5] });
+          S.line(x2, y - 16, x2, y + 34, { c: 'mute', w: 1.6, dash: [5, 5] });
+          S.line(x1, y, mid - half, y, { c: 'ink', w: 2.2 });
+          S.line(mid + half, y, x2, y, { c: 'ink', w: 2.2 });
+        });
+        S.pip(x1, y, 6, { c: 'ink' }); S.pip(x2, y, 6, { c: 'ink' });
+        T(S, mid, y, str, { size: 36, font: 'num' });
+      },
+      B(S, x1, y, x2, str) { // registered plate: caps + misregistered shadow pass, hue label above
+        reg(S, () => {
+          [[3, shadeTok(S), 0.45], [0, 'c4', 1]].forEach(([o, c, a]) => {
+            S.line(x1 + o, y + o, x2 + o, y + o, { c, w: 2.6, a });
+            S.line(x1 + o, y - 14 + o, x1 + o, y + 14 + o, { c, w: 3.4, a });
+            S.line(x2 + o, y - 14 + o, x2 + o, y + 14 + o, { c, w: 3.4, a });
+          });
+        });
+        T(S, (x1 + x2) / 2, y - 36, str, { size: 36, font: 'num', c: 'c4' });
+      },
+      C(S, x1, y, x2, str) { // crayon band with crisp ink chevrons
+        S.crayon(rr(x1 + 14, y - 4, x2 - x1 - 28, 8, 4), { c: 'c2', fa: 0.6, op: 0.5, mis: 1, seed: 71 });
+        reg(S, () => {
+          S.poly([[x1, y], [x1 + 18, y - 9], [x1 + 18, y + 9]], { sharp: true, c: 'ink', fc: 'ink', fill: 'solid', w: 0 });
+          S.poly([[x2, y], [x2 - 18, y - 9], [x2 - 18, y + 9]], { sharp: true, c: 'ink', fc: 'ink', fill: 'solid', w: 0 });
+          S.line(x1, y - 16, x1, y + 16, { c: 'ink', w: 2 }); S.line(x2, y - 16, x2, y + 16, { c: 'ink', w: 2 });
+        });
+        T(S, (x1 + x2) / 2, y - 36, str, { size: 36, font: 'num' });
+      },
+    };
+    // scaleBar(S, x, y, lenPx, {value, unit, segments, backdrop})
+    const SCALE = {
+      A(S, x, y, len, value, unit) { // alternating ink/paper checker bar on paper pill
+        const m = textBox(S, value + ' ' + unit, 36, 'label');
+        KO.A(S, { x: x, y: y - 50, w: Math.max(len, m.w), h: 66 }, { pad: 12 });
+        const n = 4, sw = len / n;
+        for (let i = 0; i < n; i++) {
+          if (i % 2 === 0) reg(S, () => S.poly(rectPts(x + i * sw, y, sw, 10), { sharp: true, c: 'ink', fc: 'ink', fill: 'solid', w: 0 }));
+        }
+        reg(S, () => S.poly(rectPts(x, y, len, 10), { sharp: true, c: 'ink', w: 1.6 }));
+        T(S, x + len / 2, y - 26, value + ' ' + unit, { size: 36 });
+      },
+      B(S, x, y, len, value, unit, c) { // solid hue bar + end ticks + plate-offset shadow
+        reg(S, () => {
+          [[3, shadeTok(S), 0.45], [0, c || 'c4', 1]].forEach(([o, cc, a]) => {
+            S.line(x + o, y + o, x + len + o, y + o, { c: cc, w: 9, a });
+            S.line(x + o, y - 14 + o, x + o, y + 14 + o, { c: cc, w: 3, a });
+            S.line(x + len + o, y - 14 + o, x + len + o, y + 14 + o, { c: cc, w: 3, a });
+          });
+        });
+        KO.A(S, { x: x + len / 2 - textBox(S, value + ' ' + unit, 36).w / 2, y: y - 58, w: textBox(S, value + ' ' + unit, 36).w, h: 33 }, { pad: 8 });
+        T(S, x + len / 2, y - 41, value + ' ' + unit, { size: 36, c: 'ink' });
+      },
+      C(S, x, y, len, value, unit, c) { // crayon capsule bar on a V4 stock chip
+        const m = textBox(S, value + ' ' + unit, 36, 'label');
+        KO.B(S, { x: x, y: y - 52, w: Math.max(len, m.w), h: 70 }, { pad: 12 });
+        S.crayon(rr(x, y - 2, len, 14, 7), { c: c || 'c1', fa: 0.7, op: 0.55, mis: 1, seed: 81 });
+        reg(S, () => { S.line(x, y - 10, x, y + 20, { c: 'ink', w: 2.4 }); S.line(x + len, y - 10, x + len, y + 20, { c: 'ink', w: 2.4 }); });
+        T(S, x + len / 2, y - 28, value + ' ' + unit, { size: 36 });
+      },
+    };
+    // bluntArrow(S, pts, {c, bar}) — the shaft stops at the T-bar, the T-bar is the hero.
+    function tbarGeom(pts, back) {
+      const a = pts[pts.length - 2], b = pts[pts.length - 1];
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      return { ux: dx / L, uy: dy / L, nx: -dy / L, ny: dx / L, end: b };
+    }
+    const BLUNT = {
+      A(S, pts, c) { const g = tbarGeom(pts); reg(S, () => S.path(pts, { c: 'ink', w: 2.6 })); S.cell(stadium(g.end[0], g.end[1], g.nx, g.ny, 26, 5.5), { c: 'ink', fillAlpha: 0.95, lc: 'ink', w: 1, seed: 91 }); },
+      B(S, pts, c) {
+        const g = tbarGeom(pts);
+        reg(S, () => {
+          [[3, shadeTok(S), 0.45], [0, c, 1]].forEach(([o, cc, a]) => {
+            S.path(pts.map((p) => [p[0] + o, p[1] + o]), { c: cc, w: 4, a });
+            S.line(g.end[0] - g.nx * 26 + o, g.end[1] - g.ny * 26 + o, g.end[0] + g.nx * 26 + o, g.end[1] + g.ny * 26 + o, { c: cc, w: 9, a });
+          });
+        });
+      },
+      C(S, pts, c) { const g = tbarGeom(pts); reg(S, () => S.path(pts, { c, w: 4 })); S.cell(stadium(g.end[0], g.end[1], g.nx, g.ny, 28, 9), { c, fillAlpha: 0.75, lc: 'ink', w: 1.6, seed: 92 }); },
+    };
+
+    function geneBody(S, opt, x, y, w, h, c, name) {
+      if (opt === 'A') S.cell(rr(x, y, w, h, 22), { hollow: true, fillAlpha: 1, lc: c, w: 2.4, seed: 95 });
+      else if (opt === 'B') S.plotBox(x, y, w, h, { seed: 96 });
+      else S.cell(rr(x, y, w, h, 22), { c, fillAlpha: 0.28, lc: 'ink', w: 1.6, seed: 97 });
+      if (opt === 'B') reg(S, () => S.line(x + 18, y + h - 14, x + w - 18, y + h - 14, { c, w: 5 }));
+      T(S, x + w / 2, y + h / 2 - (opt === 'B' ? 4 : 0), name, { size: 42, c: 'ink' });
+    }
+
+    function drawDimStage(S, opt) {
+      S.dim(false); // everything exempt by default; only the panel-3 context object opts into dimming
+
+      // Panel 1: specimen + dimLine + scaleBar(µm).
+      S.plotBox(100, 150, 840, 440, { seed: 13 });
+      T(S, 520, 112, 'dimLine · scaleBar', { c: 'mute' });
+      const cpts = R.blobPts(400, 410, 112, 1201, 16);
+      S.cell(cpts, { c: 'c2', fillAlpha: 0.34, seed: 1201 });
+      S.cell(R.blobPts(380, 400, 42, 1202, 12), { c: 'c1', fillAlpha: 0.55, seed: 1202 });
+      [[450, 470, 9], [330, 470, 7], [470, 360, 8]].forEach((p, i) => S.pip(p[0], p[1], p[2], { c: 'c4', seed: 1210 + i }));
+      const xs = cpts.map((p) => p[0]), ys = cpts.map((p) => p[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys);
+      DIM[opt](S, x0, y0 - 46, x1, '24 µm');
+      SCALE[opt](S, 640, 530, 200, 10, 'µm', 'c4');
+
+      // Panel 2: bluntArrow T-bar inhibition between two gene bodies (straight + curved).
+      S.plotBox(980, 150, 840, 440, { seed: 14 });
+      T(S, 1400, 112, 'bluntArrow', { c: 'mute' });
+      geneBody(S, opt, 1030, 210, 230, 110, 'c1', 'lacI');
+      geneBody(S, opt, 1540, 210, 230, 110, 'c2', 'tetR');
+      BLUNT[opt](S, [[1270, 265], [1508, 265]], 'c1');
+      const curve = [];
+      for (let i = 0; i <= 16; i++) { const u = i / 20; curve.push([1655 - u * 505, 330 + Math.sin(Math.PI * u) * 150]); }
+      curve.push([1150, 360], [1150, 342]);
+      BLUNT[opt](S, curve, 'c2');
+      T(S, 1405, 540, 'tetR ⊣ lacI', { size: 36, c: 'mute' });
+
+      // Panel 3: s-dim-live-clip col 1, redesigned: dimmed context vs live vs exempt (V4 objects, not flat rects).
+      S.plotBox(100, 668, 840, 342, { seed: 15 });
+      T(S, 520, 634, 'S.dim · live · exempt', { c: 'mute' });
+      const objs = [[250, 'dimmed', 'c2'], [520, 'live', 'c3'], [790, 'exempt', 'c1']];
+      objs.forEach(([cx, cap, c], i) => {
+        const body = () => {
+          if (opt === 'A') S.cell(R.blobPts(cx, 800, 74, 1300 + i, 14), { c, fillAlpha: 0.45, seed: 1300 + i, live: cap === 'live' ? 1 : 0 });
+          else if (opt === 'B') { CELL.C(S, { x: cx - 100, y: 740, w: 200, h: 124 }, [0.84, 0.61, -0.42][i], { size: 44, seed: 1310 + i, active: cap === 'live' }); if (cap === 'live') S.cell(rr(cx - 100, 740, 200, 124, 8), { hollow: true, fillAlpha: 0, lc: 'c3', w: 1, live: 1 }); }
+          else { S.cell(rr(cx - 100, 752, 200, 100, 30), { c, fillAlpha: 0.32, lc: 'ink', w: 1.6, seed: 1320 + i, live: cap === 'live' ? 1 : 0 }); S.pip(cx - 60, 802, 12, { c: 'ink', seed: 1325 + i }); }
+        };
+        if (cap === 'dimmed') S.dim(true, body); else body();
+        T(S, cx, 950, cap, { c: cap === 'live' ? 'c3' : 'mute' });
+      });
+
+      // Panel 4: scaleBar unit switch (nm / µm) over a dense crayon specimen field.
+      S.plotBox(980, 668, 840, 342, { seed: 16 });
+      busyField(S, { x: 980, y: 668, w: 840, h: 342 }, 700);
+      T(S, 1400, 634, 'scaleBar units', { c: 'mute' });
+      SCALE[opt](S, 1060, 810, 260, 50, 'nm', 'c3');
+      SCALE[opt](S, 1500, 940, 240, 100, 'µm', 'c1');
+    }
+
+    // ====================================================================================
+    // Scenes + sheet
+    // ====================================================================================
+    const GROUPS = [
+      { key: 'cell', title: '1 · Ink.micro.cell', note: 'Values +0.84, −0.42, 0.0 and active: true, then a 3 × 6 matrix at the 38 px digit size used by attentionGeometry / convWindow. No tone, dots or hatch behind any digit.', draw: drawCellStage,
+        sub: { A: 'paper stock + crayon tint', B: 'pastel swatch + end-cap bar', C: 'micro-card + foot wash' } },
+      { key: 'ann', title: '2 · knockout + label + leader + marker', note: 'Leader panel: the dashed frame is `within`; the mute × marks the requested out-of-bounds label spot. marker keeps box and underline; focus + highlight replace circle / bracket / corners.', draw: drawAnnStage,
+        sub: { A: 'paper pill · 4B pencil', B: 'stock chip · registered plate', C: 'feathered window · crayon' } },
+      { key: 'dim', title: '3 · dimLine + scaleBar + bluntArrow + s-dim-live-clip col 1', note: 'Same specimen and genes in each option. Bottom-left is the redesigned col 1 of s-dim-live-clip (dimmed context, live focus, exempt). Units are a parameter (µm / nm).', draw: drawDimStage,
+        sub: { A: 'drafting', B: 'registered plate', C: 'crayon instrument' } },
+    ];
+    const OPTS = ['A', 'B', 'C'];
+    const PALS = ['rose', 'night'];
+
+    GROUPS.forEach((g) => OPTS.forEach((opt) => {
+      const id = `w1b-${g.key}-${opt}`;
+      Ink.scene({ id, dur: 1, seed: 8, draw(S) { g.draw(S, opt, id + ':' + S.pal.id); } });
+    }));
+
+    const root = document.getElementById('root');
+    const readies = [];
+    const ctrls = {};
+    GROUPS.forEach((g) => {
+      const sec = document.createElement('section'); sec.className = 'group'; sec.id = 'g-' + g.key;
+      sec.innerHTML = `<h1>${g.title}</h1><p>${g.note}</p>`;
+      const grid = document.createElement('div'); grid.className = 'grid';
+      grid.innerHTML = '<div></div><div class="colhead">ROSE (light)</div><div class="colhead">NIGHT (dark)</div>';
+      OPTS.forEach((opt) => {
+        const lab = document.createElement('div'); lab.className = 'opt'; lab.innerHTML = `${opt}<small>${g.sub[opt]}</small>`;
+        grid.appendChild(lab);
+        PALS.forEach((pal) => {
+          const fr = document.createElement('div'); fr.className = 'frame';
+          grid.appendChild(fr);
+          const id = `w1b-${g.key}-${opt}`;
+          const c = Ink.mount(fr, { scene: id, look: 'plate', pal, t: 1, ui: false, skipGlobal: true });
+          ctrls[id + ':' + pal] = c;
+          readies.push(c.ready);
+        });
+      });
+      sec.appendChild(grid);
+      root.appendChild(sec);
+    });
+
+    // Re-draw every stage once fonts are in, so measured label boxes use the real faces.
+    const ready = (document.fonts ? document.fonts.ready : Promise.resolve())
+      .then(() => Promise.all(readies))
+      .then(() => { Object.values(ctrls).forEach((c) => c.seek(1)); })
+      .then(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
+
+    // Smallest self-check: min text size, text outside the 70 px safe margin, overlapping text pairs, leader log.
+    window.__w1bCheck = function () {
+      const out = {};
+      const G = ['minFont', 'textOverlap', 'outOfSafe', 'onLine', 'floats', 'toneBehindText', 'glowCount', 'regViolations', 'flatBodies', 'flatCards', 'unpenciledHand', 'ungroundedPlots', 'inlineSlashFractions', 'smallText', 'issues'];
+      Object.entries(ctrls).forEach(([k, c]) => {
+        const p = c.probe(1) || {};
+        const r = {};
+        G.forEach((g) => { const v = p[g]; r[g] = Array.isArray(v) ? { n: v.length, first: v.slice(0, 3) } : v; });
+        r.leaders = LEADER_LOG[k] || null;
+        out[k] = r;
+      });
+      return out;
+    };
+    window.__ink = { ready, dur: 1 };
+  })();
+  </script>
+</body>
+</html>

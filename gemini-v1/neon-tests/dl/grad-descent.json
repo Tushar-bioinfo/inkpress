@@ -1,0 +1,18 @@
+{
+  "id": "grad-descent",
+  "pattern": "one-driver",
+  "slot": "grad-descent.slot.js",
+  "seed": 7,
+  "data": {
+    "a": 1.0,
+    "b": 5.0,
+    "start": [-2.3, 0.9],
+    "steps": 6
+  },
+  "driver": {
+    "param": "eta",
+    "from": 0.08,
+    "to": 0.48
+  },
+  "question": "At what step size does gradient descent stop converging and diverge?"
+}

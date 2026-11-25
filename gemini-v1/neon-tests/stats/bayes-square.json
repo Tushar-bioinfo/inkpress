@@ -1,0 +1,19 @@
+{
+  "id": "bayes-square",
+  "pattern": "one-driver",
+  "slot": "bayes-square.slot.js",
+  "look": "plate",
+  "pal": "rose",
+  "seed": 7,
+  "motion": "calm",
+  "question": "Why does a 90% accurate test still mislead when disease is rare?",
+  "data": {
+    "sens": 0.90,
+    "spec": 0.85
+  },
+  "driver": {
+    "param": "p",
+    "from": 0.02,
+    "to": 0.30
+  }
+}

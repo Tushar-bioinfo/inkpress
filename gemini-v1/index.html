@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inkpress Architecture &amp; Visual Expansion Showcase (gemini-v1)</title>
+  <style>
+    :root {
+      --paper: #F4ECDD;
+      --paper2: #EADFCB;
+      --ink: #2B1A4F;
+      --mute: #7A6A93;
+      --c1: #EE4C8B;
+      --c2: #6A4BA8;
+      --c3: #D4276F;
+      --c4: #4E3A9E;
+      --border: rgba(43, 26, 79, 0.24);
+      --shadow: rgba(43, 26, 79, 0.14);
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    html[data-pal="night"] {
+      --paper: #15122B;
+      --paper2: #1F1A3D;
+      --ink: #F5EAD3;
+      --mute: #9D94BC;
+      --c1: #45D9C8;
+      --c2: #FF5C9A;
+      --c3: #FFD23F;
+      --c4: #A58BFF;
+      --border: rgba(245, 234, 211, 0.22);
+      --shadow: rgba(0, 0, 0, 0.42);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.5;
+      transition: background 180ms ease, color 180ms ease;
+    }
+    a { color: var(--c4); text-decoration: none; }
+    a:hover { text-decoration: underline; color: var(--c3); }
+    .wrap { max-width: 1360px; margin: 0 auto; padding: 24px 22px 64px; }
+    header.hero {
+      border: 2px solid var(--ink);
+      background: var(--paper2);
+      border-radius: 12px;
+      padding: 22px 24px;
+      box-shadow: 6px 6px 0 var(--shadow);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 18px;
+    }
+    .kicker {
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--mute);
+      margin-bottom: 6px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.15; letter-spacing: -0.01em; }
+    .subtitle { margin: 0; max-width: 780px; color: var(--ink); opacity: 0.9; font-size: 15px; }
+    .theme-bar { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+    .toggle-group {
+      display: inline-flex;
+      border: 2px solid var(--ink);
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--paper);
+    }
+    .toggle-group button {
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 13px;
+      padding: 7px 16px;
+      cursor: pointer;
+    }
+    .toggle-group button.active {
+      background: var(--c3);
+      color: var(--paper);
+    }
+    html[data-pal="night"] .toggle-group button.active { color: #15122B; }
+    .notice {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--mute);
+      border-left: 3px solid var(--c2);
+      padding-left: 10px;
+      margin-top: 12px;
+    }
+    .report-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 20px 0 18px;
+    }
+    .pill-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 14px;
+      border: 1.5px solid var(--ink);
+      border-radius: 8px;
+      background: var(--paper2);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 3px 3px 0 var(--shadow);
+    }
+    .pill-link:hover { transform: translate(-1px, -1px); text-decoration: none; border-color: var(--c3); }
+    .pill-link.primary { background: var(--c3); color: var(--paper); border-color: var(--c3); }
+    html[data-pal="night"] .pill-link.primary { color: #15122B; }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .metric-card {
+      background: var(--paper2);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+    }
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--c3);
+      line-height: 1.2;
+    }
+    .metric-lbl { font-size: 13px; font-weight: 600; margin-top: 4px; }
+    .metric-sub { font-family: var(--mono); font-size: 11px; color: var(--mute); margin-top: 3px; }
+    section { margin-top: 34px; }
+    .sec-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      border-bottom: 2px solid var(--ink);
+      padding-bottom: 6px;
+      margin-bottom: 16px;
+    }
+    .sec-head h2 { margin: 0; font-size: 21px; }
+    .sec-head .sec-meta { font-family: var(--mono); font-size: 12px; color: var(--mute); }
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--paper2);
+      border: 1.5px solid var(--ink);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 4px 4px 0 var(--shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .thumb-wrap {
+      position: relative;
+      background: var(--paper);
+      border-bottom: 1.5px solid var(--border);
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      cursor: zoom-in;
+    }
+    .thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .qa-tag {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1.5px solid var(--ink);
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .qa-tag.pass { border-color: var(--c1); color: var(--c1); }
+    .qa-tag.minor { border-color: var(--c4); color: var(--c4); }
+    .card-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+    .card-title-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .card-title-row h3 { margin: 0; font-size: 17px; }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      color: var(--mute);
+      white-space: nowrap;
+    }
+    .card-desc { margin: 0; font-size: 13.5px; opacity: 0.92; }
+    .links-row {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .links-row a, .links-row button {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--c4);
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 3px 8px;
+      cursor: pointer;
+    }
+    .links-row a:hover, .links-row button:hover {
+      border-color: var(--c3);
+      color: var(--c3);
+      text-decoration: none;
+    }
+    .index-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+    }
+    .index-box {
+      background: var(--paper2);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .index-box h3 { margin: 0 0 8px; font-size: 15px; font-family: var(--mono); color: var(--c3); }
+    .index-box ul { margin: 0; padding-left: 18px; font-size: 13px; }
+    .index-box li { margin-bottom: 5px; }
+    dialog#lightbox {
+      max-width: 96vw;
+      max-height: 94vh;
+      padding: 12px;
+      border: 2px solid var(--ink);
+      border-radius: 10px;
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+    }
+    dialog#lightbox::backdrop { background: rgba(15, 12, 28, 0.78); }
+    #lb-img { max-width: 92vw; max-height: 80vh; display: block; border-radius: 6px; }
+    .lb-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-family: var(--mono);
+      font-size: 13px;
+      gap: 12px;
+    }
+    #lb-close {
+      font-family: var(--mono);
+      font-weight: 700;
+      padding: 4px 10px;
+      border: 1.5px solid var(--ink);
+      border-radius: 6px;
+      background: var(--paper2);
+      color: var(--ink);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div>
+        <div class="kicker">Inkpress Evaluation &amp; Expansion Workspace &middot; gemini-v1/ (Isolated from origin/main @ 44aee4b)</div>
+        <h1>Inkpress Architecture, Optimizations &amp; Visual Expansion Hub</h1>
+        <p class="subtitle">
+          Self-contained <code>file://</code> showcase indexing all empirical benchmarks (0-pixel-diff verified),
+          the 8+6+10 expanded visual primitives, 9 Neon High domain stress-tests across Deep Learning, Statistics,
+          and Computational Biology, progressive-disclosure CLI tools, and Wave 3 Visual QA results.
+        </p>
+        <div class="notice">
+          Brief check: <code>rclone lsf box:cross_device/extra/ | grep -i brief</code> &rarr; <code>NO_BRIEF_FOUND</code>.
+          Tracked repo fixes from parallel VM thread (<code>44aee4b</code>) remain untouched; all deliverables below reside strictly in <code>gemini-v1/</code>.
+        </div>
+      </div>
+      <div class="theme-bar">
+        <div class="kicker" style="margin:0;">Stage &amp; UI Palette</div>
+        <div class="toggle-group" role="group" aria-label="Palette toggle">
+          <button id="btn-rose" type="button" class="active">ROSE (LIGHT)</button>
+          <button id="btn-night" type="button">NIGHT (DARK)</button>
+        </div>
+        <div class="kicker" style="margin:0;">Click any plate to inspect 1920&times;1080</div>
+      </div>
+    </header>
+
+    <nav class="report-strip" aria-label="Primary Reports">
+      <a class="pill-link primary" href="v2-program/GOALS.md">V2 Master Goals Ledger</a>
+      <a class="pill-link primary" href="v2-program/opus-wave3-visual-review.md">Opus 5.5 High Visual Sign-Off</a>
+      <a class="pill-link primary" href="v2-program/opus-creative-direction.md">Opus Creative Direction</a>
+      <a class="pill-link" href="v2-program/committee-nonvis-verdict.md">$committee (mid) Verdict</a>
+      <a class="pill-link" href="v2-program/committee-visual-brainstorm.md">$committee (default) Brainstorm</a>
+      <a class="pill-link" href="v2-showcase/RECOMPUTE-TABLES.md">V2 Recompute Tables</a>
+      <a class="pill-link" href="reports/01-architecture-and-optimizations.md">Report 01: Architecture</a>
+      <a class="pill-link" href="reports/02-visual-expansion-library-and-agent-tools.md">Report 02: Visual Library</a>
+      <a class="pill-link" href="benchmarks/RESULTS.md">Benchmarks</a>
+    </nav>
+
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-val">-23.2% to -44.8%</div>
+        <div class="metric-lbl">Bundle HTML Size Reduction</div>
+        <div class="metric-sub">pca-axis 1.67&rarr;0.92 MB | diffPixels: 0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">1.80&times; &ndash; 2.25&times;</div>
+        <div class="metric-lbl">4-Tab CDP Video Capture</div>
+        <div class="metric-sub">newWindow tabs + seekAndHash dedup | diffPixels: 0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">144.3&times; / 7.90&times;</div>
+        <div class="metric-lbl">CLI Fast Path &amp; Kit Stat Hash</div>
+        <div class="metric-sub">tokens.json 0.26 ms | stat scan 4.73 ms</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">-72.9% to -77.4%</div>
+        <div class="metric-lbl">Agent Turn Token Reduction</div>
+        <div class="metric-sub">ink-catalog.mjs 3.8&ndash;7.6 ms internal fast path</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">29/29 Pass+Minor</div>
+        <div class="metric-lbl">Post-Polish Visual QA Gate</div>
+        <div class="metric-sub">15 PASS, 14 MINOR, 0 P1, 0 P0 defects</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">8 + 6 + 10</div>
+        <div class="metric-lbl">Expanded Library Assets</div>
+        <div class="metric-sub">8 Ink.part, 6 Ink.tile, 10 Ink.fx / Ink.cuts</div>
+      </div>
+    </div>
+
+    <section id="sec-v2-visual-engine">
+      <div class="sec-head">
+        <h2>0. Inkpress V2 Precision Visual Engine, 8 Flagships &amp; Showcases</h2>
+        <div class="sec-meta">Opus 5.5 High APPROVE (3.8&ndash;4.4/5 across all 11 items) &middot; Sol 6.2 APPROVE &middot; Two Registers (Print + Instrument) &middot; 12 <code>Ink.micro</code> + 11 <code>Ink.cue</code> + 8 <code>Ink.comp</code></div>
+      </div>
+      <div class="cards-grid">
+        <article class="card">
+          <div class="thumb-wrap" data-title="Showcase A: Why a Positive Test Can Mislead (ROC + Bayes + Loupe)">
+            <img src="v2-showcase/shots/showcase-a-screening-key-rose.png" data-rose="v2-showcase/shots/showcase-a-screening-key-rose.png" data-night="v2-showcase/shots/showcase-a-screening-key-night.png" alt="Showcase A screening PPV ROC and Bayes population">
+            <span class="qa-tag pass">OPUS 4.2/5 APPROVE</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Showcase A: Why a Positive Test Can Mislead</h3>
+              <span class="badge">Stats &middot; rocLinked + bayesPopulation</span>
+            </div>
+            <p class="card-desc">
+              Couples threshold ROC (<code>AUC 0.95</code>, <code>TPR 0.90</code>, <code>FPR 0.15</code>) with a mirrored 1,000-person Bayes square, magnified <code>p=0.02</code> loupe (<code>18/20</code>), countable 147 FP discs, and integer-recomputed <code>PPV 10.9% &rarr; 72.0%</code>.
+            </p>
+            <div class="links-row">
+              <a href="v2-showcase/showcase-a-screening.html?pal=rose">Live HTML (Rose)</a>
+              <a href="v2-showcase/showcase-a-screening.html?pal=night">Live HTML (Night)</a>
+              <button type="button" data-zoom="v2-showcase/shots/showcase-a-screening-sheet-rose.png" data-ztitle="Showcase A 6-Frame Sheet">6-Frame Sheet</button>
+              <button type="button" data-zoom="v2-showcase/shots/golden-rocLinked-grid-rose.png" data-ztitle="rocLinked 3-LOD Golden">rocLinked</button>
+              <button type="button" data-zoom="v2-showcase/shots/golden-bayesPopulation-grid-rose.png" data-ztitle="bayesPopulation 3-LOD Golden">bayesPopulation</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="Showcase B: Slide to Stain Maps (Histology + Beer-Lambert + 48x48 H/E)">
+            <img src="v2-showcase/shots/showcase-b-pathology-maps-rose.png" data-rose="v2-showcase/shots/showcase-b-pathology-maps-rose.png" data-night="v2-showcase/shots/showcase-b-pathology-key-night.png" alt="Showcase B pathology histology and 48x48 H and E stain maps">
+            <span class="qa-tag pass">OPUS 3.8/5 APPROVE</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Showcase B: Slide to Stain Maps</h3>
+              <span class="badge">Bio &middot; tissueSpecimen + 48&times;48 H/E</span>
+            </div>
+            <p class="card-desc">
+              Real colonic crypt anatomy (goblet cells, nuclei, lymphocytes, RBCs, macrophages) linked to a Beer&ndash;Lambert cuvette with exponential beam narrowing, <code>OD_R/OD_G</code> parallelogram unmixing, and spatially registered <code>48&times;48</code> H &amp; E maps.
+            </p>
+            <div class="links-row">
+              <a href="v2-showcase/showcase-b-pathology.html?pal=rose">Live HTML (Rose)</a>
+              <a href="v2-showcase/showcase-b-pathology.html?pal=night">Live HTML (Night)</a>
+              <button type="button" data-zoom="v2-showcase/shots/showcase-b-pathology-sheet-rose.png" data-ztitle="Showcase B 6-Frame Sheet">6-Frame Sheet</button>
+              <button type="button" data-zoom="v2-showcase/shots/golden-tissueSpecimen-grid-rose.png" data-ztitle="tissueSpecimen 3-LOD Golden">tissueSpecimen</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="Showcase C: What a Filter Sees (Cross-Domain Convolution Reuse)">
+            <img src="v2-showcase/shots/showcase-c-conv-reuse-maps-rose.png" data-rose="v2-showcase/shots/showcase-c-conv-reuse-maps-rose.png" data-night="v2-showcase/shots/showcase-c-conv-reuse-key-night.png" alt="Showcase C cross-domain convolution filter morphing from digit to tissue nucleus">
+            <span class="qa-tag pass">OPUS 4.0/5 APPROVE</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Showcase C: What a Filter Sees (Cross-Domain Reuse)</h3>
+              <span class="badge">DL + Bio &middot; convWindow + tissueH</span>
+            </div>
+            <p class="card-desc">
+              Demonstrates one-line cross-domain reuse: sweeps a signed Sobel-X kernel across digit <code>7</code>, morphs cleanly into Showcase B&rsquo;s 1-decimal quantized <code>12&times;12</code> nuclear H-crop with a live LOD-<code>s</code> specimen inset and exact recomputed sum (<code>+3.4</code>).
+            </p>
+            <div class="links-row">
+              <a href="v2-showcase/showcase-c-conv-reuse.html?pal=rose">Live HTML (Rose)</a>
+              <a href="v2-showcase/showcase-c-conv-reuse.html?pal=night">Live HTML (Night)</a>
+              <button type="button" data-zoom="v2-showcase/shots/showcase-c-conv-reuse-sheet-rose.png" data-ztitle="Showcase C 6-Frame Sheet">6-Frame Sheet</button>
+              <button type="button" data-zoom="v2-showcase/shots/golden-convWindow-done-mute.png" data-ztitle="convWindow Done Mute Test">convWindow Done</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="8 Flagship 3-LOD Components (S / M / L + Mute Test)">
+            <img src="v2-showcase/shots/golden-toggleSwitch-grid-rose.png" data-rose="v2-showcase/shots/golden-toggleSwitch-grid-rose.png" data-night="v2-showcase/shots/golden-toggleSwitch-grid-night.png" alt="toggleSwitch 3-LOD golden sheet">
+            <span class="qa-tag pass">ALL 8 FLAGSHIPS 3.8&ndash;4.4/5</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>8 Flagship 3-LOD Component Golden Sheets</h3>
+              <span class="badge">engine/comps/ &middot; S / M / L</span>
+            </div>
+            <p class="card-desc">
+              Reusable, zero-overlap, Instrument-register components discoverable via <code>ink catalog --list comps</code>: <code>rocLinked</code>, <code>bayesPopulation</code>, <code>convWindow</code>, <code>tissueSpecimen</code>, <code>basisWarp</code>, <code>attentionGeometry</code>, <code>toggleSwitch</code>, <code>phasePortrait</code>.
+            </p>
+            <div class="links-row">
+              <a href="v2-showcase/golden-sheet.html?comp=attentionGeometry&amp;mode=grid&amp;pal=rose">Golden Harness</a>
+              <button type="button" data-zoom="v2-showcase/shots/golden-attentionGeometry-grid-rose.png" data-ztitle="attentionGeometry 3-LOD">attentionGeometry</button>
+              <button type="button" data-zoom="v2-showcase/shots/golden-basisWarp-flip-mute.png" data-ztitle="basisWarp Flip Mute">basisWarp Flip</button>
+              <button type="button" data-zoom="v2-showcase/shots/golden-phasePortrait-grid-rose.png" data-ztitle="phasePortrait 3-LOD">phasePortrait</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="sec-library">
+      <div class="sec-head">
+        <h2>1. Library Expansion &amp; Creative Motion Lab</h2>
+        <div class="sec-meta">Wave 2 Hydrogen XHigh &middot; 8 Ink.part + 6 Ink.tile + 10 Ink.fx / Ink.cuts &middot; 0 Probe Issues</div>
+      </div>
+      <div class="cards-grid">
+        <article class="card">
+          <div class="thumb-wrap" data-title="Expanded Parts (8) &amp; Tiles (6) Catalogue">
+            <img src="library-expansion/shots/catalogue-rose.png" data-rose="library-expansion/shots/catalogue-rose.png" data-night="library-expansion/shots/catalogue-night.png" alt="Inkpress expanded parts and tiles catalogue">
+            <span class="qa-tag pass">POST-POLISH PASS</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Expanded Parts &amp; Tiles Catalogue</h3>
+              <span class="badge">library-expansion/</span>
+            </div>
+            <p class="card-desc">
+              <strong>8 Ink.part:</strong> <code>bayesSquare</code>, <code>phasePlane</code>, <code>geneCircuit</code>, <code>receptivePatch</code>, <code>urn</code>, <code>rocDial</code>, <code>basisFrame</code>, <code>splitTree</code>.<br>
+              <strong>6 Ink.tile:</strong> <code>dist</code>, <code>attention</code>, <code>conf2x2</code>, <code>gradField</code>, <code>kernel</code>, <code>hist</code>.
+            </p>
+            <div class="links-row">
+              <a href="library-expansion/catalogue-ext.html?look=plate&amp;pal=rose">Live HTML (Rose)</a>
+              <a href="library-expansion/catalogue-ext.html?look=plate&amp;pal=night">Live HTML (Night)</a>
+              <a href="library-expansion/parts-ext.js">parts-ext.js</a>
+              <a href="library-expansion/tiles-ext.js">tiles-ext.js</a>
+              <button type="button" data-zoom="library-expansion/shots/catalogue-rose.png" data-ztitle="catalogue-rose.png">Rose PNG</button>
+              <button type="button" data-zoom="library-expansion/shots/catalogue-night.png" data-ztitle="catalogue-night.png">Night PNG</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="Creative Motion &amp; FX Lab (10 Primitives)">
+            <img src="motion-lab/shots/motion-lab-rose.png" data-rose="motion-lab/shots/motion-lab-rose.png" data-night="motion-lab/shots/motion-lab-night.png" alt="Inkpress creative motion lab">
+            <span class="qa-tag minor">MINOR (texMorph size)</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Creative Motion &amp; FX Lab</h3>
+              <span class="badge">motion-lab/</span>
+            </div>
+            <p class="card-desc">
+              <strong>6 Ink.fx:</strong> <code>texMorph</code>, <code>pulseCascade</code>, <code>basisShear</code>, <code>residualSquare</code>, <code>ghostTrail</code>, <code>bluntArrow</code>.<br>
+              <strong>4 Ink.cuts:</strong> <code>dualSync</code>, <code>sweep</code>, <code>condCrop</code>, <code>ponder</code>.
+            </p>
+            <div class="links-row">
+              <a href="motion-lab/cuts-demo.html?pal=rose">Live HTML (Rose)</a>
+              <a href="motion-lab/cuts-demo.html?pal=night">Live HTML (Night)</a>
+              <a href="motion-lab/effects-ext.js">effects-ext.js</a>
+              <button type="button" data-zoom="motion-lab/shots/motion-lab-rose.png" data-ztitle="motion-lab-rose.png">Rose PNG</button>
+              <button type="button" data-zoom="motion-lab/shots/motion-lab-night.png" data-ztitle="motion-lab-night.png">Night PNG</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="sec-dl">
+      <div class="sec-head">
+        <h2>2. Deep Learning Domain Stress-Tests (<code>neon-tests/dl/</code>)</h2>
+        <div class="sec-meta">Self-Attention v8 Film &middot; 2D Sobel Convolution Slot &middot; Anisotropic GD Breakdown Slot &middot; <a href="neon-tests/dl/BUILD-NOTES.md">dl/BUILD-NOTES.md</a></div>
+      </div>
+      <div class="cards-grid">
+        <article class="card">
+          <div class="thumb-wrap" data-title="Scaled Dot-Product Self-Attention (v8 Film)">
+            <img src="neon-tests/dl/attention-still-rose/sheet.png" data-rose="neon-tests/dl/attention-still-rose/sheet.png" data-night="neon-tests/dl/attention-still-night/sheet.png" alt="Attention v8 film 5-beat contact sheet">
+            <span class="qa-tag pass">POST-POLISH PASS</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Self-Attention Score-Softmax-Blend</h3>
+              <span class="badge">Ink.lesson v8</span>
+            </div>
+            <p class="card-desc">
+              5 beats driving 3 tokens (<code>d_k=2</code>) through <code>matvec &rarr; div &rarr; exp &rarr; sum &rarr; matvec</code> with live <code>q2</code> knob shifting dominant weight to token 2 (<code>w=[0.27, 0.63, 0.10]</code>).
+            </p>
+            <div class="links-row">
+              <a href="neon-tests/dl/attention-page/attention-film.html">Interactive Lesson</a>
+              <a href="neon-tests/dl/attention-film.js">attention-film.js</a>
+              <button type="button" data-zoom="neon-tests/dl/attention-still-rose/attention-film_plate_rose_b05.png" data-ztitle="attention-film Beat 5 (Post-Polish Rose)">Beat 5 Still</button>
+              <button type="button" data-zoom="neon-tests/dl/attention-still-rose/sheet.png" data-ztitle="attention-still-rose/sheet.png">Rose Sheet</button>
+              <button type="button" data-zoom="neon-tests/dl/attention-still-night/sheet.png" data-ztitle="attention-still-night/sheet.png">Night Sheet</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="2D Sliding Sobel Convolution Kernel">
+            <img src="neon-tests/dl/conv-kernel-rose.png" data-rose="neon-tests/dl/conv-kernel-rose.png" data-night="neon-tests/dl/conv-kernel-night.png" alt="2D sliding convolution kernel triptych">
+            <span class="qa-tag minor">SHEET PASS / STILL MINOR</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>2D Sliding Convolution Kernel</h3>
+              <span class="badge">one-driver</span>
+            </div>
+            <p class="card-desc">
+              Sweeps kernel index <code>pos = 0..8</code> across a 5&times;5 halftone input with a signed 3&times;3 Sobel kernel, projecting rays to the 3&times;3 output map (<code>-7 &rarr; 1 &rarr; 3</code>).
+            </p>
+            <div class="links-row">
+              <a href="neon-tests/dl/conv-kernel-page.html">Interactive Page</a>
+              <a href="neon-tests/dl/conv-kernel.slot.js">conv-kernel.slot.js</a>
+              <a href="neon-tests/dl/conv-kernel.json">conv-kernel.json</a>
+              <button type="button" data-zoom="neon-tests/dl/conv-kernel-sheet-rose.png" data-ztitle="conv-kernel-sheet-rose.png">6-Frame Sheet</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="Anisotropic Gradient Descent Breakdown">
+            <img src="neon-tests/dl/grad-descent-rose.png" data-rose="neon-tests/dl/grad-descent-rose.png" data-night="neon-tests/dl/grad-descent-night.png" alt="Anisotropic gradient descent divergence">
+            <span class="qa-tag minor">MINOR (arrow pad)</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Gradient Descent Step-Size Breakdown</h3>
+              <span class="badge">break-it</span>
+            </div>
+            <p class="card-desc">
+              Sweeps step size <code>eta</code> from <code>0.08</code> across critical boundary <code>2/b = 0.40</code> to <code>0.48</code>, flipping smooth descent (<code>L = 0.38</code>) into hatched divergence (<code>L = 114.81</code>).
+            </p>
+            <div class="links-row">
+              <a href="neon-tests/dl/grad-descent-page.html">Interactive Page</a>
+              <a href="neon-tests/dl/grad-descent.slot.js">grad-descent.slot.js</a>
+              <a href="neon-tests/dl/grad-descent.json">grad-descent.json</a>
+              <button type="button" data-zoom="neon-tests/dl/grad-descent-sheet-rose.png" data-ztitle="grad-descent-sheet-rose.png">6-Frame Sheet</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="sec-stats">
+      <div class="sec-head">
+        <h2>3. Statistics Domain Stress-Tests (<code>neon-tests/stats/</code>)</h2>
+        <div class="sec-meta">9/9 Visual QA PASS &middot; Bayes Conditional Square &middot; ROC Threshold &middot; OLS Outlier Leverage &middot; <a href="neon-tests/stats/BUILD-NOTES.md">stats/BUILD-NOTES.md</a></div>
+      </div>
+      <div class="cards-grid">
+        <article class="card">
+          <div class="thumb-wrap" data-title="Bayes Conditional Area Square (PPV)">
+            <img src="neon-tests/stats/bayes-square-rose.png" data-rose="neon-tests/stats/bayes-square-rose.png" data-night="neon-tests/stats/bayes-square-night.png" alt="Bayes conditional area square">
+            <span class="qa-tag pass">QA 3/3 PASS</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Proportional Bayes Conditional Square</h3>
+              <span class="badge">one-driver</span>
+            </div>
+            <p class="card-desc">
+              Sweeps base-rate prevalence <code>p = 0.02 &rarr; 0.30</code> (<code>sens=0.90, spec=0.85</code>), scaling TP/FP/FN/TN halftone areas and conditioned PPV bar (<code>10.9% &rarr; 53.3% &rarr; 72.0%</code>).
+            </p>
+            <div class="links-row">
+              <a href="neon-tests/stats/bayes-square-page.html">Interactive Page</a>
+              <a href="neon-tests/stats/bayes-square.slot.js">bayes-square.slot.js</a>
+              <a href="neon-tests/stats/bayes-square.json">bayes-square.json</a>
+              <button type="button" data-zoom="neon-tests/stats/bayes-square-sheet-rose.png" data-ztitle="bayes-square-sheet-rose.png">6-Frame Sheet</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="Threshold Classification &amp; ROC Curve Sync">
+            <img src="neon-tests/stats/threshold-roc-rose.png" data-rose="neon-tests/stats/threshold-roc-rose.png" data-night="neon-tests/stats/threshold-roc-night.png" alt="Synchronized distribution threshold and ROC curve">
+            <span class="qa-tag pass">QA 3/3 PASS</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Threshold &amp; Synchronized ROC Curve</h3>
+              <span class="badge">one-driver</span>
+            </div>
+            <p class="card-desc">
+              Slides cutoff <code>tau: 0.0 &rarr; 1.8</code> across overlapping Gaussians (<code>AUC = 0.89</code>) connected via a dashed causal tether to the live ROC cursor (<code>TPR 96.1% &rarr; 36.2%</code>).
+            </p>
+            <div class="links-row">
+              <a href="neon-tests/stats/threshold-roc-page.html">Interactive Page</a>
+              <a href="neon-tests/stats/threshold-roc.slot.js">threshold-roc.slot.js</a>
+              <a href="neon-tests/stats/threshold-roc.json">threshold-roc.json</a>
+              <button type="button" data-zoom="neon-tests/stats/threshold-roc-sheet-rose.png" data-ztitle="threshold-roc-sheet-rose.png">6-Frame Sheet</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="Ordinary Least Squares &amp; High-Leverage Outlier">
+            <img src="neon-tests/stats/least-squares-rose.png" data-rose="neon-tests/stats/least-squares-rose.png" data-night="neon-tests/stats/least-squares-night.png" alt="OLS squared residuals and outlier leverage break-it">
+            <span class="qa-tag pass">QA 3/3 PASS</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Least Squares &amp; Outlier Leverage</h3>
+              <span class="badge">break-it</span>
+            </div>
+            <p class="card-desc">
+              Pulls one high-leverage point (<code>pull: 0.0 &rarr; 4.5</code>), unfolding literal <code>e_i^2</code> halftone boxes until <code>SSE &ge; 3.0</code> flips <code>BROKEN</code> (<code>SSE 2.84 &rarr; 10.21</code>, <code>b 0.35 &rarr; 0.04</code>).
+            </p>
+            <div class="links-row">
+              <a href="neon-tests/stats/least-squares-page.html">Interactive Page</a>
+              <a href="neon-tests/stats/least-squares.slot.js">least-squares.slot.js</a>
+              <a href="neon-tests/stats/least-squares.json">least-squares.json</a>
+              <button type="button" data-zoom="neon-tests/stats/least-squares-sheet-rose.png" data-ztitle="least-squares-sheet-rose.png">6-Frame Sheet</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="sec-bio">
+      <div class="sec-head">
+        <h2>4. Computational Biology Domain Stress-Tests (<code>neon-tests/bio/</code>)</h2>
+        <div class="sec-meta">Beer&ndash;Lambert H&amp;E Unmixing Film &middot; Bistable Toggle Switch &middot; Spatial Niche Graph &middot; <a href="neon-tests/bio/BUILD-NOTES.md">bio/BUILD-NOTES.md</a></div>
+      </div>
+      <div class="cards-grid">
+        <article class="card">
+          <div class="thumb-wrap" data-title="Beer-Lambert H&amp;E Stain Deconvolution (v8 Film)">
+            <img src="neon-tests/bio/he-unmix-still-rose/sheet.png" data-rose="neon-tests/bio/he-unmix-still-rose/sheet.png" data-night="neon-tests/bio/he-unmix-still-night/sheet.png" alt="Beer-Lambert H&amp;E stain unmixing film sheet">
+            <span class="qa-tag minor">MINOR (crumb / clamp example)</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Beer&ndash;Lambert H&amp;E Stain Deconvolution</h3>
+              <span class="badge">Ink.lesson v8</span>
+            </div>
+            <p class="card-desc">
+              5 beats tracing optical density <code>od &rarr; U &times; od = raw &rarr; ReLU clamp &rarr; stains</code> with live <code>odR</code> knob and beat-2 column-scaling <code>meet</code> geometry.
+            </p>
+            <div class="links-row">
+              <a href="neon-tests/bio/he-unmix-page/he-unmix.html">Interactive Lesson</a>
+              <a href="neon-tests/bio/he-unmix-film.js">he-unmix-film.js</a>
+              <button type="button" data-zoom="neon-tests/bio/he-unmix-still-rose/sheet.png" data-ztitle="he-unmix-still-rose/sheet.png">Rose Sheet</button>
+              <button type="button" data-zoom="neon-tests/bio/he-unmix-still-night/sheet.png" data-ztitle="he-unmix-still-night/sheet.png">Night Sheet</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="Bistable Genetic Toggle Switch &amp; Hysteresis">
+            <img src="neon-tests/bio/gene-circuit-rose.png" data-rose="neon-tests/bio/gene-circuit-rose.png" data-night="neon-tests/bio/gene-circuit-night.png" alt="Bistable gene toggle switch bifurcation">
+            <span class="qa-tag minor">SHEET PASS / STILL MINOR</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Bistable Genetic Toggle Switch</h3>
+              <span class="badge">break-it</span>
+            </div>
+            <p class="card-desc">
+              Sweeps inducer <code>u: 0 &rarr; 1.5</code> past saddle-node fold <code>u_c &approx; 0.60</code> with mutual blunt-T repression arcs, halftone expression rings, and hysteresis jump (<code>A*: 0.06 &rarr; 5.50</code>).
+            </p>
+            <div class="links-row">
+              <a href="neon-tests/bio/gene-circuit-page.html">Interactive Page</a>
+              <a href="neon-tests/bio/gene-circuit.slot.js">gene-circuit.slot.js</a>
+              <a href="neon-tests/bio/gene-circuit.json">gene-circuit.json</a>
+              <button type="button" data-zoom="neon-tests/bio/gene-circuit-sheet-rose.png" data-ztitle="gene-circuit-sheet-rose.png">6-Frame Sheet</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb-wrap" data-title="Spatial Transcriptomics Cell-Neighborhood Graph">
+            <img src="neon-tests/bio/spatial-niche-rose.png" data-rose="neon-tests/bio/spatial-niche-rose.png" data-night="neon-tests/bio/spatial-niche-night.png" alt="Spatial transcriptomics neighborhood graph">
+            <span class="qa-tag minor">MINOR (palette hue count)</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h3>Spatial Transcriptomics Niche Graph</h3>
+              <span class="badge">one-driver</span>
+            </div>
+            <p class="card-desc">
+              Sweeps interaction radius <code>r: 35 &rarr; 105 &micro;m</code> over 18 seeded cells inside a registered dish, lighting enriched CD8+ T-cell spokes (<code>k: 0 &rarr; 14</code>, <code>N_T: 0 &rarr; 5</code>).
+            </p>
+            <div class="links-row">
+              <a href="neon-tests/bio/spatial-niche-page.html">Interactive Page</a>
+              <a href="neon-tests/bio/spatial-niche.slot.js">spatial-niche.slot.js</a>
+              <a href="neon-tests/bio/spatial-niche.json">spatial-niche.json</a>
+              <button type="button" data-zoom="neon-tests/bio/spatial-niche-sheet-rose.png" data-ztitle="spatial-niche-sheet-rose.png">6-Frame Sheet</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="sec-artifacts">
+      <div class="sec-head">
+        <h2>5. Research Audits, Benchmarks &amp; Prototype Tooling Index</h2>
+        <div class="sec-meta">All Scripts Strictly Read-Only Outside <code>gemini-v1/</code></div>
+      </div>
+      <div class="index-grid">
+        <div class="index-box">
+          <h3>reports/ &amp; research/</h3>
+          <ul>
+            <li><a href="reports/01-architecture-and-optimizations.md">01-architecture-and-optimizations.md</a> &mdash; Final architecture, OOM, bundler &amp; token report</li>
+            <li><a href="reports/02-visual-expansion-library-and-agent-tools.md">02-visual-expansion-library-and-agent-tools.md</a> &mdash; Final visual grammar, domain &amp; CLI report</li>
+            <li><a href="reports/qa-visual-audit.md">qa-visual-audit.md</a> &mdash; Wave 3 29-PNG scorecard + post-polish verification</li>
+            <li><a href="research/arch-audit.md">arch-audit.md</a> &mdash; Forensic line/symbol bug &amp; RSS audit</li>
+            <li><a href="research/token-agent-audit.md">token-agent-audit.md</a> &mdash; Doc duplication, 6 traps &amp; CLI spec</li>
+            <li><a href="research/yt-visual-grammar.md">yt-visual-grammar.md</a> &mdash; YouTube channel visual grammar translation</li>
+          </ul>
+        </div>
+        <div class="index-box">
+          <h3>benchmarks/</h3>
+          <ul>
+            <li><a href="benchmarks/RESULTS.md">RESULTS.md</a> &mdash; Complete baseline vs optimized parity report</li>
+            <li><a href="benchmarks/baseline.json">baseline.json</a> &mdash; Raw CLI, bundle, RSS &amp; 150-frame metrics</li>
+            <li><a href="benchmarks/optimizations.json">optimizations.json</a> &mdash; 0-diff parity &amp; speedup telemetry</li>
+            <li><a href="benchmarks/profile_baseline.mjs">profile_baseline.mjs</a> &mdash; Non-destructive baseline profiler</li>
+            <li><a href="benchmarks/bench_optimizations.mjs">bench_optimizations.mjs</a> &mdash; RGBA pixel parity &amp; speedup bench</li>
+          </ul>
+        </div>
+        <div class="index-box">
+          <h3>tools-prototype/</h3>
+          <ul>
+            <li><a href="tools-prototype/ink-catalog.mjs">ink-catalog.mjs</a> &mdash; Progressive-disclosure discovery, scaffold &amp; budget CLI</li>
+            <li><a href="tools-prototype/CATALOG-DEMO.md">CATALOG-DEMO.md</a> &mdash; 36 verified CLI runs &amp; latency/token log</li>
+            <li><a href="tools-prototype/fast-bundle-proto.mjs">fast-bundle-proto.mjs</a> &mdash; AST tree-shaker &amp; 4-font subsetter</li>
+            <li><a href="tools-prototype/fast-render-proto.mjs">fast-render-proto.mjs</a> &mdash; 4-tab <code>newWindow</code> + DOM hash dedup renderer</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="lightbox" aria-label="Image inspection dialog">
+    <div class="lb-bar">
+      <span id="lb-title">Preview</span>
+      <button id="lb-close" type="button">CLOSE (ESC)</button>
+    </div>
+    <img id="lb-img" alt="Zoomed Inkpress stage">
+  </dialog>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var btnRose = document.getElementById('btn-rose');
+      var btnNight = document.getElementById('btn-night');
+      var imgs = Array.prototype.slice.call(document.querySelectorAll('img[data-rose]'));
+
+      function setPal(pal) {
+        if (pal === 'night') {
+          root.setAttribute('data-pal', 'night');
+          btnNight.classList.add('active');
+          btnRose.classList.remove('active');
+        } else {
+          root.removeAttribute('data-pal');
+          btnRose.classList.add('active');
+          btnNight.classList.remove('active');
+        }
+        imgs.forEach(function (img) {
+          var next = img.getAttribute(pal === 'night' ? 'data-night' : 'data-rose');
+          if (next) img.src = next;
+        });
+      }
+
+      btnRose.addEventListener('click', function () { setPal('rose'); });
+      btnNight.addEventListener('click', function () { setPal('night'); });
+
+      var dlg = document.getElementById('lightbox');
+      var lbImg = document.getElementById('lb-img');
+      var lbTitle = document.getElementById('lb-title');
+
+      function openZoom(src, title) {
+        lbImg.src = src;
+        lbTitle.textContent = title || src;
+        if (typeof dlg.showModal === 'function') dlg.showModal();
+        else dlg.setAttribute('open', 'open');
+      }
+
+      document.querySelectorAll('.thumb-wrap').forEach(function (wrap) {
+        wrap.addEventListener('click', function () {
+          var img = wrap.querySelector('img');
+          if (img) openZoom(img.getAttribute('src'), wrap.getAttribute('data-title'));
+        });
+      });
+
+      document.querySelectorAll('button[data-zoom]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          openZoom(btn.getAttribute('data-zoom'), btn.getAttribute('data-ztitle'));
+        });
+      });
+
+      document.getElementById('lb-close').addEventListener('click', function () {
+        if (typeof dlg.close === 'function') dlg.close();
+        else dlg.removeAttribute('open');
+      });
+
+      dlg.addEventListener('click', function (e) {
+        if (e.target === dlg && typeof dlg.close === 'function') dlg.close();
+      });
+    })();
+  </script>
+</body>
+</html>

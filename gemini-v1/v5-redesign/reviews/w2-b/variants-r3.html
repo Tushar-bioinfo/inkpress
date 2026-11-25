@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W2-B Round 3</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  /* review-sheet chrome only (not engine code) */
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 10px; width: 3648px; box-sizing: content-box; }
+  body[data-show="all"] section, body[data-show="g1"] #g1, body[data-show="g2"] #g2, body[data-show="g3"] #g3 { display: block; }
+  h2 { margin: 0 0 12px; font: 700 40px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 26px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1200px); gap: 16px 24px; }
+  .cell .cap { font: 600 26px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 32px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 30px; margin-right: 10px; }
+  .vp { width: 1200px; height: 675px; position: relative; overflow: hidden; border-radius: 6px; }
+</style>
+</head>
+<body data-show="all">
+<section id="g2"><h2>W2-B · round 3 · 2 · fx.pulse + fx.bluntArrow · three new executions <small>rows 1–2: the frame at rest (p = 1), rose | night · rows 3–4: the motion frame by frame</small></h2><div class="grid"></div></section>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<script src="proto.js"></script>
+<script src="proto-r3.js"></script>
+<script>
+(function () {
+  'use strict';
+  const W = window.W2B, U = W.util;
+  const PALS = ['rose', 'night'];
+  const errors = [], results = [], readies = [];
+  const hand = (S, x, y, s, o) => S.label(x, y, s, Object.assign({ size: 44, font: 'hand', c: 'ink', anchor: 'middle', preserveCase: true }, o || {}));
+  const cap = (S, x, y, s, o) => hand(S, x, y, s, Object.assign({ size: 38, c: 'mute' }, o || {}));
+  const OPTS = [
+    { n: 1, name: 'WAX HALO + RIBBON', cap: 'pulse: crisp rim + swelling wax band · arrow: wax ribbon on an elbow, big bar' },
+    { n: 2, name: 'TARGET LOCK', cap: 'pulse: corner brackets open out · arrow: Z route, dashed in flight, target locked' },
+    { n: 3, name: 'RIPPLE + GENE', cap: 'pulse: broken ripple rings · arrow: repressor lands on the operator, gene goes quiet' },
+  ];
+  const BOX = { x: 130, y: 160, w: 720, h: 300 }, PT = { cx: 270, cy: 820, r: 40 };
+  const SRC = { cx: 1110, cy: 330, r: 120 }, TGT = { x: 1400, y: 690, w: 440, h: 250 };
+  const TRACK = 830;
+
+  function pulseBody(S, n, k, mute) {
+    S.plotBox(BOX.x, BOX.y, BOX.w, BOX.h, { seed: 61 });
+    if (mute) [0, 1, 2].forEach((i) => S.pip(BOX.x + 170 + i * 190, BOX.y + BOX.h / 2, [34, 46, 28][i], { c: i === 1 ? 'c1' : 'c4', seed: 63 + i }));
+    else {
+      S.g({ reg: true }, () => hand(S, BOX.x + 230, BOX.y + BOX.h / 2, 'token 7', { size: 66 }));
+      S.tag(BOX.x + 560, BOX.y + BOX.h / 2, '0.81', { c: 'c1', size: 50, rot: 0, preserveCase: true });
+    }
+    W.pulse3(S, BOX, k, { style: n });
+  }
+  function arrowBody(S, n, p, mute) {
+    S.cell(Ink.riso.blobPts(SRC.cx, SRC.cy, SRC.r, 51, 12), { c: 'c2', seed: 52 });
+    const quiet = U.easeOut(U.seg(p, 0.66, 1));
+    let route, r;
+    if (n === 3) {
+      // gene track: operator (lacO) -> promoter flag -> lacZ block
+      S.g({ reg: true }, () => {
+        S.line(1110, TRACK, 1860, TRACK, { c: 'ink', w: 5, a: 0.8, wobble: 0, noCut: true });
+        S.path([[1320, TRACK], [1320, TRACK - 84], [1372, TRACK - 84]], { c: 'ink', w: 5, wobble: 0, a: 1 - 0.55 * quiet });
+        S.path([[1356, TRACK - 98], [1376, TRACK - 84], [1356, TRACK - 70]], { c: 'ink', w: 5, wobble: 0, a: 1 - 0.55 * quiet });
+      });
+      S.cell(U.rr(1170, TRACK - 22, 100, 44, 12, 6), { c: 'c4', seed: 55 });
+      S.g({ a: 1 - 0.6 * quiet }, () => S.cell(U.rr(1420, TRACK - 38, 400, 76, 18, 6), { c: 'c1', seed: 56 }));
+      route = W.routes.quad([SRC.cx + 30, SRC.cy + SRC.r - 4], [1226, SRC.cy + 200], [1220, TRACK - 22 - 30], 30);
+      r = W.arrow3(S, route, p, { style: 3, c: 'c2' });
+      if (!mute) {
+        S.g({ reg: true }, () => {
+          hand(S, SRC.cx, SRC.cy, 'LacI', { size: 60 });
+          hand(S, 1620, TRACK - 92, 'lacZ', { size: 58, a: 1 - 0.55 * quiet });
+          hand(S, 1220, TRACK + 70, 'lacO', { size: 44, c: 'c4' });
+        });
+        if (quiet > 0.4) S.tag(1620, TRACK + 100, 'silenced', { c: 'c2', size: 42, rot: 0, preserveCase: true, a: quiet });
+      }
+      return r;
+    }
+    S.plotBox(TGT.x, TGT.y, TGT.w, TGT.h, { seed: 53 });
+    S.g({ a: 1 - 0.6 * quiet }, () => S.pip(TGT.x + 90, TGT.y + TGT.h / 2, 36, { c: 'c1', seed: 54 }));
+    if (n === 1) route = W.routes.elbow([SRC.cx + SRC.r + 10, SRC.cy], [1660, TGT.y - 32], 84);
+    else route = W.routes.zRoute([SRC.cx + SRC.r + 10, SRC.cy], [TGT.x - 34, TGT.y + TGT.h / 2], 1300, 36);
+    r = W.arrow3(S, route, p, { style: n, c: 'c2' });
+    if (n === 2) W.lockBrackets(S, TGT, quiet, 'c2');
+    if (!mute) {
+      S.g({ reg: true }, () => {
+        hand(S, SRC.cx, SRC.cy, 'LacI', { size: 60 });
+        hand(S, TGT.x + 270, TGT.y + TGT.h / 2, 'lacZ', { size: 64, a: 1 - 0.55 * quiet });
+      });
+      if (n === 1 && quiet > 0.4) S.tag(TGT.x + TGT.w / 2, TGT.y + TGT.h + 50, 'silenced', { c: 'c2', size: 42, rot: 0, preserveCase: true, a: quiet });
+      if (n === 2 && quiet > 0.4) S.tag(TGT.x + TGT.w - 90, TGT.y - 58, 'locked', { c: 'c2', size: 42, rot: 0, preserveCase: true, a: quiet });
+    }
+    return r;
+  }
+  function main(opt) {
+    return { id: 'w2b-r3-' + opt.n, dur: 1, seed: 32, static: true, draw(S) {
+      S.label(960, 72, `${opt.n} · ${opt.name}`, { size: 46, font: 'display', c: 'ink' });
+      pulseBody(S, opt.n, 1, false);
+      S.pip(PT.cx, PT.cy, PT.r, { c: 'c1', seed: 62 });
+      const pr = W.pulse3(S, PT, 1, { style: opt.n });
+      Ink.micro.leader(S, { cx: PT.cx, cy: PT.cy, r: PT.r + pr.reach + 4 }, [680, PT.cy], { label: 'fixed point x*', size: 52, font: 'hand', c: 'mute', labelC: 'ink', w: 3 });
+      const r = arrowBody(S, opt.n, 1, false);
+      if (r.bar && opt.n === 1) Ink.micro.leader(S, r.bar, [1300, r.end[1]], { label: 'blocks', size: 52, font: 'hand', c: 'c2', labelC: 'c2', w: 3 });
+      if (r.bar && opt.n === 2) Ink.micro.leader(S, r.bar, [r.bar.x + r.bar.w / 2, 1000], { label: 'blocks', size: 52, font: 'hand', c: 'c2', labelC: 'c2', w: 3 });
+    } };
+  }
+  function strip(opt) {
+    const PF = [[0, 'rest'], [0.5, 'breathe in'], [1, 'peak'], [0.5, 'breathe out']];
+    const AF = [[0.3, 'draws on'], [0.56, 'bar snaps'], [0.72, 'recoil'], [1, 'settled']];
+    return { id: 'w2b-r3s-' + opt.n, dur: 1, seed: 34, static: true, draw(S) {
+      cap(S, 960, 70, 'pulse · two breaths, then it moves', { c: 'ink', size: 42 });
+      PF.forEach(([k, name], i) => {
+        const x0 = 90 + i * 445, sc = 0.52;
+        S.g({ x: x0 + 24 - BOX.x * sc, y: 150 - BOX.y * sc, scale: sc }, () => pulseBody(S, opt.n, k, true));
+        cap(S, x0 + 24 + BOX.w * sc / 2, 370, name);
+      });
+      cap(S, 960, 460, 'blunt arrow · draw on → snap → recoil → settle', { c: 'ink', size: 42 });
+      AF.forEach(([p, name], i) => {
+        const x0 = 90 + i * 445, sc = 0.45;
+        S.g({ x: x0 - 960 * sc, y: 500 - 200 * sc, scale: sc }, () => arrowBody(S, opt.n, p, true));
+        cap(S, x0 + 200, 940, `p ${p.toFixed(2).replace(/^0/, '')} · ${name}`);
+      });
+    } };
+  }
+
+  const GATES = (p) => ({
+    toneBehindText: (p.toneBehindText || []).length,
+    glowCount: p.glowCount, glowAreaFrac: Number((p.glowAreaFrac || 0).toFixed(4)),
+    glowLeak: (p.glowCount || 0) > 12 || (p.glowAreaFrac || 0) > 0.12,
+    flatBodies: (p.flatBodies || []).length, flatCards: (p.flatCards || []).length,
+    ungroundedPlots: Array.isArray(p.ungroundedPlots) ? p.ungroundedPlots.length : (p.ungroundedPlots || 0),
+    regViolations: (p.regViolations || []).length, minFont: p.minFont,
+    onLine: (p.onLine || []).length, textOverlap: p.textOverlap, smallText: (p.smallText || []).length,
+    detail: { flatCards: (p.flatCards || []).slice(), flatBodies: (p.flatBodies || []).slice(), onLine: (p.onLine || []).map((q) => `${q.str}${q.what ? '/' + q.what : ''}`), reg: (p.regViolations || []).map((q) => q.what), tone: (p.toneBehindText || []).map((q) => `${q.str}@${q.fillKind}`) },
+  });
+
+  const grid = document.querySelector('#g2 .grid');
+  [[main, 'at rest'], [strip, 'motion']].forEach(([make, kind]) => PALS.forEach((palId) => OPTS.forEach((opt) => {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.innerHTML = `<div class="cap"><b>Option ${opt.n} · ${kind} · ${palId}</b>${kind === 'at rest' ? opt.cap : ''}</div><div class="vp"></div>`;
+    grid.appendChild(cell);
+    const el = cell.querySelector('.vp');
+    const id = `r3-${opt.n}-${kind}-${palId}`;
+    try {
+      const ctrl = Ink.mount(el, { scene: make(opt), look: 'plate', pal: palId, t: 0, ui: false, skipGlobal: true });
+      readies.push(Promise.resolve(ctrl && ctrl.ready).then(() => {
+        try { results.push(Object.assign({ id }, GATES(ctrl.probe(0)))); } catch (e) { errors.push(`${id} probe: ${e.message || e}`); }
+      }).catch((e) => errors.push(`${id}: ${e.message || e}`)));
+    } catch (e) { errors.push(`${id}: ${e.stack || e.message || e}`); }
+  })));
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  window.__w2b = (async () => {
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 300));
+    return { stages: results.length, errors, results };
+  })();
+  window.__ink = { ready: window.__w2b };
+})();
+</script>
+</body>
+</html>

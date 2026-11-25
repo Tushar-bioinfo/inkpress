@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W5-P2 Crayon Scale</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #0B0918; --fg: #F5EAD3; --mute: #A79FC4; --rule: #F5EAD3; --card: #17132E; --rose: #E4DED2; --rosefg: #2B1A4F; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  .sheet { padding: 22px 32px 32px; }
+  header { box-sizing: border-box; }
+  h1 { margin: 0; font: 900 46px/1.05 'Big Shoulders Display', sans-serif; letter-spacing: 0.02em; }
+  .sub { font: 600 22px/1.3 'Shantell Sans', sans-serif; color: var(--mute); margin: 6px 0 10px; white-space: nowrap; overflow: hidden; }
+  .cols, .grid { display: grid; gap: 0 24px; }
+  .col { background: var(--card); border-radius: 8px; padding: 10px 16px; box-sizing: border-box; border-top: 6px solid var(--rule); overflow: hidden; }
+  .col.rose { background: var(--rose); color: var(--rosefg); border-top-color: var(--rosefg); }
+  .col b { display: block; font: 900 34px/1.05 'Big Shoulders Display', sans-serif; letter-spacing: 0.03em; }
+  .col span { display: block; font: 600 18px/1.3 'Space Mono', monospace; margin-top: 6px; }
+  .col i { display: block; font: 700 18px/1.3 'Space Mono', monospace; font-style: normal; margin-top: 6px; color: #3EE8DC; }
+  .row { margin-top: 18px; }
+  .row h3 { margin: 0; height: 52px; font: 700 27px/52px 'Big Shoulders Display', sans-serif; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; }
+  .vp { width: 1200px; height: 675px; position: relative; overflow: hidden; border-radius: 6px; }
+  .crop { width: 1480px; height: 760px; position: relative; overflow: hidden; border-radius: 6px; }
+  .crop .vp { width: 1920px; height: 1080px; position: absolute; left: -222px; top: -162px; border-radius: 0; }
+  .tag { position: absolute; left: 10px; top: 8px; z-index: 5; font: 900 24px 'Big Shoulders Display', sans-serif; letter-spacing: 0.05em; padding: 2px 10px; border-radius: 5px; background: var(--fg); color: var(--bg); }
+</style>
+</head>
+<body>
+<div class="sheet"><header id="hdr"><h1 id="title"></h1><div class="sub" id="sub1"></div><div class="cols" id="cols"></div></header><div id="rows"></div></div>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../stickers/stickers.js"></script>
+<script src="../../../../engine/tiles.js"></script>
+<script src="../../../../engine/tiles-core.js"></script>
+<script src="../../../../engine/tiles-bio.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/detail-tissue.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="../../../../engine/comp.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<!-- local prototype copies (capture.mjs regenerates them from production with guarded fixes; window.__W5P2_FIX switches) -->
+<script src="roc-linked.proto.js"></script>
+<script src="attention-scores.proto.js"></script>
+<script src="../../../../engine/comps/dl/attention-map.js"></script>
+<script src="../../../../engine/story.js"></script>
+<script src="../../../../kit.index.js"></script>
+<script src="blocks.proto.js"></script>
+<script src="plot.proto.js"></script>
+<script src="whole.proto.js"></script>
+<script src="../../../../patterns/build-up.js"></script>
+<script src="../../../../engine/lmath.js"></script>
+<script src="proto.js"></script>
+<script>
+(function () {
+  'use strict';
+  const P2 = window.W5P2;
+  const SHEET = new URLSearchParams(location.search).get('sheet') || 'B1';
+  const state = (window.__w5 = { done: false, errors: P2.errors, gates: {}, issues: {}, mountMs: {}, stages: 0, readouts: {} });
+  window.__ink = { ready: Promise.resolve(true) };
+  window.__W5P2_GEO = [];
+  const $ = (id) => document.getElementById(id);
+
+  const STORY = {
+    blocks: { id: 'w5p2-blocks-bars', pattern: 'build-up', form: 'blocks', seed: 502, data: { arrange: 'row', blocks: [
+      { kind: 'bars', name: 'raw', names: ['crow', 'fox', 'owl', 'hare'], values: [0.30, 0.60, 0.40, 0.20] },
+      { kind: 'bars', name: 'share', names: ['crow', 'fox', 'owl', 'hare'], values: [0.20, 0.40, 0.27, 0.13], note: 'raw ÷ 1.50' } ] } },
+    whole: { id: 'w5p2-whole-bar', pattern: 'build-up', form: 'whole', variant: 'bar', seed: 3, motion: 'calm', data: { parts: [
+      { name: 'water', value: 62 }, { name: 'protein', value: 16 }, { name: 'fat', value: 16 }, { name: 'minerals', value: 6 } ] } },
+    pbar: { id: 'w5p2-plot-bar', pattern: 'build-up', form: 'plot', variant: 'bar', seed: 7, motion: 'calm', data: { bars: [
+      { name: 'wheat', value: 42 }, { name: 'rice', value: 31 }, { name: 'maize', value: 57 }, { name: 'barley', value: 12 }, { name: 'oats', value: 8 } ] } },
+    proj: { id: 'w5p2-plot-proj', pattern: 'build-up', form: 'plot', variant: 'projections', seed: 8, motion: 'calm', params: { angle: 30 }, data: {
+      points: [[-2.1, -1.6], [-1.4, -1.5], [-1.1, -0.4], [-0.5, -0.8], [-0.2, 0.3], [0.3, 0.1], [0.6, 1.0], [1.1, 0.6], [1.5, 1.6], [2.0, 1.4]] } },
+  };
+  const storyScene = (k, sfx) => {
+    const sid = Ink.story(sfx ? Object.assign({}, STORY[k], { id: STORY[k].id + sfx }) : STORY[k], { comp: 'static', target: 'slide' });
+    const sc = Ink._scenes[sid];
+    if (!sc) throw new Error('story ' + k + ' not registered');
+    return sc;
+  };
+  // W5-P2 slot-level fix for plot / bar: formIn clips each form to its slot, so the wide card needs a wide slot. A second
+  // plot / bar story is compiled while Ink.slots('solo') returns a centred 1400 px hero (in memory, this page only).
+  const slots0 = Ink.slots;
+  const storyWide = (k) => {
+    Ink.slots = function (layout, ctx) {
+      const s = slots0(layout, ctx);
+      if (layout === 'solo') s.hero = Object.assign({}, s.hero, { x: (Ink.tokens.stage.w - 1400) / 2, w: 1400 });
+      return s;
+    };
+    try { return storyScene(k, '-wide'); } finally { Ink.slots = slots0; }
+  };
+  const RC = P2.RECIPES;
+  const B1_TITLES = {
+    blocks: '1 · blocks RAW → SHARE — NOW: 2-block gap = min(max(g, 1.3T), g + extra) runs a long thin link across the stage; Σ at bx + barW/2 (off-centre) · FIX: alone on stage T cap 330 → 460 + fonts 40 → 52, gap 150–200 px, Σ at x + g.w/2, SHARE card pad .10T + bar .20T',
+    whole: '2 · whole / bar — NOW: ground = the whole hero slot (near-square) and barH = .36 × availH (a tall slab) · FIX: barH = min(130, .24 × availH); card hugs header + leaders + bar with 46 px breathing room, centred',
+    pbar: '3 · plot / bar — NOW: solo slot 1260 px wide (330 px dead sides) → narrow slots, columns up to ~4.5 : 1 skyscrapers · FIX: solo slot 1400 px for plot/bar, column width .66 × slot, tallest ≤ 2.6 × width, card hugs columns ≈ 2 : 1',
+    proj: '4 · plot / projections — NOW: ruler centred rulerH/2 above the inner edge, spread band ~25 px off the 4B border; 30° chip clearance dot + 10 · FIX: ruler bottom margin + gap above it; chip clearance dot + 20, gap 16',
+    ascore: '5 · attentionScores — NOW: rowH grows to 216u → bars ~93 px, wash ~156 px, gauges ~97 px tall: squat blocks in tall cards · FIX: rowH ≤ 144, bar ≤ 48, wash ≤ 76, gauge ≤ 52 px; gauges 400u, softmax gap texW + 30 → wider track',
+    roc: '6 · rocLinked — NOW: both cards span the full box around a smaller ROC square; bell H = base − peakY (tall fins); labels shoved by the slot search · FIX: cards hug the ROC square with more air (gutter 24 → 64, top 76 → 104, foot +28), H ≤ .40 × span, names / ticks pinned, "score" at axis end',
+  };
+  const B2_TITLES = {
+    blocks: '1 · blocks kind "bars": RAW (S.bar wax, untouched) → SHARE (S.crayon whole) · fixed gap + Σ centred',
+    whole: '2 · whole / bar — crayon slices in all four Cyan-P1 hues · fixed 130 px bar, hugging card',
+    pbar: '3 · plot / bar — crayon columns (c1 pink) · fixed 1400 px slot, ≤ 2.6 : 1 columns',
+    proj: '4 · plot / projections — c3 cyan wash spread band under S.pip feet · fixed ruler margin',
+    ascore: '5 · attentionScores — raw q·k wash (fa .28, op .3) under scaled wax · fixed 48 / 76 / 52 px',
+    roc: '6 · rocLinked — FP crayon (fa .5, op .45) over TP wash, τ = 0.90 · fixed hugging cards + capped bells',
+  };
+
+  let VARS, rows, title, sub, colW = 1200;
+  const allRows = P2.rows(storyScene);
+  allRows.find((r) => r.key === 'pbar').sceneFix = storyWide('pbar');
+  if (SHEET === 'B1') {
+    VARS = [
+      { key: 'cur-rose', tag: 'CURRENT · ROSE', pal: 'rose', fix: false, crayon: null, name: 'CURRENT · ROSE', text: 'engine proportions as shipped\nrose palette · engine crayon' },
+      { key: 'fix-rose', tag: 'FIXED · ROSE', pal: 'rose', fix: true, crayon: null, name: 'FIXED PROPORTIONS · ROSE', text: 'six in-memory fixes (local *.proto.js, window.__W5P2_FIX)\nrose palette · engine crayon' },
+      { key: 'cur-night', tag: 'CURRENT · NIGHT P1', pal: 'nightc1', fix: false, crayon: RC.C1, name: 'CURRENT · NIGHT CYAN P1', text: 'engine proportions as shipped\nCyan P1: c3 #3EE8DC · c1 #FF5C9A · c2 #FFD23F · c4 #A58BFF\nwax: C1 velvet cross-grain (picked) in both night columns' },
+      { key: 'fix-night', tag: 'FIXED · NIGHT P1', pal: 'nightc1', fix: true, crayon: RC.C1, name: 'FIXED PROPORTIONS · NIGHT CYAN P1', text: 'same six fixes · Cyan P1 · C1 velvet cross-grain wax (picked)\nonly proportions differ from the column to the left' },
+    ];
+    rows = allRows.map((r) => Object.assign({ title: B1_TITLES[r.key] }, r));
+    title = 'W5-P2 · Sheet B1 · plot proportions — CURRENT vs FIXED (rose | night Cyan P1)';
+    sub = 'Root cause: slot-filling. Each form sizes marks from the slot height (rowH, barH, H, plotBox) with no cap tied to the mark\'s own width, so tall slots give squat blocks, slabs, fins and skyscrapers; cards then stretch to the slot, not to the content.';
+  } else {
+    VARS = ['C0', 'C1', 'C2', 'C3', 'C4'].map((k) => ({ key: k, tag: k, pal: 'nightc1', fix: true, crayon: RC[k], name: k + ' · ' + RC[k].label, text: RC[k].text }));
+    if (SHEET === 'B2') {
+      rows = allRows.map((r) => Object.assign({ title: B2_TITLES[r.key] }, r));
+      title = 'W5-P2 · Sheet B2 · night Cyan P1 crayon — Option C (C0) + four variations C1–C4 · fixed proportions · picked: C1';
+      sub = 'All five columns: Cyan P1 palette, FIXED proportions, the same seeds; only the dark S.crayon recipe changes (S.bar RAW wax and S.pip bodies are engine-drawn in every column). WCAG read-outs are composites of the c3 wash.';
+    } else {
+      rows = allRows.filter((r) => r.key === 'blocks').map((r) => Object.assign({ title: 'RAW → SHARE close-up (stage × 1.0 = 1.6× the B2 tiles; the solo row itself is now 1.39× bigger) · C0 → C4 · bigger solo row, padded SHARE card, Σ centred' }, r));
+      title = 'W5-P2 · Sheet B2 zoom · RAW → SHARE across C0–C4';
+      sub = 'RAW = S.bar wax (engine, same in all five); SHARE = S.crayon whole bar in the column\'s recipe. Crop: stage x 222–1702, y 162–922 (1:1).';
+      colW = 1480;
+    }
+  }
+  document.querySelector('.cols').style.gridTemplateColumns = `repeat(${VARS.length}, ${colW}px)`;
+  $('title').textContent = title;
+  $('sub1').textContent = sub;
+  $('hdr').style.height = (SHEET === 'Z' ? 250 : 300) + 'px';
+  VARS.forEach((v) => {
+    const d = document.createElement('div');
+    d.className = 'col' + (v.pal === 'rose' ? ' rose' : '');
+    d.style.height = (SHEET === 'Z' ? 180 : 214) + 'px';
+    let extra = '';
+    if (v.crayon) {
+      const k = Object.keys(RC).find((q) => RC[q] === v.crayon);
+      const r = P2.readout(Ink.palette('nightc1'), k);
+      state.readouts[v.key] = Object.assign({ recipe: k }, r);
+      extra = `<i>WCAG (c3 wash ≈ ${r.wash}): ink text ${r.ink.toFixed(1)}:1 · ink on body ${r.inkOnBody.toFixed(1)}:1 · pip fill ${r.pipFill.toFixed(2)}:1 · pip rim ${r.pipRim.toFixed(2)}:1</i>`;
+    }
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>');
+    d.innerHTML = `<b>${esc(v.name)}</b><span>${esc(v.text)}</span>${extra}`;
+    $('cols').appendChild(d);
+  });
+
+  const wrap = (base, V, id) => Object.assign({}, base, {
+    id: `${base.id}-${id}`,
+    draw(S, t) { P2.activate(V); window.__W5P2_TILE = id; return base.draw(S, t); },
+  });
+
+  const ctrls = [];
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  (async () => {
+    const t0 = performance.now();
+    const readies = [];
+    for (const row of rows) {
+      const sec = document.createElement('div');
+      sec.className = 'row';
+      sec.innerHTML = `<h3></h3><div class="grid"></div>`;
+      sec.querySelector('h3').textContent = row.title;
+      $('rows').appendChild(sec);
+      const grid = sec.querySelector('.grid');
+      grid.style.gridTemplateColumns = `repeat(${VARS.length}, ${colW}px)`;
+      for (const V of VARS) {
+        let holder, cell;
+        if (SHEET === 'Z') { holder = document.createElement('div'); holder.className = 'crop'; cell = document.createElement('div'); cell.className = 'vp'; holder.appendChild(cell); }
+        else { cell = holder = document.createElement('div'); cell.className = 'vp'; }
+        grid.appendChild(holder);
+        const badge = document.createElement('div');
+        badge.className = 'tag'; badge.textContent = V.tag;
+        const id = `${row.key}-${V.key}`;
+        const tm = performance.now();
+        try {
+          const ctrl = Ink.mount(cell, { scene: wrap(V.fix && row.sceneFix ? row.sceneFix : row.scene, V, id), look: 'plate', pal: V.pal, t: 0, ui: false, skipGlobal: true });
+          ctrls.push({ id, ctrl, V });
+          holder.appendChild(badge);
+          state.mountMs[id] = Math.round(performance.now() - tm);
+          if (ctrl && ctrl.ready) readies.push(Promise.resolve(ctrl.ready).catch((e) => state.errors.push(`${id}: ${e.message || e}`)));
+        } catch (e) { state.errors.push(`${id}: ${e.message || e}`); }
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    for (const { id, ctrl, V } of ctrls) {
+      try {
+        P2.activate(V); window.__W5P2_TILE = id;
+        const pr = ctrl.probe(0);
+        state.gates[id] = {
+          minFont: pr.minFont, toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards),
+          ungroundedPlots: n(pr.ungroundedPlots), textOverlap: n(pr.textOverlap), outOfSafe: n(pr.outOfSafe), regViolations: n(pr.regViolations),
+        };
+        const iss = (pr.issues || []).map((x) => (typeof x === 'string' ? x : (x.code || x.kind || '') + ': ' + (x.msg || x.message || JSON.stringify(x)).slice(0, 160)));
+        if (iss.length) state.issues[id] = iss.slice(0, 12);
+        if (n(pr.textOverlap)) state.issues[id + ':textOverlap'] = JSON.stringify(pr.textOverlap).slice(0, 600);
+        if (n(pr.outOfSafe)) state.issues[id + ':outOfSafe'] = JSON.stringify(pr.outOfSafe).slice(0, 600);
+      } catch (e) { state.errors.push(`${id} probe: ${e.message || e}`); }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    P2.activate(null);
+    await new Promise((r) => setTimeout(r, 50));
+    await raf(); await raf();
+    const html = Array.from(document.querySelectorAll('.vp')).map((v) => v.innerHTML).join('');
+    const styled = Array.from(document.querySelectorAll('.vp *')).filter((el) => el.style && el.style.filter && el.style.filter !== 'none').length;
+    state.checks = {
+      svgFilter: (html.match(new RegExp('<' + 'filter\\b|\\sfil' + 'ter="', 'g')) || []).length,
+      cssFilter: (html.match(/filter:\s*(drop-shadow|blur)/g) || []).length + styled,
+      mathRandomInProto: new RegExp('Math\\.ran' + 'dom').test(String(Object.values(window.W5P2).join(' '))) ? 1 : 0,
+    };
+    const geo = {};
+    window.__W5P2_GEO.forEach((g) => { geo[(g.tile || '?') + ' ' + g.k] = g; });
+    state.geo = geo;
+    state.stages = ctrls.length;
+    state.totalMs = Math.round(performance.now() - t0);
+    state.done = true;
+  })().catch((e) => { state.errors.push('fatal: ' + (e.stack || e)); state.done = true; });
+})();
+</script>
+</body>
+</html>

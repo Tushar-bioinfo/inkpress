@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Math Motion</title>
+  <!-- V4 Set 9, page 1: a matrix warps the whole grid; the vector takes the SAME (1, 2) steps on the new grid.
+       A = [[2, 1], [0, 1.5]], x = (1, 2) -> y = Ax = (4, 3), det A = 3, |y| = 5, stretch = 5 over root 5 = 2.24.
+       13.0 s in five beats; every move is a Set 9 FX (set9-fx.js), bound to anchors or to the warp map:
+         title   0.0-2.0   opening title alone on the plate + frame; it clears before the stage draws
+         build   2.0-4.2   big plot: grid, i-hat (pink) + j-hat (purple), crayon unit square (area 1); x built as
+                           1 pink hop + 2 purple hops, then traced; A on the left with its columns in c1 / c2
+         warp    4.2-7.2   A's columns swept (sweep); gridWarp lerps I -> A: every grid line, the square (-> area 3),
+                           i-hat -> a1, j-hat -> a2 and x ride along; x leaves a dotted ghost trail to (4, 3)
+         walk    7.2-10.2  tip-to-tail: 1 a1 traced in pink, then 2 a2 hops in purple (travel + trace) onto y,
+                           synced with the KaTeX column combination 1 [2; 0] + 2 [1; 1.5] = [4; 3]
+         payoff 10.2-13.0  tip pulses (pulse), y + area-3 patch stay lit (focus), stacked stretch fraction,
+                           hero 2.24x lands (pop), pencil note writes in
+       ?t=6.2 freezes that moment   ?still=1 no playback   no t: plays and loops   ?bg=pastel (default) ?pi=0.6 -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../../engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+    #tex { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; }
+    .eq { position: absolute; left: 0; top: 0; white-space: nowrap; color: #2B1A4F; visibility: hidden; line-height: 1.1; }
+    .eq .katex { font-size: 1em; }
+    .lab { position: absolute; left: 0; top: 0; white-space: nowrap; visibility: hidden; line-height: 1; font-size: 80px; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="../set5-library-motion/set5-kit.js"></script>
+  <script src="set9-fx.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg0" width="1920" height="1080"></canvas><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg><div id="tex"></div></div>
+<script>
+(function () {
+  'use strict';
+  const K = Set5Kit(), FX = Set9FX(K);
+  const { PAL, RP, f, pen, edges, txt, heroTxt, plotBox, dotPatch, frame, pip, paintBg } = K;
+  const Q = new URLSearchParams(location.search);
+  const { span, clamp, lerp } = FX;
+  const C1 = PAL.c1, C2 = PAL.c2, C3 = PAL.c3, C4 = PAL.c4, INK = PAL.ink;
+
+  // ---------------- geometry ----------------
+  const LB = { x: 96, y: 96, w: 616, h: 470 };             // matrix / equation panel (left)
+  const PB = { x: 772, y: 96, w: 1052, h: 904 };           // the big plot (right)
+  const GUT = { x: 96, y: 590, w: 616, h: 410 };           // hero + hand-note gutter under the panel
+  const CX = LB.x + LB.w / 2;                              // shared optical axis of everything on the left
+  const WIN = { x: 798, y: 116, w: 1006, h: 864 };         // plot window the grid is cut to
+  const O = [952, 828], U = 160;
+  const A = [[2, 1], [0, 1.5]], I2 = [[1, 0], [0, 1]];
+  const G = FX.gridWarp({ O, U, box: WIN, u: [-3, 5], v: [-1, 4], ext: [-4, 7], seed: 9700 });
+  const GH = FX.gridWarp({ O, U, box: WIN, u: [-1, 5], v: [-1, 4], ext: [-2, 7], seed: 9600,
+    grid: { w: 1.4, c: INK, op: 0.2, dash: '9 9', strands: 2, passes: 1 }, axis: { w: 2.2, c: INK, op: 0.34, dash: '9 9', strands: 2, passes: 1 } });
+  const IDM = G.map(I2);
+  const scr = (w) => G.toScr(w);
+
+  // matrix A (Space Mono) with colour-coded columns
+  const MX = { A: CX - 178, E: CX - 118, L: CX - 68, c1: CX - 18, c2: CX + 112, R: CX + 197, r1: 262, r2: 350 };
+  const COL1 = { x: MX.c1 - 38, y: 190, w: 76, h: 182 }, COL2 = { x: MX.c2 - 72, y: 190, w: 144, h: 182 };
+
+  const bracket = (x, dir, top, bot, c) => pen([[x + dir * 18, top], [x, top], [x, bot], [x + dir * 18, bot]], { w: 4, c: c || INK, exact: true, overshoot: 0, n: 'bracket' });
+  const circ = (c, r, n) => { const o = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; o.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]); } return o; };
+  const num = (x, y, s, c) => txt(x, y, s, { size: 64, c: c || INK });
+
+  // ---------------- static parts (drawn once; defs land in K.defs) ----------------
+  const H = {};
+  H.frame = frame();
+  H.title = heroTxt(960, 500, 'A MATRIX WARPS THE GRID', 124) + txt(960, 616, 'SAME STEPS, NEW LANDING SPOT', { size: 44 });
+  H.lbox = plotBox(LB.x, LB.y, LB.w, LB.h) + edges(LB.x, LB.y, LB.w, LB.h);
+  H.mat = num(MX.A, 328, 'A') + num(MX.E, 328, '=')
+    + bracket(MX.L, 1, 182, 380) + bracket(MX.R, -1, 182, 380)
+    + num(MX.c1, MX.r1, '2', C1) + num(MX.c1, MX.r2, '0', C1) + num(MX.c2, MX.r1, '1', C2) + num(MX.c2, MX.r2, '1.5', C2)
+    + txt(MX.c1, 160, 'a1', { size: 40, c: C1 }) + txt(MX.c2, 160, 'a2', { size: 40, c: C2 });
+  H.pbox = plotBox(PB.x, PB.y, PB.w, PB.h);
+  H.pedge = edges(PB.x, PB.y, PB.w, PB.h);
+  H.ring = pen(circ(scr([4, 3]), 22, 40), { w: 3, c: C3, closed: true, exact: true, n: 'pulse ring' });
+  const WALK0 = scr([0, 0]);
+  H.walker = pip(WALK0[0], WALK0[1], 11, C3, true);
+  H.hero = dotPatch(CX - 190, 660, 380, 180) + heroTxt(CX, 805, '2.24×', 140);
+  H.hlabel = txt(CX, 640, 'STRETCH', { size: 40 });
+  const NOTE_RAW = txt(CX, 902, 'same (1, 2) steps —', { font: 'hand', anchor: 'middle', size: 42 })
+    + txt(CX, 956, 'just on the warped grid!', { font: 'hand', anchor: 'middle', size: 42 });
+
+  // ---------------- motion strokes (built once from fixed seeds: zero jitter) ----------------
+  const arc = (a, b, bulge, n) => { const out = [], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), nx = -dy / L, ny = dx / L;
+    for (let i = 0; i <= n; i++) { const t = i / n, k = bulge * Math.sin(Math.PI * t); out.push([a[0] + dx * t + nx * k, a[1] + dy * t + ny * k]); } return out; };
+  const ST = {
+    title: FX.stroke([[600, 548], [1320, 548]], { w: 5, c: C1, seed: 9101, n: 'title line' }),
+    hopI: FX.warpStroke(arc([0, 0], [1, 0], 0.2, 24), { unit: U, w: 4.6, c: C1, seed: 9111, n: 'step i' }),
+    hopJ1: FX.warpStroke(arc([1, 0], [1, 1], 0.18, 24), { unit: U, w: 4.6, c: C2, seed: 9113, n: 'step j' }),
+    hopJ2: FX.warpStroke(arc([1, 1], [1, 2], 0.18, 24), { unit: U, w: 4.6, c: C2, seed: 9115, n: 'step j' }),
+    trail: FX.warpStroke([[1, 2], [4, 3]], { unit: U, w: 3.2, c: C3, op: 0.75, seed: 9117, dash: '1.5 13', n: 'ghost trail' }),
+    hl: FX.warpStroke([[0, 0], [4, 3]], { unit: U, w: 15, c: C3, op: 0.26, seed: 9119, n: 'y highlight' }),
+    walkA: FX.warpStroke([[0, 0], [2, 0]], { unit: U, w: 12, c: C1, op: 0.5, seed: 9121, n: '1 a1' }),
+  };
+  const V = {
+    i: FX.warpVec([0, 0], [1, 0], { unit: U, w: 5.5, c: C1, seed: 9131, n: 'i hat' }),
+    j: FX.warpVec([0, 0], [0, 1], { unit: U, w: 5.5, c: C2, seed: 9141, n: 'j hat' }),
+    x: FX.warpVec([0, 0], [1, 2], { unit: U, w: 5.5, c: C4, seed: 9151, n: 'vector x' }),
+    gx: FX.warpVec([0, 0], [1, 2], { unit: U, w: 3.4, c: C4, op: 0.6, dash: '10 9', seed: 9161, n: 'ghost x' }),
+    b1: FX.warpVec([2, 0], [3, 1.5], { unit: U, w: 5.5, c: C2, seed: 9171, n: '2 a2 hop 1' }),
+    b2: FX.warpVec([3, 1.5], [4, 3], { unit: U, w: 5.5, c: C2, seed: 9181, n: '2 a2 hop 2' }),
+  };
+  const SQ = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const PARA = FX.warpCrayon(SQ, RP.mixHex(C1, C2, 0.5), { unit: U, a: 0.2, op: 0.34, seed: 9191, n: 'unit square fill' });
+  const PEDGE = FX.warpStroke(SQ, { unit: U, w: 3.4, c: INK, closed: true, seed: 9193, n: 'unit square' });
+  const SW = {
+    c1: FX.sweep(COL1, { dir: 'y', c: C1, seed: 9151 }),
+    c2: FX.sweep(COL2, { dir: 'y', c: C2, seed: 9171 }),
+  };
+
+  // ---------------- background: title plate and stage plate (painted once) ----------------
+  paintBg([{ x: 300, y: 360, w: 1320, h: 300 }]);
+  const bg = document.getElementById('bg'), bg0 = document.getElementById('bg0');
+  bg0.getContext('2d').drawImage(bg, 0, 0);
+  paintBg([LB, PB, GUT]);
+
+  // ---------------- mount ----------------
+  const ORDER = ['frame', 'title', 'titleLine', 'lbox', 'mat', 'cap1', 'cap2', 'pbox', 'ghostGrid', 'grid', 'para', 'hops',
+    'walkA', 'hl', 'trail', 'gx', 'vi', 'vj', 'b1', 'b2', 'vx', 'walker', 'ring', 'areaLab', 'pedge', 'texArea', 'hero', 'hlabel', 'note'];
+  const svg = document.getElementById('fg');
+  svg.innerHTML = `<defs>${K.defs.join('')}</defs>` + ORDER.map((n) => `<g data-part="${n}"></g>`).join('');
+  const HOME = { ring: scr([4, 3]), walker: WALK0, hero: [CX, 750] };
+  const P = {};
+  ORDER.forEach((n) => { P[n] = FX.part(svg, n, HOME[n], H[n]); });
+  P.frame.vis(true);
+
+  // ---------------- KaTeX: panel equations + plot labels (stacked fractions only) ----------------
+  const col = (c, s) => `\\textcolor{${c}}{${s}}`;
+  const bm = (a, b) => `\\begin{bmatrix}${a}\\\\${b}\\end{bmatrix}`;
+  const EQ = {
+    e0: { tex: `${col(C4, '\\mathbf{x}')} = 1\\,${col(C1, '\\hat{\\imath}')} + 2\\,${col(C2, '\\hat{\\jmath}')}`, cx: CX, cy: 470, size: 88 },
+    e1: { tex: `${col(C3, 'A\\mathbf{x}')} = 1\\,${col(C1, '\\mathbf{a}_1')} + 2\\,${col(C2, '\\mathbf{a}_2')}`, cx: CX, cy: 470, size: 88 },
+    p1: { tex: `1\\cdot${col(C1, bm(2, 0))}`, size: 80 },
+    p2: { tex: `+\\,2\\cdot${col(C2, bm(1, '1.5'))}`, size: 80 },
+    p3: { tex: `=${col(C3, bm(4, 3))}`, cx: CX, cy: 450, size: 80 },
+    f1: { tex: `\\dfrac{\\lVert ${col(C3, '\\mathbf{y}')} \\rVert}{\\lVert ${col(C4, '\\mathbf{x}')} \\rVert} = \\dfrac{5}{\\sqrt{5}}`, cx: CX, cy: 262, size: 92 },
+    f2: { tex: `\\approx ${col(C3, '2.24')}`, cx: CX, cy: 466, size: 92 },
+  };
+  const LAB = {
+    i: col(C1, '\\hat{\\imath}'), a1: col(C1, '\\mathbf{a}_1'), j: col(C2, '\\hat{\\jmath}'), a2: col(C2, '\\mathbf{a}_2'),
+    x: col(C4, '\\mathbf{x}'), ax: col(C3, 'A\\mathbf{x}'), y: col(C3, '\\mathbf{y}'),
+  };
+  const texRoot = document.getElementById('tex');
+  const mk = (cls, tex) => { const el = document.createElement('div'); el.className = cls; texRoot.appendChild(el); katex.render(tex, el, { throwOnError: false }); return el; };
+  Object.values(EQ).forEach((e) => { e.el = mk('eq', e.tex); });
+  const L = {};
+  Object.keys(LAB).forEach((k) => { L[k] = { el: mk('lab', LAB[k]) }; });
+  const MAXW = LB.w - 40;
+  function layoutTex() {
+    Object.values(EQ).forEach((e) => {
+      let size = e.size; e.el.style.fontSize = size + 'px';
+      let r = e.el.getBoundingClientRect();
+      if (r.width > MAXW && e.cx != null) { size = Math.max(80, Math.floor(size * MAXW / r.width)); e.el.style.fontSize = size + 'px'; r = e.el.getBoundingClientRect(); }
+      e.w = r.width; e.h = r.height; e.size = size;
+    });
+    // row 1 of the column combination: p1 + p2 side by side, centred as one group on the panel axis
+    const gap = 6, w12 = EQ.p1.w + gap + EQ.p2.w, x0 = CX - w12 / 2;
+    EQ.p1.cx = x0 + EQ.p1.w / 2; EQ.p2.cx = x0 + EQ.p1.w + gap + EQ.p2.w / 2; EQ.p1.cy = EQ.p2.cy = 234;
+    Object.values(EQ).forEach((e) => {
+      const left = e.cx - e.w / 2, top = e.cy - e.h / 2;
+      e.el.style.left = f(left) + 'px'; e.el.style.top = f(top) + 'px';
+      e.box = { x: left, y: top, w: e.w, h: e.h };
+      e.area = `<path data-k="area" data-n="equation" d="${RP.pathD(K.rect(left - 4, top - 4, e.w + 8, e.h + 8), true)}" fill="none" stroke="none"/>`;
+    });
+    Object.values(L).forEach((l) => { const r = l.el.getBoundingClientRect(); l.w = r.width; l.h = r.height; });
+  }
+  const vis = (el, a) => { const v = a > 0.001 ? 'visible' : 'hidden'; if (el.style.visibility !== v) el.style.visibility = v; el.style.opacity = a.toFixed(3); };
+  // place a plot label centred at c; returns its keep-out box (grid lines break round it) or null when hidden
+  function placeLab(l, c, a) {
+    vis(l.el, a);
+    if (a <= 0.001) return null;
+    const left = c[0] - l.w / 2, top = c[1] - l.h / 2;
+    l.el.style.left = f(left) + 'px'; l.el.style.top = f(top) + 'px';
+    l.area = `<path data-k="area" data-n="label" d="${RP.pathD(K.rect(left - 2, top - 2, l.w + 4, l.h + 4), true)}" fill="none" stroke="none"/>`;
+    return { x: left - 12, y: top - 10, w: l.w + 24, h: l.h + 20 };
+  }
+
+  // ---------------- beats + focus ----------------
+  const TL = FX.focus([
+    { id: 'title', d: 2.0 },
+    { id: 'build', d: 2.2 },
+    { id: 'warp', d: 3.0 },
+    { id: 'walk', d: 3.0, live: ['lb', 'mat', 'eq', 'grid', 'ghost', 'para', 'basis', 'labB', 'walk', 'area'] },
+    { id: 'payoff', d: 2.8, live: ['lb', 'eq', 'grid', 'para', 'area', 'ride', 'labY', 'gx', 'labX', 'hero', 'note'] },
+  ]);
+  const DUR = TL.dur;
+  const T_WARP = [4.8, 6.8];
+  let ready = false;
+
+  function frameAt(t) {
+    t = clamp(+t || 0, 0, DUR);
+    const A_ = (n) => TL.alpha(t, n), sp = (a, b, e) => span(t, a, b, e);
+    bg.style.opacity = sp(1.75, 2.0).toFixed(3);
+
+    // beat 0: the opening title, alone
+    const tv = t < 2.0, ta = sp(0, 0.35, 'out') * (1 - sp(1.5, 1.92));
+    P.title.vis(tv).alpha(ta);
+    P.titleLine.set(tv ? FX.trace(ST.title, sp(0.25, 1.0)) : '').alpha(ta);
+
+    const st = t >= 2.0, lIn = sp(2.0, 2.5, 'out'), pIn = sp(2.05, 2.55, 'out');
+    // ---- left panel ----
+    P.lbox.vis(st).alpha(lIn * A_('lb'));
+    const mA = lIn * (1 - sp(7.2, 7.5)) * A_('mat');
+    P.mat.vis(st && t < 7.5).alpha(mA);
+    const sw1 = t >= 4.25 && t < 7.5, sw2 = t >= 4.45 && t < 7.5;
+    P.cap1.set(sw1 ? SW.c1.svg(sp(4.25, 4.85)) : '').alpha(mA);
+    P.cap2.set(sw2 ? SW.c2.svg(sp(4.45, 5.05)) : '').alpha(mA);
+
+    // ---- warp state ----
+    const s = sp(T_WARP[0], T_WARP[1], 'io'), M = G.mat(s, A), mp = G.map(M);
+    const det = M[0][0] * M[1][1] - M[0][1] * M[1][0];
+
+    // ---- plot labels first: their boxes are the keep-outs the grid breaks round ----
+    const keep = [];
+    const add = (b) => { if (b) keep.push(b); };
+    const aB = A_('labB'), swapB = sp(6.8, 7.1);
+    const iMid = mp([0.5, 0]);
+    add(placeLab(L.i, [iMid[0], iMid[1] + 62], (st ? sp(2.75, 3.05, 'out') : 0) * (1 - swapB) * aB));
+    add(placeLab(L.a1, [iMid[0], iMid[1] + 62], swapB * aB));
+    {
+      const b = mp([0, 0.35]), tp = mp([0, 1]), dx = tp[0] - O[0], dy = tp[1] - O[1], l = Math.hypot(dx, dy), n = [dy / l, -dx / l];
+      add(placeLab(L.j, [b[0] + n[0] * (L.j.w / 2 + 40), b[1] + n[1] * (L.j.w / 2 + 40)], (st ? sp(2.95, 3.25, 'out') : 0) * (1 - swapB) * aB));
+      add(placeLab(L.a2, [b[0] + n[0] * (L.a2.w / 2 + 40), b[1] + n[1] * (L.a2.w / 2 + 40)], swapB * aB));
+    }
+    add(placeLab(L.x, [1078, 452], (st ? sp(4.1, 4.35, 'out') : 0) * A_('labX')));
+    {
+      const tp = mp([1, 2]), dx = tp[0] - O[0], dy = tp[1] - O[1], an = Math.atan2(dy, dx) + 35 * Math.PI / 180, u = [Math.cos(an), Math.sin(an)];
+      const swapY = sp(6.9, 7.2), aY = A_('labY');
+      add(placeLab(L.ax, [tp[0] + u[0] * (L.ax.w / 2 + 32), tp[1] + u[1] * (L.ax.w / 2 + 32)], sp(5.35, 5.7) * (1 - swapY) * aY));
+      add(placeLab(L.y, [tp[0] + u[0] * (L.y.w / 2 + 32), tp[1] + u[1] * (L.y.w / 2 + 32)], swapY * aY));
+    }
+    // live area readout, beside the right edge of the patch
+    const aArea = st ? sp(3.05, 3.35, 'out') * A_('area') : 0;
+    if (aArea > 0.001) {
+      const m = mp([1, 0.5]), x0 = m[0] + 60, yb = m[1] + 14;
+      P.areaLab.set(txt(x0, yb, 'AREA ' + det.toFixed(1), { size: 40, anchor: 'start', c: INK })).alpha(aArea);
+      keep.push({ x: x0 - 12, y: yb - 44, w: 8 * 26 + 24, h: 60 });
+    } else P.areaLab.set('');
+
+    // ---- plot ----
+    const aP = pIn;
+    P.pbox.vis(st).alpha(aP);
+    P.pedge.vis(st).alpha(aP);
+    const gp = sp(2.15, 2.75);
+    P.grid.set(st ? G.svg(M, { keep, p: gp }) : '').alpha(aP * A_('grid'));
+    P.ghostGrid.set(t >= 4.7 ? GH.svg(I2, { keep }) : '').alpha(sp(4.7, 5.0) * A_('ghost'));
+    // unit square -> parallelogram (crayon + pencil outline ride the same map)
+    const aSq = st ? sp(2.95, 3.3, 'out') : 0;
+    P.para.set(aSq > 0.001 ? PARA.svg(mp) + PEDGE.svg(mp, { n: s > 0.98 ? 'area 3 patch' : 'unit square' }) : '').alpha(aSq * A_('para'));
+    // x built as 1 pink hop + 2 purple hops (they ride the warp while they fade)
+    const hA = (1 - sp(4.3, 4.6)) * A_('hops');
+    const hp = [sp(3.25, 3.5), sp(3.5, 3.75), sp(3.75, 4.0)];
+    P.hops.set(st && t < 4.6 && hp[0] > 0 ? ST.hopI.svg(mp, { p: hp[0] }) + ST.hopJ1.svg(mp, { p: hp[1] }) + ST.hopJ2.svg(mp, { p: hp[2] }) : '').alpha(hA);
+    // basis arrows ride the map: i-hat -> a1, j-hat -> a2
+    const aBa = A_('basis');
+    P.vi.set(st && t >= 2.6 ? V.i.svg(mp, { p: sp(2.6, 2.9) }) : '').alpha(aBa);
+    P.vj.set(st && t >= 2.8 ? V.j.svg(mp, { p: sp(2.8, 3.1) }) : '').alpha(aBa);
+    // ghost of x stays home; the trail follows the riding tip
+    P.gx.set(s > 0.01 ? V.gx.svg(IDM) : '').alpha(sp(4.8, 5.1) * A_('gx'));
+    P.trail.set(s > 0.01 ? ST.trail.svg(IDM, { p: s }) : '').alpha(A_('trail'));
+    // x rides the warp (colour x -> y)
+    const xc = RP.mixHex(C4, C3, s);
+    P.vx.set(t >= 3.9 ? V.x.svg(mp, { p: sp(3.9, 4.15), c: xc }) : '').alpha(A_('ride'));
+    // walk: 1 a1 (pink) then 2 a2 (purple hops), tip to tail
+    const aW = A_('walk');
+    P.walkA.set(t >= 7.5 ? ST.walkA.svg(IDM, { p: sp(7.5, 8.2) }) : '').alpha(aW);
+    P.b1.set(t >= 8.3 ? V.b1.svg(IDM, { p: sp(8.3, 8.95) }) : '').alpha(aW);
+    P.b2.set(t >= 9.0 ? V.b2.svg(IDM, { p: sp(9.0, 9.65) }) : '').alpha(aW);
+    const wv = t >= 7.45 && t < 10.3;
+    P.walker.vis(wv);
+    if (wv) {
+      const Wp = [scr([0, 0]), scr([2, 0]), scr([3, 1.5]), scr([4, 3])];
+      const hop = (a, b) => { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return [m[0] + dy / l * 38, m[1] - dx / l * 38]; };
+      let q;
+      if (t < 8.3) q = FX.travel(sp(7.5, 8.25, 'lin'), { from: Wp[0], via: [[(Wp[0][0] + Wp[1][0]) / 2, Wp[0][1] - 22]], to: Wp[1], settle: 0 });
+      else if (t < 9.0) q = FX.travel(sp(8.3, 8.95, 'lin'), { from: Wp[1], via: [hop(Wp[1], Wp[2])], to: Wp[2], settle: 0 });
+      else q = FX.travel(sp(9.0, 9.65, 'lin'), { from: Wp[2], via: [hop(Wp[2], Wp[3])], to: Wp[3], settle: 0 });
+      if (t < 8.3) q.o = sp(7.45, 7.6, 'out'); else q.o = 1;
+      q.o *= (1 - sp(10.0, 10.3)) * aW;
+      P.walker.pose(q);
+    }
+    // payoff: y lit, tip pulses
+    P.hl.set(t >= 10.3 ? ST.hl.svg(IDM, { p: sp(10.3, 10.9) }) : '').alpha(A_('ride'));
+    P.ring.vis(t >= 10.4); if (t >= 10.4) { const q = FX.pulse(sp(10.4, 11.6, 'lin'), { amp: 0.3, n: 2 }); q.o = sp(10.4, 10.6, 'out') * A_('ride'); P.ring.pose(q); }
+
+    // ---- panel equations (one story line at a time; ink boxes tagged for the check) ----
+    const ea = {
+      e0: sp(3.3, 3.7) * (1 - sp(4.4, 4.7)),
+      e1: sp(4.6, 4.9) * (1 - sp(7.2, 7.45)),
+      p1: sp(7.5, 7.9) * (1 - sp(10.2, 10.45)),
+      p2: sp(8.3, 8.7) * (1 - sp(10.2, 10.45)),
+      p3: sp(9.6, 10.0) * (1 - sp(10.2, 10.45)),
+      f1: sp(10.45, 10.85),
+      f2: sp(10.6, 11.0),
+    };
+    let area = '';
+    Object.keys(EQ).forEach((k) => { const e = EQ[k], a = (st ? ea[k] : 0) * A_('eq'); vis(e.el, a); if (a > 0.001 && e.area) area += e.area; });
+    Object.values(L).forEach((l) => { if (l.el.style.visibility === 'visible' && l.area) area += l.area; });
+    P.texArea.set(area);
+
+    // hero + label + pencil note
+    const hv = t >= 10.9;
+    P.hero.vis(hv); if (hv) { const q = FX.pop(sp(10.9, 11.4, 'lin')); q.o *= A_('hero'); P.hero.pose(q); }
+    P.hlabel.vis(t >= 11.0).alpha(sp(11.0, 11.4, 'out') * A_('hero'));
+    P.note.vis(ready && t >= 11.3).alpha(sp(11.3, 11.9, 'out') * A_('note'));
+    return t;
+  }
+
+  window.__seek = (t) => frameAt(t);
+  window.__motion = { dur: DUR, beats: TL.beats.map((b) => ({ id: b.id, t0: b.t0, t1: b.t1 })) };
+  const t0 = Q.has('t') ? +Q.get('t') : null;
+  window.__ink = {
+    ready: (async () => {
+      const loads = ["700 44px 'Space Mono'", "900 150px 'Big Shoulders Display'", "600 44px 'Shantell Sans'",
+        '96px KaTeX_Main', 'italic 96px KaTeX_Math', 'bold 96px KaTeX_Main', '96px KaTeX_Size1', '96px KaTeX_Size2', '96px KaTeX_Size3'];
+      await Promise.all(loads.map((s) => document.fonts.load(s).catch(() => null)));
+      await document.fonts.ready;
+      layoutTex();
+      // pencil the hand note once, then keep its finished markup as the part's cached html
+      P.note.set(NOTE_RAW);
+      RP.pencilizeHandText(P.note.g, PAL);
+      P.note.cache(P.note.g.innerHTML);
+      ready = true;
+      frameAt(t0 == null ? 0 : t0);
+      if (t0 == null && !Q.has('still')) {
+        const start = performance.now();
+        const tick = (now) => { frameAt(((now - start) / 1000) % (DUR + 0.8)); requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      }
+      return true;
+    })(),
+  };
+})();
+</script>
+</body>
+</html>

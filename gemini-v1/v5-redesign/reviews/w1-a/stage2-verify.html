@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>W1-A Stage 2 verify</title>
+<!-- W1-A Stage 2: renders the LIVE engine files (no prototype code). 01-foundations atlas cards + the 02 S.* cards
+     that the change touches + six W1-A cards for the new APIs, each in rose | night, and collects Ink.probe() gates. -->
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  #sheet { padding: 18px 36px 0; width: 2328px; }
+  h2 { margin: 0 0 10px; font: 700 34px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 22px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1144px); gap: 12px 40px; }
+  .card .cap { font: 600 21px/1.2 'Shantell Sans', sans-serif; margin: 0 0 5px; height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 24px; margin-right: 8px; }
+  .pair { display: grid; grid-template-columns: 566px 566px; gap: 12px; }
+  .vp { width: 566px; height: 318px; position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 1px 0 rgba(0,0,0,0.08); }
+  .vp.dom { overflow: auto; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="sheet"><h2 id="hd"></h2><div class="grid" id="grid"></div></div>
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script>
+  window.__base = /[?&]base=1/.test(location.search);
+  const B = window.__base ? 'baseline/' : '../../../../engine/';
+  document.write(`<script src="${B}riso.js"><\/script><script src="${B}ink.js"><\/script><script src="${B}looks.js"><\/script>`);
+</script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../stickers/stickers.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script>
+  window.__sections = [];
+  window.ATLAS = { registerSection(sec) { window.__sections.push(sec); } };
+</script>
+<script>document.write(`<script src="${window.__base ? 'baseline/01-foundations.js' : '../../../../out/asset-atlas/sections/01-foundations.js'}"><\/script>`);</script>
+<script src="../../../../out/asset-atlas/sections/02-primitives-micro.js"></script>
+<script>
+(function () {
+  'use strict';
+  const PALS = ['rose', 'night'];
+  const blob = (cx, cy, r, n, k) => Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2, q = 1 + k * Math.sin(i * 2.3 + 1);
+    return [cx + Math.cos(a) * r * q, cy + Math.sin(a) * r * q];
+  });
+
+  // ---- W1-A cards for the new APIs (live engine only) ----
+  const W1A = [
+    { id: 'w1a-focus-neon', title: 'C1 neon lit: num, label, math, shape, cell, tag live; rest dims to 0.45', scene: {
+      id: 'w1a-focus-neon', dur: 2, seed: 3, static: true,
+      draw(S) {
+        S.label(960, 100, 'C1 NEON LIT · REST DIMS TO 0.45', { size: 44, font: 'display' });
+        S.plotBox(110, 170, 800, 820, { seed: 5 });
+        S.num(420, 330, 0.65, { size: 140, c: 'c3', live: 1 });
+        S.label(510, 520, 'P(NEXT = "CAT")', { size: 44, live: 1 });
+        S.math(510, 690, '\\frac{e^{z_i}}{\\sum_j e^{z_j}}', { size: 64, live: 1 });
+        S.label(510, 880, 'DIMMED NEIGHBOUR', { size: 40 });
+        S.plotBox(1010, 170, 800, 820, { seed: 6 });
+        S.circle(1170, 330, 62, { c: 'c1', fc: 'c1', fill: 'solid', live: 1 });
+        S.cell(blob(1420, 330, 70, 14, 0.12), { c: 'c2', live: 1 });
+        S.tag(1650, 330, 'CAT', { c: 'c3' });
+        S.rect(1100, 500, 260, 150, { c: 'ink', fc: 'c4', fill: 'tone2' });
+        S.tag(1560, 560, 'THE', { c: 'mute' });
+        S.tag(1200, 790, 'SAT', { c: 'mute' });
+        S.g({ dim: 0.85 }, () => S.label(1540, 790, 'DIM 0.85 GROUP', { size: 36 }));
+      },
+    } },
+    { id: 'w1a-focus-rim', title: 'S.plotBox({ live }) rim ladder · S.focusGlow · S.focus({ dim: 0.5 })', scene: {
+      id: 'w1a-focus-rim', dur: 2, seed: 4, static: true,
+      draw(S) {
+        S.focus({ dim: 0.5 });
+        S.label(960, 100, 'PLOT RIM + CUSTOM MARK', { size: 44, font: 'display' });
+        S.plotBox(140, 210, 760, 660, { seed: 9, live: 1, focusTok: 'c1' });
+        S.label(520, 300, 'LIVE PLOT, RIM ONLY', { size: 40, c: 'c1' });
+        S.line(220, 780, 820, 780, { c: 'ink', w: 4, axis: true });
+        S.line(220, 780, 220, 380, { c: 'ink', w: 4, axis: true });
+        S.path([[230, 740], [360, 640], [500, 600], [640, 470], [800, 430]], { c: 'c1', w: 6 });
+        S.plotBox(1020, 210, 760, 660, { seed: 10 });
+        S.focusGlow({ x: 1220, y: 420, w: 360, h: 96 }, { tok: 'c2', live: 1 });
+        S.label(1400, 468, 'CUSTOM MARK', { size: 40, live: 1, c: 'ink' });
+        S.label(1400, 700, 'DIM 0.5 VIA S.FOCUS', { size: 36, c: 'mute' });
+      },
+    } },
+    { id: 'w1a-tags-title', title: '2-A pill tags, tree anchors, math tags, title pill accent, hero num on tone3', scene: {
+      id: 'w1a-tags-title', dur: 2, seed: 22, static: true, title: { text: 'SOFTMAX PICKS ONE TOKEN' },
+      draw(S) {
+        S.num(450, 400, 0.65, { size: 160, c: 'c3' });
+        S.label(450, 560, 'HERO NUM ON TONE3', { size: 36, c: 'mute' });
+        S.tag(450, 700, 'ROT -2 LEGACY', { c: 'c1', rot: -2 });
+        S.tag(450, 850, 'x_t', { c: 'c2', math: true, size: 44 });
+        S.plotBox(1010, 250, 830, 760, { seed: 13 });
+        [['THE', 1140], ['CAT', 1330], ['SAT', 1520], ['ON', 1700]].forEach(([w, x]) => S.tag(x, 340, w, { c: w === 'CAT' ? 'c3' : 'mute' }));
+        const root = S.tag(1425, 520, 'ROOT', { c: 'c2' });
+        const l = S.tag(1215, 690, 'LEFT', { c: 'c1' });
+        const r = S.tag(1635, 690, 'RIGHT', { c: 'c4' });
+        const zt = S.tag(1215, 880, 'z_i', { c: 'c1', math: true, size: 44 });
+        const ht = S.tag(1635, 880, '\\tfrac{1}{2}', { c: 'c4', math: true, size: 44 });
+        const link = (a, b) => S.line(a.anchors.bottom[0], a.anchors.bottom[1] + 6, b.anchors.top[0], b.anchors.top[1] - 6, { c: 'mute', w: 3 });
+        link(root, l); link(root, r); link(l, zt); link(r, ht);
+      },
+    } },
+    { id: 'w1a-bar-table', title: '3-C wax bars (single, segmented, hatch segment) + tab-row S.table', scene: {
+      id: 'w1a-bar-table', dur: 2, seed: 7, static: true,
+      draw(S) {
+        S.label(960, 100, 'WAX BARS + TAB-ROW TABLE', { size: 44, font: 'display' });
+        S.plotBox(110, 180, 820, 780, { seed: 21 });
+        S.label(190, 270, 'SINGLE 0.62', { size: 36, anchor: 'start' });
+        S.bar(190, 320, 660, 46, 0.62, { c: 'c1' });
+        S.label(190, 480, 'SEGMENTED + HATCH', { size: 36, anchor: 'start' });
+        S.bar(190, 530, 660, 46, [{ frac: 0.3, c: 'c1' }, { frac: 0.25, c: 'c2' }, { frac: 0.2, c: 'c4', fill: 'hatch' }]);
+        S.label(190, 690, 'LIVE 0.40', { size: 36, anchor: 'start' });
+        S.bar(190, 740, 660, 46, 0.4, { c: 'c3', live: 1 });
+        const P = [0.12, 0.65, 0.15, 0.08];
+        S.table({
+          x: 1020, y: 200, rows: 5, cols: 3, colW: [250, 200, 300], rowH: 140, header: true,
+          cell: (r, c) => (r === 0
+            ? { text: ['TOKEN', 'P', 'SHARE'][c] }
+            : c === 0 ? { text: ['THE', 'CAT', 'SAT', 'ON'][r - 1], align: 'start' }
+              : c === 1 ? { num: P[r - 1], dec: 2 } : { bar: P[r - 1], c: 'c3' }),
+        });
+      },
+    } },
+    { id: 'w1a-primitives', title: "Print primitives in S.g({ pen: '4b' }) + fill 'crayon'; S.ring and S.arc stay felt", scene: {
+      id: 'w1a-primitives', dur: 2, seed: 11, static: true,
+      draw(S) {
+        S.label(960, 100, '4B PENCIL + CRAYON PRIMITIVES', { size: 44, font: 'display' });
+        S.plotBox(110, 180, 1700, 800, { seed: 31 });
+        S.g({ pen: '4b' }, () => {
+          S.rect(200, 300, 260, 190, { c: 'ink', fc: 'c1', fill: 'crayon', r: 14 });
+          S.poly([[560, 490], [700, 300], [840, 490]], { c: 'ink', fc: 'c2', fill: 'crayon' });
+          S.circle(1060, 395, 98, { c: 'ink', fc: 'c3', fill: 'crayon' });
+          S.wedge(1350, 330, 150, -150, -30, { c: 'ink', fc: 'c4', fill: 'crayon' });
+          S.brace(200, 840, 640, { c: 'ink' });
+          S.ring(1650, 390, 90, { c: 'c1' });
+          S.arc(1650, 720, 90, 200, 340, { c: 'c2' });
+        });
+        S.label(330, 560, 'S.rect', { size: 34, c: 'mute', preserveCase: true });
+        S.label(700, 560, 'S.poly', { size: 34, c: 'mute', preserveCase: true });
+        S.label(1060, 560, 'S.circle', { size: 34, c: 'mute', preserveCase: true });
+        S.label(1350, 560, 'S.wedge', { size: 34, c: 'mute', preserveCase: true });
+        S.label(520, 780, 'S.brace', { size: 34, c: 'mute', preserveCase: true });
+        S.label(1640, 530, 'S.ring felt', { size: 34, c: 'mute', preserveCase: true });
+        S.label(1640, 900, 'S.arc felt', { size: 34, c: 'mute', preserveCase: true });
+        S.g({ reg: true, pen: '4b' }, () => S.rect(980, 690, 400, 150, { c: 'ink', fc: 'c1', fill: 'solid', fillAlpha: 0.3, w: 4, r: 10 }));
+        S.label(1180, 900, 'reg: true stays crisp', { size: 34, c: 'mute', preserveCase: true });
+      },
+    } },
+    { id: 'w1a-probe-hooks', title: 'Probe hooks: hollow cell = paper cover over tone; S.line({ noCut }) vs a plain cut', scene: {
+      id: 'w1a-probe-hooks', dur: 2, seed: 12, static: true,
+      draw(S) {
+        S.label(960, 100, 'PROBE HOOKS FOR W1-B', { size: 44, font: 'display' });
+        S.plotBox(110, 180, 820, 780, { seed: 41 });
+        S.rect(240, 360, 560, 320, { c: 'mute', fc: 'c2', fill: 'tone2', w: 3 });
+        S.cell(blob(520, 520, 58, 16, 0.05), { c: 'c1', hollow: true });
+        S.label(520, 520, 'A', { size: 44 });
+        S.label(520, 820, 'hollow cell over tone2', { size: 34, c: 'mute', preserveCase: true });
+        S.plotBox(1010, 180, 800, 780, { seed: 42 });
+        S.line(1090, 420, 1300, 420, { c: 'mute', w: 3, noCut: true });
+        S.line(1520, 420, 1730, 420, { c: 'mute', w: 3, noCut: true });
+        S.label(1410, 420, 'NOCUT', { size: 40 });
+        S.line(1090, 680, 1320, 680, { c: 'mute', w: 3 });
+        S.line(1500, 680, 1730, 680, { c: 'mute', w: 3 });
+        S.label(1410, 680, 'CUT', { size: 40 });
+        S.label(1410, 860, 'only the lower pair is a cut', { size: 34, c: 'mute', preserveCase: true });
+      },
+    } },
+  ];
+
+  const S02 = ['s-brace', 's-rect-poly', 's-circle-ring-arc-wedge', 's-bar', 's-table', 's-text-title', 's-dim-live-clip'];
+  function itemsOf(sec, filter) {
+    const out = [];
+    (sec.groups || []).forEach((g) => (g.items || []).forEach((it) => { if (!filter || filter(it)) out.push(it); }));
+    (sec.items || []).forEach((it) => { if (!filter || filter(it)) out.push(it); });
+    return out;
+  }
+  const secF = window.__sections.find((s) => s.id === '01-foundations');
+  const sec2 = window.__sections.find((s) => s.id === '02-primitives-micro');
+  const F = secF ? itemsOf(secF) : [];
+  const P2 = sec2 ? itemsOf(sec2, (it) => S02.includes(it.id)) : [];
+  const GROUPS = {
+    f1: { title: '01-foundations (1/3)', items: F.slice(0, 10) },
+    f2: { title: '01-foundations (2/3)', items: F.slice(10, 20) },
+    f3: { title: '01-foundations (3/3) + W1-A focus cards', items: F.slice(20).concat(W1A.slice(0, 2)) },
+    s1: { title: 'W1-A new APIs (live engine)', items: W1A.slice(2) },
+    s2: { title: '02-primitives-micro S.* cards touched by W1-A', items: P2 },
+  };
+
+  const GATES = (p) => ({
+    toneBehindText: (p.toneBehindText || []).length,
+    glowCount: p.glowCount, glowAreaFrac: Number((p.glowAreaFrac || 0).toFixed(4)),
+    glowLeak: (p.glowCount || 0) > 12 || (p.glowAreaFrac || 0) > 0.12,
+    flatBodies: (p.flatBodies || []).length, flatCards: (p.flatCards || []).length,
+    ungroundedPlots: Array.isArray(p.ungroundedPlots) ? p.ungroundedPlots.length : (p.ungroundedPlots || 0),
+    regViolations: (p.regViolations || []).length, minFont: p.minFont,
+    onLine: (p.onLine || []).length, textOverlap: p.textOverlap, smallText: (p.smallText || []).length,
+    issues: (p.issues || []).length,
+    detail: {
+      tone: (p.toneBehindText || []).map((q) => `${q.str}@${q.fillKind}`),
+      flatCards: (p.flatCards || []).slice(), onLine: (p.onLine || []).map((q) => `${q.str}${q.what ? '/' + q.what : ''}`),
+      reg: (p.regViolations || []).map((q) => q.what), issues: (p.issues || []).map((q) => q.what),
+    },
+  });
+  // 12 px clearance: every text box that sits inside a plot box keeps >= 12 px from its edges.
+  function clearance(p) {
+    let worst = Infinity, bad = [];
+    (p.items || []).forEach((tb) => {
+      const b = tb.box; if (!b) return;
+      (p.plotBoxes || []).forEach((pb) => {
+        const inside = b.x >= pb.x - 1 && b.y >= pb.y - 1 && b.x + b.w <= pb.x + pb.w + 1 && b.y + b.h <= pb.y + pb.h + 1;
+        if (!inside) return;
+        const d = Math.min(b.x - pb.x, b.y - pb.y, pb.x + pb.w - b.x - b.w, pb.y + pb.h - b.y - b.h);
+        if (d < worst) worst = d;
+        if (d < 12) bad.push(`${tb.str}:${Math.round(d)}`);
+      });
+    });
+    return { minClear: worst === Infinity ? null : Math.round(worst), under12: bad };
+  }
+
+  let ctrls = [];
+  async function show(gid) {
+    ctrls.forEach((c) => { try { c.destroy && c.destroy(); } catch (e) { /* ignore */ } });
+    ctrls = [];
+    const G = GROUPS[gid];
+    const grid = document.getElementById('grid');
+    grid.innerHTML = '';
+    document.getElementById('hd').innerHTML = `W1-A Stage 2 · ${G.title} <small>live engine files · rose | night</small>`;
+    const results = [], errors = [], readies = [];
+    G.items.forEach((it) => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `<div class="cap"><b>${it.id}</b>${(it.title || '').replace(/</g, '&lt;')}</div><div class="pair"></div>`;
+      grid.appendChild(card);
+      const pair = card.querySelector('.pair');
+      PALS.forEach((pal) => {
+        const vp = document.createElement('div');
+        vp.className = 'vp';
+        pair.appendChild(vp);
+        try {
+          if (typeof it.renderDom === 'function') {
+            vp.classList.add('dom');
+            const palObj = Ink.palette ? Ink.palette(pal) : null;
+            const r = it.renderDom(vp, { pal, look: 'plate', palObj });
+            if (r && r.then) readies.push(r.catch((e) => errors.push(`${it.id}/${pal}: ${e.message}`)));
+            return;
+          }
+          const scene = it.scene || (it.makeScene && it.makeScene({ pal, look: 'plate' }));
+          if (!scene) { errors.push(`${it.id}/${pal}: no scene`); return; }
+          const t = it.t != null ? it.t : (scene.static ? 0 : Math.min(scene.dur || 6, 3));
+          const ctrl = Ink.mount(vp, { scene, look: 'plate', pal, t, ui: false, skipGlobal: true });
+          ctrls.push(ctrl);
+          readies.push(Promise.resolve(ctrl.ready).then(() => {
+            const p = ctrl.probe(t);
+            results.push({ id: it.id, pal, ...GATES(p), ...clearance(p) });
+          }).catch((e) => errors.push(`${it.id}/${pal}: ${e.message}`)));
+        } catch (e) {
+          errors.push(`${it.id}/${pal}: ${e.message}`);
+        }
+      });
+    });
+    await Promise.all(readies);
+    await document.fonts.ready;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const html = Array.from(document.querySelectorAll('.vp')).map((v) => v.innerHTML).join('');
+    const filters = Array.from(document.querySelectorAll('.vp *')).filter((n) => n.style && n.style.filter && n.style.filter !== 'none').length
+      + (html.match(/<filter\b|filter="url/g) || []).length;
+    return { gid, results, errors, filters, glowGroups: document.querySelectorAll('.vp [data-ink-glow]').length,
+      handWeights: Array.from(new Set(Array.from(document.querySelectorAll('.vp text[data-font="hand"]')).map((t) => getComputedStyle(t).fontWeight))) };
+  }
+  window.__w1aShow = show;
+  window.__w1aGroups = Object.keys(GROUPS).map((k) => [k, GROUPS[k].items.length]);
+  window.__ink = { ready: Promise.resolve(true) };
+})();
+</script>
+</body>
+</html>

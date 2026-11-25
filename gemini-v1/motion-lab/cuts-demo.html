@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress Creative Motion &amp; FX Lab</title>
+  <!-- Interactive Motion Lab showcasing all 10 Ink.fx.* and Ink.cuts.* primitives.
+       ?pal=rose|night [&beat=all|texMorph|dualSync|...] [&t=1.6] [&driver=0.65] [&ui=0|1] -->
+  <link rel="stylesheet" href="../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0B0C0E; }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+    .lab-bar {
+      position: fixed;
+      top: 5px;
+      right: 54px;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font: 700 11px/1 'Space Mono', monospace;
+      background: rgba(244, 236, 221, 0.94);
+      color: #2B1A4F;
+      border: 1.5px solid #2B1A4F;
+      box-shadow: 2px 2px 0 rgba(43, 26, 79, 0.22);
+    }
+    .lab-bar.dark {
+      background: rgba(31, 26, 61, 0.94);
+      color: #F5EAD3;
+      border-color: #9D94BC;
+      box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.4);
+    }
+    .lab-bar button, .lab-bar select {
+      font: inherit;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid currentColor;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+    }
+    .lab-bar select option {
+      background: #F4ECDD;
+      color: #2B1A4F;
+    }
+    .lab-bar.dark select option {
+      background: #1F1A3D;
+      color: #F5EAD3;
+    }
+    .lab-bar button.active {
+      background: #D4276F;
+      border-color: #D4276F;
+      color: #F4ECDD;
+    }
+    .lab-bar.dark button.active {
+      background: #FFD23F;
+      border-color: #FFD23F;
+      color: #15122B;
+    }
+    .lab-bar input[type="range"] {
+      width: 96px;
+      accent-color: #D4276F;
+      cursor: pointer;
+    }
+    .lab-bar.dark input[type="range"] {
+      accent-color: #45D9C8;
+    }
+    .lab-badge {
+      position: fixed;
+      top: 7px;
+      left: 54px;
+      z-index: 40;
+      font: 700 11px/1 'Space Mono', monospace;
+      letter-spacing: 0.05em;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: rgba(244, 236, 221, 0.9);
+      color: #2B1A4F;
+      border: 1.5px solid #2B1A4F;
+    }
+    .lab-badge.dark {
+      background: rgba(31, 26, 61, 0.9);
+      color: #F5EAD3;
+      border-color: #9D94BC;
+    }
+  </style>
+  <script src="../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../engine/tokens.js"></script>
+  <script src="../../engine/ink.js"></script>
+  <script src="../../engine/looks.js"></script>
+  <script src="../../engine/parts.js"></script>
+  <script src="../../engine/tiles.js"></script>
+  <script src="../library-expansion/parts-ext.js"></script>
+  <script src="../library-expansion/tiles-ext.js"></script>
+  <script src="./effects-ext.js"></script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <div id="lab-badge" class="lab-badge">INKPRESS MOTION LAB · 10 FX &amp; CUTS</div>
+  <div id="lab-bar" class="lab-bar">
+    <select id="beat-select" aria-label="Beat selector">
+      <option value="all">ALL (10)</option>
+      <option value="texMorph">1. texMorph</option>
+      <option value="dualSync">2. dualSync</option>
+      <option value="pulseCascade">3. pulseCascade</option>
+      <option value="sweep">4. sweep</option>
+      <option value="basisShear">5. basisShear</option>
+      <option value="residualSquare">6. residualSquare</option>
+      <option value="condCrop">7. condCrop</option>
+      <option value="ghostTrail">8. ghostTrail</option>
+      <option value="ponder">9. ponder</option>
+      <option value="bluntArrow">10. bluntArrow</option>
+    </select>
+    <button id="btn-rose" type="button">ROSE</button>
+    <button id="btn-night" type="button">NIGHT</button>
+    <button id="btn-play" type="button">PLAY</button>
+    <label style="display:flex;align-items:center;gap:5px;">
+      <span>T</span>
+      <input id="t-slider" type="range" min="0" max="1" step="0.01" value="0.58">
+      <span id="t-val">0.58</span>
+    </label>
+  </div>
+
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var beatParam = params.get('beat') || 'all';
+      var driverParam = params.get('driver');
+      var driverOverride = driverParam != null && driverParam !== '' && isFinite(parseFloat(driverParam))
+        ? Math.max(0, Math.min(1, parseFloat(driverParam)))
+        : null;
+
+      var BEATS = [
+        {
+          id: 'texMorph',
+          label: 'texMorph',
+          draw(S, bx, p, full) {
+            var cx = bx.x + bx.w * 0.5;
+            var cy = bx.y + bx.h * 0.5;
+            Ink.fx.texMorph(
+              S, cx, cy,
+              '\\ca{P(A|B)}=\\frac{\\cb{P(A,B)}}{\\cd{P(B)}}',
+              '\\ca{P(A|B)}=\\frac{\\cb{P(B|A)P(A)}}{\\cd{P(B)}}',
+              p,
+              { size: full ? 82 : 34, lift: full ? 64 : 26, id: full ? 'tmF' : 'tmG' }
+            );
+          },
+        },
+        {
+          id: 'dualSync',
+          label: 'dualSync',
+          draw(S, bx, p, full) {
+            var T = full ? 360 : 124;
+            Ink.cuts.dualSync(S, bx, function (S2, lb, q) {
+              S2.g({ x: lb.x + lb.w * 0.5, y: lb.y + lb.h * 0.5 }, function () {
+                Ink.tile('dist').draw(S2, { mu1: 0.34, mu2: 0.66, cut: 0.25 + 0.5 * q, shade: 'tp' }, T, 1, { main: 'c1', minFont: 34 });
+              });
+            }, function (S2, rb, q) {
+              S2.g({ x: rb.x + rb.w * 0.5, y: rb.y + rb.h * 0.5 }, function () {
+                S2.part('rocDial', 0, 0, full ? 340 : 156, { at: 0.1 + 0.78 * q, showAuc: true, showLabels: full, c: 'c1' });
+              });
+            }, p, { tetherC: 'c3', arcLift: full ? 90 : 34, splitGap: full ? 220 : 44 });
+          },
+        },
+        {
+          id: 'pulseCascade',
+          label: 'pulseCascade',
+          draw(S, bx, p, full) {
+            var cx = bx.x + bx.w * 0.5;
+            var cy = bx.y + bx.h * 0.5;
+            var rx = bx.w * 0.36;
+            var ry = bx.h * 0.28;
+            var n0 = [cx - rx, cy];
+            var n1 = [cx, cy - ry];
+            var n2 = [cx, cy + ry];
+            var n3 = [cx + rx, cy];
+            var r = full ? 32 : 16;
+
+            Ink.fx.pulseCascade(S, [n0, [cx - rx * 0.45, cy - ry * 0.72], n1], p, { weight: 1.0, c: 'c1', ripple: false });
+            Ink.fx.pulseCascade(S, [n0, [cx - rx * 0.45, cy + ry * 0.72], n2], p, { weight: -0.7, c: 'c2', ripple: false });
+            Ink.fx.pulseCascade(S, [n1, [cx + rx * 0.55, cy - ry * 0.6], n3], Math.max(0, (p - 0.2) / 0.8), { weight: 0.95, c: 'c3', ripple: true });
+            Ink.fx.pulseCascade(S, [n2, [cx + rx * 0.55, cy + ry * 0.6], n3], Math.max(0, (p - 0.25) / 0.75), { weight: -0.5, c: 'c2', ripple: false });
+
+            [[n0, 'c1'], [n1, 'c4'], [n2, 'c2'], [n3, 'c3']].forEach(function (item) {
+              S.circle(item[0][0], item[0][1], r, { c: 'ink', fc: item[1], fill: 'shade', w: 'mark', off: true, offX: 4, offY: 4, overshoot: 0 });
+            });
+          },
+        },
+        {
+          id: 'sweep',
+          label: 'sweep',
+          draw(S, bx, p, full) {
+            Ink.cuts.sweep(S, { x: bx.x + 8, y: bx.y + bx.h * 0.16, w: bx.w - 16, h: bx.h * 0.72 }, full ? [2, 5, 8, 12, 16] : [2, 5, 8, 9], p, {
+              window: 2, mode: 'binarySearch', winC: 'c4', outC: 'c3', tag: full ? 'L' : null,
+            });
+          },
+        },
+        {
+          id: 'basisShear',
+          label: 'basisShear',
+          draw(S, bx, p, full) {
+            var cx = bx.x + bx.w * 0.5;
+            var cy = bx.y + bx.h * 0.5;
+            Ink.fx.basisShear(S, cx, cy, Math.min(bx.w, bx.h) * (full ? 0.92 : 0.95), [[1.35, 0.55], [-0.25, 1.05]], p, { showDet: full });
+          },
+        },
+        {
+          id: 'residualSquare',
+          label: 'residualSquare',
+          draw(S, bx, p, full) {
+            var x0 = bx.x + bx.w * 0.12;
+            var x1 = bx.x + bx.w * 0.88;
+            var y0 = bx.y + bx.h * 0.76;
+            var y1 = bx.y + bx.h * 0.24;
+            var pts = [[0.18, 0.58], [0.42, 0.26], [0.66, 0.66], [0.86, 0.18]];
+            S.line(x0, y0, x1, y1, { c: 'c4', w: 'hero' });
+            pts.forEach(function (pt, i) {
+              var px = S.mix(x0, x1, pt[0]);
+              var pyHat = S.mix(y0, y1, pt[0]);
+              var py = S.mix(bx.y + bx.h * 0.15, bx.y + bx.h * 0.85, pt[1]);
+              Ink.fx.residualSquare(S, px, py, pyHat, S.clamp(p * 1.25 - i * 0.1, 0, 1), {
+                c: 'c2', tone: 'tone2', side: i % 2 === 0 ? 'right' : 'left', pointR: full ? 10 : 6,
+              });
+            });
+          },
+        },
+        {
+          id: 'condCrop',
+          label: 'condCrop',
+          draw(S, bx, p, full) {
+            Ink.cuts.condCrop(S, bx, { prior: 0.28, tpr: 0.86, fpr: 0.16 }, p, { renorm: true });
+          },
+        },
+        {
+          id: 'ghostTrail',
+          label: 'ghostTrail',
+          draw(S, bx, p, full) {
+            var cx = bx.x + bx.w * 0.5;
+            var cy = bx.y + bx.h * 0.5;
+            var R = Math.min(bx.w, bx.h) * 0.40;
+            S.circle(cx, cy, R, { c: 'mute', w: 'guide', dash: [8, 7], fill: null, overshoot: 0, a: 0.55 });
+            Ink.fx.ghostTrail(S, function (u) {
+              var ang = u * Math.PI * 1.85 - Math.PI * 0.5;
+              var rad = R * (0.42 + 0.55 * (1 - u * 0.45));
+              var vx = cx + rad * Math.cos(ang);
+              var vy = cy + rad * Math.sin(ang);
+              S.arrow(cx, cy, vx, vy, { c: 'c1', w: 'mark' });
+              S.dot(vx, vy, full ? 10 : 7, { c: 'c3', fill: 'solid' });
+            }, p, { count: 4, span: 0.24 });
+          },
+        },
+        {
+          id: 'ponder',
+          label: 'ponder',
+          draw(S, bx, p, full) {
+            Ink.cuts.ponder(S, full ? 'Which cell survives?' : 'Which flips?', p, {
+              x: bx.x + bx.w * 0.5,
+              y: bx.y + bx.h * 0.5 + 8,
+              w: bx.w * 0.94,
+              h: bx.h * 0.86,
+              size: full ? 72 : 34,
+              scrimAlpha: 0.72,
+            });
+          },
+        },
+        {
+          id: 'bluntArrow',
+          label: 'bluntArrow',
+          draw(S, bx, p, full) {
+            var cx = bx.x + bx.w * 0.5;
+            var cy = bx.y + bx.h * 0.5;
+            var dx = bx.w * 0.26;
+            var r = full ? 54 : 36;
+            var drawP = S.clamp(0.25 + 0.75 * p, 0, 1);
+
+            Ink.fx.bluntArrow(S, cx - dx + r + 10, cy - r * 0.5, cx + dx - r - 12, cy - r * 0.5, {
+              kind: 'activate', c: 'c1', w: 'hero', bend: -bx.h * 0.16, draw: drawP,
+            });
+            Ink.fx.bluntArrow(S, cx + dx - r - 10, cy + r * 0.5, cx - dx + r + 14, cy + r * 0.5, {
+              kind: 'repress', c: 'c2', w: 'hero', bend: -bx.h * 0.16, capLen: full ? 20 : 15, draw: drawP,
+            });
+
+            S.circle(cx - dx, cy, r, { c: 'ink', fc: 'c1', fill: 'shade', w: 'hero', off: true, offX: 6, offY: 6, overshoot: 0 });
+            S.circle(cx + dx, cy, r, { c: 'ink', fc: 'c4', fill: 'shade', w: 'hero', off: true, offX: 6, offY: 6, overshoot: 0 });
+            S.label(cx - dx, cy, 'A', { size: full ? 44 : 34, font: 'display', c: 'ink' });
+            S.label(cx + dx, cy, 'B', { size: full ? 44 : 34, font: 'display', c: 'ink' });
+          },
+        },
+      ];
+
+      var activeBeat = BEATS.some(function (b) { return b.id === beatParam; }) ? beatParam : 'all';
+      var isPlaying = false;
+
+      var COLS5 = [278, 618, 960, 1302, 1650];
+      var ROWS2 = [285, 735];
+      var CELL_W = 290;
+      var CELL_H = 290;
+
+      Ink.scene({
+        id: '_cuts_demo',
+        dur: 4,
+        seed: 7,
+        layout: 'solo',
+        title: null,
+        draw: function (S, t) {
+          var p = driverOverride != null ? driverOverride : (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / 4));
+          var sliderEl = document.getElementById('t-slider');
+          var valEl = document.getElementById('t-val');
+          if (sliderEl && driverOverride == null && document.activeElement !== sliderEl) {
+            sliderEl.value = p.toFixed(2);
+          }
+          if (valEl) valEl.textContent = p.toFixed(2);
+
+          if (activeBeat === 'all') {
+            BEATS.forEach(function (b, idx) {
+              var cx = COLS5[idx % 5];
+              var cy = ROWS2[Math.floor(idx / 5)];
+              var box = { x: cx - CELL_W * 0.5, y: cy - CELL_H * 0.5, w: CELL_W, h: CELL_H };
+              b.draw(S, box, p, false);
+              S.label(cx, cy + CELL_H * 0.5 + 36, b.label, { size: 34, c: 'ink', preserveCase: true });
+            });
+          } else {
+            var found = BEATS.find(function (b) { return b.id === activeBeat; }) || BEATS[0];
+            var heroBox = { x: 240, y: 150, w: 1440, h: 710 };
+            found.draw(S, heroBox, p, true);
+            S.label(960, 940, found.label, { size: 42, c: 'ink', preserveCase: true });
+          }
+        },
+      });
+
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || Ink.look(lookId).defaultPalettes[0]).id;
+      var tParam = params.get('t');
+      var hideChrome = params.get('ui') === '0';
+
+      var ctrl = Ink.mount(document.getElementById('stage-root'), {
+        scene: '_cuts_demo',
+        look: lookId,
+        pal: palId,
+        t: tParam != null ? parseFloat(tParam) : 1.5,
+        ui: false,
+      });
+
+      var barEl = document.getElementById('lab-bar');
+      var badgeEl = document.getElementById('lab-badge');
+      var beatSelect = document.getElementById('beat-select');
+      var btnRose = document.getElementById('btn-rose');
+      var btnNight = document.getElementById('btn-night');
+      var btnPlay = document.getElementById('btn-play');
+      var tSlider = document.getElementById('t-slider');
+
+      beatSelect.value = activeBeat;
+      if (hideChrome) {
+        barEl.style.display = 'none';
+        badgeEl.style.display = 'none';
+      }
+
+      function syncUi(pal) {
+        var dark = pal === 'night';
+        barEl.classList.toggle('dark', dark);
+        badgeEl.classList.toggle('dark', dark);
+        btnRose.classList.toggle('active', !dark);
+        btnNight.classList.toggle('active', dark);
+        btnPlay.textContent = isPlaying ? 'PAUSE' : 'PLAY';
+      }
+      syncUi(palId);
+
+      beatSelect.addEventListener('change', function () {
+        activeBeat = beatSelect.value;
+        ctrl.seek(ctrl.t);
+      });
+      btnRose.addEventListener('click', function () {
+        palId = 'rose';
+        ctrl.set({ pal: 'rose' });
+        syncUi('rose');
+      });
+      btnNight.addEventListener('click', function () {
+        palId = 'night';
+        ctrl.set({ pal: 'night' });
+        syncUi('night');
+      });
+      btnPlay.addEventListener('click', function () {
+        if (isPlaying) {
+          ctrl.pause();
+          isPlaying = false;
+        } else {
+          driverOverride = null;
+          ctrl.play();
+          isPlaying = true;
+        }
+        syncUi(palId);
+      });
+      tSlider.addEventListener('input', function () {
+        ctrl.pause();
+        isPlaying = false;
+        driverOverride = parseFloat(tSlider.value);
+        ctrl.seek(ctrl.t);
+        syncUi(palId);
+      });
+
+      if (tParam == null && driverOverride == null && params.get('play') === '1') {
+        ctrl.ready.then(function () {
+          isPlaying = true;
+          ctrl.play();
+          syncUi(palId);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

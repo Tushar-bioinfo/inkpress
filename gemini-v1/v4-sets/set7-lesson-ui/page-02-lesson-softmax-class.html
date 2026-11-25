@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Softmax Class Lesson</title>
+  <!-- V4 Set 7, page 2: the softmax lesson in the viz-os class layout. The inkpress figure is pinned at the left; the teacher's
+       lines scroll beside it and light as they pass the reading line (45% down), which moves the figure. The split between
+       figure and text is the class kit's own (board.js N6): drag the line in the gap, or use the arrow keys, Home and End;
+       a double-click or Enter puts it back to 70 / 30; past either end the wider side covers the other. The notes are the
+       last scene of the side text. Cream paper throughout.
+       ?at=<step id>  ?z1=..  ?z3=..  ?still=1 (no animation, no kept split; for capture)  ?split=0.3..0.8|fig|text  ?reveal=<id,id> -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../../engine/vendor/katex/katex.min.css">
+  <style>
+    /* Inter Tight ships as one variable file: a reading weight (430) for the side text instead of the 600 cut */
+    @font-face { font-family: 'Inter Read'; src: url('../../../engine/vendor/fonts/inter-tight.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+    :root { --page-w: min(1400px, calc(100vw - 64px)); --m-hover: 180ms; --ease: cubic-bezier(.2, .7, .2, 1); }
+    html, body { margin: 0; background: var(--paper); }
+    body { color: var(--ink); font: 430 19px/1.65 'Inter Read', 'Inter Tight', system-ui, sans-serif; letter-spacing: .003em; -webkit-font-smoothing: antialiased; }
+    #lesson { width: var(--page-w); margin: 0 auto; padding: 40px 0 120px; }
+    .eq { white-space: nowrap; line-height: 1; color: var(--ink); }
+    .eq .katex { font-size: 1em !important; line-height: 1.2 !important; }
+    .eq .katex-display { margin: 0 !important; text-align: left; }
+    .eq .katex-display > .katex { display: inline-block; text-align: left; }
+
+    /* ---------- cover ---------- */
+    .cover { margin: 0 0 40px; max-width: 980px; }
+    .kick { font: 700 13px 'Space Mono', monospace; letter-spacing: .18em; text-transform: uppercase; color: var(--c3); }
+    .cover h1 { margin: 10px 0 12px; font: 800 46px/1.12 'Bricolage Grotesque', sans-serif; letter-spacing: -.01em; color: var(--ink); }
+    .cover p { margin: 0; font-size: 21px; color: var(--soft); max-width: 760px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 20px; font-size: 16px; color: var(--soft); }
+    .legend span { display: inline-flex; align-items: center; gap: 8px; }
+    .legend i { width: 12px; height: 12px; border-radius: 50% 44% 52% 46%; background: var(--c); display: inline-block; }
+
+    /* ---------- the block: figure beside its text (class: 70 / 30, gap 20 px) ---------- */
+    .fb { position: relative; display: grid; grid-template-columns: var(--fig, 70%) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .ffig { position: sticky; top: 24px; align-self: start; min-width: 0; }
+    .fside { min-width: 0; padding-left: 16px; }
+    .fb:not(.beside) { display: flex; flex-direction: column; gap: 28px; }
+    .fb:not(.beside) .ffig, .fb.unpin .ffig { position: static; }
+    .fb:not(.beside) > .ffig, .fb:not(.beside) > .fside { align-self: stretch; }   /* full width when stacked, not the width of the widest line */
+    /* the split (class kit N6): a handle in the 20 px gap, its grip held mid-window; past either end the wider side covers the other */
+    .fsplit { display: none; }
+    .fb.beside > .fsplit { display: block; position: absolute; top: 0; bottom: 0; width: 20px; z-index: 3; cursor: col-resize; touch-action: none; }
+    .fsplit::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: 0; transition: opacity var(--m-hover) var(--ease); }
+    .fsplit .fgrip { position: sticky; top: calc(50vh - 22px); display: block; margin: 0 auto; width: 6px; height: 44px; border-radius: 3px; background: var(--line); transition: background var(--m-hover) var(--ease); }
+    .fsplit:hover::before, .fsplit.on::before, .fsplit:focus-visible::before { opacity: .45; }
+    .fsplit:hover .fgrip, .fsplit.on .fgrip, .fsplit:focus-visible .fgrip { background: var(--accent); }
+    .fsplit:focus { outline: none; }
+    html.splitting, html.splitting * { cursor: col-resize !important; user-select: none !important; }
+    .fb.beside.cover-fig > .ffig { grid-column: 1 / -1; grid-row: 1; z-index: 2; background: var(--paper); }
+    .fb.beside.cover-fig > .fside, .fb.beside.cover-text > .ffig { grid-row: 1; grid-column: 2; }
+    .fb.beside.cover-text > .ffig { grid-column: 1; }
+    .fb.beside.cover-text > .fside { grid-row: 1; grid-column: 1 / -1; z-index: 2; background: var(--paper); padding-left: 28px; }
+    .fb.beside.cover-text > .fside > * { max-width: 780px; }
+    .fb.beside.cover-fig > .fside, .fb.beside.cover-text > .ffig { visibility: hidden; }
+    @media (prefers-reduced-motion: no-preference) { .fb.beside.cover-fig > .ffig, .fb.beside.cover-text > .fside { animation: fsheet var(--m-hover) var(--ease) both; } }
+    @keyframes fsheet { from { opacity: .6; } to { opacity: 1; } }
+
+    /* ---------- the figure plate ---------- */
+    .plate { border: 2.5px solid var(--ink); border-radius: 14px 9px 15px 8px / 9px 15px 8px 14px; box-shadow: 6px 6px 0 var(--c1s); padding: 10px; background: var(--paper); }
+    #stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 4px; }
+    #stage canvas, #stage svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+    /* under the figure, the class kit's rows (board.css "controls" and "stage"): its sliders, then Back, a dot per move, Next.
+       No boxes: a thin line on top; every row shares one grid (label | track | value), so all tracks start and end together.
+       The figure, its sliders and its bar are one column the figure's width, sized so all three stay on screen while pinned */
+    .fg { display: flex; flex-direction: column; align-items: stretch; width: min(100%, max(360px, calc((100vh - 48px - 175px) * 16 / 9 + 25px))); margin: 0 auto; }
+    .fg > .controls { margin-top: 14px; }
+    .fg > .controls + .stage { margin-top: 8px; }
+    .controls { display: grid; grid-template-columns: [lab] max-content [trk] minmax(50px, 1fr) [val] minmax(5ch, max-content) [end]; column-gap: 12px; row-gap: 2px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; min-width: 0; }
+    .ctl { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-width: 0; padding: 1px 0; }
+    .ctl > .clab { grid-column: lab; font: 400 16px 'Inter Read', sans-serif; white-space: nowrap; color: var(--cz); }
+    .ctl > .clab .katex { font-size: 1.45em; }
+    .ctl > input { grid-column: trk; }
+    .ctl > output { grid-column: val; text-align: right; font: 700 17px 'Space Mono', monospace; color: var(--accent); }
+    .ctl input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; min-width: 50px; height: 24px; margin: 0; background: transparent; cursor: pointer; }
+    .ctl input[type=range]::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(90deg, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%)); }
+    .ctl input[type=range]::-moz-range-track { height: 3px; background: linear-gradient(90deg, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%)); }
+    .ctl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 20px; height: 20px; margin-top: -8.5px; background: var(--paper); border: 3px solid var(--accent); border-radius: 50%; }
+    .ctl input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 20px; height: 20px; background: var(--paper); border: 3px solid var(--accent); border-radius: 50%; }
+    .ctl input[type=range]:focus { outline: none; }
+    .ctl input[type=range]:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .stage { display: flex; align-items: center; gap: 24px; border-top: 1px solid var(--line); padding-top: 10px; }
+    .sb { flex: none; font: 650 17px 'Inter Read', sans-serif; color: var(--ink); background: transparent; border: 0; box-shadow: 3px 3px 0 var(--line); padding: 4px 16px; cursor: pointer; }
+    .sb.next { color: var(--accent); border: 1.5px solid var(--accent); }
+    .sb:disabled { opacity: .38; box-shadow: none; cursor: default; }
+    .sb:focus { outline: none; } .sb:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .dots { flex: 1; display: flex; gap: 6px; min-width: 96px; }
+    .sdot { flex: 1 1 0; min-width: 0; box-sizing: content-box; height: 3px; padding: 10px 0; background: var(--line) content-box; border: 0; cursor: pointer; }   /* the padding only makes it easier to press */
+    .sdot.on { background-color: var(--soft); }
+    .sdot.now { background-color: var(--accent); }
+
+    /* ---------- side text: scenes 64 px apart, steps 30 px apart, the step being read gets a bar in the margin ---------- */
+    .scene { margin: 0 0 64px; }
+    .scene h2 { margin: 0 0 22px; font: 700 13px 'Space Mono', monospace; letter-spacing: .18em; text-transform: uppercase; color: var(--c3); }
+    .scene h2 b { display: block; margin-top: 6px; font: 800 28px/1.2 'Bricolage Grotesque', sans-serif; letter-spacing: -.005em; text-transform: none; color: var(--ink); }
+    .st { position: relative; margin: 0 0 30px; }
+    .st::before { content: ""; position: absolute; left: -16px; top: 2px; bottom: 2px; width: 4px; border-radius: 2px; background: transparent; transition: background .25s var(--ease); }
+    .st.now::before { background: var(--c1); }
+    .st.think.now::before { background: var(--c3); }
+    .say { margin: 0; }
+    .say b { font-weight: 650; }
+    .say .katex { font-size: 1.1em; }
+    /* symbols keep one colour everywhere: z pink, e purple, s plum, p magenta */
+    .z { color: var(--cz); font-weight: 650; } .e { color: var(--ce); font-weight: 650; } .s { color: var(--cs); font-weight: 650; } .p { color: var(--cp); font-weight: 650; }
+    .mk { background: linear-gradient(transparent 58%, var(--c1t) 58%); padding: 0 2px; }
+    /* maths gets its own room: a soft card, centred, generous padding and line gaps */
+    .mb { margin: 18px 0 4px; padding: 20px 18px; background: var(--card); border-radius: 12px 8px 13px 7px / 8px 13px 7px 12px; text-align: center; overflow-x: auto; }
+    .mb .katex-display { margin: 0; }
+    .mb .katex { font-size: 1.28em; }
+    .mb.sm .katex { font-size: 1.16em; }
+    .mb .cap { display: block; margin: 0 0 10px; font: 700 11px 'Space Mono', monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--soft); text-align: left; }
+    .mb .cap:not(:first-child) { margin-top: 18px; }
+    .terms { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 16px 0 0; align-items: baseline; font-size: 17.5px; }
+    .terms dt { text-align: right; } .terms dd { margin: 0; color: var(--soft); }
+    .terms .katex { font-size: 1.15em; }
+    /* think stop: the word Think, the question, a button; the answer takes no room until pressed */
+    .tag { display: block; margin-bottom: 6px; font: 700 12px 'Space Mono', monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--c3); }
+    .tb { margin-top: 12px; font: 650 15px 'Inter Read', sans-serif; color: var(--c3); background: transparent; border: 1.5px solid var(--c3);
+      border-radius: 10px 6px 11px 5px; padding: 6px 14px; cursor: pointer; transition: background var(--m-hover) var(--ease); }
+    .tb:hover { background: var(--c3t); }
+    .ta { display: none; margin-top: 12px; padding: 12px 16px; border-left: 3px solid var(--c3); background: var(--c3t); border-radius: 2px 10px 10px 2px; }
+    .ta .mb { background: var(--paper); margin: 10px 0 0; }
+    .think.open .ta { display: block; } .think.open .tb { display: none; }
+    /* the one control the text holds: put the scores back */
+    .rs { font: 600 15px 'Inter Read', sans-serif; color: var(--soft); background: none; border: 0; padding: 0; margin-top: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    /* notes: the last scene of the side text */
+    .notes table { width: 100%; border-collapse: collapse; font-size: 16.5px; margin-top: 6px; }
+    .notes th { text-align: left; font: 700 11px 'Space Mono', monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--soft); padding: 0 8px 8px; border-bottom: 1.5px solid var(--ink); }
+    .notes td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: baseline; line-height: 1.4; }
+    .notes td.sym { white-space: nowrap; text-align: center; } .notes td.sym .katex { font-size: 1.15em; }
+    .notes td.now { font: 700 13px 'Space Mono', monospace; white-space: nowrap; text-align: right; color: var(--soft); }
+    .moves { display: grid; gap: 10px; margin-top: 4px; }
+    .moves div { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 12px; padding: 12px 14px; background: var(--card); border-radius: 11px 7px 12px 6px; }
+    .moves b { font: 700 12px 'Space Mono', monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--c3); }
+    .moves .katex { font-size: 1.15em; }
+    .nextl { margin-top: 10px; padding: 16px 18px; border: 1.5px dashed var(--soft); border-radius: 12px 8px 13px 7px; color: var(--soft); }
+    .nextl b { color: var(--ink); }
+  </style>
+  <script src="../../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="../set5-library-motion/set5-kit.js"></script>
+  <script src="softmax-stage.js"></script>
+</head>
+<body>
+<main id="lesson">
+  <div class="cover">
+    <div class="kick">A lesson on softmax</div>
+    <h1>How do raw scores become shares that add up to one?</h1>
+    <p>Three scores, three small moves: lift, add, divide. We work them by hand first, then name the formula.</p>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="fb" id="fb">
+    <div class="ffig">
+      <div class="fg">
+        <div class="plate"><div id="stage"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div></div>
+        <div class="controls" id="ctls"></div>
+        <div class="stage" id="stagebar"><button type="button" class="sb back" aria-label="Back">‹</button><span class="dots"><button type="button" class="sdot" aria-label="move 1"></button><button type="button" class="sdot" aria-label="move 2"></button><button type="button" class="sdot" aria-label="move 3"></button><button type="button" class="sdot" aria-label="move 4"></button></span><button type="button" class="sb next" aria-label="Next">›</button></div>
+      </div>
+    </div>
+    <div class="fside" id="text"></div>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  const Q = new URLSearchParams(location.search);
+  const PAL = Ink.tokens.palettes.rose, RP = window.RisoPens, mix = RP.mixHex;
+  const STILL = Q.get('still') === '1';
+  // one theme, pink to purple on cream: each symbol keeps one colour in the text, the maths and the figure
+  const COL = { cz: PAL.c1, ce: PAL.c2, cs: mix(PAL.c3, PAL.c4, 0.55), cp: PAL.c3 };
+  const R0 = document.documentElement.style;
+  ['paper', 'paper2', 'ink', 'c1', 'c2', 'c3', 'c4'].forEach((k) => R0.setProperty('--' + k, PAL[k]));
+  Object.entries(COL).forEach(([k, v]) => R0.setProperty('--' + k, v));
+  R0.setProperty('--soft', mix(PAL.ink, PAL.paper, 0.32)); R0.setProperty('--accent', PAL.c1);
+  R0.setProperty('--card', mix(PAL.paper, PAL.paper2, 0.6)); R0.setProperty('--line', mix(PAL.paper, PAL.ink, 0.16));
+  R0.setProperty('--c1s', PAL.c1 + '55'); R0.setProperty('--c1t', PAL.c1 + '2a'); R0.setProperty('--c3t', mix(PAL.paper, PAL.c3, 0.07));
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const num = (k, d) => { const v = parseFloat(Q.get(k)); return Number.isFinite(v) ? v : d; };
+
+  // ---------------- state: only z is typed; e, s and p are computed ----------------
+  const BASE = [2.0, 1.0, -1.0];
+  const ST = { step: 1, u: 1, z: [clamp(num('z1', BASE[0]), -1, 3.5), BASE[1], clamp(num('z3', BASE[2]), -2, 3)], paused: false };
+  const S = SoftmaxStage(ST), { calc, d1, d2 } = S;
+  const K = (t, disp) => katex.renderToString(t, { throwOnError: false, strict: false, displayMode: !!disp, trust: false });
+  const tc = (c, t) => `\\textcolor{${c}}{${t}}`, tz = (t) => tc(COL.cz, t), te = (t) => tc(COL.ce, t), ts = (t) => tc(COL.cs, t), tp = (t) => tc(COL.cp, t);
+  const M = (tex, o) => `<div class="mb${o && o.sm ? ' sm' : ''}">${o && o.cap ? `<span class="cap">${o.cap}</span>` : ''}${K(tex, true)}</div>`;
+  const AL = (rows, gap) => `\\begin{aligned}${rows.join(` \\\\[${gap || 10}pt] `)}\\end{aligned}`;
+  const sp = (cls, t) => `<span class="${cls}">${t}</span>`;
+  const vec = (a, f) => `[${a.map(f).join(', ')}]`;
+  $('legend').innerHTML = [['cz', 'z', 'raw scores'], ['ce', 'e<sup>z</sup>', 'lifted values'], ['cs', 's', 'the total'], ['cp', 'p', 'shares']]
+    .map(([c, s, n]) => `<span style="--c:var(--${c})"><i></i><b style="color:var(--${c})">${s}</b>&nbsp;${n}</span>`).join('');
+
+  // ---------------- the lesson: scenes of steps, one teacher line each ----------------
+  // fig: figure state (1 scores, 2 lift, 3 add, 4 divide). hold: the figure waits on this think stop's answer.
+  const SCENES = [
+    { kick: 'The problem', title: 'Scores are not shares', steps: [
+      { id: 'scores', fig: 1, say: (c) => `A classifier gives each of three classes a raw score: ${sp('z', 'z')} = ${sp('z', vec(c.z, d1))}.` },
+      { id: 'want', fig: 1, say: () => `We want <span class="mk">shares</span> instead: each one above zero, and all three adding up to exactly one.` },
+      { id: 'neg', fig: 1, think: { q: (c) => `Can the score ${sp('z', d1(Math.min(...c.z)))} be a share as it is?`,
+        a: (c) => Math.min(...c.z) < 0 ? 'No. A share is never below zero, so the scores must change first.'
+          : `Not yet. It is above zero, but the three add up to ${sp('z', d1(c.z.reduce((a, b) => a + b, 0)))}, not one, so the scores must still change.` } },
+    ] },
+    { kick: 'Move 1', title: 'Lift every score above zero', steps: [
+      { id: 'lift', fig: 2, say: (c) => `Lift each score with the exponential, ${K('e^{' + tz('z') + '}')}. Our three scores become:`
+        + M(AL(c.z.map((z, i) => `e^{${tz(d1(z))}} &= ${te(d2(c.e[i]))}`))) },
+      { id: 'above', fig: 2, say: () => `Every ${sp('e', 'lifted value')} lands above zero, and the biggest score still has the biggest value.` },
+      { id: 'small', fig: 2, think: { q: () => 'Which class has the smallest lifted value?', a: (c) => { const k = c.e.indexOf(Math.min(...c.e)); return `Class ${k + 1}: ${K(`e^{${tz(d1(c.z[k]))}} = ${te(d2(c.e[k]))}`)}. Small, but still above zero.`; } } },
+    ] },
+    { kick: 'Move 2', title: 'Add them into one total', steps: [
+      { id: 'total', fig: 3, hold: true, think: { q: () => 'Add the three lifted values. What is the total?', a: (c) => M(`${ts('s')} = ${c.e.map((e) => te(d2(e))).join(' + ')} = ${ts(d2(c.s))}`, { sm: true }) } },
+      { id: 'one', fig: 3, say: () => `This one ${sp('s', 'total')} is the whole amount we are about to share out.` },
+    ] },
+    { kick: 'Move 3', title: 'Divide each by the total', steps: [
+      { id: 'divide', fig: 4, say: (c) => `Take each lifted value over the total:` + M(AL(c.e.map((e, i) => `${tp('p_' + (i + 1))} &= \\frac{${te(d2(e))}}{${ts(sv(c))}} = ${tp(d2(c.p[i]))}`), 14)) },
+      { id: 'shape', fig: 4, say: (c) => { const r = c.p.reduce((a, b) => a + +d2(b), 0);
+        return `The bars keep their shape on a new scale, and together the shares add up to ${sp('p', d2(c.p.reduce((a, b) => a + b, 0)))}.`
+          + (Math.abs(r - 1) > 0.004 ? ` (The rounded shares above add to ${d2(r)}; the exact ones add to 1.)` : ''); } },
+      { id: 'formula', fig: 4, say: (c) => `Now put the symbols under our numbers. Class 1 first, then any class ${K('i')}:`
+        + `<div class="mb"><span class="cap">our numbers</span>${K(`${tp(d2(c.p[0]))} = \\frac{${te(d2(c.e[0]))}}{${ts(sv(c))}}`, true)}`
+        + `<span class="cap">the formula</span>${K(`${tp('p_i')} = \\frac{${te('e^{' + tz('z_i') + '}')}}{${ts('\\sum_j e^{z_j}')}}`, true)}</div>`
+        + `<dl class="terms"><dt>${K(te('e^{' + tz('z_i') + '}'))}</dt><dd>the lifted score of class i</dd>`
+        + `<dt>${K(ts('\\textstyle\\sum_j e^{z_j}'))}</dt><dd>the total: j runs over every class</dd>`
+        + `<dt>${K(tp('p_i'))}</dt><dd>the share of class i</dd></dl>` },
+    ] },
+    { kick: 'Try it', title: 'Move a score, watch the shares', steps: [
+      { id: 'knob', fig: 4, knobs: true, say: () => `Drag ${sp('z', 'z₁')} with the slider under the figure. As it goes up its share grows, so the other two must shrink. Watch the bars and the total.` },
+      { id: 'zero', fig: 4, think: { q: () => 'Can a share ever reach exactly zero?', a: (c) => { const m = Math.min(...c.p); return `Never. ${K('e^{z}')} is above zero however negative ${sp('z', 'z')} gets, so every class keeps a sliver. `
+        + `The smallest share now is ${sp('p', m < 0.01 ? m.toPrecision(2) : d2(m))}${m < 0.005 ? ', which shows as 0.00 when rounded' : ''}.`; } } },
+    ] },
+    { kick: 'Where it breaks', title: 'Three things to watch', steps: [
+      { id: 'shift', fig: 4, say: (c) => { const q = calc(c.z.map((z) => z + 5)); return `Add 5 to every score and the shares stay ${sp('p', vec(q.p, d2))}. Only the <span class="mk">gaps</span> between scores count.`; } },
+      { id: 'overflow', fig: 4, say: (c) => { const m = Math.max(...c.z), q = c.z.map((z) => z - m); return `Big scores overflow: ${K('e^{1000}')} is too large for a computer to store. The fix is to take the largest score away from every score first:`
+        + M(`${tz('z')} - ${tz('\\max z')} = ${tz(vec(q, d1))}`, { sm: true }) + 'The shares do not change, and every lift is now at most one.'; } },
+      { id: 'sure', fig: 4, say: (c) => { const o = c.z.map((z, i) => i).sort((a, b) => c.z[b] - c.z[a]), k = o[0], gap = c.z[k] - c.z[o[1]];
+        const top = o.filter((j) => c.z[k] - c.z[j] < 0.05);
+        if (top.length === 3) return `Softmax never says “I don’t know”, but with all three scores tied it splits evenly: each class gets ${sp('p', d2(c.p[k]))}.`;
+        return gap < 0.05 ? `Softmax never says “I don’t know”. Even with a tie at the top, the two tied classes split ${sp('p', d2(c.p[k] + c.p[o[1]]))} of the whole.`
+          : `Softmax never says “I don’t know”. Class ${k + 1}, ahead by only ${sp('z', d1(gap))}, already takes ${sp('p', d2(c.p[k]))} of the whole.`; } },
+    ] },
+    { kick: 'Notes', title: 'Keep this', notes: true, steps: [
+      { id: 'notes', fig: 4, say: (c) => {
+        const L = (a) => a.join(' · ');
+        const rows = [
+          ['i', 'which class we look at: 1, 2 or 3', '1, 2, 3'],
+          ['j', 'runs over every class inside a sum', 'all 3'],
+          [tz('z_i'), 'raw score of class i; can be negative', L(c.z.map(d1))],
+          ['e', 'Euler’s number, the base of the lift', '2.718'],
+          [te('e^{z_i}'), 'lifted value: above 0, same order', L(c.e.map(d2))],
+          [ts('s'), 'the total of every lifted value', sv(c)],
+          [tp('p_i'), 'share of class i, from 0 to 1', L(c.p.map(d2))],
+          [tp('\\textstyle\\sum_i p_i'), 'all shares together', d2(c.p.reduce((a, b) => a + b, 0))],
+        ];
+        return `Softmax turns any scores into shares: each one above zero, all of them adding up to one.`
+          + `<div class="moves" style="margin-top:18px"><div><b>1 Lift</b>${K(te('e^{' + tz('z_i') + '}'))}</div><div><b>2 Add</b>${K(`${ts('s')} = ${ts('\\textstyle\\sum_j e^{z_j}')}`)}</div>`
+          + `<div><b>3 Divide</b>${K(`${tp('p_i')} = \\dfrac{${te('e^{z_i}')}}{${ts('s')}}`)}</div></div>`
+          + `<table style="margin-top:22px"><thead><tr><th>Symbol</th><th>Meaning</th><th style="text-align:right">Now</th></tr></thead><tbody>`
+          + rows.map(([a, b, n]) => `<tr><td class="sym">${K(a)}</td><td>${b}</td><td class="now">${n}</td></tr>`).join('') + '</tbody></table>';
+      } },
+    ] },
+  ];
+  const STEPS = [];
+  SCENES.forEach((sc) => sc.steps.forEach((st) => STEPS.push(st)));
+  const revealed = new Set((Q.get('reveal') || '').split(',').filter(Boolean));
+
+  // ---------------- side text ----------------
+  const text = $('text');
+  const knobsHTML = () => '<button class="rs" id="kReset">put the scores back to 2, 1, −1</button>';
+  const stepBody = (st, c) => st.think
+    ? `<span class="tag">Think</span><p class="say">${st.think.q(c)}</p><button class="tb" data-show="${st.id}">Show answer</button><div class="ta">${st.think.a(c)}</div>`
+    : `<div class="say">${st.say(c)}</div>${st.knobs ? knobsHTML() : ''}`;
+  function buildText() {
+    const c = calc(ST.z);
+    text.innerHTML = SCENES.map((sc) => `<section class="scene${sc.notes ? ' notes' : ''}"><h2>${sc.kick}<b>${sc.title}</b></h2>`
+      + sc.steps.map((st) => `<div class="st${st.think ? ' think' : ''}${revealed.has(st.id) ? ' open' : ''}" data-id="${st.id}">${stepBody(st, c)}</div>`).join('') + '</section>').join('')
+      + `<div class="nextl"><b>Next lesson →</b> where do the scores ${sp('z', 'z')} come from? A linear layer turns each input into one score per class.</div>`;
+    wire();
+  }
+  function wire() {
+    const kr = $('kReset'); if (kr) kr.onclick = () => { [0, 2].forEach((i) => setZ(i, BASE[i])); refreshLive(); };
+    text.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => reveal(b.dataset.show); });
+  }
+  function reveal(id) {
+    if (revealed.has(id)) return; revealed.add(id);
+    const el = text.querySelector(`.st[data-id="${id}"]`); if (el) el.classList.add('open');
+    refreshLive(); apply();
+  }
+  // the total stays '?' in every line until its think stop is answered or read past
+  const sv = (c) => revealed.has('total') ? d2(c.s) : '?';
+
+  // ---------------- the sliders under the figure (class kit controls: label | track | value) ----------------
+  const KNOB = [{ i: 0, min: -1, max: 3.5 }, { i: 2, min: -2, max: 3 }];
+  const ctls = $('ctls'); let liveRaf = 0;
+  ctls.innerHTML = KNOB.map(({ i, min, max }) => `<div class="ctl"><span class="clab">${K(tz(`z_${i + 1}`))}</span>`
+    + `<input id="ctl-z${i + 1}" type="range" min="${min}" max="${max}" step="0.1" value="${ST.z[i]}" aria-label="score z${i + 1}"><output for="ctl-z${i + 1}"></output></div>`).join('');
+  const setZ = (i, v) => { const k = KNOB.find((q) => q.i === i), inp = $('ctl-z' + (i + 1)); inp.value = v; v = +inp.value; ST.z[i] = v;
+    inp.nextElementSibling.textContent = d1(v); inp.style.setProperty('--fill', ((v - k.min) / (k.max - k.min) * 100) + '%'); };
+  KNOB.forEach(({ i }) => { const inp = $('ctl-z' + (i + 1)); setZ(i, ST.z[i]); inp.addEventListener('input', () => { setZ(i, inp.value); if (!liveRaf) liveRaf = requestAnimationFrame(() => { liveRaf = 0; refreshLive(); }); }); });
+
+  // ---------------- Back, a dot per move, Next (class kit stageBar) ----------------
+  // each goes to the first step that shows that move, and the text scrolls there so the reading line and the figure agree
+  const bar = $('stagebar'), bs = bar.querySelectorAll('.sb'), ds = [...bar.querySelectorAll('.sdot')];
+  const firstOf = (m) => (STEPS.find((s) => s.fig === m) || STEPS[0]).id;
+  const goMove = (m) => { m = clamp(m, 1, 4); goTo(firstOf(m)); onScroll(true); };
+  const asking = () => { const st = STEPS.find((q) => q.id === active); return !!(st && st.hold && !revealed.has(st.id)); };
+  bs[0].onclick = () => goMove(ST.step - 1); bs[1].onclick = () => (asking() ? reveal(active) : goMove(ST.step + 1)); ds.forEach((d, q) => { d.onclick = () => goMove(q + 1); });
+  const setBar = (m) => { bs[0].disabled = m === 1; bs[1].disabled = m === 4 && !asking(); ds.forEach((d, q) => { d.classList.toggle('on', q + 1 < m); d.classList.toggle('now', q + 1 === m); d.setAttribute('aria-current', q + 1 === m ? 'step' : 'false'); }); };
+
+  // a slider moves: every line that holds a number follows; the sliders themselves stay put
+  function refreshLive() {
+    const c = calc(ST.z);
+    text.querySelectorAll('.st').forEach((el) => {
+      const st = STEPS.find((s) => s.id === el.dataset.id);
+      if (st.knobs) return;
+      if (st.think) { el.querySelector('.say').innerHTML = st.think.q(c); el.querySelector('.ta').innerHTML = st.think.a(c); return; }
+      el.querySelector('.say').innerHTML = st.say(c);
+    });
+    S.scene();
+  }
+
+  // ---------------- reading line (45% down) -> the step being read -> the figure ----------------
+  let active = null;
+  function onScroll(force) {
+    const line = innerHeight * 0.45;
+    let id = STEPS[0].id;
+    text.querySelectorAll('.st').forEach((el) => { if (el.getBoundingClientRect().top < line) id = el.dataset.id; });
+    if (id !== active || force) { active = id; const at = STEPS.findIndex((w) => w.id === id); STEPS.forEach((q, k) => { if (q.hold && k < at) reveal(q.id); }); apply(); }
+  }
+  function apply() {
+    const id = active, st = STEPS.find((s) => s.id === id) || STEPS[0];
+    text.querySelectorAll('.st').forEach((el) => el.classList.toggle('now', el.dataset.id === id));
+    ST.paused = !!(st.hold && !revealed.has(st.id));
+    if (ST.step !== st.fig) { ST.step = st.fig; ST.u = STILL ? 1 : 0; animate(); } else S.scene();
+    setBar(ST.step);
+  }
+  let raf = 0, last = 0;
+  function animate() {
+    cancelAnimationFrame(raf); last = 0;
+    const tick = (ts) => { const dt = last ? (ts - last) / 1000 : 0; last = ts; ST.u = Math.min(1, ST.u + dt / 0.9); S.scene(); if (ST.u < 1) raf = requestAnimationFrame(tick); };
+    if (ST.u >= 1) S.scene(); else raf = requestAnimationFrame(tick);
+  }
+  function goTo(id) {
+    const el = text.querySelector(`.st[data-id="${id}"]`); if (!el) return;
+    window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + scrollY - innerHeight * 0.45 + 12), behavior: 'auto' });
+  }
+
+  // ---------------- the split: the class kit's own (board.js N6), unchanged in behaviour ----------------
+  // The learner drags the line between figure and text, or moves it with the arrow keys, to give either side more room;
+  // past either end the wider side covers the other as a sheet. Kept per viewer and page (storage may be blocked);
+  // a double-click or Enter puts it back. A narrow block (figure above its text) has no split.
+  const FIG = 520, SIDE = 300, GAP = 20;
+  const SPLIT_KEY = 'vizos-split:' + location.pathname, SPLIT_FIG = 300, SPLIT_SIDE = 240, SPLIT_STEP = .05;
+  const SPLIT_OFF = /[?&]check\b/.test(location.search) || STILL;   // a capture neither reads nor writes a kept split
+  let SPLIT = null;   // null: the kit's 70 / 30; a number: the figure's share of the block; 'fig' or 'text': that side covers the other
+  try { const v = SPLIT_OFF ? null : localStorage.getItem(SPLIT_KEY); SPLIT = v === 'fig' || v === 'text' ? v : v && +v > 0 && +v < 1 ? +v : null; } catch (e) { /* storage blocked: the kit's split */ }
+  if (Q.get('split')) { const v = Q.get('split'); SPLIT = v === 'fig' || v === 'text' ? v : +v > 0 && +v < 1 ? +v : null; }
+  const splitKeep = () => { if (SPLIT_OFF) return; try { if (SPLIT == null) localStorage.removeItem(SPLIT_KEY); else localStorage.setItem(SPLIT_KEY, String(SPLIT)); } catch (e) { /* not kept */ } };
+  const sideOf = (W) => Math.max(SIDE, Math.ceil(W * .3));
+  const splitOf = (W, fw) => fw < SPLIT_FIG ? 'text' : W - fw - GAP < SPLIT_SIDE ? 'fig' : +(fw / W).toFixed(4);
+  const fb = $('fb'), split = document.createElement('div');
+  split.className = 'fsplit'; split.innerHTML = '<span class="fgrip"></span>';
+  Object.entries({ role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': 'Split between figure and text', title: 'Drag to resize; double-click to reset' }).forEach(([k, v]) => split.setAttribute(k, v));
+  fb.appendChild(split);
+  let FW = null;
+  function place() {
+    const W = fb.clientWidth, side = sideOf(W), beside = W - side - GAP >= FIG;
+    fb.classList.toggle('beside', beside);
+    const Sv = beside ? SPLIT : null, def = W - side - GAP, fw = typeof Sv === 'number' ? Math.max(SPLIT_FIG, Math.min(W - GAP - SPLIT_SIDE, Math.round(W * Sv))) : Sv === 'fig' ? W : def;
+    fb.classList.toggle('split', Sv != null); fb.classList.toggle('cover-fig', Sv === 'fig'); fb.classList.toggle('cover-text', Sv === 'text');
+    fb.querySelector('.ffig').inert = Sv === 'text'; text.inert = Sv === 'fig';
+    FW = beside ? (typeof Sv === 'number' ? fw : def) : null;
+    fb.style.setProperty('--fig', (beside ? (Sv === 'fig' ? def : fw) : W) + 'px');
+    split.style.left = (Sv === 'text' ? 0 : Sv === 'fig' ? W - GAP : fw) + 'px';
+    const v = Sv === 'text' ? 0 : Sv === 'fig' ? 100 : Math.round((FW || def) / W * 100);
+    fb.classList.toggle('unpin', beside && fb.querySelector('.fg').offsetHeight > innerHeight - 48);
+    split.setAttribute('aria-valuenow', v); split.setAttribute('aria-valuetext', Sv === 'text' ? 'text covers the figure' : Sv === 'fig' ? 'figure covers the text' : `figure ${v}%`);
+  }
+  const resplit = (v) => { if (v === SPLIT) return; SPLIT = v; place(); onScroll(true); };
+  const splitDone = () => { splitKeep(); document.dispatchEvent(new CustomEvent('vizos-split')); };
+  const fwNow = () => { const W = fb.clientWidth; return SPLIT === 'text' ? SPLIT_FIG - 1 : SPLIT === 'fig' ? W - GAP - SPLIT_SIDE + 1 : FW || W - sideOf(W) - GAP; };
+  let dragOn = false, dragX = 0, dragRaf = 0;
+  const follow = () => { dragRaf = 0; if (dragOn) { const r = fb.getBoundingClientRect(); resplit(splitOf(r.width, dragX - r.left - GAP / 2)); } };
+  split.addEventListener('pointerdown', (ev) => { if (ev.button !== 0) return; ev.preventDefault(); split.setPointerCapture(ev.pointerId); dragOn = true; dragX = ev.clientX; split.classList.add('on'); document.documentElement.classList.add('splitting'); });
+  split.addEventListener('pointermove', (ev) => { if (!dragOn) return; dragX = ev.clientX; if (!dragRaf) dragRaf = requestAnimationFrame(follow); });
+  // a move still waiting for its frame is laid out now, so letting go keeps where the pointer was
+  const up = () => { if (!dragOn) return; if (dragRaf) { cancelAnimationFrame(dragRaf); follow(); } dragOn = false; dragRaf = 0; split.classList.remove('on'); document.documentElement.classList.remove('splitting'); splitDone(); };
+  split.addEventListener('pointerup', up); split.addEventListener('pointercancel', up); split.addEventListener('lostpointercapture', up);
+  split.addEventListener('dblclick', () => { resplit(null); splitDone(); });
+  split.addEventListener('keydown', (ev) => { const W = fb.clientWidth, k = ev.key; let v;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') v = splitOf(W, fwNow() + (k === 'ArrowLeft' ? -1 : 1) * Math.max(1, Math.round(W * SPLIT_STEP)));
+    else if (k === 'Home') v = 'text'; else if (k === 'End') v = 'fig'; else if (k === 'Enter') v = null; else return;
+    ev.preventDefault(); ev.stopPropagation(); resplit(v); splitDone(); split.focus({ preventScroll: true }); });
+
+  // ---------------- boot ----------------
+  buildText(); place();
+  S.paint();
+  addEventListener('scroll', () => onScroll(), { passive: true });
+  addEventListener('resize', () => { place(); onScroll(true); });
+  window.__lesson = { ST, STEPS, goTo, get split() { return SPLIT; }, get active() { return active; }, revealed };
+  window.__ink = {
+    // the figure's fonts are not on the page until it is drawn: ask for them first, so the hand note pencilizes in Shantell Sans
+    ready: Promise.all(["600 40px 'Shantell Sans'", "900 40px 'Big Shoulders Display'", "700 40px 'Space Mono'"].map((f) => document.fonts.load(f)))
+      .then(() => document.fonts.ready).then(() => {
+      S.fontsIn(); place();
+      if (Q.get('at')) goTo(Q.get('at'));
+      onScroll(true); ST.u = 1; S.scene();
+      return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
+    }),
+  };
+})();
+</script>
+</body>
+</html>

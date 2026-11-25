@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Night Palette Compare</title>
+  <!-- V4 Set 10, page 1: the same V4 showcase figure on three night (dark) palettes, with the dark-aware kit.
+       Left: Soft Pastel plot box (deep dark stock + indigo-black plate shadow): sigmoid curve over crayon bars,
+       RisoPens.cell pips on the curve. Right: stacked KaTeX \dfrac, dual-plate hero on a dot patch, pencilized
+       Shantell Sans 600 hand note. Bottom: the palette as RisoPens.cell swatch chips with hex labels.
+       ?cand=A (tokens.json night) | B (Chalky Indigo Nocturne) | C (Warm Slate Nocturne)   ?pi=0.6 -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../../engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+    #eq { position: absolute; left: 1010px; top: 176px; font-size: 88px; line-height: 1; white-space: nowrap; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="set10-night-kit.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg><div id="eq"></div></div>
+<script>
+(function () {
+  'use strict';
+  const K = Set10Kit();
+  const { PAL, RP, rng, pen, seg, edges, crayon, plotBox, cell, pip, dotPatch, frame, paintBg, txt, heroTxt, area, pathD, chalk } = K;
+
+  // ---------------- plot: p = sigmoid(z) over a bar histogram of z ----------------
+  const BX = 120, BY = 200, BW = 760, BH = 520;
+  const X0 = 200, X1 = 840, Y0 = 640, Y1 = 262;
+  const zx = (z) => X0 + (z + 4) / 8 * (X1 - X0), py = (p) => Y0 - p * (Y0 - Y1);
+  const sig = (z) => 1 / (1 + Math.exp(-z));
+  let s = plotBox(BX, BY, BW, BH);
+  const counts = [2, 5, 9, 12, 9, 5, 2];
+  counts.forEach((c, i) => {
+    const z = -3 + i, cx = zx(z), w = 52, h = c / 12 * 190;
+    const pts = [[cx - w / 2, Y0], [cx + w / 2, Y0], [cx + w / 2, Y0 - h], [cx - w / 2, Y0 - h]];
+    s += crayon(pts, i % 2 ? PAL.c4 : PAL.c2, { a: 0.28, op: 0.32, n: 'bar' }) + pen(pts, { w: 2.6, closed: true, op: 0.85, n: 'bar' });
+  });
+  const curve = [];
+  for (let i = 0; i <= 80; i++) { const z = -4 + i / 10; curve.push([zx(z), py(sig(z))]); }
+  s += pen(curve, { w: 5, c: chalk(PAL.c1, 0.08), exact: true, n: 'curve' });
+  const R = rng(91);
+  for (let z = -3; z <= 3; z++) s += pip(zx(z), py(sig(z)), 9, PAL.c3, true, R);
+  s += cell(RP.blobPts(zx(0.5), py(sig(0.5)), 15, 77, 10), PAL.c2, { k: 1, seed: 77, lc: PAL.ink, n: 'pick' });
+  s += seg([X0, Y0], [X1, Y0], { w: 3.4, n: 'axis' }) + seg([X0, Y0], [X0, Y1 - 12], { w: 3.4, n: 'axis' });
+  s += txt(520, 696, 'Z', { size: 40 }) + txt(160, 466, 'P', { size: 40 });
+  s += edges(BX, BY, BW, BH, { w: 4 });
+  s += txt(120, 140, K.NAME, { anchor: 'start', size: 40 });
+
+  // ---------------- hero on its dot patch + hand note ----------------
+  const HX = 1040, HY = 470, HW = 400, HH = 240;
+  s += dotPatch(HX, HY, HW, HH) + heroTxt(HX + HW / 2, HY + HH / 2 + 72, '0.62', 200);
+  s += txt(HX + HW / 2, 772, 'AT Z = 0.5', { size: 36, c: PAL.mute });
+  ['deep stock,', 'chalk pastels,', 'never milky'].forEach((l, i) => { s += txt(1490, 540 + i * 58, l, { font: 'hand', anchor: 'start', size: 40 }); });
+
+  // ---------------- palette swatch chips ----------------
+  const SW = [['PAPER', PAL.paper], ['PAPER2', PAL.paper2], ['INK', PAL.ink], ['MUTE', PAL.mute], ['C1', PAL.c1], ['C2', PAL.c2], ['C3', PAL.c3], ['C4', PAL.c4]];
+  SW.forEach(([role, hex], i) => {
+    const cx = 175 + i * 224, cy = 862;
+    s += cell(RP.blobPts(cx, cy, 34, 300 + i * 13, 12), hex, { k: 1, raw: true, a: 0.85, seed: 300 + i * 13, lc: PAL.ink, n: 'chip' });
+    s += txt(cx, 945, hex.toUpperCase(), { size: 34 }) + txt(cx, 988, role, { size: 34, c: PAL.mute });
+  });
+
+  s += frame();
+  document.getElementById('fg').innerHTML = `<defs>${K.defs.join('')}</defs>` + s;
+  paintBg([
+    { x: BX, y: BY, w: BW + 12, h: BH + 12 }, { x: 1000, y: 170, w: 640, h: 240 }, { x: HX, y: HY, w: HW, h: HH + 70 },
+    { x: 1480, y: 500, w: 370, h: 180 }, { x: 130, y: 810, w: 1660, h: 190 },
+  ]);
+
+  // KaTeX equation (stacked \dfrac), then register its box as an area so no label may sit on it
+  const eqEl = document.getElementById('eq');
+  eqEl.style.color = PAL.ink;
+  window.__ink = {
+    ready: K.ready(() => {
+      katex.render('p = \\dfrac{1}{1 + e^{-z}}', eqEl, { throwOnError: true, displayMode: false });
+      return document.fonts.ready.then(() => {
+        const rs = [...eqEl.querySelectorAll('.katex-html, .katex-html *')].map((e) => e.getBoundingClientRect()).filter((q) => q.width > 0 && q.height > 0);
+        const r = { left: Math.min(...rs.map((q) => q.left)), top: Math.min(...rs.map((q) => q.top)), right: Math.max(...rs.map((q) => q.right)), bottom: Math.max(...rs.map((q) => q.bottom)) };
+        r.width = r.right - r.left; r.height = r.bottom - r.top;
+        const box = [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]];
+        document.getElementById('fg').insertAdjacentHTML('beforeend', area(pathD(box, true), 'area', 'equation'));
+        window.__eqBox = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+      });
+    }),
+  };
+})();
+</script>
+</body>
+</html>

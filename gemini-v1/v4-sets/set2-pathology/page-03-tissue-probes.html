@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Tissue Probes</title>
+  <!-- Set 2 / Pathology, page 3: three spots probed on the slide -> the stain amounts recovered there.
+       Same seeded specimen and Beer-Lambert model as page 1 (set2-common.js).
+       Each probe averages the pixels inside its reticle (radius 3 specimen px, 1 px grid): light through each
+       pixel with seeded camera noise -> OD = -log10(I / I0) -> least-squares unmix on the H and E vectors.
+       Bars: recovered H and E at each probe, aligned with the probe's row. Lumen absorbs nothing -> hatched.
+       Hero: recovered H at the nucleus / recovered H at the stroma. -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="set2-common.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  const K = window.Set2, PAL = K.PAL, RP = K.RP, f = K.f, rng = K.rng, pathD = K.pathD;
+
+  // ---------- the model: pick the three spots, probe them ----------
+  const g = K.SP.crypts[0];
+  const BOX = { x: 150, y: 220, w: 540, h: 620 }, sc = 1.65;
+  const view = { u0: g.cx - BOX.w / 2 / sc, v0: g.cy - 0.4 * BOX.h / sc, sc };
+  const inView = (x, y, m) => x > view.u0 + m && x < view.u0 + BOX.w / sc - m && y > view.v0 + m && y < view.v0 + BOX.h / sc - m;
+  const cen = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+  // nucleus: the top-most columnar nucleus of the crypt near its vertical axis
+  const nucC = g.nuclei.filter((n) => !n.goblet).map((n) => cen(n.pts)).filter((c) => Math.abs(c[0] - g.cx) < 0.45 * g.R && inView(c[0], c[1], 20))
+    .sort((a, b) => a[1] - b[1])[0];
+  // lumen: the crypt centre (always inside the lumen: rL > 0)
+  const lumC = [g.cx, g.cy];
+  // stroma: the first point below the crypt whose whole 7 px disk is plain stroma
+  const allStroma = (x, y, r) => { for (let a = 0; a < 12; a++) for (const rr of [0, r / 2, r]) if (K.region(x + rr * Math.cos(a / 12 * K.TAU), y + rr * Math.sin(a / 12 * K.TAU)) !== 'stroma') return false; return true; };
+  let strC = null;
+  const yLow = Math.max(...g.membrane.map((p) => p[1]));
+  for (let y = yLow + 12; y < view.v0 + BOX.h / sc - 24 && !strC; y += 2) {
+    for (const dx of [0, 6, -6, 12, -12, 18, -18, 24, -24, 32, -32, 40, -40, 50, -50, 60, -60]) {
+      if (inView(g.cx + dx, y, 24) && allStroma(g.cx + dx, y, 7)) { strC = [g.cx + dx, y]; break; }
+    }
+  }
+  const R = rng(3303);
+  function probe(c) {
+    let h = 0, e = 0, n = 0;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      if (dx * dx + dy * dy > 9) continue;
+      const u = K.unmix(K.transmit(K.CONC[K.region(c[0] + dx, c[1] + dy)], 1, R).od);
+      h += u[0]; e += u[1]; n++;
+    }
+    return { H: h / n, E: e / n, n, region: K.region(c[0], c[1]) };
+  }
+  const PR = [
+    { key: 'NUCLEUS', at: nucC, c: PAL.c4 },
+    { key: 'LUMEN', at: lumC, c: PAL.mute },
+    { key: 'STROMA', at: strC, c: PAL.c3 },
+  ].map((p) => Object.assign(p, probe(p.at)));
+  const ratio = PR[0].H / PR[2].H;
+  const HERO = Math.round(ratio) + '×';
+
+  // ---------- drawing ----------
+  let s = '';
+  // group 1: the slide with three reticles
+  s += K.plateBox(BOX);
+  const tv = K.tissueView(BOX, view);
+  s += tv.svg;
+  const rr = 19;
+  PR.forEach((p, i) => {
+    const q = tv.P(p.at); p.q = q;
+    const ring = []; for (let a = 0; a < 36; a++) ring.push([q[0] + rr * Math.cos(a / 36 * K.TAU), q[1] + rr * Math.sin(a / 36 * K.TAU)]);
+    // a page-cream halo under the reticle so it reads over purple nuclei and pink stroma
+    s += `<path d="${pathD(ring, true)}" fill="none" stroke="${PAL.paper}" stroke-opacity="0.85" stroke-width="9"/>`;
+    s += K.pen(ring, { w: 3.4, c: p.c === PAL.mute ? PAL.ink : p.c, closed: true, exact: true, n: 'reticle' });
+    [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dy]) => { s += K.seg([q[0] + dx * (rr - 7), q[1] + dy * (rr - 7)], [q[0] + dx * (rr + 11), q[1] + dy * (rr + 11)], { w: 3, c: p.c === PAL.mute ? PAL.ink : p.c, overshoot: 0, n: 'reticle' }); });
+  });
+  s += K.edges(BOX.x, BOX.y, BOX.w, BOX.h, { w: 4.6 });
+
+  // group 2: the bars, one pair per probe, on the probe's own row
+  const X0 = 880, SCB = 360, BH = 26;
+  PR.forEach((p) => {
+    const y = p.q[1];
+    // dashed leader from the reticle out to its bars (each dash its own stroke)
+    s += `<path d="M${f(p.q[0] + rr + 14)} ${f(y)}L${f(BOX.x + BOX.w)} ${f(y)}" fill="none" stroke="${PAL.paper}" stroke-opacity="0.75" stroke-width="8" stroke-linecap="round"/>`;
+    for (let x = p.q[0] + rr + 16; x < X0 - 70; x += 22) s += K.seg([x, y], [Math.min(X0 - 70, x + 12), y], { w: 2.6, c: p.c, overshoot: 0, op: 0.8, n: 'leader' });
+    s += K.txt(X0, y - 64, p.key, { size: 40, c: p.c === PAL.mute ? PAL.ink : p.c, anchor: 'start' });
+    s += K.txt(X0 - 18, y - 14, 'H', { size: 34, c: PAL.c4, anchor: 'end' });
+    s += K.txt(X0 - 18, y + 38, 'E', { size: 34, c: PAL.c3, anchor: 'end' });
+    if (Math.max(p.H, p.E) < 0.03) { // lumen: nothing absorbed -> an empty, hatched slot
+      const slot = K.rect(X0, y - 38, 110, 78);
+      s += K.hatch(slot, { gap: 9 }) + K.edges(X0, y - 38, 110, 78, { w: 2.4, op: 0.6, overshoot: 4 });
+      s += K.txt(X0 + 136, y + 16, '0', { font: 'num', size: 48, c: PAL.ink, anchor: 'start' });
+      return;
+    }
+    [['H', p.H, PAL.c2, y - 38], ['E', p.E, PAL.c1, y + 14]].forEach(([k, v, hue, yy]) => {
+      const w = Math.max(6, v * SCB);
+      s += K.shadowBox(X0, yy, w, BH) + K.stock(X0, yy, w, BH);
+      s += K.crayon(K.rect(X0, yy, w, BH), hue, { a: 0.42, op: 0.42, ang: -70, gap: 4.5, n: k + ' bar' });
+      s += K.edges(X0, yy, w, BH, { w: 3, overshoot: 5 });
+      s += K.txt(X0 + w + 28, yy + BH - 1, Math.max(0, v).toFixed(2), { font: 'num', size: 40, c: k === 'H' ? PAL.c4 : PAL.c3, anchor: 'start' });
+    });
+  });
+
+  // group 3: the answer
+  const PATCH = { x: 1470, y: 560, w: 340, h: 230 }, hx = PATCH.x + PATCH.w / 2;
+  const nH = PR[0], nEnd = X0 + Math.max(6, nH.H * SCB) + 28 + 80;
+  s += K.arrow([nEnd + 12, nH.q[1] - 50], [hx + 20, nH.q[1] - 64], [hx + 4, PATCH.y - 20], { c: PAL.c4 });
+  s += K.dotPatch(PATCH.x, PATCH.y, PATCH.w, PATCH.h);
+  s += K.heroTxt(hx, PATCH.y + 196, HERO, 210);
+  s += K.txt(hx, PATCH.y + PATCH.h + 62, 'MORE H', { size: 48 });
+
+  K.paintBg([BOX, { x: X0 - 40, y: PR[0].q[1] - 90, w: 560, h: PR[2].q[1] - PR[0].q[1] + 140 }, PATCH], []);
+  K.finish(s);
+  window.__M = { hero: HERO, ratio: +ratio.toFixed(2), probes: PR.map((p) => ({ key: p.key, region: p.region, H: +p.H.toFixed(3), E: +p.E.toFixed(3), pixels: p.n, at: p.at.map((v) => +v.toFixed(1)), screen: p.q.map((v) => Math.round(v)) })) };
+})();
+</script>
+</body>
+</html>

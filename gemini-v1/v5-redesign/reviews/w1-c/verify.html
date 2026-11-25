@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>W1-C Stage 2 Verify</title>
+    <link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #0B0C0E; color: #E8E2D6; font: 600 22px 'Space Mono', monospace; }
+    section { padding: 20px 24px 24px; width: 3100px; }
+    body[data-show] section { display: none; }
+    body[data-show="table"] #table, body[data-show="receptor"] #receptor,
+    body[data-show="wheel"] #wheel, body[data-show="synapse"] #synapse { display: block; }
+    h2 { margin: 0 0 6px 0; font: 700 34px 'Space Mono', monospace; letter-spacing: 0.02em; }
+    .sub { margin: 0 0 14px 0; color: #B4B0A8; font-size: 22px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 960px); column-gap: 20px; row-gap: 14px; }
+    .rowlab { display: flex; align-items: center; justify-content: center; writing-mode: vertical-rl; transform: rotate(180deg);
+      font: 700 28px 'Space Mono', monospace; color: #B4B0A8; letter-spacing: 0.1em; }
+    .tile { display: flex; flex-direction: column; }
+    .frame { width: 960px; height: 540px; position: relative; overflow: hidden; outline: 1px solid rgba(255,255,255,0.14); }
+    .meta { height: 40px; padding: 6px 4px 0; font: 700 24px 'Space Mono', monospace; color: #E8E2D6; display: flex; justify-content: space-between; }
+    .meta i { font-style: normal; color: #8C887F; font-weight: 400; }
+  </style>
+  <script src="../../../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../../../engine/tokens.js"></script>
+  <script src="../../../../engine/riso.js"></script>
+  <script src="../../../../engine/ink.js"></script>
+  <script src="../../../../engine/looks.js"></script>
+  <script src="../../../../engine/parts.js"></script>
+  <script src="../../../../engine/tiles.js"></script>
+  <script src="../../../../engine/tiles-core.js"></script>
+  <script src="../../../../engine/tiles-bio.js"></script>
+  <script src="../../../../engine/micro.js"></script>
+  <script src="../../../../engine/fx.js"></script>
+</head>
+<body>
+<section id="all">
+  <h2>W1-C Stage 2 · live engine (no page-local overrides) · rose / night</h2>
+  <p class="sub">table hl plate (default) · receptor dock 1 active q 1 (C burst + roles) · part('wheel') default + tread · synapse (roles)</p>
+  <div class="grid" data-group="all"></div>
+</section>
+<script>
+(function () {
+  'use strict';
+  const BOX = { x: 380, y: 150, w: 1160, h: 790 }, IN = { x: 420, y: 180, w: 1080, h: 730 };
+  function tile(name, params, T) {
+    return (S) => {
+      S.plotBox(960 - 620, 540 - 380, 1240, 760, { seed: 301 });
+      const tl = Ink.tile(name), ctx = { subject: 'core', main: 'c1', minFont: 34 };
+      const nums = tl.nums ? tl.nums(params, 'core') : {};
+      S.withNums({ nums }, () => S.g({ x: 960, y: 540 }, () => tl.draw(S, params, T, 1, ctx)));
+    };
+  }
+  const TABLE = { cols: ['Model', 'Acc', 'Loss'], rows: [['Base', 0.81, 0.42], ['V2', 0.89, 0.28], ['Ours', 0.94, 0.16], ['Ablate', 0.72, 0.58]], lit: 2, cut: [3] };
+  const COLS = [
+    ['table · hl plate (default)', tile('table', TABLE, 520)],
+    ['receptor · dock 1 · active', (S) => { S.plotBox(BOX.x, BOX.y, BOX.w, BOX.h, { seed: 611 }); Ink.detail.receptor(S, IN, { dock: 1, active: true, q: 1, seed: 611 }); }],
+    ['wheel · default', (S) => { S.plotBox(560, 120, 800, 840, { seed: 108 }); S.part('wheel', 960, 540, 620, { angle: 32, spokes: 6, c: 'c4' }); }],
+    ['wheel · tread: true', (S) => { S.plotBox(560, 120, 800, 840, { seed: 108 }); S.part('wheel', 960, 540, 620, { angle: 32, spokes: 6, c: 'c4', tread: true }); }],
+    ['synapse · release 1', (S) => { S.plotBox(BOX.x, BOX.y, BOX.w, BOX.h, { seed: 107 }); Ink.detail.synapse(S, IN, { q: 1, release: 1, seed: 5150 }); }],
+    ['table · hl band / ledger', tile('table', Object.assign({}, TABLE, { hl: 'band' }), 520)],
+  ];
+  const grid = document.querySelector('[data-group="all"]'), ctrls = [], readies = [];
+  ['rose', 'night'].forEach((pal) => {
+    COLS.forEach(([title, draw], j) => {
+      const d = (j === 5 && pal === 'night') ? tile('table', Object.assign({}, TABLE, { hl: 'ledger' }), 520) : draw;
+      const id = 'w1c-v-' + pal + '-' + j;
+      Ink.scene({ id, dur: 1, seed: 7, draw: d });
+      const t = document.createElement('div'); t.className = 'tile';
+      const f = document.createElement('div'); f.className = 'frame';
+      const m = document.createElement('div'); m.className = 'meta';
+      m.innerHTML = '<span>' + (j === 5 ? (pal === 'night' ? 'table · hl ledger' : 'table · hl band') : title) + '</span><i>' + pal + '</i>';
+      t.appendChild(f); t.appendChild(m); grid.appendChild(t);
+      const ctrl = Ink.mount(f, { scene: id, look: 'plate', pal, t: 1, ui: false, skipGlobal: true });
+      ctrls.push({ id, pal, ctrl }); readies.push(ctrl.ready);
+    });
+  });
+  window.__w1c = { gates() { return ctrls.map(({ id, pal, ctrl }) => { const p = ctrl.probe(1); const n = (v) => Array.isArray(v) ? v.length : (v || 0);
+    return { id, pal, toneBehindText: n(p.toneBehindText), flatBodies: n(p.flatBodies), flatCards: n(p.flatCards), ungroundedPlots: n(p.ungroundedPlots),
+      regViolations: n(p.regViolations), issues: n(p.issues), glowCount: p.glowCount || 0, smallText: n(p.smallText), minFont: p.minFont }; }); } };
+  window.__ink = { ready: Promise.all(readies).then(() => document.fonts.ready).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))) };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W3-A Stage 2 Verify</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 0; width: 3912px; box-sizing: content-box; }
+  body[data-show="all"] section, body[data-show="m"] #m, body[data-show="p"] #p, body[data-show="t"] #t, body[data-show="l"] #l { display: block; }
+  h2 { margin: 0 0 10px; font: 700 34px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 22px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: repeat(4, 960px); gap: 12px 24px; }
+  .cell .cap { font: 600 22px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 28px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 26px; margin-right: 8px; }
+  .vp { width: 960px; height: 540px; position: relative; overflow: hidden; border-radius: 6px; }
+</style>
+</head>
+<body data-show="all">
+<section id="m"><h2>W3-A · Stage 2 · LIVE forms/matrix.js on the exact Atlas specs <small>static rose · static night · focused (timed) rose · focused night</small></h2><div class="grid" data-s="m"></div></section>
+<section id="p"><h2>W3-A · Stage 2 · LIVE forms/plot.js on the exact Atlas specs <small>static rose · static night · focused (timed) rose · focused night</small></h2><div class="grid" data-s="p"></div></section>
+<section id="t"><h2>W3-A · Stage 2 · LIVE forms/table.js on the exact Atlas specs <small>static rose · static night · focused (timed) rose · focused night</small></h2><div class="grid" data-s="t"></div></section>
+<section id="l"><h2>W3-A · Stage 2 · labelled heat / grid (rows / cols names + roles, rowRole / colRole aliases) and the opt-in heat readout <small>static rose · static night · focused rose · focused night</small></h2><div class="grid" data-s="l"></div></section>
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../stickers/stickers.js"></script>
+<script src="../../../../engine/tiles.js"></script>
+<script src="../../../../engine/tiles-core.js"></script>
+<script src="../../../../engine/tiles-bio.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/detail-tissue.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="../../../../engine/comp.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<script src="../../../../engine/story.js"></script>
+<script src="../../../../engine/tour.js"></script>
+<script src="../../../../kit.index.js"></script>
+<script src="../../../../forms/blocks.js"></script>
+<script src="../../../../forms/dist.js"></script>
+<script src="../../../../forms/equation.js"></script>
+<script src="../../../../forms/flow.js"></script>
+<script src="../../../../forms/matrix.js"></script>
+<script src="../../../../forms/plot.js"></script>
+<script src="../../../../forms/scale.js"></script>
+<script src="../../../../forms/table.js"></script>
+<script src="../../../../forms/tree.js"></script>
+<script src="../../../../forms/vectors.js"></script>
+<script src="../../../../forms/whole.js"></script>
+<script src="../../../../patterns/break-it.js"></script>
+<script src="../../../../patterns/build-up.js"></script>
+<script src="../../../../patterns/compare-two.js"></script>
+<script src="../../../../patterns/follow-one.js"></script>
+<script src="../../../../patterns/one-driver.js"></script>
+<script src="../../../../patterns/worked-calc.js"></script>
+<script src="../../../../engine/lmath.js"></script>
+<script src="../../../../engine/lesson.js"></script>
+<script src="stage2-specs.js"></script>
+<script>
+(function () {
+  'use strict';
+  const errors = [];
+  const readies = [];
+  const ctrls = [];
+  const HEAT = [[1.00, 0.42, 0.31, -0.18], [0.42, 1.00, 0.55, 0.12], [0.31, 0.55, 1.00, -0.36], [-0.18, 0.12, -0.36, 1.00]];
+  const LABELLED = {
+    'lab-heat': { pattern: 'build-up', form: 'matrix', variant: 'heat', seed: 3, motion: 'calm',
+      data: { a: HEAT, rows: { role: 'feature', names: ['age', 'bmi', 'bp', 'glu'] }, cols: ['age', 'bmi', 'bp', 'glu'], colRole: 'feature' } },
+    'lab-grid': { pattern: 'build-up', form: 'matrix', variant: 'grid', seed: 3, motion: 'calm',
+      data: { a: [[2, -1, 0], [1, 3, 2], [0, 1, 4]], rows: ['the', 'cat', 'sat'], rowRole: 'token', cols: { role: 'feature', names: ['f1', 'f2', 'f3'] } }, params: { row: 1, col: 2 } },
+    'lab-heat-det': { pattern: 'build-up', form: 'matrix', variant: 'heat', seed: 3, motion: 'calm',
+      data: { a: [[2, 1, 0], [1, 3, -1], [0, -1, 2]], readout: 'det' } },
+  };
+  // [atlas id, item k to focus in the timed frame, caption]
+  const ROWS = {
+    m: [['form-matrix-grid', 5, 'grid: tiles + c4 4B column frame + c3 crossing pill (focus: a12 glows)'],
+        ['form-matrix-multiply', 1, 'multiply: crayon row / column, lit output tile (focus: c01)'],
+        ['form-matrix-heat', 6, 'heat: crayon wash, polarity pips, +/- key, no det A (focus: a12 glows)']],
+    p: [['form-plot-scatter', 2, 'scatter: pips, no badges (focus: trend glows, rest 0.45)'],
+        ['form-plot-line', 1, 'line: unchanged apart from pip ends (focus: series 2)'],
+        ['form-plot-bar', 2, 'bar: vertical 4B crayon columns, value above (focus: maize glows)'],
+        ['form-plot-projections', 4, 'projections: rug ruler of the feet + spread band (focus: spread glows)']],
+    t: [['form-table-typed', 1, 'typed: S.table rules, pip chips, wax bars, bool / sparkline'],
+        ['form-table-lookup', 2, 'lookup: mute 4B row frame, c4 header underline, crossing tile (focus: hit row glows)'],
+        ['form-table-calc', 2, 'calc: light c3 column wash, c1 bars, double ledger rule']],
+    l: [['lab-heat', 6, 'heat with rows {role, names} + cols names + colRole alias'],
+        ['lab-grid', 5, 'grid with rows names + rowRole alias + cols {role, names}'],
+        ['lab-heat-det', 4, "heat 3 x 3 with data.readout: 'det' (opt-in)"]],
+  };
+  const specOf = (id) => {
+    if (LABELLED[id]) return LABELLED[id];
+    const s = window.__specs[id];
+    if (!s) throw new Error('no Atlas spec captured for ' + id);
+    const out = { ...s }; delete out.id; delete out.look;
+    return out;
+  };
+  const M = Ink.tokens.motion;
+  const only = new URLSearchParams(location.search).get('s');
+  if (only) document.body.dataset.show = only;
+  document.querySelectorAll('.grid').forEach((grid) => {
+    if (only && grid.dataset.s !== only) return;
+    ROWS[grid.dataset.s].forEach(([id, k, cap]) => {
+      let spec;
+      try { spec = specOf(id); } catch (e) { errors.push(e.message); return; }
+      const mo = M[spec.motion || 'calm'] || M.calm;
+      const tFocus = 0.3 + k * (mo.move + mo.hold) + mo.move * 0.9;
+      [['static', 'rose'], ['static', 'night'], ['focus', 'rose'], ['focus', 'night']].forEach(([mode, palId]) => {
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        cell.innerHTML = `<div class="cap"><b>${id} · ${mode}${mode === 'focus' ? ' k' + k : ''} · ${palId}</b>${cap}</div><div class="vp"></div>`;
+        grid.appendChild(cell);
+        const el = cell.querySelector('.vp');
+        const key = `${id}-${mode}-${palId}`;
+        try {
+          const sid = Ink.story({ ...spec, id: `w3as2-${id}-${mode}` }, { comp: mode === 'static' ? 'static' : 'timed', target: 'html' });
+          const t = mode === 'static' ? 0 : tFocus;
+          const ctrl = Ink.mount(el, { scene: sid, look: 'plate', pal: palId, t, ui: false, skipGlobal: true });
+          ctrls.push({ id: key, ctrl, t });
+          if (ctrl && ctrl.ready) {
+            readies.push(Promise.race([
+              Promise.resolve(ctrl.ready).then(() => null),
+              new Promise((r) => setTimeout(() => r('timeout'), 20000)),
+            ]).then((v) => { if (v === 'timeout') errors.push(`${key}: ready not settled in 20 s`); }).catch((e) => errors.push(`${key}: ${e.message || e}`)));
+          }
+        } catch (e) { errors.push(`${key}: ${e.message || e}`); }
+      });
+    });
+  });
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  window.__w3aS2 = (async () => {
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 500));
+    window.__w3aT = { mounted: performance.now() };
+    const gates = {};
+    for (const { id, ctrl, t } of ctrls) {
+      try {
+        const pr = ctrl.probe(t);
+        gates[id] = {
+          minFont: pr.minFont, smallText: n(pr.smallText), textOverlap: n(pr.textOverlap), onLine: n(pr.onLine), outOfSafe: n(pr.outOfSafe),
+          toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards), ungroundedPlots: n(pr.ungroundedPlots),
+          unpenciledHand: n(pr.unpenciledHand), inlineSlashFraction: n(pr.inlineSlashFractions), regViolations: n(pr.regViolations), boxedText: n(pr.boxedText),
+          glowCount: pr.glowCount, glowAreaFrac: pr.glowAreaFrac != null ? +Number(pr.glowAreaFrac).toFixed(3) : null,
+          glowLeak: (pr.glowCount || 0) > 12 || (pr.glowAreaFrac || 0) > 0.12,
+          issues: (pr.issues || []).map((x) => (typeof x === 'string' ? x : JSON.stringify(x).slice(0, 240))),
+          detail: {
+            textOverlap: (pr.textOverlap || []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 220)),
+            onLine: (pr.onLine || []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 220)),
+            outOfSafe: (pr.outOfSafe || []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 220)),
+            flat: [...(pr.flatBodies || []), ...(pr.flatCards || [])].slice(0, 4).map((x) => JSON.stringify(x).slice(0, 220)),
+            toneBehindText: (pr.toneBehindText || []).slice(0, 3).map((x) => JSON.stringify(x).slice(0, 220)),
+            regViolations: (pr.regViolations || []).slice(0, 3).map((x) => JSON.stringify(x).slice(0, 220)),
+          },
+        };
+      } catch (e) { errors.push(`${id} probe: ${e.message || e}`); }
+    }
+    return { stages: ctrls.length, specsCaptured: Object.keys(window.__specs), errors, gates };
+  })();
+  window.__ink = { ready: window.__w3aS2 };
+})();
+</script>
+</body>
+</html>

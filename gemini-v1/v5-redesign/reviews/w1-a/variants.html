@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W1-A Variants</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 0; width: 2928px; height: 1278px; box-sizing: content-box; }
+  body[data-show="all"] section, body[data-show="g1"] #g1, body[data-show="g2"] #g2 { display: block; }
+  h2 { margin: 0 0 10px; font: 700 34px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 22px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: repeat(3, 960px); gap: 14px 24px; }
+  .grid.two { grid-template-columns: repeat(2, 960px); }
+  .cell .cap { font: 600 22px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 28px; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 26px; margin-right: 8px; }
+  .vp { width: 960px; height: 540px; position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 1px 0 rgba(0,0,0,0.08); }
+</style>
+</head>
+<body data-show="all">
+<section id="g1"><h2>1 · Focus, round 3: improved C glow <small>one hue per glow (the item's own) · night: focused glyphs turn lit · live: cell · label "0.65" · formula · plotBox — rest dims to 0.45</small></h2><div class="grid"></div></section>
+<section id="g2"><h2>Picked: 2-A Soft Pastel pill + hero number on tone3 · 3-C wax strokes + tab rows <small>confirmation render, rose | night</small></h2><div class="grid two"></div></section>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="proto.js"></script>
+<script>
+(function () {
+  'use strict';
+  const W = window.W1A, R = Ink.riso;
+  const PALS = ['rose', 'night'];
+  const errors = [];
+  const jobs = [];   // { el, after(el, pal) }
+
+  // ---------------- group 1: focus glow + dim ----------------
+  const G1 = [
+    { key: 'C1', name: 'NEON LIT', K: 0.45, cap: 'night: lit glyph · 6-rung same-hue glow ladder all round · no blur filter' },
+    { key: 'C2', name: 'UNDERGLOW BACKLIGHT', K: 0.45, cap: 'crisp first rung · outer rungs slide down, light pools under · no blur filter' },
+    { key: 'C3', name: 'SPOTLIGHT + HALO', K: 0.45, cap: 'paper-light spotlight lifts the item · short 3-rung hue halo' },
+  ];
+  function scene1(opt) {
+    const rec = { lb: [] };
+    const K = opt.K;
+    const scene = {
+      id: 'w1a-g1-' + opt.key, dur: 1, seed: 21, static: true,
+      draw(S) {
+        rec.pbL = S.plotBox(110, 170, 860, 560, { seed: 11 });
+        rec.pbR = S.plotBox(1060, 600, 740, 330, { seed: 12 });
+        S.label(960, 96, `${opt.key} · ${opt.name} · DIM ${K}`, { size: 48, font: 'display' });
+        const xs = [240, 430, 620, 810], vals = ['0.22', '0.65', '0.04', '0.09'];
+        xs.forEach((x, i) => {
+          const live = i === 1;
+          S.cell(R.blobPts(x, 330, 64, 31 + i, 10), { c: live ? 'c1' : 'c2', a: live ? 1 : K, seed: 40 + i });
+          rec.lb[i] = S.label(x, 500, vals[i], { size: 48, a: live ? 1 : K });
+        });
+        S.note(540, 640, 'neighbours fade back', { size: 44, a: K });
+        S.math(1430, 250, 'p_i = \\dfrac{e^{z_i}}{\\sum_j e^{z_j}}', { size: 76 });
+        S.math(1430, 470, '\\mathcal{L} = -\\log p_i', { size: 60, a: K });
+        [1160, 1290, 1430, 1570, 1700].forEach((x, i) => S.pip(x, 735, [22, 30, 40, 26, 18][i], { c: 'c3', seed: 60 + i }));
+        S.label(1430, 860, 'LOGITS  z', { size: 40 });
+        S.label(960, 985, 'LIVE: CELL · LABEL · MATH · PLOTBOX — REST DIMMED', { size: 34, c: 'mute' });
+      },
+    };
+    const after = (el, pal) => {
+      const defs = [], G = W.GLOW2[opt.key], fg = W.fgOf(el), nodes = [];
+      let s = '';
+      const add = (r) => { s += r.svg || ''; if (r.nodes) nodes.push(...r.nodes); };
+      add(G(pal, 'c2', { type: 'rim', box: rec.pbR }, defs));
+      const cellG = fg.querySelectorAll('[data-riso-item="cell"]')[1];
+      add(G(pal, 'c1', { type: 'cell', node: cellG, pts: R.blobPts(430, 330, 64, 32, 10), box: { x: 366, y: 266, w: 128, h: 128 } }, defs));
+      const tn = Array.from(fg.querySelectorAll('text[data-ink-text]')).find((t) => t.textContent.trim() === '0.65');
+      add(G(pal, 'c1', { type: 'text', node: tn, box: rec.lb[1] }, defs));
+      const mb = W.mathBox(el, '∑') || { x: 1260, y: 190, w: 340, h: 120 };
+      add(G(pal, 'c3', { type: 'math', node: W.mathNode(el, '∑'), box: mb }, defs));
+      return W.inject(el, s, defs, nodes);
+    };
+    return { scene, after, cap: opt };
+  }
+
+  // ---------------- group 2: tags + hierarchy ----------------
+  const G2 = [
+    { key: 'A', name: 'SOFT PASTEL PILL', cap: 'Soft Pastel badge pill · 6 px plate shadow · 4B pencil edge' },
+    { key: 'B', name: 'CRAYON MARKER WASH', cap: 'crayon marker wash + 4B underline · zero dots' },
+    { key: 'C', name: 'BRACKETED TAB CARD', cap: 'bracketed tab card on stock · colour left accent bar' },
+  ];
+  function scene2(opt) {
+    const rec = { tags: [] };
+    const tag = (S, x, y, str, t, o) => { const b = S.label(x, y, str, Object.assign({ size: 44 }, o || {})); rec.tags.push({ b, t }); return b; };
+    const scene = {
+      id: 'w1a-g2-' + opt.key, dur: 1, seed: 22, static: true,
+      draw(S) {
+        rec.panel = S.plotBox(1010, 200, 830, 720, { seed: 13 });
+        rec.title = S.label(960, 96, 'SOFTMAX PICKS ONE TOKEN', { size: 72, font: 'display', shadow: true, shadowOff: 3, _kind: 'title' });
+        rec.num = S.num(500, 360, 0.65, { size: 160, c: 'c3' });   // hero number as today: dot patch + offset tint copy
+        S.label(500, 530, 'P(NEXT = "CAT")', { size: 44 });
+        S.note(500, 640, 'the biggest share wins', { size: 44 });
+        S.label(500, 780, 'TITLE 72 · NUM 160', { size: 34, c: 'mute' });
+        S.label(500, 830, 'TAG · LABEL · NOTE 44', { size: 34, c: 'mute' });
+        S.label(1425, 252, 'DETAIL-TOKENS ROW', { size: 34, c: 'mute' });
+        [['THE', 1140], ['CAT', 1330], ['SAT', 1520], ['ON', 1700]].forEach(([w, x]) => tag(S, x, 340, w, w === 'CAT' ? 'c3' : 'mute'));
+        S.label(1425, 452, 'TREE / TOPDOWN', { size: 34, c: 'mute' });
+        rec.root = tag(S, 1425, 540, 'ROOT', 'c2');
+        rec.l = tag(S, 1215, 680, 'LEFT', 'c1');
+        rec.r = tag(S, 1635, 680, 'RIGHT', 'c4');
+        S.math(1215, 830, 'z_i', { size: 52 });
+        S.math(1635, 830, '\\tfrac{1}{2}', { size: 52 });
+        S.label(960, 985, `${opt.key} · ${opt.name}`, { size: 34, c: 'mute' });
+      },
+    };
+    const after = (el, pal) => {
+      const T = W.TAG[opt.key];
+      W.heroTone3(el);
+      let s = W.TITLE[opt.key](pal, rec.title);
+      const bot = (b) => [b.x + b.w / 2, b.y + b.h + 16], top = (b) => [b.x + b.w / 2, b.y - 16];
+      s += W.link(pal, bot(rec.root), top(rec.l)) + W.link(pal, bot(rec.root), top(rec.r));
+      const mz = W.mathBox(el, 'z'), mh = W.mathBox(el, '2');
+      if (mz) s += W.link(pal, bot(rec.l), [mz.x + mz.w / 2, mz.y - 14]);
+      if (mh) s += W.link(pal, bot(rec.r), [mh.x + mh.w / 2, mh.y - 14]);
+      rec.tags.forEach(({ b, t }) => { s += T(pal, t, b); });
+      if (mz) s += T(pal, 'c1', mz, { padX: 20 });
+      if (mh) s += T(pal, 'c4', mh, { padX: 20 });
+      return W.inject(el, s, []);
+    };
+    return { scene, after, cap: opt };
+  }
+
+  // ---------------- group 3: bars + table + primitives ----------------
+  const G3 = [
+    { key: 'A', name: 'PASTEL TRACK · RULED LEDGER', cap: 'bar: 4B track + crayon fill · table: crayon header band + 4B rules' },
+    { key: 'B', name: 'PLATE SLAB · SOFT GRID', cap: 'bar: tinted slab + 6 px plate + 4B scale · table: 4B grid + crayon zebra' },
+    { key: 'C', name: 'WAX STROKES · TAB ROWS', cap: 'bar: heavy wax on faint remainder + ticks · table: row accent bars' },
+  ];
+  const TBL = { x: 1020, y: 150, colW: [250, 230, 300], rowH: 88, rows: 5, rowTok: [null, 'cat1', 'cat2', 'cat3', 'cat4'] };
+  const ROWS = [['the', '1.2', 0.22], ['cat', '2.3', 0.65], ['sat', '−0.4', 0.04], ['on', '0.3', 0.09]];
+  function scene3(opt) {
+    const scene = {
+      id: 'w1a-g3-' + opt.key, dur: 1, seed: 23, static: true,
+      draw(S) {
+        S.plotBox(100, 150, 840, 440, { seed: 14 });
+        S.plotBox(1000, 150, 820, 440, { seed: 15 });
+        S.plotBox(100, 650, 1720, 330, { seed: 16 });
+        S.label(960, 82, `${opt.key} · ${opt.name}`, { size: 44, font: 'display' });
+        [['A', 0.72, 250], ['B', 0.45, 340], ['C', 0.90, 430]].forEach(([n, v, y]) => { S.label(200, y, n, { size: 44 }); S.label(880, y, v.toFixed(2), { size: 40 }); });
+        S.label(200, 520, 'MIX', { size: 40 }); S.label(880, 520, '0.75', { size: 40 });
+        const hdr = ['TOKEN', 'LOGIT', 'P'];
+        let cx = TBL.x;
+        hdr.forEach((h, c) => { S.label(cx + TBL.colW[c] / 2, TBL.y + TBL.rowH / 2, h, { size: 38, c: opt.key === 'C' ? 'ink' : 'c2', font: 'display' }); cx += TBL.colW[c]; });
+        ROWS.forEach((r, i) => {
+          const y = TBL.y + (i + 1.5) * TBL.rowH;
+          S.label(TBL.x + 125 + (opt.key === 'C' ? 14 : 0), y, r[0], { size: 40, preserveCase: true });
+          S.label(TBL.x + 250 + 115, y, r[1], { size: 40 });
+          S.label(TBL.x + 480 + 56, y, r[2].toFixed(2), { size: 36 });
+        });
+        ['S.rect', 'S.poly', 'S.circle', 'S.wedge', 'S.brace'].forEach((n, i) => S.label([290, 620, 950, 1280, 1610][i], 935, n, { size: 36, preserveCase: true, c: 'mute' }));
+        [1540, 1610, 1680].forEach((x, i) => S.pip(x, 735, 20, { c: 'c1', seed: 90 + i }));
+      },
+    };
+    const after = (el, pal) => {
+      const B = W.BAR[opt.key];
+      let s = '';
+      [[0.72, 250, 'c1'], [0.45, 340, 'c2'], [0.90, 430, 'c3']].forEach(([v, y, t]) => { s += B(pal, 260, y - 24, 540, 48, [{ f: v, t }]); });
+      s += B(pal, 260, 496, 540, 48, [{ f: 0.30, t: 'c1' }, { f: 0.25, t: 'c2' }, { f: 0.20, t: 'c3' }]);
+      s += W.TABLE[opt.key](pal, TBL);
+      ROWS.forEach((r, i) => { const y = TBL.y + (i + 1.5) * TBL.rowH; s += B(pal, TBL.x + 480 + 128, y - 13, 150, 26, [{ f: r[2], t: TBL.rowTok[i + 1] }]); });
+      s += W.primitives(pal, {
+        rect: { x: 200, y: 720, w: 180, h: 140 },
+        poly: [[620, 708], [722, 868], [518, 868]],
+        circle: { cx: 950, cy: 790, r: 76 },
+        wedge: { cx: 1210, cy: 875, r: 165, a0: -78, a1: -12 },
+        brace: { x1: 1515, x2: 1705, y: 770 },
+      });
+      return W.inject(el, s, []);
+    };
+    return { scene, after, cap: opt };
+  }
+
+  // ---------------- mount everything (one page, one load) ----------------
+  const groups = [['g1', G1.map(scene1), scene1, true], ['g2', [scene2(G2[0])], scene2, false], ['g2', [scene3(G3[2])], scene3, false]];
+  const readies = [];
+  groups.forEach(([gid, specs, make, palRows]) => {
+    const grid = document.querySelector(`#${gid} .grid`);
+    const order = [];
+    if (palRows) PALS.forEach((palId) => specs.forEach((sp) => order.push([palId, sp])));
+    else specs.forEach((sp) => PALS.forEach((palId) => order.push([palId, sp])));
+    order.forEach(([palId, sp]) => {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.innerHTML = `<div class="cap"><b>${sp.cap.key} · ${palId}</b>${sp.cap.cap}</div><div class="vp"></div>`;
+      grid.appendChild(cell);
+      const el = cell.querySelector('.vp');
+      try {
+        // fresh scene object per mount (each draw() records its own boxes)
+        const fresh = make(sp.cap);
+        const ctrl = Ink.mount(el, { scene: fresh.scene, look: 'plate', pal: palId, t: 0, ui: false, skipGlobal: true });
+        jobs.push({ el, palId, after: fresh.after, id: `${gid}-${sp.cap.key}-${palId}` });
+        if (ctrl && ctrl.ready) readies.push(Promise.resolve(ctrl.ready).catch((e) => errors.push(`${gid}/${palId}: ${e.message || e}`)));
+      } catch (e) { errors.push(`${gid}/${sp.cap.key}/${palId}: ${e.message || e}`); }
+    });
+  });
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  window.__w1a = (async () => {
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 400));
+    let injected = 0;
+    for (const j of jobs) {
+      try { injected += j.after(j.el, Ink.palette(j.palId)) || 0; } catch (e) { errors.push(`${j.id} after: ${e.message || e}`); }
+    }
+    await raf(); await raf();
+    return { stages: jobs.length, injected, errors, protoNodes: document.querySelectorAll('[data-proto="w1a"]').length };
+  })();
+  // tools/chrome.mjs waits on window.__ink.ready before handing the page back
+  window.__ink = { ready: window.__w1a };
+})();
+</script>
+</body>
+</html>

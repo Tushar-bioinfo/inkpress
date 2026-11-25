@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W2-B Variants</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  /* review-sheet chrome only (not engine code) */
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 10px; width: 3648px; box-sizing: content-box; }
+  body[data-show="all"] section, body[data-show="g1"] #g1, body[data-show="g2"] #g2, body[data-show="g3"] #g3 { display: block; }
+  h2 { margin: 0 0 12px; font: 700 40px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 26px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1200px); gap: 16px 24px; }
+  .cell .cap { font: 600 26px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 32px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 30px; margin-right: 10px; }
+  .vp { width: 1200px; height: 675px; position: relative; overflow: hidden; border-radius: 6px; }
+</style>
+</head>
+<body data-show="all">
+<section id="g1"><h2>W2-B · 1 · Shared V4 “?” mark + fx.ponder <small>left: ponder (scrim ≥ 0.86) · right: the same mark at r = 44 (pause hero) and r = 24 (bubble corner) · rose top, night bottom</small></h2><div class="grid"></div></section>
+<section id="g2"><h2>W2-B · 2 · fx.pulse + fx.bluntArrow <small>left: pulse on a box and on a point (peak of the breath) · right: inhibition arrow at p = 1, strip below = p .35 · .62 · .80</small></h2><div class="grid"></div></section>
+<section id="g3"><h2>W2-B · 3 · fx.dualSync + fx.basisShear (bigger) + fx.gridWarp (zoomed) <small>dualSync at p = .62 · shear and warp at p = 1 · rose top, night bottom</small></h2><div class="grid"></div></section>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<script src="proto.js"></script>
+<script>
+(function () {
+  'use strict';
+  const W = window.W2B, U = W.util;
+  const PALS = ['rose', 'night'];
+  const errors = [], results = [], readies = [];
+  const title = (S, s) => S.g({ dim: false }, () => S.label(960, 74, s, { size: 50, font: 'display', c: 'ink' }));
+  const cap = (S, x, y, s, o) => S.label(x, y, s, Object.assign({ size: 36, font: 'hand', c: 'mute', anchor: 'middle', preserveCase: true }, o || {}));
+
+  // ---------------- group 1: ? mark + ponder ----------------
+  const G1 = [
+    { key: 'A', name: 'PASTEL COIN', cap: 'Soft Pastel c3 disc + plate shadow + ink “?” · flat paper veil 0.90' },
+    { key: 'B', name: 'NEON RING', cap: 'paper disc · crisp c3 rim + C1 glow · lit “?” · deep veil 0.86 × focus dim' },
+    { key: 'C', name: 'CLOUD STAMP', cap: 'crayon thought-cloud + drawn wax “?” · veil 0.86 + stock card' },
+  ];
+  function scene1(opt) {
+    return { id: 'w2b-g1-' + opt.key, dur: 1, seed: 31, static: true, draw(S) {
+      title(S, `${opt.key} · ${opt.name}`);
+      const box = { x: 70, y: 150, w: 1180, h: 870 };
+      S.plotBox(box.x, box.y, box.w, box.h, { seed: 801 });
+      S.g({ reg: true }, () => {
+        S.math(420, 330, '\\ca{z} = \\cb{W}\\,x + b', { size: 68 });
+      });
+      S.bar(760, 290, 400, 54, 0.72, { c: 'c1', fc: 'c1' });
+      S.bar(760, 380, 400, 54, 0.36, { c: 'c2', fc: 'c2' });
+      [200, 330, 460, 590, 720].forEach((x, i) => S.pip(x, 720, [26, 36, 30, 44, 22][i], { c: i % 2 ? 'c1' : 'c4', seed: 40 + i }));
+      S.label(660, 900, 'the computation underneath', { size: 40, font: 'hand', c: 'mute', preserveCase: true });
+      W.ponder(S, box, 1, { style: opt.key });
+      // right column: the shared mark at both sizes (never dims)
+      S.g({ dim: false }, () => {
+        W.qMark(S, 1580, 290, 44, { style: opt.key });
+        cap(S, 1580, 400, 'r = 44 · pause hero');
+        const bx = 1330, by = 520, bw = 500, bh = 200;
+        S.plotBox(bx, by, bw, bh, { seed: 820 });
+        W.qMark(S, bx + 4, by + 8, 24, { style: opt.key });
+        S.g({ reg: true }, () => {
+          S.label(bx + bw / 2, by + 76, 'Which row', { size: 46, font: 'hand', c: 'ink', anchor: 'middle', preserveCase: true });
+          S.label(bx + bw / 2, by + 136, 'wins?', { size: 46, font: 'hand', c: 'ink', anchor: 'middle', preserveCase: true });
+          [[26, 15], [58, 11], [84, 7]].forEach(([d, r]) => S.pip(bx + bw / 2 - d * 0.5, by + bh + d, r, { c: 'mute', filled: false, seed: 830 + d }));
+        });
+        cap(S, 1580, 870, 'r = 24 · bubble corner');
+      });
+    } };
+  }
+
+  // ---------------- group 2: pulse + bluntArrow ----------------
+  const G2 = [
+    { key: 'A', name: 'ECHO · ELBOW HALT', cap: 'pulse: 3 4B outline echoes · arrow: elbow route, bar snaps, halt strokes, target goes quiet' },
+    { key: 'B', name: 'NEON · ARC + WAX', cap: 'pulse: C1 glow breath on the rim · arrow: curved wax route, recoil ghost bar' },
+    { key: 'C', name: 'TICKS · SHOCK', cap: 'pulse: riso wave ticks / sunburst · arrow: straight shot, dashed tail, shock arcs' },
+  ];
+  function arrowScene(S, opt, p, mute) {
+    // source repressor (left-top) -> target gene (right-bottom); route trimmed to both bodies' edges
+    const A = { cx: 1110, cy: 300, r: 78 }, T = { x: 1500, y: 560, w: 300, h: 170 };
+    const quiet = opt.key === 'A' ? U.easeOut(U.seg(p, 0.65, 1)) : 0;
+    S.cell(Ink.riso.blobPts(A.cx, A.cy, A.r, 51, 12), { c: 'c2', seed: 52 });
+    S.plotBox(T.x, T.y, T.w, T.h, { seed: 53 });
+    S.g({ a: 1 - 0.55 * quiet }, () => S.pip(T.x + 56, T.y + T.h / 2, 24, { c: 'c1', seed: 54 }));
+    if (!mute) S.g({ reg: true }, () => {
+      S.label(A.cx, A.cy, 'LacI', { size: 44, font: 'hand', c: 'ink', anchor: 'middle', preserveCase: true });
+      S.label(T.x + 178, T.y + T.h / 2, 'lacZ', { size: 44, font: 'hand', c: 'ink', anchor: 'middle', preserveCase: true, a: 1 - 0.55 * quiet });
+      if (quiet > 0.5) S.label(T.x + T.w / 2, T.y + T.h + 46, 'off', { size: 38, font: 'hand', c: 'c2', anchor: 'middle', preserveCase: true, a: quiet });
+    });
+    let route;
+    if (opt.key === 'A') {
+      const x0 = A.cx + A.r + 6, y0 = A.cy, xe = T.x + 150, ye = T.y - 20, r = 40;
+      route = [[x0, y0], [xe - r, y0]];
+      for (let i = 1; i <= 8; i++) { const t = -Math.PI / 2 + (Math.PI / 2) * i / 8; route.push([xe - r + r * Math.cos(t), y0 + r + r * Math.sin(t)]); }
+      route.push([xe, ye]);
+    } else if (opt.key === 'B') {
+      const p0 = [A.cx + A.r * 0.8, A.cy + A.r * 0.55], p1 = [T.x - 22, T.y + T.h * 0.45];
+      route = U.quad(p0, [p1[0] - 40, p0[1] - 10], p1, 30);
+    } else {
+      const c0 = [A.cx, A.cy], c1 = [T.x + T.w / 2, T.y + T.h / 2], dx = c1[0] - c0[0], dy = c1[1] - c0[1], L = Math.hypot(dx, dy);
+      const s = [c0[0] + dx / L * (A.r + 8), c0[1] + dy / L * (A.r + 8)], e = U.edgeToward(T, c1, c0);
+      route = [s, [e[0] - dx / L * 22, e[1] - dy / L * 22]];
+    }
+    W.bluntArrow(S, route, p, { style: opt.key, c: 'c2' });
+  }
+  function scene2(opt) {
+    return { id: 'w2b-g2-' + opt.key, dur: 1, seed: 32, static: true, draw(S) {
+      title(S, `${opt.key} · ${opt.name}`);
+      // pulse on a box
+      const card = { x: 170, y: 220, w: 520, h: 210 };
+      S.plotBox(card.x, card.y, card.w, card.h, { seed: 61 });
+      S.g({ reg: true, dim: false }, () => S.label(card.x + card.w / 2, card.y + card.h / 2, 'token 7', { size: 52, font: 'hand', c: 'ink', anchor: 'middle', preserveCase: true }));
+      W.pulse(S, card, 1, { style: opt.key });
+      // pulse on a point
+      const pt = { cx: 300, cy: 760, r: 24 };
+      S.pip(pt.cx, pt.cy, pt.r, { c: 'c1', seed: 62 });
+      W.pulse(S, pt, 1, { style: opt.key });
+      S.g({ dim: false, reg: true }, () => {
+        S.label(520, 760, 'x* here', { size: 48, font: 'hand', c: 'ink', anchor: 'middle', preserveCase: true });
+        cap(S, 430, 990, 'pulse · box + point · breath peak');
+      });
+      // blunt arrow (main) + 3-frame strip
+      S.g({ dim: false }, () => {
+        arrowScene(S, opt, 1, false);
+        [0.35, 0.62, 0.8].forEach((p, i) => {
+          const sx = 980 + i * 290;
+          S.g({ x: sx - 1030 * 0.3, y: 800 - 210 * 0.3, scale: 0.3 }, () => arrowScene(S, opt, p, true));
+          cap(S, sx + 125, 990, `p ${p.toFixed(2).replace(/^0/, '')}`);
+        });
+      });
+    } };
+  }
+
+  // ---------------- group 3: dualSync + basisShear + gridWarp ----------------
+  const G3 = [
+    { key: 'A', name: 'PILL BEAD · CRAYON CELL · LIT CELL', cap: 'readout rides as a pill · crayon parallelogram + det tag · lit unit cell' },
+    { key: 'B', name: 'TWIN GAUGES · RIDE-ALONG · GHOST', cap: 'value fills the twin bar on arrival · big F sheared · identity ghost + house' },
+    { key: 'C', name: 'WAX TRAIL · AREA STORY · MINIMAP', cap: 'crayon trail + knockout readout · area bars 1 → det · zoom + lens inset' },
+  ];
+  function scene3(opt) {
+    return { id: 'w2b-g3-' + opt.key, dur: 1, seed: 33, static: true, draw(S) {
+      title(S, `${opt.key} · ${opt.name}`);
+      const A = { x: 90, y: 140, w: 400, h: 190 }, B = { x: 1430, y: 140, w: 400, h: 190 };
+      S.plotBox(A.x, A.y, A.w, A.h, { seed: 91 });
+      S.plotBox(B.x, B.y, B.w, B.h, { seed: 92 });
+      S.g({ reg: true }, () => {
+        S.label(A.x + A.w / 2, A.y + 64, 'encoder z', { size: 44, font: 'hand', c: 'c1', anchor: 'middle', preserveCase: true });
+        S.label(B.x + B.w / 2, B.y + 64, 'decoder', { size: 44, font: 'hand', c: 'c2', anchor: 'middle', preserveCase: true });
+      });
+      W.dualSync(S, A, B, 0.62, { style: opt.key, lift: 220 });
+      W.basisShear(S, { x: 80, y: 530, w: 860, h: 500 }, 1, { style: opt.key });
+      W.gridWarp(S, { x: 980, y: 530, w: 860, h: 500 }, 1, { style: opt.key });
+    } };
+  }
+
+  const GATES = (p) => ({
+    toneBehindText: (p.toneBehindText || []).length,
+    glowCount: p.glowCount, glowAreaFrac: Number((p.glowAreaFrac || 0).toFixed(4)),
+    glowLeak: (p.glowCount || 0) > 12 || (p.glowAreaFrac || 0) > 0.12,
+    flatBodies: (p.flatBodies || []).length, flatCards: (p.flatCards || []).length,
+    ungroundedPlots: Array.isArray(p.ungroundedPlots) ? p.ungroundedPlots.length : (p.ungroundedPlots || 0),
+    regViolations: (p.regViolations || []).length, minFont: p.minFont,
+    onLine: (p.onLine || []).length, textOverlap: p.textOverlap, smallText: (p.smallText || []).length,
+    detail: { flatCards: (p.flatCards || []).slice(), flatBodies: (p.flatBodies || []).slice(), onLine: (p.onLine || []).map((q) => `${q.str}${q.what ? '/' + q.what : ''}`), reg: (p.regViolations || []).map((q) => q.what), tone: (p.toneBehindText || []).map((q) => `${q.str}@${q.fillKind}`) },
+  });
+
+  [['g1', G1, scene1], ['g2', G2, scene2], ['g3', G3, scene3]].forEach(([gid, specs, make]) => {
+    const grid = document.querySelector(`#${gid} .grid`);
+    PALS.forEach((palId) => specs.forEach((sp) => {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.innerHTML = `<div class="cap"><b>Option ${sp.key} · ${palId}</b>${sp.cap}</div><div class="vp"></div>`;
+      grid.appendChild(cell);
+      const el = cell.querySelector('.vp');
+      try {
+        const ctrl = Ink.mount(el, { scene: make(sp), look: 'plate', pal: palId, t: 0, ui: false, skipGlobal: true });
+        readies.push(Promise.resolve(ctrl && ctrl.ready).then(() => {
+          try { results.push(Object.assign({ id: `${gid}-${sp.key}-${palId}` }, GATES(ctrl.probe(0)))); } catch (e) { errors.push(`${gid}/${sp.key}/${palId} probe: ${e.message || e}`); }
+        }).catch((e) => errors.push(`${gid}/${sp.key}/${palId}: ${e.message || e}`)));
+      } catch (e) { errors.push(`${gid}/${sp.key}/${palId}: ${e.stack || e.message || e}`); }
+    }));
+  });
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  window.__w2b = (async () => {
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 300));
+    return { stages: results.length, errors, results };
+  })();
+  window.__ink = { ready: window.__w2b };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W2-C Stage 2 Verify</title>
+<!-- W2-C Stage 2: LIVE engine/detail-net.js + engine/lesson.js (not proto.js), rose | night, Ink.probe() gates. -->
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  #wrap { padding: 18px 40px 0; width: 1960px; }
+  h2 { margin: 0 0 10px; font: 700 32px/1.1 'Big Shoulders Display', sans-serif; }
+  h2 small { font: 600 20px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 12px; }
+  .card { margin-bottom: 14px; }
+  .cap { font: 600 20px/1.2 'Shantell Sans', sans-serif; height: 28px; white-space: nowrap; overflow: hidden; }
+  .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 24px; margin-right: 10px; }
+  .pair { display: grid; grid-template-columns: 960px 960px; gap: 40px; }
+  .vp { width: 960px; height: 540px; position: relative; overflow: hidden; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="wrap"><h2 id="hd"></h2><div id="grid"></div></div>
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../engine/tour.js"></script>
+<script src="../../../../engine/lmath.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/lesson.js"></script>
+<script>
+(function () {
+  'use strict';
+  const PALS = ['rose', 'night'];
+  const I = Ink.lessonInternals;
+  const st = (id, draw, extra) => Object.assign({ id, dur: 1, seed: 21, static: true, draw }, extra || {});
+  const zCells = (S, x, y, live) => [0.8, -1.2, 0.4].forEach((v, i) => S.g({ live: live && i === 1 ? true : undefined }, () =>
+    Ink.micro.cell(S, { x: x + i * 100, y, w: 90, h: 90 }, v, { maxAbs: 1.2, dec: 1, size: 36, posC: 'c1', negC: 'c4' })));
+  const CURVE_SPEC = {
+    id: 'w2c-curve', data: { x: [[0.6], [-0.4]] },
+    ops: [{ out: 'y', fn: 'map', of: 'x', act: 'relu' }],
+    objects: {
+      x: { kind: 'tensor', of: 'x', sym: 'x', role: 'in', c: 'c1' },
+      y: { kind: 'tensor', of: 'y', sym: 'y', role: 'out', c: 'c3', blank: true },
+      relu: { kind: 'plot', fn: 'relu', xr: [-1, 1], yr: [-0.2, 1.2], c: 'c3' },
+    },
+    beats: [{ name: 'curve', shot: ['stage', ['x', 'relu', 'y']], do: [['calc', 'y', { style: 'curve', plot: 'relu' }]], say: 'Map input through curve.' }],
+  };
+  const GROUPS = {
+    d1: { title: 'Ink.detail.tokens · locked B token columns', items: [
+      { id: 'tokens-atlas', title: 'atlas box 640x520 · names the small cat sat · dims 5 · left normal, right focused: cat (live)', makeScene: () => st('t1', (S) => {
+        const o = { names: ['the', 'small', 'cat', 'sat'], dims: 5, main: 'c1', altC: 'c4', fontSize: 38, q: 1, seed: 41 };
+        S.g({ dim: false }, () => { S.plotBox(120, 140, 760, 820, { seed: 3 }); Ink.detail.tokens(S, { x: 180, y: 200, w: 640, h: 700 }, o); });
+        S.plotBox(1040, 140, 760, 820, { seed: 4 });
+        Ink.detail.tokens(S, { x: 1100, y: 200, w: 640, h: 700 }, Object.assign({}, o, { live: true, focused: 2 }));
+      }) },
+      { id: 'tokens-wide', title: '3 short words in a wide box (1 tier, values shown) · left q=0.6 build, right q=1', makeScene: () => st('t2', (S) => {
+        const o = { names: ['I', 'like', 'tea'], dims: 4, seed: 9 };
+        S.plotBox(100, 140, 820, 820, { seed: 5 }); Ink.detail.tokens(S, { x: 140, y: 190, w: 740, h: 720 }, Object.assign({ q: 0.6 }, o));
+        S.plotBox(1000, 140, 820, 820, { seed: 6 }); Ink.detail.tokens(S, { x: 1040, y: 190, w: 740, h: 720 }, Object.assign({ q: 1 }, o));
+      }) },
+      { id: 'tokens-rows', title: 'narrow block tile (rows fallback, the blocks-form geometry) · stripW 72', makeScene: () => st('t3', (S) => {
+        S.plotBox(560, 160, 800, 780, { seed: 7 });
+        Ink.detail.tokens(S, { x: 620, y: 220, w: 680, h: 660 }, { names: ['the', 'cat', 'sat'], stripW: 72, fontSize: 40, q: 1, seed: 3 });
+      }) },
+    ] },
+    d2: { title: 'Ink.detail.attention · locked B softmax split bar', items: [
+      { id: 'attention-atlas', title: 'atlas: query cat · the black cat sat down · .08 .36 .18 .28 .10 · prompt on', makeScene: () => st('a1', (S) => {
+        S.plotBox(90, 130, 1740, 840, { seed: 8 });
+        Ink.detail.attention(S, { x: 150, y: 170, w: 1620, h: 760 }, { words: ['the', 'black', 'cat', 'sat', 'down'], query: 'cat', weights: [0.08, 0.36, 0.18, 0.28, 0.10], prompt: 'how much does cat look at each word?', fontSize: 40, q: 1, seed: 53 });
+      }) },
+      { id: 'attention-small', title: 'test-size box 540x300 (sum line dropped by the height budget) · left q=0.5, right q=1', makeScene: () => st('a2', (S) => {
+        const o = { words: ['the', 'cat', 'sat', 'on'], query: 1, weights: [0.15, 0.2, 0.55, 0.1], main: 'c1' };
+        S.plotBox(150, 330, 700, 420, { seed: 9 }); Ink.detail.attention(S, { x: 230, y: 390, w: 540, h: 300 }, Object.assign({ q: 0.5 }, o));
+        S.plotBox(1070, 330, 700, 420, { seed: 10 }); Ink.detail.attention(S, { x: 1150, y: 390, w: 540, h: 300 }, Object.assign({ q: 1 }, o));
+      }) },
+      { id: 'attention-narrow', title: 'many narrow shares → 2-tier pills + 2-tier numbers · 6 words', makeScene: () => st('a3', (S) => {
+        S.plotBox(160, 150, 1600, 800, { seed: 11 });
+        Ink.detail.attention(S, { x: 220, y: 200, w: 1480, h: 700 }, { words: ['a', 'very', 'small', 'grey', 'cat', 'slept'], query: 4, weights: [0.04, 0.06, 0.07, 0.05, 0.3, 0.48], q: 1 });
+      }) },
+    ] },
+    l1: { title: 'engine/lesson.js · qMark cloud stamp · QDRAW.bubble · QDRAW.pause · cutFrame', items: [
+      { id: 'q-bubble', title: 'QDRAW.bubble: stock card + c3 tab + cloud ? + elbow leader to the -1.2 cell', makeScene: () => st('l1', (S) => {
+        S.plotBox(160, 150, 1600, 800, { seed: 12 });
+        S.math(330, 745, 'z', { size: 64 }); zCells(S, 400, 700, false);
+        const card = { x: 900, y: 260, w: 716, h: 144, lines: ['Which cell flips sign?'] };
+        const tg = Object.assign([500, 700, 590, 790], { label: [490, 690, 600, 800] });
+        I.QDRAW.bubble(S, {}, 'Which cell flips sign?', 1, 0, { tg, card });
+        I.qMark(S, 330, 330, 44, 1); I.qMark(S, 470, 330, 24, 1);
+      }) },
+      { id: 'q-pause', title: 'QDRAW.pause: deep scrim 0.8 + stock card + cloud ? · rest (incl. KaTeX) dims to 0.30', makeScene: () => st('l2', (S) => {
+        S.plotBox(160, 150, 1600, 800, { seed: 13 });
+        S.math(560, 420, 'h = \\sigma(z)', { size: 96 }); zCells(S, 1100, 380, false);
+        I.QDRAW.pause(S, {}, 'Guess sigma of 0.8 before the reveal', 1);
+      }) },
+      { id: 'cut-frame', title: 'Ink.lessonCutFrame: viewfinder corners + shot name + cut n / N', makeScene: () => st('l3', (S) => {
+        const inner = Ink.lessonCutFrame(S, { x: 200, y: 160, w: 1520, h: 780 }, { name: 'hero', index: 3, total: 10 });
+        [[0.2, 0.5, -0.4], [0.8, -0.1, 0.1]].forEach((row, r) => row.forEach((v, c) => Ink.micro.cell(S, { x: 810 + c * 110, y: 430 + r * 110, w: 100, h: 100 }, v, { maxAbs: 0.9, dec: 1, size: 36 })));
+      }) },
+    ] },
+    l2: { title: 'engine/lesson.js · CALCDRAW.curve in a real Ink.lesson film (u = 0.72)', items: [
+      { id: 'calc-curve', title: 'relu curve: dim line + hollow pip + c3 crayon tag result (lesson page loads micro.js here)', film: CURVE_SPEC, u: 0.72 },
+      { id: 'calc-curve-late', title: 'same calc, u = 0.6 (rise settled, result tag fading in)', film: CURVE_SPEC, u: 0.6 },
+    ] },
+  };
+  const GATES = (p) => ({
+    toneBehindText: (p.toneBehindText || []).length,
+    glowCount: p.glowCount, glowAreaFrac: Number((p.glowAreaFrac || 0).toFixed(4)),
+    glowLeak: (p.glowCount || 0) > 12 || (p.glowAreaFrac || 0) > 0.12,
+    flatBodies: (p.flatBodies || []).length, flatCards: (p.flatCards || []).length,
+    ungroundedPlots: Array.isArray(p.ungroundedPlots) ? p.ungroundedPlots.length : (p.ungroundedPlots || 0),
+    regViolations: (p.regViolations || []).length, minFont: p.minFont,
+    onLine: (p.onLine || []).length, textOverlap: p.textOverlap, smallText: (p.smallText || []).length,
+    detail: {
+      flatCards: (p.flatCards || []).slice(), flatBodies: (p.flatBodies || []).slice(0, 6),
+      onLine: (p.onLine || []).map((q) => `${q.str}${q.what ? '/' + q.what : ''}`),
+      overlap: (p.overlaps || p.textOverlaps || []).slice(0, 6), reg: (p.regViolations || []).map((q) => q.what || q),
+    },
+  });
+  async function show(gid) {
+    const G = GROUPS[gid], grid = document.getElementById('grid');
+    grid.innerHTML = '';
+    document.getElementById('hd').innerHTML = `W2-C Stage 2 · ${G.title} <small>live engine files · rose | night</small>`;
+    const results = [], errors = [], readies = [];
+    G.items.forEach((it) => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `<div class="cap"><b>${it.id}</b>${it.title}</div><div class="pair"></div>`;
+      grid.appendChild(card);
+      PALS.forEach((pal) => {
+        const vp = document.createElement('div');
+        vp.className = 'vp';
+        card.querySelector('.pair').appendChild(vp);
+        try {
+          let scene, t = 0;
+          if (it.film) {
+            const les = Ink.lesson(JSON.parse(JSON.stringify(it.film)));
+            les.dark = Boolean(Ink.palette(pal).dark);
+            const stp = les.beats[0].steps.find((s) => s.verb === 'calc');
+            t = stp.t0 + it.u * stp.dk[0];
+            scene = les.scene;
+          } else scene = it.makeScene();
+          const ctrl = Ink.mount(vp, { scene, look: 'plate', pal, t, ui: false, skipGlobal: true });
+          readies.push(Promise.resolve(ctrl.ready).then(() => results.push({ id: it.id, pal, ...GATES(ctrl.probe(t)) }))
+            .catch((e) => errors.push(`${it.id}/${pal}: ${e.message}`)));
+        } catch (e) { errors.push(`${it.id}/${pal}: ${e.message}`); }
+      });
+    });
+    await Promise.all(readies);
+    await document.fonts.ready;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const html = Array.from(document.querySelectorAll('.vp')).map((v) => v.innerHTML).join('');
+    const filters = Array.from(document.querySelectorAll('.vp *')).filter((n) => n.style && n.style.filter && n.style.filter !== 'none').length
+      + (html.match(/<filter\b|filter="url/g) || []).length;
+    return {
+      gid, results, errors, filters,
+      tonePatterns: (html.match(/-(tone|dots)[1-4]\)|-hatch\)/g) || []).length,
+      handWeights: Array.from(new Set(Array.from(document.querySelectorAll('.vp text[data-font="hand"]')).map((t) => getComputedStyle(t).fontWeight))),
+      fontWeights: Array.from(new Set(Array.from(document.querySelectorAll('.vp text')).map((t) => { const s = getComputedStyle(t); return s.fontFamily.split(',')[0] + '|' + s.fontWeight; }))),
+    };
+  }
+  window.__w2cShow = show;
+  window.__w2cGroups = Object.keys(GROUPS);
+  window.__ink = { ready: Promise.resolve(true) };
+})();
+</script>
+</body>
+</html>

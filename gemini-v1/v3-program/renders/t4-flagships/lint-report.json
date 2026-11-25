@@ -1,0 +1,235 @@
+[
+  {
+    "name": "basisWarp-l-default-night",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/basisWarp-l-default-night.png",
+    "bytes": 281263,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"î\" [1196,486,25,33] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "textOnLine: textOnLine at t=0: \"det = 1.35\" [1079,177,235,31] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"BASISWARP\" [217,64,226,35] crosses 70 px safe margin by 6 px | fix: move down 6 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "basisWarp-l-flip-night",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/basisWarp-l-flip-night.png",
+    "bytes": 287195,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"î\" [741,467,25,33] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "textOnLine: textOnLine at t=0: \"det = −1.12\" [1055,177,259,31] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"BASISWARP [FLIP]\" [130,60,400,44] crosses 70 px safe margin by 10 px | fix: move down 10 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "basisWarp-l-projection-night",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/basisWarp-l-projection-night.png",
+    "bytes": 245342,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"H\" [964,427,25,33] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"BASISWARP [PROJECTION]\" [55,60,550,44] crosses 70 px safe margin by 15 px | fix: move right 15 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "basisWarp-m-rose",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/basisWarp-m-rose.png",
+    "bytes": 286119,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"det = 1.35\" [381,227,235,31] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "textOnLine: textOnLine at t=0: \"det = 1.00\" [945,227,235,31] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "textOnLine: textOnLine at t=0: \"det = 1.14\" [1509,227,235,31] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"BASISWARP\" [217,64,226,35] crosses 70 px safe margin by 6 px | fix: move down 6 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "basisWarp-mute-rose",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/basisWarp-mute-rose.png",
+    "bytes": 269617,
+    "pass": true,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": null,
+    "fails": [],
+    "pageErrors": []
+  },
+  {
+    "name": "attentionGeometry-grid-rose",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/attentionGeometry-grid-rose.png",
+    "bytes": 291543,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"1.28\" [327,300,53,36] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"ATTENTIONGEOMETRY\" [117,65,425,35] crosses 70 px safe margin by 6 px | fix: move down 6 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "attentionGeometry-grid-night",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/attentionGeometry-grid-night.png",
+    "bytes": 284605,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"1.28\" [327,300,53,36] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"ATTENTIONGEOMETRY\" [117,65,425,35] crosses 70 px safe margin by 6 px | fix: move down 6 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "attentionGeometry-l-default-rose",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/attentionGeometry-l-default-rose.png",
+    "bytes": 273795,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"1.28\" [382,302,53,36] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"ATTENTIONGEOMETRY\" [117,65,425,35] crosses 70 px safe margin by 6 px | fix: move down 6 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "attentionGeometry-l-default-night",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/attentionGeometry-l-default-night.png",
+    "bytes": 266253,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"1.28\" [382,302,53,36] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"ATTENTIONGEOMETRY\" [117,65,425,35] crosses 70 px safe margin by 6 px | fix: move down 6 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "attentionGeometry-l-shift-rose",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/attentionGeometry-l-shift-rose.png",
+    "bytes": 275446,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"1.52\" [279,317,53,36] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "textOnLine: textOnLine at t=0: \"q\" [517,150,24,32] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"ATTENTIONGEOMETRY [SHIFT]\" [18,60,624,44] crosses 70 px safe margin by 53 px | fix: move right 53 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "attentionGeometry-l-shift-night",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/attentionGeometry-l-shift-night.png",
+    "bytes": 268362,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "textOnLine: textOnLine at t=0: \"1.52\" [279,317,53,36] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "textOnLine: textOnLine at t=0: \"q\" [517,150,24,32] has a drawn line through it | fix: move the label off the line: beside the arrow, the axis or the edge it names, with a gap of half its height",
+      "outOfSafe: outOfSafe at t=0: \"ATTENTIONGEOMETRY [SHIFT]\" [18,60,624,44] crosses 70 px safe margin by 53 px | fix: move right 53 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "attentionGeometry-m-rose",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/attentionGeometry-m-rose.png",
+    "bytes": 240217,
+    "pass": false,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 1,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": 34,
+    "fails": [
+      "outOfSafe: outOfSafe at t=0: \"ATTENTIONGEOMETRY\" [117,65,425,35] crosses 70 px safe margin by 6 px | fix: move down 6 px inside [70,70,1780,940]"
+    ],
+    "pageErrors": []
+  },
+  {
+    "name": "attentionGeometry-mute-rose",
+    "file": "gemini-v1/v3-program/renders/t4-flagships/attentionGeometry-mute-rose.png",
+    "bytes": 217990,
+    "pass": true,
+    "consoleErrors": 0,
+    "toneBehindText": 0,
+    "textOverlap": 0,
+    "outOfSafe": 0,
+    "glowLeak": false,
+    "regViolation": 0,
+    "minFont": null,
+    "fails": [],
+    "pageErrors": []
+  }
+]

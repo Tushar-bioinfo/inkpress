@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bio Motion</title>
+  <!-- V4 Set 5, page 3: the page-1 specimens (cell, DNA -> mRNA, receptor) set in motion, on the oil-pastel riso plate.
+       A 15.4 s loop in five beats; every move comes from set5-motion.js, which only moves named parts, so the same
+       motions transfer to any asset or sub-part:
+         open  0.0-2.0   cell + DNA wide; the membrane ring breathes once (pulse)
+         zoom  2.0-5.2   the ring travels out as a lens and opens into the receptor window (lens); arrow + "x1000" land
+         dock  5.2-9.0   receptor in focus: a ligand flies onto the cleft and settles (dock), ticks + phosphate pop (pop);
+                         a hand note under the window writes in: "ligand binds, signal switches on"
+         grow  9.0-13.2  DNA in focus: the helix holds still while the new mRNA grows out of the polymerase (grow)
+         close 13.2-15.4 everything back in focus (the page-1 picture)
+       ?t=6.2 freezes that moment (stills, checks)   no t: plays and loops   ?bg=pastel (default) ?pi=0.6 -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="set5-kit.js"></script>
+  <script src="set5-motion.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  const K = Set5Kit(), M = Set5Motion;
+  const { PAL, RP, rng, TAU, pen, seg, edges, rect, crayon, hatch, arrow, shadowPoly, plotBox, dotPatch, frame, pip,
+    paperFill, paintBg, spline, blob, walk, bar, mito, txt, heroTxt, BASE_C, PAIR, RNA } = K;
+  const Q = new URLSearchParams(location.search);
+
+  // markup drawn after n0 carries its own <defs> (clip paths), so a part that redraws every frame cleans up after itself
+  function own(fn) { const n0 = K.defs.length, s = fn(); const d = K.defs.splice(n0); return (d.length ? `<defs>${d.join('')}</defs>` : '') + s; }
+
+  // =====================================================================================
+  // Cell (left): the page-1 specimen, without its zoom ring (the ring is its own part: it pulses and launches the lens)
+  // =====================================================================================
+  const CELL = { cx: 380, cy: 455, rx: 265, ry: 215 };
+  const cellK = (a) => 1 + 0.045 * Math.sin(3 * a + 0.7) + 0.025 * Math.sin(5 * a + 2.1) + 0.008 * Math.sin(13 * a + 1);
+  const cellAt = (a) => [CELL.cx + CELL.rx * cellK(a) * Math.cos(a), CELL.cy + CELL.ry * cellK(a) * Math.sin(a)];
+  const RING = (() => { const p = cellAt(35 * Math.PI / 180); return { x: p[0], y: p[1], r: 40 }; })();
+
+  function cellSvg() {
+    let s = '';
+    const outline = []; for (let i = 0; i < 144; i++) outline.push(cellAt(i / 144 * TAU));
+    s += shadowPoly(outline) + paperFill(outline);
+    s += crayon(outline, PAL.c1, { a: 0.13, op: 0.2, ang: -28, gap: 6.5 });
+    const N = { cx: 300, cy: 440, rx: 95, ry: 85 };
+    const nucAt = (a, d, wob) => [N.cx + (N.rx + d + (wob || 0)) * Math.cos(a), N.cy + (N.ry + d + (wob || 0)) * Math.sin(a)];
+    // rough ER
+    const Rr = rng(515);
+    [28, 50, 72].forEach((d0, k) => {
+      const cl = [];
+      for (let a = -75; a <= 75; a += 2.5) { const r = a * Math.PI / 180; cl.push([r, d0 + 4 * Math.sin(r * 10 + k * 1.3)]); }
+      const hw = (i) => 4.5 * (0.75 + 0.5 * Math.sin(Math.PI * i / (cl.length - 1)));
+      const outer = cl.map(([a, d], i) => nucAt(a, d + hw(i))), inner = cl.map(([a, d], i) => nucAt(a, d - hw(i)));
+      const band = outer.concat(inner.reverse());
+      s += paperFill(band) + crayon(band, PAL.c2, { a: 0.3, op: 0.34, gap: 3.5, mis: 2, n: 'ER lumen' }) + pen(band, { w: 2.4, c: PAL.c4, closed: true, n: 'ER' });
+      if (k === 2) cl.forEach(([a, d], i) => { if (i % 3 === 1) { const p = nucAt(a, d + 12); s += pip(p[0], p[1], 3.2, PAL.c4, true, Rr); } });
+      if (k === 1) cl.forEach(([a, d], i) => { if (i % 5 === 2) { const p = nucAt(a, d + 11); s += pip(p[0], p[1], 2.8, PAL.c4, true, Rr); } });
+    });
+    // Golgi
+    for (let k = 0; k < 4; k++) {
+      const h = 56 - k * 5, x0 = 512 + k * 14, cl = [];
+      for (let y = -h; y <= h + 0.1; y += 4) cl.push([x0 - 20 * (y / h) ** 2, 455 + y]);
+      const hw = (y) => 3.6 + 3.4 * (Math.abs(y) / h) ** 4;
+      const band = cl.map((p) => [p[0] + hw(p[1] - 455), p[1]]).concat(cl.map((p) => [p[0] - hw(p[1] - 455), p[1]]).reverse());
+      s += paperFill(band) + crayon(band, PAL.c1, { a: 0.4, op: 0.4, gap: 3, mis: 2, ang: -70, n: 'golgi' }) + pen(band, { w: 2.2, c: PAL.c3, closed: true, n: 'golgi' });
+    }
+    const Rv = rng(271);
+    [[586, 402, 8], [604, 448, 7], [592, 506, 7.5], [496, 388, 6]].forEach(([x, y, r]) => { s += pip(x, y, r, PAL.c3, false, Rv); });
+    // mitochondria
+    s += mito(240, 588, 104, 40, -0.2, 6) + mito(240, 315, 88, 36, 0.36, -5) + mito(445, 600, 90, 34, 0.12, 5);
+    // nucleus
+    const nuc = blob(N.cx, N.cy, N.rx, N.ry, 72);
+    s += paperFill(nuc) + crayon(nuc, PAL.c2, { a: 0.2, op: 0.28, ang: -40, n: 'nucleus' });
+    const Rc = rng(88);
+    for (let k = 0; k < 4; k++) {
+      const cp = [];
+      let x = N.cx - 62 + k * 24 + Rc() * 8, y = N.cy - 50 + Rc() * 20;
+      for (let i = 0; i < 5; i++) { cp.push([x, y]); x += 3 + Rc() * 4; y += 14 + Rc() * 6; x += (i % 2 ? -1 : 1) * (6 + Rc() * 5); }
+      s += pen(spline(cp, 6), { w: 2.2, c: PAL.c4, op: 0.45, exact: true, overshoot: 0, n: 'chromatin' });
+    }
+    const nl = blob(N.cx + 22, N.cy + 14, 30, 26, 24, (a) => 1 + 0.08 * Math.sin(3 * a + 1));
+    s += crayon(nl, PAL.c4, { a: 0.72, op: 0.5, gap: 3.5, n: 'nucleolus' }) + pen(nl, { w: 3, closed: true, n: 'nucleolus' });
+    const pores = 9, gapA = 0.07;
+    for (let i = 0; i < pores; i++) {
+      const a0 = (i / pores) * TAU + gapA + 0.2, a1 = ((i + 1) / pores) * TAU - gapA + 0.2;
+      [0, 9].forEach((d) => {
+        const arc = []; for (let t = 0; t <= 12; t++) arc.push(nucAt(a0 + (a1 - a0) * t / 12, d));
+        s += pen(arc, { w: d ? 3.2 : 2.4, c: d ? PAL.ink : PAL.c4, op: d ? 1 : 0.8, exact: true, overshoot: 0, n: 'envelope' });
+      });
+      const pa = ((i + 1) / pores) * TAU + 0.2, pp = nucAt(pa, 4.5);
+      s += pip(pp[0], pp[1], 4.2, PAL.c4, true, Rc);
+    }
+    // free ribosomes
+    const Rf = rng(303), keep = [];
+    const busy = (x, y) => (((x - N.cx) / (N.rx + 88)) ** 2 + ((y - N.cy) / (N.ry + 88)) ** 2 < 1)
+      || (x > 478 && x < 582 && y > 385 && y < 525)
+      || [[240, 588, 66], [240, 315, 56], [445, 600, 56], [RING.x, RING.y, 52], [586, 402, 16], [604, 448, 15], [592, 506, 15], [496, 388, 14]].some(([cx, cy, r]) => Math.hypot(x - cx, y - cy) < r);
+    for (let i = 0; i < 900 && keep.length < 70; i++) {
+      const a = Rf() * TAU, rr = Math.sqrt(Rf()) * 0.86, p = [CELL.cx + CELL.rx * cellK(a) * rr * Math.cos(a), CELL.cy + CELL.ry * cellK(a) * rr * Math.sin(a)];
+      if (busy(p[0], p[1]) || keep.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 15)) continue;
+      keep.push(p);
+    }
+    keep.forEach((p) => { s += pip(p[0], p[1], 3, PAL.c4, true, Rf); });
+    // plasma membrane
+    const leaf = []; for (let i = 0; i < 144; i++) { const a = i / 144 * TAU; leaf.push([CELL.cx + (CELL.rx * cellK(a) - 9) * Math.cos(a), CELL.cy + (CELL.ry * cellK(a) - 9) * Math.sin(a)]); }
+    s += pen(leaf, { w: 2, c: PAL.c3, closed: true, op: 0.6, n: 'leaflet' });
+    s += pen(outline, { w: 5.6, closed: true, n: 'membrane' });
+    return s;
+  }
+  const ringSvg = () => pen(blob(RING.x, RING.y, RING.r, RING.r, 36), { w: 3.6, c: PAL.c3, closed: true, n: 'zoom ring' });
+
+  // =====================================================================================
+  // DNA -> mRNA (centre). dnaSvg(b0, grow) returns layers: back (polymerase, rear backbones), mid (bases), rna (the mRNA
+  // backbone, its teeth and 5' cap) and front (front backbones). On this page the helix holds still (b0 = 930, the
+  // page-1 pose) and only the rna layer redraws as it grows; every stroke is seeded by its place, so nothing shimmers.
+  // =====================================================================================
+  const D = { y: 400, A: 60, x0: 730, x1: 1200, bw: 170, bMax: 105 };
+  const SEQ = 'ATGCGTACCGATTGCAGTCAATGCCGTAGCTTAGGCATCGATGCA', RNA_SEQ = 'AUGGCUACGUACCAGUUAGC';
+  function dnaSvg(b0, grow, rnaOnly) {   // rnaOnly: skip the helix layers (per-frame redraw of the mRNA)
+    const b1 = b0 + D.bw, dx = b0 - 930;           // page-1 pose is b0 = 930
+    const phi = (x) => -Math.PI / 2 + TAU * (x - (x < b0 ? b0 : b1)) / 200;
+    const inB = (x) => x > b0 && x < b1;
+    const sY = (x, s) => (inB(x) ? D.y - s * (D.A + (D.bMax - D.A) * Math.pow(Math.sin(Math.PI * (x - b0) / D.bw), 1.5)) : D.y + s * D.A * Math.sin(phi(x)));
+    const isFront = (x, s) => inB(x) || s * Math.cos(phi(x)) > 0;
+    const C = (pts, hue, o, sd) => crayon(pts, hue, Object.assign({ seed: sd }, o));
+    let back = '', mid = '', front = '';
+    // RNA polymerase around the bubble
+    const pol = blob(b0 + 85, 402, 128, 126, 60, (a) => 1 + 0.05 * Math.sin(2 * a + 0.4) + 0.03 * Math.sin(5 * a));
+    if (!rnaOnly) back += C(pol, PAL.c2, { a: 0.09, op: 0.13, ang: -30, gap: 7, n: 'polymerase' }, 7101) + pen(pol, { w: 2.4, c: PAL.c2, closed: true, op: 0.55, n: 'polymerase', seed: 7103 });
+    // backbones in front / behind runs
+    const strand = (s, col) => {
+      const runs = []; let cur = null, prev = null;
+      for (let x = D.x0; x <= D.x1 + 0.1; x += 3) {
+        const p = [x, sY(x, s)], fr = isFront(x, s);
+        if (!cur || cur.fr !== fr) { cur = { fr, pts: prev ? [prev, p] : [p] }; runs.push(cur); } else cur.pts.push(p);
+        prev = p;
+      }
+      runs.forEach((r, ri) => {
+        if (r.pts.length < 2) return;
+        const sd = 7200 + (s > 0 ? 0 : 60) + ri * 3;
+        if (r.fr) {
+          front += pen(r.pts, { w: 6, c: col, overshoot: 2, n: 'backbone', seed: sd });
+          const Rb = rng(sd + 1);
+          walk(r.pts, 24, 10).forEach((q) => { front += pip(q.p[0], q.p[1], 3.6, col, true, Rb); });
+        } else back += pen(r.pts, { w: 4.4, c: col, op: 0.5, overshoot: 2, n: 'backbone', seed: sd });
+      });
+    };
+    // base-pair rungs on the fixed base grid, outside the bubble
+    for (let gi = 0, x = D.x0 + 12; !rnaOnly && x <= D.x1 - 6; gi++, x += 16) {
+      if (x > b0 - 8 && x < b1 + 8) continue;
+      const yT = sY(x, 1), yC = sY(x, -1);
+      if (Math.abs(yT - yC) < 20) continue;
+      const b = SEQ[gi % SEQ.length], dir = Math.sign(yC - yT), ym = (yT + yC) / 2;
+      mid += C(rect(x - 4, Math.min(yT + dir * 5, ym), 8, Math.abs(ym - yT) - 5), BASE_C[b], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' }, 7400 + gi * 2);
+      mid += C(rect(x - 4, Math.min(ym, yC - dir * 5), 8, Math.abs(yC - ym) - 5), BASE_C[PAIR[b]], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' }, 7401 + gi * 2);
+    }
+    // the mRNA: paired to the template inside the bubble, then a free tail that grows out
+    const HY0 = b0 + 70, HY1 = b0 + 134, OFF = 40;
+    const hyb = []; for (let x = HY1; x >= HY0; x -= 6) hyb.push([x, sY(x, -1) - OFF]);
+    const h0 = hyb[hyb.length - 1];
+    const tailFull = spline([h0, [h0[0] - 20, h0[1] + 22], [964 + dx, 516], [978 + dx, 560], [1030 + dx, 590], [1104 + dx, 600], [1160 + dx, 588], [1188 + dx, 568]], 10);
+    const tail = M.grow(tailFull, grow);
+    const rnaPts = hyb.concat(tail.slice(1));
+    // bubble bases on the same grid: coding strand points down (unpaired), template points up (paired in the hybrid)
+    for (let gi = 0, x = D.x0 + 12; !rnaOnly && x <= D.x1 - 6; gi++, x += 16) {
+      if (x < b0 + 10 || x > b1 - 10) continue;
+      const b = SEQ[gi % SEQ.length], yT = sY(x, 1), yB = sY(x, -1);
+      mid += C(rect(x - 4, yT + 5, 8, 15), BASE_C[PAIR[b]], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' }, 7500 + gi * 3);
+      if (x >= HY0 - 4 && x <= HY1 + 4) {
+        const yR = yB - OFF, ym = (yB + yR) / 2;
+        mid += C(rect(x - 4, ym, 8, yB - 5 - ym), BASE_C[b], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' }, 7501 + gi * 3);
+        mid += C(rect(x - 4, yR + 5, 8, ym - yR - 5), BASE_C[RNA[b]], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' }, 7502 + gi * 3);
+      } else if (x > b0 + 62) mid += C(rect(x - 4, yB - 20, 8, 15), BASE_C[b], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' }, 7501 + gi * 3);
+    }
+    // mRNA teeth along the grown tail, backbone, 5' cap at the leading end (the rna layer)
+    const nMid = mid.length;
+    walk(tail, 17, 78).forEach((q, ti) => {
+      const u = q.n[1] > 0 ? q.n : [-q.n[0], -q.n[1]];
+      mid += C(bar([q.p[0] + u[0] * 5, q.p[1] + u[1] * 5], u, 16, 8), BASE_C[RNA_SEQ[ti % RNA_SEQ.length]], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' }, 7600 + ti);
+    });
+    let rna = mid.slice(nMid);
+    mid = mid.slice(0, nMid);
+    rna += pen(rnaPts, { w: 6, c: PAL.c1, overshoot: 3, n: 'mRNA', seed: 7700 });
+    const end = rnaPts[rnaPts.length - 1];
+    rna += pip(end[0] + 4, end[1] - 2, 9, PAL.c3, true, rng(7701));
+    if (!rnaOnly) { strand(1, PAL.c2); strand(-1, PAL.c4); }
+    return { back, mid, rna, front };
+  }
+
+  // =====================================================================================
+  // Receptor window (right): the page-1 window, with the docking ligand, its ticks and the phosphate as parts
+  // =====================================================================================
+  const WIN = { x: 1290, y: 230, w: 520, h: 440 }, WC = [WIN.x + WIN.w / 2, WIN.y + WIN.h / 2];
+  function wedge(cx, cy, w, h, r) {
+    const cr = Math.cos(r), sr = Math.sin(r), T = ([x, y]) => [cx + x * cr - y * sr, cy + x * sr + y * cr];
+    return [[-w / 2, -h / 2], [w / 2, -h / 2], [w * 0.06, h / 2], [-w * 0.06, h / 2]].map(T);
+  }
+  function receptorSvg() {
+    const { x, y, w, h } = WIN, RX = 1550, YM = 500;
+    let s = plotBox(x, y, w, h);
+    s += crayon(rect(x + 3, 566, w - 6, h - (566 - y) - 3), PAL.c1, { a: 0.1, op: 0.14, ang: -28, gap: 7, mis: 0, n: 'cytoplasm' });
+    s += hatch(rect(x + 3, 466, w - 6, 68), { gap: 10, n: 'core' });
+    const Rh = rng(611), heads = [];
+    for (let hx = x + 18; hx <= x + w - 16; hx += 21) {
+      if (Math.abs(hx - RX) < 60) continue;
+      [[YM - 48, 1], [YM + 48, -1]].forEach(([hy, dir]) => {
+        [-4, 4].forEach((ddx, k) => {
+          const tl = []; for (let t = 0; t <= 6; t++) tl.push([hx + ddx + 2.4 * Math.sin(t * 1.4 + hx * 0.13 + k * 2), hy + dir * (10 + t * 6.2)]);
+          s += pen(tl, { w: 2, c: PAL.c4, op: 0.7, exact: true, overshoot: 0, n: 'tail' });
+        });
+        heads.push([hx + (Rh() - 0.5) * 1.6, hy + (Rh() - 0.5) * 2]);
+      });
+    }
+    heads.forEach((p) => { s += pip(p[0], p[1], 8.6, PAL.c1, true, Rh); });
+    const capsule = (cx) => blob(cx, 501, 17, 74, 40, (a) => 1 / Math.pow(Math.pow(Math.abs(Math.cos(a)), 4) + Math.pow(Math.abs(Math.sin(a)), 4), 0.25));
+    const Y = spline([[1512, 440], [1508, 392], [1470, 320], [1462, 292], [1490, 280], [1530, 348], [1550, 372], [1570, 348], [1610, 280], [1638, 292], [1630, 320], [1592, 392], [1588, 440]], 5);
+    const lobes = [blob(1530, 608, 42, 30, 32, (a) => 1 + 0.06 * Math.sin(3 * a)), blob(1582, 612, 38, 28, 32, (a) => 1 + 0.06 * Math.sin(3 * a + 1))];
+    lobes.forEach((l) => { s += paperFill(l) + crayon(l, PAL.c4, { a: 0.3, op: 0.34, gap: 4, n: 'kinase' }) + pen(l, { w: 3.2, closed: true, n: 'kinase' }); });
+    [1530, 1572].forEach((cx) => { const c = capsule(cx); s += paperFill(c) + crayon(c, PAL.c2, { a: 0.36, op: 0.4, ang: -70, gap: 4, n: 'helix' }) + pen(c, { w: 3.4, closed: true, n: 'helix' }); });
+    s += paperFill(Y) + crayon(Y, PAL.c2, { a: 0.34, op: 0.4, ang: -60, gap: 4, n: 'receptor' }) + pen(Y, { w: 4, closed: true, n: 'receptor' });
+    // the second free ligand stays adrift on the left
+    const l = wedge(1376, 312, 44, 36, -0.5);
+    s += paperFill(l) + crayon(l, PAL.c1, { a: 0.5, op: 0.45, gap: 3.5, n: 'ligand' }) + pen(l, { w: 3, closed: true, n: 'ligand' });
+    [0, 1].forEach((k) => { s += seg([1376 - (40 + k * 6), 292 + k * 22], [1376 - (58 + k * 6), 286 + k * 22], { w: 2.4, c: PAL.c3, op: 0.8, overshoot: 0, n: 'motion' }); });
+    s += edges(x, y, w, h, { w: 4.6 });
+    return s;
+  }
+  const LIG_HOME = [1550, 321], LIG_FROM = [1712, 300];
+  const ligandSvg = () => { const l = wedge(LIG_HOME[0], LIG_HOME[1], 100, 82, 0); return paperFill(l) + crayon(l, PAL.c1, { a: 0.62, op: 0.5, gap: 3.5, n: 'ligand' }) + pen(l, { w: 3.6, closed: true, n: 'ligand' }); };
+  const ligMotionSvg = () => [0, 1].map((k) => seg([LIG_FROM[0] + 40 + k * 6, LIG_FROM[1] - 20 + k * 22], [LIG_FROM[0] + 58 + k * 6, LIG_FROM[1] - 26 + k * 22], { w: 2.4, c: PAL.c3, op: 0.8, overshoot: 0, n: 'motion' })).join('');
+  const ticksSvg = () => [[[1488, 266], [1474, 252]], [[1612, 266], [1626, 252]], [[1550, 262], [1550, 244]]].map(([a, b]) => seg(a, b, { w: 3, c: PAL.c3, overshoot: 0, n: 'tick' })).join('');
+  const PHOS = [1641, 600];
+  const phosSvg = () => pip(PHOS[0], PHOS[1], 9, PAL.c1, true, rng(73))
+    + seg([1657, 586], [1669, 574], { w: 2.6, c: PAL.c3, overshoot: 0, n: 'tick' }) + seg([1661, 606], [1677, 608], { w: 2.6, c: PAL.c3, overshoot: 0, n: 'tick' });
+
+  // =====================================================================================
+  // assemble: every moving thing is a named part
+  // =====================================================================================
+  const beats = M.timeline([
+    { id: 'open', d: 2.0 },
+    { id: 'zoom', d: 3.2, live: ['cell', 'receptor', 'arrow', 'hero'] },
+    { id: 'dock', d: 3.8, live: ['receptor'] },
+    { id: 'grow', d: 4.2, live: ['dna'] },
+    { id: 'close', d: 2.2 },
+  ]);
+  const T = { pulse: [1.3, 2.0], lens: [2.0, 3.4], land: [3.4, 3.9], fly: [5.6, 7.1], ticks: [7.0, 7.3], phos: [7.4, 7.8], grow: [9.4, 12.2], note: [7.0, 7.6] };
+  const GROW = [0.1, 1];
+  const DNA = dnaSvg(930, 1);
+
+  const statics = {
+    cell: cellSvg(), ring: ringSvg(), recBody: receptorSvg(), ligand: ligandSvg(), ligMotion: ligMotionSvg(), ticks: ticksSvg(), phos: phosSvg(),
+    arrow: arrow([RING.x + 0.62 * (RING.r + 14), RING.y + 0.78 * (RING.r + 14)], [930, 800], [1274, 632], { c: PAL.c3, w: 4.2 }),
+    hero: dotPatch(770, 772, 420, 208) + heroTxt(980, 948, '×1000', 180),
+    labels: txt(380, 172, 'CELL', { size: 52 }) + txt(882, 172, 'DNA', { size: 52, c: PAL.c4, anchor: 'end' })
+      + arrow([902, 154], [930, 142], [958, 154], { c: PAL.ink, w: 3.6, head: 16 }) + txt(978, 172, 'mRNA', { size: 52, c: PAL.c3, anchor: 'start' }),
+    rlabel: txt(1550, 172, 'RECEPTOR', { size: 52, c: PAL.c2 }),
+    // the binding is small on screen, so a hand note under the window says when it happens
+    note: txt(1550, 762, 'ligand binds,', { font: 'hand', size: 44, c: PAL.c3, rot: -3 }) + txt(1550, 820, 'signal switches on', { font: 'hand', size: 44, c: PAL.c3, rot: -3 }),
+    dnaBack: DNA.back + DNA.mid, dnaFront: DNA.front, frame: frame(),
+  };
+  const G = (n) => `<g data-part="${n}"></g>`;
+  document.getElementById('fg').innerHTML = `<defs>${K.defs.join('')}</defs>`
+    + G('cell') + G('ring') + G('dnaBack') + G('rna') + G('dnaFront') + G('arrow') + G('hero')
+    + `<g data-part="receptor">${G('recBody')}${G('ligMotion')}${G('ligand')}${G('ticks')}${G('phos')}</g>`
+    + G('lens') + `<g data-part="static">${statics.labels}${statics.frame}</g>` + G('rlabel') + G('note');
+  K.defs.length = 0;
+  const svg = document.getElementById('fg');
+  const P = {};
+  [['cell'], ['ring', [RING.x, RING.y]], ['dnaBack'], ['rna'], ['dnaFront'], ['arrow'], ['hero'], ['receptor', WC], ['recBody'], ['ligMotion'], ['ligand', LIG_HOME],
+    ['ticks', [1550, 262]], ['phos', PHOS], ['lens'], ['rlabel'], ['note']].forEach(([n, home]) => { P[n] = M.part(svg, n, home, statics[n]); });
+  P.receptor.html = null; // a container: its children are parts
+
+  paintBg([{ x: 100, y: 225, w: 580, h: 475 }, { x: 715, y: 265, w: 500, h: 370 }, { x: WIN.x, y: WIN.y, w: WIN.w, h: WIN.h }]);
+
+  // =====================================================================================
+  // one frame at scene time t
+  // =====================================================================================
+  let rnaKey = null;
+  function frameAt(t) {
+    t = ((t % beats.dur) + beats.dur) % beats.dur;
+    const A = (n) => beats.alpha(t, n), sp = (k, e) => M.span(t, T[k][0], T[k][1], e || 'lin');
+    // cell + ring (the ring breathes once before it launches)
+    P.cell.vis(true).alpha(A('cell'));
+    P.ring.vis(true).pose(Object.assign(M.pulse(sp('pulse')), { o: A('cell') }));
+    // DNA: bubble position and mRNA length
+    // DNA: the helix holds still; the new mRNA grows out of the polymerase
+    const g = M.lerp(GROW[0], GROW[1], M.span(t, T.grow[0], T.grow[1], 'io')), key = g.toFixed(3);
+    if (key !== rnaKey) { P.rna.set(own(() => dnaSvg(930, g, true).rna)); rnaKey = key; }
+    ['dnaBack', 'rna', 'dnaFront'].forEach((n) => P[n].vis(true).alpha(A('dna')));
+    // zoom: the lens carries the window out of the ring
+    const open = t >= T.lens[0];
+    // (the receptor container is never emptied: its children are the parts that show or hide)
+    ['recBody', 'ligand'].forEach((n) => P[n].vis(open));
+    if (open && t < T.lens[1]) {
+      const L = M.lens(sp('lens'), { ring: RING, box: WIN, via: [1010, 760] });
+      P.receptor.pose(Object.assign({}, L.content, { o: L.content.o * A('receptor') }));
+      P.lens.set(own(() => pen(blob(L.c[0], L.c[1], L.r, L.r, 48), { w: 3.6, c: PAL.c3, closed: true, n: 'lens', seed: 9301 }))).alpha(L.o);
+    } else {
+      P.lens.vis(false);
+      if (open) P.receptor.pose({ o: A('receptor') });
+    }
+    const landed = t >= T.land[0], la = sp('land', 'out');
+    P.arrow.vis(landed).alpha(la * A('arrow'));
+    P.hero.vis(landed).alpha(la * A('hero'));
+    P.rlabel.vis(landed).alpha(la);
+    // dock: the free ligand flies onto the cleft and settles; ticks, then the phosphate inside
+    P.ligMotion.vis(open && t < T.fly[0]);
+    P.ligand.pose(M.dock(sp('fly'), { from: LIG_FROM, to: LIG_HOME, via: [[1664, 262], [1616, 252], [1556, 258]], grow: [0.62, 1], turn: 0.4, s0: 0.40, r0: 0.42, settle: 7 }));
+    const tk = t >= T.ticks[0], ph = t >= T.phos[0];
+    P.ticks.vis(tk); if (tk) P.ticks.pose(M.pop(sp('ticks')));
+    P.phos.vis(ph); if (ph) P.phos.pose(M.pop(sp('phos')));
+    // the note stays in the page (pencilled once when the fonts load) and writes in as the ligand lands
+    P.note.vis(true).alpha(sp('note', 'out') * A('receptor'));
+    return t;
+  }
+
+  const t0 = Q.has('t') ? +Q.get('t') : null;
+  frameAt(t0 == null ? 0 : t0);
+  window.__seek = (t) => frameAt(t);
+  window.__motion = { dur: beats.dur, beats: beats.beats.map((b) => ({ id: b.id, t0: b.t0, t1: b.t1 })) };
+  window.__ink = {
+    ready: K.ready().then(() => {
+      if (t0 == null && !Q.has('still')) {           // live: play and loop
+        const start = performance.now();
+        const tick = (now) => { frameAt((now - start) / 1000); requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      }
+      return true;
+    }),
+  };
+})();
+</script>
+</body>
+</html>

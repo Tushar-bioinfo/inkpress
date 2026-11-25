@@ -1,0 +1,241 @@
+{
+  "golden": [
+    {
+      "comp": "rocLinked",
+      "pal": "rose",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-rocLinked-grid-rose.png",
+      "bytes": 372554,
+      "errors": []
+    },
+    {
+      "comp": "rocLinked",
+      "pal": "night",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-rocLinked-grid-night.png",
+      "bytes": 374944,
+      "errors": []
+    },
+    {
+      "comp": "rocLinked",
+      "pal": "rose",
+      "mode": "mute",
+      "file": "gemini-v1/v2-showcase/shots/golden-rocLinked-mute-rose.png",
+      "bytes": 436968,
+      "errors": []
+    },
+    {
+      "comp": "bayesPopulation",
+      "pal": "rose",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-bayesPopulation-grid-rose.png",
+      "bytes": 339229,
+      "errors": []
+    },
+    {
+      "comp": "bayesPopulation",
+      "pal": "night",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-bayesPopulation-grid-night.png",
+      "bytes": 333418,
+      "errors": []
+    },
+    {
+      "comp": "bayesPopulation",
+      "pal": "rose",
+      "mode": "mute",
+      "file": "gemini-v1/v2-showcase/shots/golden-bayesPopulation-mute-rose.png",
+      "bytes": 304897,
+      "errors": []
+    },
+    {
+      "comp": "convWindow",
+      "pal": "rose",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-convWindow-grid-rose.png",
+      "bytes": 294602,
+      "errors": []
+    },
+    {
+      "comp": "convWindow",
+      "pal": "night",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-convWindow-grid-night.png",
+      "bytes": 290100,
+      "errors": []
+    },
+    {
+      "comp": "convWindow",
+      "pal": "rose",
+      "mode": "mute",
+      "file": "gemini-v1/v2-showcase/shots/golden-convWindow-mute-rose.png",
+      "bytes": 297143,
+      "errors": []
+    },
+    {
+      "comp": "tissueSpecimen",
+      "pal": "rose",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-tissueSpecimen-grid-rose.png",
+      "bytes": 623680,
+      "errors": []
+    },
+    {
+      "comp": "tissueSpecimen",
+      "pal": "night",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-tissueSpecimen-grid-night.png",
+      "bytes": 607976,
+      "errors": []
+    },
+    {
+      "comp": "tissueSpecimen",
+      "pal": "rose",
+      "mode": "mute",
+      "file": "gemini-v1/v2-showcase/shots/golden-tissueSpecimen-mute-rose.png",
+      "bytes": 495181,
+      "errors": []
+    },
+    {
+      "comp": "basisWarp",
+      "pal": "rose",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-basisWarp-grid-rose.png",
+      "bytes": 359747,
+      "errors": []
+    },
+    {
+      "comp": "basisWarp",
+      "pal": "night",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-basisWarp-grid-night.png",
+      "bytes": 355723,
+      "errors": []
+    },
+    {
+      "comp": "basisWarp",
+      "pal": "rose",
+      "mode": "mute",
+      "file": "gemini-v1/v2-showcase/shots/golden-basisWarp-mute-rose.png",
+      "bytes": 316734,
+      "errors": []
+    },
+    {
+      "comp": "attentionGeometry",
+      "pal": "rose",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-attentionGeometry-grid-rose.png",
+      "bytes": 309023,
+      "errors": []
+    },
+    {
+      "comp": "attentionGeometry",
+      "pal": "night",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-attentionGeometry-grid-night.png",
+      "bytes": 305191,
+      "errors": []
+    },
+    {
+      "comp": "attentionGeometry",
+      "pal": "rose",
+      "mode": "mute",
+      "file": "gemini-v1/v2-showcase/shots/golden-attentionGeometry-mute-rose.png",
+      "bytes": 284165,
+      "errors": []
+    },
+    {
+      "comp": "toggleSwitch",
+      "pal": "rose",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-toggleSwitch-grid-rose.png",
+      "bytes": 304874,
+      "errors": []
+    },
+    {
+      "comp": "toggleSwitch",
+      "pal": "night",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-toggleSwitch-grid-night.png",
+      "bytes": 298731,
+      "errors": []
+    },
+    {
+      "comp": "toggleSwitch",
+      "pal": "rose",
+      "mode": "mute",
+      "file": "gemini-v1/v2-showcase/shots/golden-toggleSwitch-mute-rose.png",
+      "bytes": 290044,
+      "errors": []
+    },
+    {
+      "comp": "phasePortrait",
+      "pal": "rose",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-phasePortrait-grid-rose.png",
+      "bytes": 359838,
+      "errors": []
+    },
+    {
+      "comp": "phasePortrait",
+      "pal": "night",
+      "mode": "grid",
+      "file": "gemini-v1/v2-showcase/shots/golden-phasePortrait-grid-night.png",
+      "bytes": 363160,
+      "errors": []
+    },
+    {
+      "comp": "phasePortrait",
+      "pal": "rose",
+      "mode": "mute",
+      "file": "gemini-v1/v2-showcase/shots/golden-phasePortrait-mute-rose.png",
+      "bytes": 329613,
+      "errors": []
+    },
+    {
+      "comp": "convWindow",
+      "pal": "rose",
+      "mode": "mute",
+      "state": "done",
+      "file": "gemini-v1/v2-showcase/shots/golden-convWindow-done-mute.png",
+      "bytes": 494130,
+      "errors": []
+    },
+    {
+      "comp": "basisWarp",
+      "pal": "rose",
+      "mode": "mute",
+      "state": "flip",
+      "file": "gemini-v1/v2-showcase/shots/golden-basisWarp-flip-mute.png",
+      "bytes": 304412,
+      "errors": []
+    }
+  ],
+  "showcases": [
+    {
+      "id": "showcase-a-screening",
+      "sheetRose": "gemini-v1/v2-showcase/shots/showcase-a-screening-sheet-rose.png",
+      "keyRose": "gemini-v1/v2-showcase/shots/showcase-a-screening-key-rose.png",
+      "keyNight": "gemini-v1/v2-showcase/shots/showcase-a-screening-key-night.png",
+      "roseErrs": [],
+      "nightErrs": []
+    },
+    {
+      "id": "showcase-b-pathology",
+      "sheetRose": "gemini-v1/v2-showcase/shots/showcase-b-pathology-sheet-rose.png",
+      "keyRose": "gemini-v1/v2-showcase/shots/showcase-b-pathology-key-rose.png",
+      "keyNight": "gemini-v1/v2-showcase/shots/showcase-b-pathology-key-night.png",
+      "roseErrs": [],
+      "nightErrs": []
+    },
+    {
+      "id": "showcase-c-conv-reuse",
+      "sheetRose": "gemini-v1/v2-showcase/shots/showcase-c-conv-reuse-sheet-rose.png",
+      "keyRose": "gemini-v1/v2-showcase/shots/showcase-c-conv-reuse-key-rose.png",
+      "keyNight": "gemini-v1/v2-showcase/shots/showcase-c-conv-reuse-key-night.png",
+      "roseErrs": [],
+      "nightErrs": []
+    }
+  ],
+  "errors": []
+}

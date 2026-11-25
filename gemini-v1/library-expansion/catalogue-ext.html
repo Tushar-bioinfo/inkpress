@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress Detailed Library</title>
+  <!-- V3 detailed library: 15 instrument-register assets (Ink.comp), each with q = 0 | 1 | 2.
+       ?page=1..4            four pages of cards (asset box >= 420 px, name + live readouts)
+       ?asset=<id>           one asset large (q = 2) with its q = 1 and q = 0 forms beside it
+       ?asset=<id>&strip=1   q = 0, 1, 2 side by side
+       ?pal=rose|night  ?driver=0..1 (static frame)  ?t=<s>  ?ui=0|1  ?play=1 -->
+  <link rel="stylesheet" href="../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--paper); }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+    .ext-bar {
+      position: fixed; top: 6px; right: 54px; z-index: 40;
+      display: flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; font: 700 11px/1 'Space Mono', monospace;
+      background: var(--paper2); color: var(--ink); border: 1.5px solid var(--ink);
+    }
+    .ext-bar button, .ext-bar select {
+      font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--mute);
+      border-radius: 999px; padding: 3px 8px; cursor: pointer;
+    }
+    .ext-bar button.active { background: var(--ink); color: var(--paper); }
+    .ext-bar input[type=range] { width: 96px; accent-color: var(--c3); }
+    .ext-bar .sep { width: 1px; height: 14px; background: var(--mute); }
+  </style>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <div class="ext-bar" id="ext-bar">
+    <span id="ext-pages"></span>
+    <span class="sep"></span>
+    <select id="ext-asset" aria-label="asset"></select>
+    <button id="ext-strip" type="button">q 0-2</button>
+    <span class="sep"></span>
+    <button id="ext-rose" type="button">ROSE</button>
+    <button id="ext-night" type="button">NIGHT</button>
+    <button id="ext-play" type="button">PLAY</button>
+    <input id="ext-driver" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="driver">
+  </div>
+
+  <script src="../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../engine/tokens.js"></script>
+  <script src="../../engine/ink.js"></script>
+  <script src="../../engine/looks.js"></script>
+  <script src="../../engine/parts.js"></script>
+  <script src="../../engine/tiles.js"></script>
+  <script src="../../engine/tiles-core.js"></script>
+  <script src="../../engine/tiles-bio.js"></script>
+  <script src="../../engine/detail-net.js"></script>
+  <script src="../../engine/detail-tissue.js"></script>
+  <script src="../../engine/micro.js"></script>
+  <script src="../../engine/cue.js"></script>
+  <script src="../../engine/comp.js"></script>
+  <script src="../../engine/fx.js"></script>
+  <script src="../../engine/comps/stats/roc-linked.js"></script>
+  <script src="../../engine/comps/stats/bayes-population.js"></script>
+  <script src="../../engine/comps/dl/conv-window.js"></script>
+  <script src="../../engine/comps/dl/attention-geometry.js"></script>
+  <script src="../../engine/comps/math/basis-warp.js"></script>
+  <script src="../../engine/comps/bio/tissue-specimen.js"></script>
+  <script src="../../engine/comps/bio/toggle-switch.js"></script>
+  <script src="../../engine/comps/bio/phase-portrait.js"></script>
+  <script src="./parts-ext.js"></script>
+  <script src="./tiles-ext.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      var params = new URLSearchParams(window.location.search);
+      var num = function (k) { var v = params.get(k); return v != null && v !== '' && isFinite(parseFloat(v)) ? parseFloat(v) : null; };
+      var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
+      var mix = function (a, b, t) { return a + (b - a) * t; };
+
+      // Pages: three 2 x 2 card pages and one row of three wide assets.
+      var PAGES = [
+        { grid: '2x2', ids: ['bayesSquare', 'conf2x2', 'rocDial', 'dist'] },
+        { grid: '2x2', ids: ['hist', 'fitScatter', 'urn', 'splitTree'] },
+        { grid: '2x2', ids: ['basisFrame', 'phasePlane', 'gradField', 'geneCircuit'] },
+        { grid: 'row', ids: ['receptivePatch', 'kernel', 'attention'] },
+      ];
+      var SAFE = { x: 74, y: 74, w: 1772, h: 932 };
+      var GAP = 56;
+      var DUR = 10;
+
+      var pageNo = clamp(Math.round(num('page') || 1), 1, PAGES.length);
+      var assetId = params.get('asset');
+      if (assetId && !(Ink._extAssets && Ink._extAssets[assetId])) assetId = null;
+      var strip = params.get('strip') === '1';
+      var driverOverride = num('driver') != null ? clamp(num('driver'), 0, 1) : null;
+      var isStatic = driverOverride != null;
+
+      // Driver: a triangle wave 0 -> 1 -> 0 over the scene, so every asset keeps moving.
+      function driverAt(t) {
+        if (driverOverride != null) return driverOverride;
+        var u = ((t / DUR) % 1 + 1) % 1;
+        return 1 - Math.abs(2 * u - 1);
+      }
+      function paramsFor(id, d) {
+        var meta = Ink._extAssets[id];
+        var out = {};
+        if (meta && meta.drive) out[meta.drive.param] = mix(meta.drive.from, meta.drive.to, d);
+        return out;
+      }
+      function fit(id, box) {
+        var ar = (Ink._extAssets[id] && Ink._extAssets[id].ar) || 1;
+        var w = Math.min(box.w, box.h * ar), h = w / ar;
+        return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w: w, h: h };
+      }
+      function nameLabel(S, id, x, y, anchor, size) {
+        Ink.micro.label(S, id, [x, y], { size: size || 38, font: 'label', anchor: anchor || 'start', fixed: true, avoidObstacles: false });
+      }
+      function texLabel(S, tex, x, y, anchor, c) {
+        Ink.micro.label(S, tex, [x, y], { size: 36, math: true, anchor: anchor || 'start', c: c || 'ink', fixed: true, avoidObstacles: false });
+      }
+      function rule(S, x0, x1, y) {
+        Ink.micro.withReg(S, function () {
+          S.line(x0, y, x1, y, { c: 'mute', w: Ink.micro.w(S, 'fine'), wobble: 0, off: false, reg: true, a: 0.8 });
+        });
+      }
+      function texReadouts(res) {
+        var tex = (res && res.readouts && res.readouts.tex) || [];
+        return tex.filter(function (s) { return !/pmatrix/.test(s); }).slice(0, 2);
+      }
+
+      // One card: asset on the left (q = 2), a column with its name and live readouts.
+      function card(S, id, cb, d) {
+        var colW = 286, gapC = 24;
+        var ab = fit(id, { x: cb.x, y: cb.y, w: cb.w - colW - gapC, h: cb.h });
+        ab.x = cb.x + (cb.w - colW - gapC) - ab.w;
+        var res = Ink.comp.render(S, id, ab, { q: 2, params: paramsFor(id, d), instanceId: id });
+        var cx = ab.x + ab.w + gapC;
+        nameLabel(S, id, cx, cb.y + 40);
+        rule(S, cx, cx + 250, cb.y + 80);
+        texReadouts(res).forEach(function (tx, i) { texLabel(S, tx, cx, cb.y + 140 + i * 78); });
+        texLabel(S, 'q=' + res.readouts.q, cx, cb.y + cb.h - 30, 'start', 'mute');
+        return res;
+      }
+
+      function drawPage(S, d) {
+        var pg = PAGES[pageNo - 1];
+        if (pg.grid === '2x2') {
+          var cw = (SAFE.w - GAP) / 2, ch = (SAFE.h - GAP) / 2;
+          pg.ids.forEach(function (id, i) {
+            var cb = { x: SAFE.x + (i % 2) * (cw + GAP), y: SAFE.y + Math.floor(i / 2) * (ch + GAP), w: cw, h: ch };
+            card(S, id, cb, d);
+          });
+          return;
+        }
+        // Row page: widths follow each asset's aspect; names and one readout below.
+        var ars = pg.ids.map(function (id) { return Ink._extAssets[id].ar; });
+        var sum = ars.reduce(function (a, b) { return a + b; }, 0);
+        var h = Math.min(520, (SAFE.w - GAP * (pg.ids.length - 1)) / sum);
+        var blockH = h + 150;
+        var y0 = SAFE.y + (SAFE.h - blockH) / 2;
+        var x = SAFE.x + (SAFE.w - (sum * h + GAP * (pg.ids.length - 1))) / 2;
+        pg.ids.forEach(function (id, i) {
+          var w = ars[i] * h;
+          var res = Ink.comp.render(S, id, { x: x, y: y0, w: w, h: h }, { q: 2, params: paramsFor(id, d), instanceId: id });
+          nameLabel(S, id, x + w / 2, y0 + h + 44, 'middle');
+          var tx = texReadouts(res)[0];
+          if (tx) texLabel(S, tx, x + w / 2, y0 + h + 112, 'middle');
+          x += w + GAP;
+        });
+      }
+
+      // One asset large, its q = 1 and q = 0 forms beside it (or all three in a strip).
+      function drawAsset(S, d) {
+        var id = assetId;
+        var prm = paramsFor(id, d);
+        if (strip) {
+          var w3 = (SAFE.w - 2 * GAP) / 3;
+          [0, 1, 2].forEach(function (q, i) {
+            var b = fit(id, { x: SAFE.x + i * (w3 + GAP), y: SAFE.y + 120, w: w3, h: SAFE.h - 300 });
+            Ink.comp.render(S, id, b, { q: q, params: prm, instanceId: id + q });
+            texLabel(S, 'q=' + q, b.x + b.w / 2, b.y + b.h + 50, 'middle', q === 2 ? 'c3' : 'ink');
+          });
+          nameLabel(S, id, SAFE.x + SAFE.w / 2, SAFE.y + 40, 'middle', 44);
+          return;
+        }
+        var colW = 420;
+        var hb = fit(id, { x: SAFE.x, y: SAFE.y, w: SAFE.w - colW - GAP, h: SAFE.h });
+        var res = Ink.comp.render(S, id, hb, { q: 2, params: prm, instanceId: id });
+        var cx = hb.x + hb.w + GAP;
+        nameLabel(S, id, cx, SAFE.y + 60, 'start', 44);
+        rule(S, cx, cx + 360, SAFE.y + 106);
+        texReadouts(res).forEach(function (tx, i) { texLabel(S, tx, cx, SAFE.y + 170 + i * 80); });
+        // Small forms: q = 1 and q = 0, each with its tag.
+        var tb = { w: 300, h: 230 };
+        [1, 0].forEach(function (q, i) {
+          var b = fit(id, { x: cx, y: SAFE.y + 360 + i * (tb.h + 60), w: tb.w, h: tb.h });
+          b.x = cx;
+          Ink.comp.render(S, id, b, { q: q, params: prm, instanceId: id + 's' + q });
+          texLabel(S, 'q=' + q, cx + tb.w + 40, b.y + b.h / 2, 'start', 'mute');
+        });
+      }
+
+      Ink.scene({
+        id: '_catalogue_ext',
+        dur: DUR,
+        seed: 11,
+        layout: 'solo',
+        title: null,
+        static: isStatic,
+        draw: function (S, t) {
+          Ink.micro.beginFrame(S);
+          var d = driverAt(t);
+          var sl = document.getElementById('ext-driver');
+          if (sl && driverOverride == null && document.activeElement !== sl) sl.value = d.toFixed(2);
+          if (assetId) drawAsset(S, d); else drawPage(S, d);
+        },
+      });
+
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || Ink.look(lookId).defaultPalettes[0]).id;
+      var tParam = num('t');
+      var ctrl = Ink.mount(document.getElementById('stage-root'), {
+        scene: '_catalogue_ext', look: lookId, pal: palId, t: tParam != null ? tParam : 2.5, ui: false,
+      });
+
+      // Page chrome takes its colours from the palette (no colour values in this file).
+      function applyChrome(id) {
+        var pal = Ink.palette(id);
+        var root = document.documentElement.style;
+        ['paper', 'paper2', 'ink', 'mute', 'c1', 'c2', 'c3', 'c4'].forEach(function (k) { if (pal[k]) root.setProperty('--' + k, pal[k]); });
+        document.getElementById('ext-rose').classList.toggle('active', id === 'rose');
+        document.getElementById('ext-night').classList.toggle('active', id === 'night');
+      }
+      applyChrome(palId);
+
+      var bar = document.getElementById('ext-bar');
+      if (params.get('ui') === '0') bar.style.display = 'none';
+      var go = function (patch) {
+        var q = new URLSearchParams(window.location.search);
+        Object.keys(patch).forEach(function (k) { if (patch[k] == null) q.delete(k); else q.set(k, patch[k]); });
+        window.location.search = q.toString();
+      };
+      var pagesEl = document.getElementById('ext-pages');
+      PAGES.forEach(function (pg, i) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = String(i + 1) + '/' + PAGES.length;
+        if (!assetId && pageNo === i + 1) b.classList.add('active');
+        b.addEventListener('click', function () { go({ page: i + 1, asset: null, strip: null }); });
+        pagesEl.appendChild(b);
+      });
+      var sel = document.getElementById('ext-asset');
+      var opt0 = document.createElement('option');
+      opt0.value = ''; opt0.textContent = 'asset';
+      sel.appendChild(opt0);
+      Object.keys(Ink._extAssets).forEach(function (id) {
+        var o = document.createElement('option');
+        o.value = id; o.textContent = id;
+        sel.appendChild(o);
+      });
+      sel.value = assetId || '';
+      sel.addEventListener('change', function () { go({ asset: sel.value || null, strip: null }); });
+      var stripBtn = document.getElementById('ext-strip');
+      stripBtn.classList.toggle('active', strip);
+      stripBtn.addEventListener('click', function () { go({ asset: assetId || PAGES[pageNo - 1].ids[0], strip: strip ? null : '1' }); });
+      document.getElementById('ext-rose').addEventListener('click', function () { palId = 'rose'; ctrl.set({ pal: 'rose' }); applyChrome('rose'); });
+      document.getElementById('ext-night').addEventListener('click', function () { palId = 'night'; ctrl.set({ pal: 'night' }); applyChrome('night'); });
+      var playing = false;
+      var playBtn = document.getElementById('ext-play');
+      playBtn.addEventListener('click', function () {
+        if (playing) { ctrl.pause(); playing = false; } else { driverOverride = null; ctrl.play(); playing = true; }
+        playBtn.textContent = playing ? 'PAUSE' : 'PLAY';
+      });
+      document.getElementById('ext-driver').addEventListener('input', function (ev) {
+        ctrl.pause(); playing = false; playBtn.textContent = 'PLAY';
+        driverOverride = parseFloat(ev.target.value);
+        ctrl.seek(ctrl.t);
+      });
+      if (params.get('play') === '1' && !isStatic) ctrl.ready.then(function () { ctrl.play(); playing = true; playBtn.textContent = 'PAUSE'; });
+    })();
+  </script>
+</body>
+</html>

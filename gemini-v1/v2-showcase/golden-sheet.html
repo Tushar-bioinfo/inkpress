@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress Golden Sheet</title>
+  <!--
+    ?comp=<id>            flagship id (or ?page=<n> to step through the 8 flagships when comp is omitted)
+    &pal=rose|night       palette
+    &mode=grid|mute       grid = LOD L hero + LOD M read panel; mute = text-free LOD L hero (test harness)
+    &lod=l|m|s            l = single hero inspection plate; m / s = state contact sheet at that LOD
+    &state=<preset|json>  named state or JSON params (omitted: default + every named state on m/s sheets)
+    &spage=<n>            next 3 states on the LOD M sheet
+    &look=plate &t=0 &ui=0|1
+  -->
+  <link rel="stylesheet" href="../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0B0C0E; }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+  </style>
+  <script src="../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../engine/tokens.js"></script>
+  <script src="../../engine/ink.js"></script>
+  <script src="../../engine/looks.js"></script>
+  <script src="../../engine/parts.js"></script>
+  <script src="../../engine/tiles.js"></script>
+  <script src="../../engine/tiles-core.js"></script>
+  <script src="../../engine/tiles-bio.js"></script>
+  <script src="../../engine/detail-net.js"></script>
+  <script src="../../engine/detail-tissue.js"></script>
+  <script src="../../engine/micro.js"></script>
+  <script src="../../engine/cue.js"></script>
+  <script src="../../engine/comp.js"></script>
+  <script src="../../engine/fx.js"></script>
+  <script src="../../engine/comps/stats/roc-linked.js"></script>
+  <script src="../../engine/comps/stats/bayes-population.js"></script>
+  <script src="../../engine/comps/dl/conv-window.js"></script>
+  <script src="../../engine/comps/dl/attention-geometry.js"></script>
+  <script src="../../engine/comps/bio/tissue-specimen.js"></script>
+  <script src="../../engine/comps/bio/phase-portrait.js"></script>
+  <script src="../../engine/comps/bio/toggle-switch.js"></script>
+  <script src="../../engine/comps/math/basis-warp.js"></script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+    (function () {
+      var FLAGSHIPS = ['rocLinked', 'bayesPopulation', 'convWindow', 'tissueSpecimen', 'basisWarp', 'attentionGeometry', 'toggleSwitch', 'phasePortrait'];
+      var params = new URLSearchParams(window.location.search);
+      var pageN = parseInt(params.get('page') || '0', 10) || 0;
+      var compId = params.get('comp') || FLAGSHIPS[((pageN % FLAGSHIPS.length) + FLAGSHIPS.length) % FLAGSHIPS.length];
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || 'rose').id;
+      var mode = params.get('mode') || 'grid';
+      var lodParam = String(params.get('lod') || '').toLowerCase();
+      var lod = (lodParam === 'l' || lodParam === 'm' || lodParam === 's') ? lodParam : (mode === 'mute' ? 'l' : 'grid');
+      var statePage = Math.max(0, parseInt(params.get('spage') || '0', 10) || 0);
+      var stateParam = params.get('state') || undefined;
+      if (stateParam && stateParam.charAt(0) === '{') {
+        try { stateParam = JSON.parse(stateParam); } catch (_e) {}
+      }
+      var muteParam = params.get('mute') === '1' || mode === 'mute';
+      var uiParam = params.get('ui');
+      var tParam = params.get('t');
+      var ui = uiParam === '1';
+
+      if (muteParam) window.__inkMute = true;
+      Ink.comp.registerBuiltins();
+      var spec = Ink.comp.get(compId);
+
+      // Contact-sheet entries: the requested state only, or default + every named state.
+      var entries = stateParam != null
+        ? [{ name: typeof stateParam === 'string' ? stateParam : 'custom', state: stateParam }]
+        : [{ name: 'default', state: undefined }].concat(Object.keys(spec.states || {}).map(function (k) {
+          return { name: k, state: k };
+        }));
+
+      var sceneId = 'golden-' + compId + '-' + mode + (lod !== 'grid' && lod !== 'l' ? '-' + lod : '') +
+        (lod === 'l' && mode !== 'mute' ? '-l' : '') +
+        (stateParam && typeof stateParam === 'string' ? '-' + stateParam : '');
+
+      Ink.scene({
+        id: sceneId,
+        dur: 6,
+        static: true,
+        quiet: true,
+        seed: 7,
+        draw: function (S) {
+          var M = Ink.micro;
+          M.beginFrame(S);
+          var muted = Boolean(muteParam || window.__inkMute);
+          var caption = function (text, x, y) {
+            if (muted) return;
+            M.label(S, text, [x, y], { size: 34, c: 'mute', font: 'label', anchor: 'middle', preserveCase: true, fixed: true });
+          };
+          var dims = function (b) { return Math.round(b.w) + '×' + Math.round(b.h); };
+
+          // One clean paper plate behind every panel (no halftone behind any digit).
+          M.knockout(S, { x: 112, y: 115, w: 1696, h: 865 }, { pad: 16 });
+          if (!muted) {
+            S.tag(330, 82, compId + (typeof stateParam === 'string' ? ' [' + stateParam + ']' : ''), { size: 36, c: 'c4' });
+          }
+
+          if (lod === 'l') {
+            // Single hero inspection plate (>= 900x640).
+            var hero = mode === 'mute' ? { x: 160, y: 120, w: 1600, h: 840 } : { x: 190, y: 140, w: 1540, h: 780 };
+            Ink.comp.render(S, compId, hero, { size: 'l', state: stateParam, mute: muted, instanceId: mode === 'mute' ? 'mute-l' : 'hero-l' });
+            caption('LOD L · ' + dims(hero), 960, hero.y + hero.h + 40);
+          } else if (lod === 'm') {
+            // LOD M contact sheet: up to 3 states side by side, generous 64 px gutters.
+            var mEntries = entries.slice(statePage * 3, statePage * 3 + 3);
+            if (!mEntries.length) mEntries = entries.slice(0, 3);
+            var mW = 500, mH = 460, mGap = 64;
+            var mTotal = mEntries.length * mW + (mEntries.length - 1) * mGap;
+            mEntries.forEach(function (en, i) {
+              var b = { x: 960 - mTotal / 2 + i * (mW + mGap), y: 200, w: mW, h: mH };
+              Ink.comp.render(S, compId, b, { size: 'm', state: en.state, mute: muted, instanceId: 'm-' + i });
+              caption(en.name, b.x + b.w / 2, b.y + b.h + 48);
+            });
+            caption('LOD M · ' + mW + '×' + mH, 960, 820);
+          } else if (lod === 's') {
+            // LOD S contact sheet: every state as a text-free silhouette, 4 per row.
+            var sSide = 200, sStep = 380;
+            entries.slice(0, 8).forEach(function (en, i) {
+              var row = Math.floor(i / 4);
+              var inRow = Math.min(4, entries.length - row * 4);
+              var x0 = 960 - ((inRow - 1) * sStep + sSide) / 2;
+              var b = { x: x0 + (i % 4) * sStep, y: 200 + row * 350, w: sSide, h: sSide };
+              Ink.comp.render(S, compId, b, { size: 's', state: en.state, mute: muted, instanceId: 's-' + i });
+              caption(en.name, b.x + b.w / 2, b.y + b.h + 40);
+            });
+          } else {
+            // Grid: LOD L hero + one cleanly spaced LOD M read panel (balanced Ink.micro.layout slots).
+            var slots = M.layout(S, { weights: [1.9, 1], gap: 96, left: 130, right: 130, top: 140, bottom: 150 });
+            var lBox = { x: slots[0].x, y: slots[0].y, w: slots[0].w, h: 760 };
+            var mBox = { x: slots[1].x + (slots[1].w - 520) / 2, y: slots[1].y + 110, w: 520, h: 480 };
+            Ink.comp.render(S, compId, lBox, { size: 'l', state: stateParam, mute: muted, instanceId: 'grid-l' });
+            Ink.comp.render(S, compId, mBox, { size: 'm', state: stateParam, mute: muted, instanceId: 'grid-m' });
+            caption('LOD L · ' + dims(lBox), lBox.x + lBox.w / 2, lBox.y + lBox.h + 38);
+            caption('LOD M · ' + dims(mBox), mBox.x + mBox.w / 2, mBox.y + mBox.h + 48);
+          }
+
+          if (typeof window !== 'undefined') window.__inkOverlaps = M.checkOverlaps(S);
+        }
+      });
+
+      var root = document.getElementById('stage-root');
+      Ink.mount(root, {
+        scene: sceneId,
+        look: lookId,
+        pal: palId,
+        t: tParam != null ? parseFloat(tParam) : 0,
+        ui: ui,
+        seed: 7,
+      });
+    })();
+  </script>
+</body>
+</html>

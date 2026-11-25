@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Calc by Hand</title>
+<link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../engine/vendor/katex/katex.min.css">
+<style>
+  html, body { margin: 0; padding: 0; background: #F4ECDD; }
+  #wrap { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+  #bg, #fg { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+  .kx { font-size: 66px; color: #2B1A4F; line-height: 1; white-space: nowrap; }
+  .kx .katex { font-size: 1em; }
+</style>
+<script src="../../../engine/tokens.js"></script>
+<script src="../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../v4-pilot/riso-pens.js"></script>
+<script src="../../v4-pilot/ann-check.js"></script>
+<script src="../set5-library-motion/set5-kit.js"></script>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="bg" width="1920" height="1080"></canvas>
+  <svg id="fg" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+</div>
+<script>
+(function () {
+  'use strict';
+  const K = Set5Kit(), PAL = K.PAL, RP = K.RP, f = K.f;
+
+  // ---------- data: examples/table-calc.json (mean of the kcal column) ----------
+  const DATA = {
+    cols: [{ name: 'fruit', type: 'text' }, { name: 'kind', type: 'category' }, { name: 'kcal', type: 'number' },
+      { name: 'local', type: 'bool' }, { name: 'price', type: 'series' }],
+    rows: [
+      ['apple', 'pome', 52, true, [1.2, 1.3, 1.1, 1]],
+      ['lemon', 'citrus', 29, false, [0.8, 0.9, 1, 1.1]],
+      ['cherry', 'stone', 50, true, [3, 2.6, 2.2, 2]],
+      ['plum', 'stone', 46, true, [1.5, 1.6, 1.4, 1.5]],
+    ],
+  };
+  const KC = DATA.rows.map((r) => r[2]), SUM = KC.reduce((s, v) => s + v, 0), MEAN = SUM / KC.length; // 177, 44.25
+  const CAT = {}; DATA.rows.forEach((r) => { if (!(r[1] in CAT)) CAT[r[1]] = [PAL.cat1, PAL.cat2, PAL.cat3, PAL.cat4][Object.keys(CAT).length]; });
+  const KMAX = Math.max(...KC);
+
+  // ---------- geometry ----------
+  const BOX = { x: 96, y: 190, w: 960, h: 640 };
+  const COLX = [132, 322, 560, 730, 890];
+  const HEAD_Y = 262, RULE_Y = 292, ROW0 = 300, ROWH = 126;
+  const rc = (i) => ROW0 + ROWH * (i + 0.5);
+  const PX0 = 884, PX1 = 984, SPH = 92; // PRICE sparkline x-span and full vertical excursion
+
+  let s = '';
+  s += K.frame();
+  // left: Soft Pastel table box
+  s += K.plotBox(BOX.x, BOX.y, BOX.w, BOX.h);
+  // KCAL column wash (no area tag: it sits under the column's own text on purpose)
+  s += '<g data-riso="col-tint">' + K.crayon(K.rect(546, 212, 172, 604), PAL.c1, { a: 0.08, op: 0.13, gap: 7 }).replace(/<path data-k="area"[^>]*\/>/, '') + '</g>';
+  // headers
+  DATA.cols.forEach((c, j) => { s += K.txt(COLX[j], HEAD_Y, c.name.toUpperCase(), { size: 40, anchor: 'start', c: j === 2 ? PAL.c3 : PAL.ink }); });
+  s += K.pen([[120, RULE_Y], [1032, RULE_Y]], { exact: true, w: 3, overshoot: 4, n: 'rule' });
+  // rows
+  DATA.rows.forEach((r, i) => {
+    const y = rc(i);
+    // FRUIT (text)
+    s += K.txt(COLX[0], y + 14, r[0], { font: 'hand', size: 46, anchor: 'start' });
+    // KIND (category chip + name)
+    const sd = 300 + i * 17;
+    s += RP.cell(RP.blobPts(340, y, 17, sd, 10), CAT[r[1]], PAL, { clip: K.clip, seed: sd, a: 0.5, n: 'chip' }).body;
+    s += K.txt(378, y + 13, r[1].toUpperCase(), { size: 36, anchor: 'start' });
+    // KCAL (number + crayon/pen mini-bar)
+    s += K.txt(COLX[2], y + 10, String(r[2]), { font: 'num', size: 64, anchor: 'start', c: PAL.c3 });
+    const bw = 136 * r[2] / KMAX, bar = K.rect(COLX[2], y + 30, bw, 16);
+    s += K.crayon(bar, PAL.c1, { a: 0.42, op: 0.45, gap: 4, n: 'bar' }) + K.pen(RP.resample(bar, 6, true), { w: 2.4, closed: true, exact: true, n: 'bar' });
+    // LOCAL (pen marks)
+    const cx = 776;
+    if (r[3]) s += K.pen([[cx - 18, y], [cx - 5, y + 15], [cx + 20, y - 18]], { c: PAL.c3, w: 6, exact: true, overshoot: 0, n: 'tick' });
+    else s += K.seg([cx - 13, y - 13], [cx + 13, y + 13], { c: PAL.mute, w: 4.5, overshoot: 0, n: 'cross' }) + K.seg([cx + 13, y - 13], [cx - 13, y + 13], { c: PAL.mute, w: 4.5, overshoot: 0, n: 'cross' });
+    // PRICE: per-row sparkline centred on its start price v0 (min span 0.5), dashed start baseline,
+    // direction-coded crayon delta fill, hollow start pip, bold exact pen line, filled end pip + end cue.
+    const v = r[4], v0 = v[0], dev = Math.max(...v.map((t) => Math.abs(t - v0))), span = Math.max(2 * dev, 0.5);
+    const sp = v.map((t, k) => [PX0 + (PX1 - PX0) * k / (v.length - 1), y - (t - v0) / span * SPH]);
+    const dl = v[v.length - 1] - v0, dir = dl > 0.05 ? 'up' : dl < -0.05 ? 'down' : 'flat';
+    const hue = { up: PAL.c4, down: PAL.c3, flat: PAL.mute }[dir], line = RP.mixHex(hue, PAL.ink, 0.2);
+    s += `<g data-riso="baseline"><path d="M${f(PX0 - 10)} ${f(y)}H${f(PX1 + 10)}" fill="none" stroke="${PAL.ink}" stroke-opacity="0.34" stroke-width="2.2" stroke-dasharray="7 7" stroke-linecap="round"/></g>`;
+    const spl = RP.resample(sp, 3, false);
+    s += K.crayon(spl.concat([[PX1, y], [PX0, y]]), hue, { a: 0.24, op: 0.34, gap: 4, mis: 2, n: 'delta' });
+    s += K.pen(spl, { c: line, w: 4.6, exact: true, overshoot: 0, n: 'spark' });
+    s += K.pip(sp[0][0], sp[0][1], 7.5, line, false);
+    const e = sp[sp.length - 1], cx2 = PX1 + 30, cw = 12, ch = 7;
+    s += K.pip(e[0], e[1], 9, line, true);
+    if (dir === 'up') s += K.pen([[cx2 - cw, e[1] + ch], [cx2, e[1] - ch], [cx2 + cw, e[1] + ch]], { c: line, w: 5.2, exact: true, overshoot: 0, n: 'cue' });
+    else if (dir === 'down') s += K.pen([[cx2 - cw, e[1] - ch], [cx2, e[1] + ch], [cx2 + cw, e[1] - ch]], { c: line, w: 5.2, exact: true, overshoot: 0, n: 'cue' });
+    else s += K.seg([cx2 - cw, e[1] - 5], [cx2 + cw, e[1] - 5], { c: line, w: 4.6, overshoot: 0, n: 'cue' }) + K.seg([cx2 - cw, e[1] + 5], [cx2 + cw, e[1] + 5], { c: line, w: 4.6, overshoot: 0, n: 'cue' });
+    // row rule
+    if (i < DATA.rows.length - 1) s += K.pen([[120, y + ROWH / 2], [1032, y + ROWH / 2]], { exact: true, w: 2, c: PAL.mute, op: 0.55, overshoot: 0, n: 'rowrule' });
+  });
+  s += K.edges(BOX.x, BOX.y, BOX.w, BOX.h);
+
+  // brace over the KCAL column + hand arrow to the sum
+  const br = K.brace([556, 176], [706, 176], 22);
+  s += br.svg;
+  s += `<g id="arrowg"></g>`;
+
+  // right: "Calc by Hand" column, centred on ONE axis midway between the table's shadow edge and the inner plate border
+  const AX = (BOX.x + BOX.w + RP.SH_OFF + 1868) / 2;
+  const KX = [
+    { id: 'kxA1', x: 1100, y: 130, tex: '52+29+50+46' },
+    { id: 'kxA2', x: 1100, y: 236, tex: '=\\textcolor{' + PAL.c3 + '}{' + SUM + '}' },
+    { id: 'kxB', x: 1100, y: 372, tex: '\\bar{x}=\\dfrac{' + SUM + '}{' + KC.length + '}=\\textcolor{' + PAL.c3 + '}{' + MEAN.toFixed(2) + '}' },
+  ];
+  KX.forEach((k) => {
+    s += `<path id="${k.id}-area" data-k="area" data-n="katex" d="" fill="none" stroke="none"/>`;
+    s += `<g data-riso="katex"><foreignObject x="${k.x}" y="${k.y}" width="760" height="260"><div xmlns="http://www.w3.org/1999/xhtml" class="kx" id="${k.id}"></div></foreignObject></g>`;
+  });
+  s += `<g id="sumlab"></g>`;
+
+  // hero: dual-plate mean on a c1 dot patch
+  const HP = { x: AX - 260, y: 690, w: 520, h: 200 };
+  s += K.dotPatch(HP.x, HP.y, HP.w, HP.h);
+  s += `<g id="hero">${K.heroTxt(HP.x + HP.w / 2, HP.y + HP.h / 2 + 0.36 * 180, MEAN.toFixed(2), 180)}</g>`;
+  s += K.txt(AX, HP.y + HP.h + 56, 'MEAN KCAL', { size: 34 });
+
+  // hand note in the gutter under the table
+  s += K.txt(124, 918, 'add the four kcal,', { font: 'hand', size: 38, anchor: 'start' });
+  s += K.txt(124, 968, 'then split 4 ways', { font: 'hand', size: 38, anchor: 'start' });
+
+  const fg = document.getElementById('fg');
+  fg.innerHTML = `<defs>${K.defs.join('')}</defs>` + s;
+  K.paintBg([BOX]);
+
+  window.__ink = {
+    ready: (async () => {
+      try {
+        KX.forEach((k) => katex.render(k.tex, document.getElementById(k.id), { output: 'html', throwOnError: true }));
+        await document.fonts.ready;
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        const sv = fg.getBoundingClientRect();
+        // union of every glyph/rule box (a \\dfrac overflows its line box above and below)
+        const meas = (sel) => {
+          let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+          document.querySelectorAll(sel).forEach((el) => {
+            const r = el.getBoundingClientRect();
+            if (r.width < 0.5 || r.height < 0.5) return;
+            x0 = Math.min(x0, r.left - sv.left); y0 = Math.min(y0, r.top - sv.top); x1 = Math.max(x1, r.right - sv.left); y1 = Math.max(y1, r.bottom - sv.top);
+          });
+          return { x0, y0, x1, y1 };
+        };
+        // "SUM OF KCAL" rides beside "= 177"; the pair is centred as one unit
+        const sl = document.getElementById('sumlab');
+        sl.innerHTML = K.txt(0, 0, 'SUM OF KCAL', { size: 34, anchor: 'start' });
+        const SLW = sl.querySelector('text').getComputedTextLength(), SLG = 32;
+        // equal vertical gaps: column top, sum, "= 177", fraction, hero patch top
+        const TOP = 150, B0 = KX.map((k) => meas(`#${k.id} .katex-html, #${k.id} .katex-html *`));
+        const gap = (HP.y - TOP - B0.reduce((t, b) => t + b.y1 - b.y0, 0)) / KX.length;
+        let yc = TOP;
+        KX.forEach((k, i) => {
+          const b = B0[i], extra = k.id === 'kxA2' ? SLG + SLW : 0, fo = document.getElementById(k.id).parentNode;
+          fo.setAttribute('x', f(+fo.getAttribute('x') + AX - (b.x0 + b.x1 + extra) / 2));
+          fo.setAttribute('y', f(+fo.getAttribute('y') + yc - b.y0));
+          yc += b.y1 - b.y0 + gap;
+        });
+        const boxes = {};
+        KX.forEach((k) => {
+          const b = boxes[k.id] = meas(`#${k.id} .katex-html, #${k.id} .katex-html *`);
+          document.getElementById(k.id + '-area').setAttribute('d', `M${f(b.x0)} ${f(b.y0)}H${f(b.x1)}V${f(b.y1)}H${f(b.x0)}Z`);
+        });
+        boxes.frac = meas('#kxB .mfrac, #kxB .mfrac *'); // stacked 177 over 4, for the sheet crop
+        const a2 = boxes.kxA2;
+        sl.innerHTML = K.txt(a2.x1 + SLG, (a2.y0 + a2.y1) / 2 + 12, 'SUM OF KCAL', { size: 34, anchor: 'start' });
+        // KCAL brace -> arrow landing just left of the centred sum line, clear of the table corner
+        const a1 = boxes.kxA1, st = [br.tip[0], br.tip[1] - 8], en = [a1.x0 - 30, (a1.y0 + a1.y1) / 2];
+        document.getElementById('arrowg').innerHTML = K.arrow(st, [(st[0] + en[0]) / 2 + 60, Math.min(st[1], en[1]) - 100], en, { w: 4 });
+        // auto-scale the hero inside its patch if it ever runs long
+        const h = document.querySelector('#hero text[data-k=hero]'), maxW = HP.w - 60, w = h.getComputedTextLength();
+        if (w > maxW) document.querySelectorAll('#hero text').forEach((t) => t.setAttribute('font-size', f(180 * maxW / w)));
+        await K.ready();
+        window.__kx = boxes;
+        return true;
+      } catch (err) { console.error('page ready failed: ' + (err && err.stack || err)); throw err; }
+    })(),
+  };
+})();
+</script>
+</body>
+</html>

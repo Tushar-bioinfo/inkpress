@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bio Specimens</title>
+  <!-- V4 Set 5, page 1: three hand-drawn biology specimens directly on the oil-pastel riso plate
+       (the pastel-B-pastel.png look). Left: a eukaryotic cell. Centre: DNA opening into an mRNA strand.
+       Right: a framed specimen window of the lipid bilayer with a receptor and its docked ligand,
+       a x1000 zoom of the cell membrane (the c3 ring on the cell).
+       Kit copied from gemini-v1/v4-pilot/layouts.html (same tags, so window.__annCheck() reads it).
+       ?bg=pastel (default) | pastel-dots   ?pi=0.6 pastel strength -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  const Q = new URLSearchParams(location.search);
+  const PITCH = +(Q.get('pitch') || 20);
+  const BG = Q.get('bg') || 'pastel';      // pastel (locked) | pastel-dots
+  const PI_ = +(Q.get('pi') || 0.6);       // pastel layer strength
+  const PAL = Ink.tokens.palettes.rose;
+  const RP = window.RisoPens, f = RP.f, rng = RP.rng, pathD = RP.pathD;
+  const TAU = Math.PI * 2;
+
+  // =====================================================================================
+  // kit (same as v4-pilot/layouts.html: every stroke, fill, shadow and text is tagged)
+  // =====================================================================================
+  const defs = [];
+  let uid = 0, seedN = 10, CUR_PAPER = null;
+  const S = () => (seedN += 7);
+  function pen(pts, o) {
+    o = o || {};
+    const tag = `data-k="line" data-n="${o.n || 'stroke'}" data-pts="${pts.map((p) => f(p[0]) + ',' + f(p[1])).join(' ')}"${o.closed ? ' data-closed="1"' : ''}`;
+    return `<g ${tag}>` + RP.draw('sketch', 'soft', pts, Object.assign({ paper: PAL.paper, c: PAL.ink, w: 4, seed: S() }, o)) + '</g>';
+  }
+  function area(d, k, n) { return `<path data-k="${k || 'area'}" data-n="${n || ''}" d="${d}" fill="none" fill-rule="evenodd" stroke="none"/>`; }
+  function seg(a, b, o) { return pen([a, b], Object.assign({ exact: true, overshoot: 8, n: 'edge' }, o)); }
+  function edges(x, y, w, h, o) {
+    return seg([x, y], [x + w, y], o) + seg([x + w, y], [x + w, y + h], o) + seg([x + w, y + h], [x, y + h], o) + seg([x, y + h], [x, y], o);
+  }
+  function rect(x, y, w, h) { return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]; }
+  function bbox(pts) {
+    const b = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+    pts.forEach((p) => { b.x0 = Math.min(b.x0, p[0]); b.y0 = Math.min(b.y0, p[1]); b.x1 = Math.max(b.x1, p[0]); b.y1 = Math.max(b.y1, p[1]); });
+    return b;
+  }
+  function clip(d) { const id = 'c' + (uid++); defs.push(`<clipPath id="${id}"><path d="${d}"/></clipPath>`); return id; }
+  function txt(x, y, s, o) {
+    o = o || {};
+    const fam = o.font === 'num' ? "'Big Shoulders Display', sans-serif" : o.font === 'hand' ? "'Shantell Sans', cursive" : "'Space Mono', monospace";
+    const wt = o.font === 'num' ? 900 : o.font === 'hand' ? 600 : 700, ls = o.font === 'mono' || !o.font ? 2 : 0;
+    return `<text data-k="text" data-font="${o.font || 'mono'}" x="${f(x)}" y="${f(y)}" text-anchor="${o.anchor || 'middle'}" font-family="${fam}" font-weight="${o.wt || wt}" font-size="${o.size || 44}" letter-spacing="${ls}" fill="${o.c || PAL.ink}"${o.op ? ` fill-opacity="${o.op}"` : ''}${o.rot ? ` transform="rotate(${o.rot} ${f(x)} ${f(y)})"` : ''}>${s}</text>`;
+  }
+  function heroTxt(x, y, s, size, anchor) {
+    return `<text x="${f(x + 6)}" y="${f(y + 5)}" text-anchor="${anchor || 'middle'}" font-family="'Big Shoulders Display', sans-serif" font-weight="900" font-size="${size}" fill="${PAL.c1}" fill-opacity="0.6">${s}</text>`
+      + `<text data-k="hero" data-font="num" x="${f(x)}" y="${f(y)}" text-anchor="${anchor || 'middle'}" font-family="'Big Shoulders Display', sans-serif" font-weight="900" font-size="${size}" fill="${PAL.c3}">${s}</text>`;
+  }
+  // Crayon colouring-in: flat tint + back-and-forth wax strokes (turns clipped outside) + paper flecks, 3 px off register.
+  function crayon(pts, hue, o) {
+    o = o || {};
+    const mis = o.mis == null ? 3 : o.mis, sp = pts.map((p) => [p[0] + mis, p[1] + mis]), d = pathD(sp, true), b = bbox(sp), R = rng(o.seed || S());
+    const ang = (o.ang == null ? -24 : o.ang) * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, rad = Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 2 + 10;
+    const gap = o.gap || 5.5, X = (u, v) => [cx + u * ca - v * sa, cy + u * sa + v * ca];
+    let zig = '', run = [], rows = 0, dir = 1;
+    for (let v = -rad; v < rad; v += gap * (0.75 + 0.5 * R())) {
+      const a = -rad - 8 + R() * 10, z = rad + 8 - R() * 10;
+      run.push(X(dir > 0 ? a : z, v), X(dir > 0 ? z : a, v + gap * 0.35));
+      dir = -dir; rows++;
+      if (rows % 7 === 0) { zig += `<path d="${pathD(run, false)}" stroke-width="${f(3 + R() * 1.6)}" stroke-opacity="${((o.op || 0.3) * (0.75 + 0.5 * R())).toFixed(2)}"/>`; run = [run[run.length - 1]]; }
+    }
+    if (run.length > 1) zig += `<path d="${pathD(run, false)}" stroke-width="3.5" stroke-opacity="${(o.op || 0.3).toFixed(2)}"/>`;
+    let fl = '';
+    const n = Math.round((b.x1 - b.x0) * (b.y1 - b.y0) / 110), dark = RP.mixHex(hue, PAL.ink, 0.4);
+    for (let i = 0; i < n; i++) {
+      const x = b.x0 + R() * (b.x1 - b.x0), y = b.y0 + R() * (b.y1 - b.y0), L = 6 + R() * 16, far = ((x - b.x0) / (b.x1 - b.x0 + 1) + (y - b.y0) / (b.y1 - b.y0 + 1)) / 2;
+      const isDark = R() < 0.08 + 0.45 * far;
+      fl += `<path d="M${f(x)} ${f(y)}l${f(ca * L)} ${f(sa * L)}" stroke="${isDark ? dark : (CUR_PAPER || PAL.paper)}" stroke-opacity="${(isDark ? 0.12 + 0.2 * R() : 0.25 + 0.3 * R()).toFixed(2)}" stroke-width="${f(1 + R() * 1.3)}"/>`;
+    }
+    const cid = clip(d);
+    return area(d, 'area', o.n || 'fill') + `<path d="${d}" fill="${hue}" fill-opacity="${o.a == null ? 0.2 : o.a}"/>`
+      + `<g clip-path="url(#${cid})" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="${hue}">${zig}</g>${fl}</g>`;
+  }
+  // Hatch: light graphite 45 deg lines, broken where the pencil skipped.
+  function hatch(pts, o) {
+    o = o || {};
+    const d = pathD(pts, true), b = bbox(pts), R = rng(o.seed || S()), H = b.y1 - b.y0;
+    let s = '';
+    for (let c = b.x0 - H; c < b.x1; c += o.gap || 11) {
+      s += `<path d="M${f(c)} ${f(b.y1 + 2)}L${f(c + H + 4)} ${f(b.y0 - 2)}" stroke-opacity="${(0.16 + R() * 0.12).toFixed(2)}" stroke-dasharray="${RP.dashSeq(R, H * 1.5, 18, 80, 1, 3)}"/>`;
+    }
+    return area(d, 'area', o.n || 'hatch') + `<g clip-path="url(#${clip(d)})" fill="none" stroke="${o.c || PAL.ink}" stroke-width="1.6" stroke-linecap="round">${s}</g>`;
+  }
+  // Hand arrow along a quadratic curve, head drawn as two strokes.
+  function arrow(a, c, b, o) {
+    o = o || {};
+    const pts = [];
+    for (let i = 0; i <= 40; i++) { const t = i / 40, u = 1 - t; pts.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]); }
+    const e = pts[pts.length - 1], q = pts[pts.length - 4], ang = Math.atan2(e[1] - q[1], e[0] - q[0]), hl = o.head || 22;
+    const h1 = [e[0] - hl * Math.cos(ang - 0.45), e[1] - hl * Math.sin(ang - 0.45)], h2 = [e[0] - hl * Math.cos(ang + 0.45), e[1] - hl * Math.sin(ang + 0.45)];
+    const w = o.w || 4.2, c2 = o.c || PAL.ink;
+    const halo = o.halo ? `<path d="${pathD(pts, false)}" fill="none" stroke="${o.haloC || PAL.paper}" stroke-opacity="0.85" stroke-width="13" stroke-linecap="round"/>` : '';
+    return halo + pen(pts, { w, c: c2, overshoot: 0, n: 'arrow' }) + pen([h1, e], { w, c: c2, exact: true, overshoot: 0, n: 'arrowhead' }) + pen([e, h2], { w, c: c2, exact: true, overshoot: 0, n: 'arrowhead' });
+  }
+  function shadowBox(x, y, w, h) {
+    const s = RP.boxShadow({ x, y, w, h }, S(), PAL);
+    defs.push(s.def);
+    const o2 = RP.SH_OFF;
+    return area(pathD(rect(x + o2, y + o2, w, h), true), 'shadow', 'shadow') + area(pathD(rect(x, y, w, h), true), 'hole') + s.body;
+  }
+  function shadowPoly(pts) {
+    const off = RP.SH_OFF, sh = pts.map((p) => [p[0] + off, p[1] + off]), b = bbox(sh);
+    const s = RP.plateShadow(pathD(pts, true), pathD(sh, true), b, S(), PAL, 5);
+    defs.push(s.def);
+    return area(pathD(sh, true), 'shadow', 'shadow') + area(pathD(pts, true), 'hole') + s.body;
+  }
+  // Riso dot patch behind the hero number (the one place tone may sit behind digits).
+  function dotPatch(x, y, w, h) {
+    const R = rng(S()), pts = [];
+    for (let i = 0; i < 48; i++) {
+      const a = i / 48 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+      const k = 1 / Math.max(Math.abs(c) / (w / 2), Math.abs(s) / (h / 2)) ** 1;
+      const r = Math.min(k, Math.hypot(w, h)) * (0.96 + R() * 0.06);
+      pts.push([x + w / 2 + c * Math.min(r, w / 2 + 2), y + h / 2 + s * Math.min(r, h / 2 + 2)]);
+    }
+    const d = pathD(pts, true);
+    let dots = '';
+    const pitch = 9, ang = 18 * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang), Rr = Math.hypot(w, h) / 2 + 10;
+    for (let u = -Rr; u <= Rr; u += pitch) for (let v = -Rr; v <= Rr; v += pitch) {
+      const px = x + w / 2 + u * ca - v * sa, py = y + h / 2 + u * sa + v * ca;
+      dots += `M${f(px + 2.5)} ${f(py)}a2.5 2.5 0 1 0 -5 0a2.5 2.5 0 1 0 5 0`;
+    }
+    return area(d, 'patch', 'hero patch') + `<path d="${d}" fill="${PAL.c1}" fill-opacity="0.10"/><g clip-path="url(#${clip(d)})"><path d="${dots}" fill="${PAL.c1}" fill-opacity="0.42"/></g>`;
+  }
+  // The plate frame: thick hand frame, thin second line, corner ticks, registration targets.
+  function frame() {
+    let s = pen(RP.resample(rect(36, 36, 1848, 1008), 12, true), { w: 8, closed: true, n: 'frame' });
+    s += pen(RP.resample(rect(52, 52, 1816, 976), 12, true), { w: 2.4, closed: true, op: 0.7, n: 'frame' });
+    [[52, 52, 1, 1], [1868, 52, -1, 1], [52, 1028, 1, -1], [1868, 1028, -1, -1]].forEach(([x, y, sx, sy]) => {
+      for (let k = 0; k < 2; k++) s += seg([x + sx * (14 + k * 9), y + sy * 4], [x + sx * 4, y + sy * (14 + k * 9)], { w: 2.6, overshoot: 0 });
+    });
+    [[18, 18], [18, 1062]].forEach(([x, y]) => {
+      const c = []; for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; c.push([x + 8 * Math.cos(a), y + 8 * Math.sin(a)]); }
+      s += pen(c, { w: 2, closed: true, exact: true }) + seg([x - 13, y], [x + 13, y], { w: 2, overshoot: 0 }) + seg([x, y - 13], [x, y + 13], { w: 2, overshoot: 0 });
+    });
+    return s;
+  }
+  // Small bodies (ribosomes, pores, beads, heads, caps): crayon fill + soft 4B pencil outline (RisoPens.cell),
+  // never a flat fill + hairline. Tiny ones (r < 8) draw at k < 1: stain-coloured pencil, stronger fill.
+  function pip(cx, cy, r, color, filled, R) {
+    const sd = R ? Math.floor(R() * 1e6) + 1 : S();
+    return RP.cell(RP.blobPts(cx, cy, r, sd, 9), color, PAL, {
+      k: Math.min(1, r / 8), hollow: !filled, clip: clip, seed: sd, lc: color, n: 'pip',
+    }).body;
+  }
+  const paperFill = (pts) => `<path d="${pathD(pts, true)}" fill="${PAL.paper}"/>`;
+
+  // ---------- background: paper, tooth, oil-pastel sky, cream wash band under the specimens ----------
+  function noise2(seed, cell) {
+    const at = (i, j) => rng(seed * 7919 + i * 374761 + j * 668265)();
+    const sm = (t) => t * t * (3 - 2 * t);
+    return (x, y) => {
+      const u = x / cell, v = y / cell, i = Math.floor(u), j = Math.floor(v), fu = sm(u - i), fv = sm(v - j);
+      const a = at(i, j), b = at(i + 1, j), c2 = at(i, j + 1), d = at(i + 1, j + 1);
+      return a + (b - a) * fu + (c2 - a) * fv + (a - b - c2 + d) * fu * fv;
+    };
+  }
+  function pastelLayer(W, figs) {
+    const off = document.createElement('canvas'); off.width = 1920; off.height = 1080;
+    const c = off.getContext('2d'), R = rng(4242);
+    const mass = noise2(11, 340), mass2 = noise2(12, 130), hue = noise2(13, 420), flow = noise2(14, 520);
+    const mix = RP.mixHex;
+    const cols = {
+      pink: mix(PAL.paper, PAL.c1, 0.26), pinkD: mix(PAL.paper, PAL.c1, 0.42),
+      lilac: mix(PAL.paper, PAL.c2, 0.2), lilacD: mix(PAL.paper, PAL.c4, 0.34),
+      cream: '#FBF7EE', sand: mix(PAL.paper2, PAL.ink, 0.05),
+    };
+    c.lineCap = 'round';
+    const cluster = (x, y, ang, k, gap, L, wd, col, al) => {
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      c.strokeStyle = col;
+      for (let i = 0; i < k; i++) {
+        const o = (i - k / 2) * gap, sx = x - sa * o + ca * (R() - 0.5) * L * 0.3, sy = y + ca * o + sa * (R() - 0.5) * L * 0.3;
+        const l = L * (0.6 + R() * 0.6), bend = (R() - 0.5) * l * 0.12;
+        c.globalAlpha = al * (0.6 + R() * 0.5); c.lineWidth = wd * (0.7 + R() * 0.6);
+        c.beginPath(); c.moveTo(sx, sy); c.quadraticCurveTo(sx + ca * l / 2 - sa * bend, sy + sa * l / 2 + ca * bend, sx + ca * l, sy + sa * l); c.stroke();
+      }
+    };
+    const M = (x, y) => Math.min(1, Math.max(0, (mass(x, y) * 0.8 + mass2(x, y) * 0.3 - 0.3) * 1.6));
+    const calmAt = (x, y) => Math.max(0, 1 - 0.95 * W(figs, x, y));
+    const flowAt = (x, y) => (-30 + (flow(x, y) - 0.5) * 50) * Math.PI / 180;
+    for (let n = 0; n < 7000; n++) { // 1. sky
+      const x = R() * 1920, y = R() * 1080, m = M(x, y), calm = calmAt(x, y);
+      if (R() > (1 - m) * calm * 0.9) continue;
+      const h = hue(x, y), col = h < 0.45 ? (R() < 0.8 ? cols.lilac : cols.sand) : h > 0.55 ? (R() < 0.8 ? cols.pink : cols.sand) : (R() < 0.5 ? cols.pink : cols.lilac);
+      cluster(x, y, flowAt(x, y) + (R() < 0.18 ? 0.9 : 0), 3 + Math.floor(R() * 4), 5 + R() * 4, 50 + R() * 90, 5 + R() * 5, col, 0.42);
+    }
+    for (let n = 0; n < 9000; n++) { // 2. clouds
+      const x = R() * 1920, y = R() * 1080, m = M(x, y), calm = calmAt(x, y);
+      if (R() > m * calm) continue;
+      const col = R() < 0.7 ? cols.cream : R() < 0.6 ? cols.sand : (hue(x, y) > 0.5 ? cols.pink : cols.lilac);
+      cluster(x, y, flowAt(x, y) + (R() - 0.5) * 1.2, 3 + Math.floor(R() * 4), 3.5 + R() * 3, 22 + R() * 40, 3 + R() * 4, col, 0.55);
+    }
+    for (let n = 0; n < 6000; n++) { // 3. cloud shadows
+      const x = R() * 1920, y = R() * 1080, m = M(x, y), edge = Math.max(0, 1 - Math.abs(m - 0.35) / 0.18), calm = calmAt(x, y);
+      if (R() > edge * calm * 0.55) continue;
+      const col = hue(x, y) > 0.5 ? (R() < 0.6 ? cols.pinkD : cols.pink) : (R() < 0.6 ? cols.lilacD : cols.lilac);
+      cluster(x, y, flowAt(x, y) - 0.25, 3 + Math.floor(R() * 3), 3.5 + R() * 2, 18 + R() * 30, 2.5 + R() * 2.5, col, 0.5);
+    }
+    c.globalAlpha = 1; c.globalCompositeOperation = 'destination-out'; // paper tooth
+    for (let i = 0; i < 220000; i++) { c.fillStyle = `rgba(0,0,0,${(0.45 + R() * 0.55).toFixed(2)})`; const sz = 0.8 + R() * 1.6; c.fillRect(R() * 1920, R() * 1080, sz, sz * (0.6 + R() * 0.8)); }
+    c.globalCompositeOperation = 'source-over';
+    return off;
+  }
+  function paintBg(figs) {
+    const c = document.getElementById('bg').getContext('2d'), R = rng(7);
+    const rgb = (h) => RP.hex2rgb(h).join(',');
+    c.fillStyle = PAL.paper; c.fillRect(0, 0, 1920, 1080);
+    c.fillStyle = `rgba(${rgb(PAL.paper2)},0.34)`; for (let i = 0; i < 9500; i++) { const s = 1 + R() * 1.4; c.fillRect(R() * 1920, R() * 1080, s, s); }
+    c.fillStyle = `rgba(${rgb(PAL.ink)},0.026)`; for (let i = 0; i < 4500; i++) { const s = 1 + R() * 1.1; c.fillRect(R() * 1920, R() * 1080, s, s); }
+    const sm = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    const W = (boxes, x, y) => boxes.reduce((m, b) => {
+      const dx = Math.max(b.x - x, 0, x - (b.x + b.w)), dy = Math.max(b.y - y, 0, y - (b.y + b.h));
+      return Math.max(m, 1 - sm(-30, 70, Math.hypot(dx, dy)));
+    }, 0);
+    if (BG.startsWith('pastel')) { c.save(); c.globalAlpha = PI_; c.drawImage(pastelLayer(W, figs), 0, 0); c.restore(); }
+    if (BG === 'pastel-dots') { // optional page dot screen (off in the locked look)
+      const ang = 18 * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+      c.beginPath();
+      for (let u = -1200; u < 1200; u += PITCH) for (let v = -1200; v < 1200; v += PITCH) {
+        const x = 960 + u * ca - v * sa, y = 540 + u * sa + v * ca;
+        if (x < 60 || x > 1860 || y < 60 || y > 1020 || W(figs, x, y) > 0.5) continue;
+        c.moveTo(x + 2.4, y); c.arc(x, y, 2.4, 0, TAU);
+      }
+      c.fillStyle = `rgba(${rgb(PAL.c1)},0.27)`; c.fill();
+    }
+    // the band behind each specimen: the page's own cream, blurred (never pink, never white)
+    c.save(); c.filter = 'blur(22px)'; c.fillStyle = `rgba(${rgb(PAL.paper)},0.7)`;
+    figs.forEach((b) => { c.beginPath(); c.roundRect(b.x - 18, b.y - 18, b.w + 36, b.h + 36, 60); c.fill(); });
+    c.restore();
+  }
+
+  // ---------- small geometry helpers ----------
+  // Catmull-Rom through the given points, n samples per span.
+  function spline(P, n) {
+    const out = [];
+    for (let i = 0; i < P.length - 1; i++) {
+      const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)];
+      for (let k = 0; k < n; k++) {
+        const t = k / n, t2 = t * t, t3 = t2 * t;
+        out.push([0, 1].map((j) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)));
+      }
+    }
+    out.push(P[P.length - 1]);
+    return out;
+  }
+  // Points along a wobbly ellipse; k(a) is an extra radius factor.
+  function blob(cx, cy, rx, ry, n, k, rot) {
+    const pts = [], cr = Math.cos(rot || 0), sr = Math.sin(rot || 0);
+    for (let i = 0; i < n; i++) {
+      const a = i / n * TAU, kk = k ? k(a) : 1, x = rx * kk * Math.cos(a), y = ry * kk * Math.sin(a);
+      pts.push([cx + x * cr - y * sr, cy + x * sr + y * cr]);
+    }
+    return pts;
+  }
+  // Points of a polyline at equal arc-length steps, with unit normals.
+  function walk(pts, step, from) {
+    const s = RP.arcLen(pts), L = s[s.length - 1], out = [];
+    let j = 0;
+    for (let d = from || 0; d <= L; d += step) {
+      while (j < s.length - 2 && s[j + 1] < d) j++;
+      const t = (d - s[j]) / ((s[j + 1] - s[j]) || 1), a = pts[j], b = pts[j + 1];
+      const tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
+      out.push({ p: [a[0] + tx * t, a[1] + ty * t], n: [-ty / l, tx / l], d });
+    }
+    return out;
+  }
+  // A short bar (rung / tooth) from p along unit vector u, width w, as a 4-point polygon.
+  function bar(p, u, len, w) {
+    const nx = -u[1] * w / 2, ny = u[0] * w / 2;
+    return [[p[0] + nx, p[1] + ny], [p[0] + u[0] * len + nx, p[1] + u[1] * len + ny], [p[0] + u[0] * len - nx, p[1] + u[1] * len - ny], [p[0] - nx, p[1] - ny]];
+  }
+  const BASE_C = { A: PAL.c1, T: PAL.c2, U: PAL.c2, G: PAL.c3, C: PAL.c4 };
+  const PAIR = { A: 'T', T: 'A', G: 'C', C: 'G' }, RNA = { A: 'U', T: 'A', G: 'C', C: 'G' };
+
+  // =====================================================================================
+  // Specimen 1 (left): a eukaryotic cell
+  // =====================================================================================
+  const CELL = { cx: 380, cy: 455, rx: 265, ry: 215 };
+  const cellK = (a) => 1 + 0.045 * Math.sin(3 * a + 0.7) + 0.025 * Math.sin(5 * a + 2.1) + 0.008 * Math.sin(13 * a + 1);
+  const cellAt = (a) => [CELL.cx + CELL.rx * cellK(a) * Math.cos(a), CELL.cy + CELL.ry * cellK(a) * Math.sin(a)];
+  const RING = (() => { const p = cellAt(35 * Math.PI / 180); return { x: p[0], y: p[1], r: 40 }; })();
+
+  function mito(cx, cy, L, W, rot, bend) {
+    // A bean: an ellipse bent along its length, outer membrane + folded inner membrane (cristae).
+    const cr = Math.cos(rot), sr = Math.sin(rot), T = (x, y) => [cx + x * cr - y * sr, cy + x * sr + y * cr];
+    const bendAt = (x) => -bend * (1 - (2 * x / L) ** 2);
+    const out = [];
+    for (let i = 0; i < 40; i++) { const a = i / 40 * TAU, x = L / 2 * Math.cos(a); out.push(T(x, W / 2 * Math.sin(a) + bendAt(x))); }
+    const inner = [];
+    for (let i = 0; i < 40; i++) { const a = i / 40 * TAU, x = L / 2 * 0.86 * Math.cos(a); inner.push(T(x, W / 2 * 0.72 * Math.sin(a) + bendAt(x))); }
+    const cris = [];
+    for (let x = -L / 2 * 0.7, k = 0; x <= L / 2 * 0.7 + 0.1; x += L * 0.7 / 7, k++) cris.push(T(x, (k % 2 ? 1 : -1) * W / 2 * 0.62 + bendAt(x)));
+    return shadowPoly(out) + paperFill(out) + crayon(out, PAL.c1, { a: 0.32, op: 0.36, ang: (rot * 180 / Math.PI) - 60, gap: 4 })
+      + pen(inner, { w: 2, c: PAL.c3, closed: true, op: 0.7, n: 'mito inner' })
+      + pen(RP.resample(cris, 4, false), { w: 2.4, c: PAL.c3, exact: true, overshoot: 0, n: 'cristae' })
+      + pen(out, { w: 3.4, closed: true, n: 'mito' });
+  }
+
+  function specimenCell() {
+    let s = '';
+    const outline = []; for (let i = 0; i < 144; i++) outline.push(cellAt(i / 144 * TAU));
+    s += shadowPoly(outline) + paperFill(outline);
+    s += crayon(outline, PAL.c1, { a: 0.13, op: 0.2, ang: -28, gap: 6.5 });
+
+    // nucleus geometry
+    const N = { cx: 300, cy: 440, rx: 95, ry: 85 };
+    const nucAt = (a, d, wob) => [N.cx + (N.rx + d + (wob || 0)) * Math.cos(a), N.cy + (N.ry + d + (wob || 0)) * Math.sin(a)];
+
+    // rough ER: three folded cisternae wrapped around the right side of the nucleus, ribosomes on the outer one
+    const Rr = rng(515);
+    [28, 50, 72].forEach((d0, k) => {
+      const cl = [];
+      for (let a = -75; a <= 75; a += 2.5) { const r = a * Math.PI / 180; cl.push([r, d0 + 4 * Math.sin(r * 10 + k * 1.3)]); }
+      const hw = (i) => 4.5 * (0.75 + 0.5 * Math.sin(Math.PI * i / (cl.length - 1)));
+      const outer = cl.map(([a, d], i) => nucAt(a, d + hw(i))), inner = cl.map(([a, d], i) => nucAt(a, d - hw(i)));
+      const band = outer.concat(inner.reverse());
+      s += paperFill(band) + crayon(band, PAL.c2, { a: 0.3, op: 0.34, gap: 3.5, mis: 2, n: 'ER lumen' }) + pen(band, { w: 2.4, c: PAL.c4, closed: true, n: 'ER' });
+      if (k === 2) cl.forEach(([a, d], i) => { if (i % 3 === 1) { const p = nucAt(a, d + 12); s += pip(p[0], p[1], 3.2, PAL.c4, true, Rr); } });
+      if (k === 1) cl.forEach(([a, d], i) => { if (i % 5 === 2) { const p = nucAt(a, d + 11); s += pip(p[0], p[1], 2.8, PAL.c4, true, Rr); } });
+    });
+
+    // Golgi: four curved stacked cisternae with swollen ends, budding vesicles
+    for (let k = 0; k < 4; k++) {
+      const h = 56 - k * 5, x0 = 512 + k * 14, cl = [];
+      for (let y = -h; y <= h + 0.1; y += 4) cl.push([x0 - 20 * (y / h) ** 2, 455 + y]);
+      const hw = (y) => 3.6 + 3.4 * (Math.abs(y) / h) ** 4;
+      const band = cl.map((p) => [p[0] + hw(p[1] - 455), p[1]]).concat(cl.map((p) => [p[0] - hw(p[1] - 455), p[1]]).reverse());
+      s += paperFill(band) + crayon(band, PAL.c1, { a: 0.4, op: 0.4, gap: 3, mis: 2, ang: -70, n: 'golgi' }) + pen(band, { w: 2.2, c: PAL.c3, closed: true, n: 'golgi' });
+    }
+    const Rv = rng(271);
+    [[586, 402, 8], [604, 448, 7], [592, 506, 7.5], [496, 388, 6]].forEach(([x, y, r]) => { s += pip(x, y, r, PAL.c3, false, Rv); });
+
+    // mitochondria
+    s += mito(240, 588, 104, 40, -0.2, 6);
+    s += mito(240, 315, 88, 36, 0.36, -5);
+    s += mito(445, 600, 90, 34, 0.12, 5);
+
+    // nucleus: tint, chromatin, nucleolus, double envelope broken by pores
+    const nuc = blob(N.cx, N.cy, N.rx, N.ry, 72);
+    s += paperFill(nuc) + crayon(nuc, PAL.c2, { a: 0.2, op: 0.28, ang: -40, n: 'nucleus' });
+    const Rc = rng(88);
+    for (let k = 0; k < 4; k++) {
+      const cp = [];
+      let x = N.cx - 62 + k * 24 + Rc() * 8, y = N.cy - 50 + Rc() * 20;
+      for (let i = 0; i < 5; i++) { cp.push([x, y]); x += 3 + Rc() * 4; y += 14 + Rc() * 6; x += (i % 2 ? -1 : 1) * (6 + Rc() * 5); }
+      s += pen(spline(cp, 6), { w: 2.2, c: PAL.c4, op: 0.45, exact: true, overshoot: 0, n: 'chromatin' });
+    }
+    const nl = blob(N.cx + 22, N.cy + 14, 30, 26, 24, (a) => 1 + 0.08 * Math.sin(3 * a + 1));
+    s += crayon(nl, PAL.c4, { a: 0.72, op: 0.5, gap: 3.5, n: 'nucleolus' }) + pen(nl, { w: 3, closed: true, n: 'nucleolus' });
+    const pores = 9, gapA = 0.07;
+    for (let i = 0; i < pores; i++) {
+      const a0 = (i / pores) * TAU + gapA + 0.2, a1 = ((i + 1) / pores) * TAU - gapA + 0.2;
+      [0, 9].forEach((d) => {
+        const arc = []; for (let t = 0; t <= 12; t++) arc.push(nucAt(a0 + (a1 - a0) * t / 12, d));
+        s += pen(arc, { w: d ? 3.2 : 2.4, c: d ? PAL.ink : PAL.c4, op: d ? 1 : 0.8, exact: true, overshoot: 0, n: 'envelope' });
+      });
+      const pa = ((i + 1) / pores) * TAU + 0.2, pp = nucAt(pa, 4.5);
+      s += pip(pp[0], pp[1], 4.2, PAL.c4, true, Rc);
+    }
+
+    // free ribosomes in the cytoplasm
+    const Rf = rng(303), keep = [];
+    const busy = (x, y) => (((x - N.cx) / (N.rx + 88)) ** 2 + ((y - N.cy) / (N.ry + 88)) ** 2 < 1)
+      || (x > 478 && x < 582 && y > 385 && y < 525)
+      || [[240, 588, 66], [240, 315, 56], [445, 600, 56], [RING.x, RING.y, 52], [586, 402, 16], [604, 448, 15], [592, 506, 15], [496, 388, 14]].some(([cx, cy, r]) => Math.hypot(x - cx, y - cy) < r);
+    for (let i = 0; i < 900 && keep.length < 70; i++) {
+      const a = Rf() * TAU, rr = Math.sqrt(Rf()) * 0.86, p = [CELL.cx + CELL.rx * cellK(a) * rr * Math.cos(a), CELL.cy + CELL.ry * cellK(a) * rr * Math.sin(a)];
+      if (busy(p[0], p[1]) || keep.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 15)) continue;
+      keep.push(p);
+    }
+    keep.forEach((p) => { s += pip(p[0], p[1], 3, PAL.c4, true, Rf); });
+
+    // plasma membrane: heavy outer line + a thin inner leaflet
+    const leaf = []; for (let i = 0; i < 144; i++) { const a = i / 144 * TAU; leaf.push([CELL.cx + (CELL.rx * cellK(a) - 9) * Math.cos(a), CELL.cy + (CELL.ry * cellK(a) - 9) * Math.sin(a)]); }
+    s += pen(leaf, { w: 2, c: PAL.c3, closed: true, op: 0.6, n: 'leaflet' });
+    s += pen(outline, { w: 5.6, closed: true, n: 'membrane' });
+    // the zoom ring: the patch of membrane opened up in the specimen window on the right
+    s += pen(blob(RING.x, RING.y, RING.r, RING.r, 36), { w: 3.6, c: PAL.c3, closed: true, n: 'zoom ring' });
+    return s;
+  }
+
+  // =====================================================================================
+  // Specimen 2 (centre): DNA double helix opening into an mRNA strand
+  // =====================================================================================
+  const D = { y: 400, A: 60, x0: 730, x1: 1200, b0: 930, b1: 1100, bMax: 105 };
+  const phi = (x) => -Math.PI / 2 + TAU * (x - (x < D.b0 ? D.b0 : D.b1)) / 200;
+  const inBubble = (x) => x > D.b0 && x < D.b1;
+  // s = +1 template strand (top in the bubble), -1 coding strand
+  function strandY(x, s) {
+    if (inBubble(x)) { const b = Math.pow(Math.sin(Math.PI * (x - D.b0) / (D.b1 - D.b0)), 1.5); return D.y - s * (D.A + (D.bMax - D.A) * b); }
+    return D.y + s * D.A * Math.sin(phi(x));
+  }
+  const isFront = (x, s) => inBubble(x) || s * Math.cos(phi(x)) > 0;
+
+  function specimenDNA() {
+    let back = '', mid = '', front = '';
+    const SEQ = 'ATGCGTACCGATTGCAGTCAATGCCGTAGCTTAGGCATCGATGCA';
+    // RNA polymerase: a soft lilac body around the bubble
+    const pol = blob(1015, 402, 128, 126, 60, (a) => 1 + 0.05 * Math.sin(2 * a + 0.4) + 0.03 * Math.sin(5 * a));
+    back += crayon(pol, PAL.c2, { a: 0.09, op: 0.13, ang: -30, gap: 7, n: 'polymerase' }) + pen(pol, { w: 2.4, c: PAL.c2, closed: true, op: 0.55, n: 'polymerase' });
+
+    // backbones, split into runs that pass in front / behind
+    const strand = (s, col) => {
+      const runs = []; let cur = null, prev = null;
+      for (let x = D.x0; x <= D.x1 + 0.1; x += 3) {
+        const p = [x, strandY(x, s)], fr = isFront(x, s);
+        if (!cur || cur.fr !== fr) { cur = { fr, pts: prev ? [prev, p] : [p] }; runs.push(cur); } else cur.pts.push(p);
+        prev = p;
+      }
+      runs.forEach((r) => {
+        if (r.pts.length < 2) return;
+        if (r.fr) {
+          front += pen(r.pts, { w: 6, c: col, overshoot: 2, n: 'backbone' });
+          walk(r.pts, 24, 10).forEach((q) => { front += pip(q.p[0], q.p[1], 3.6, col, true, Rb); });
+        } else back += pen(r.pts, { w: 4.4, c: col, op: 0.5, overshoot: 2, n: 'backbone' });
+      });
+    };
+    const Rb = rng(919);
+
+    // base-pair rungs in the closed helix, split at the middle into the two partner colours
+    let bi = 0;
+    for (let x = D.x0 + 12; x <= D.x1 - 6; x += 16) {
+      if (x > D.b0 - 8 && x < D.b1 + 8) continue;
+      const yT = strandY(x, 1), yC = strandY(x, -1);
+      if (Math.abs(yT - yC) < 20) { bi++; continue; }
+      const b = SEQ[bi++ % SEQ.length], dir = Math.sign(yC - yT), ym = (yT + yC) / 2;
+      mid += crayon(rect(x - 4, Math.min(yT + dir * 5, ym), 8, Math.abs(ym - yT) - 5), BASE_C[b], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' });
+      mid += crayon(rect(x - 4, Math.min(ym, yC - dir * 5), 8, Math.abs(yC - ym) - 5), BASE_C[PAIR[b]], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' });
+    }
+
+    // the mRNA: paired to the template (bottom strand) inside the bubble, then leaving through a short
+    // crossing behind the template and running free below the helix
+    const HY0 = 1000, HY1 = 1064, OFF = 40;
+    const hyb = []; for (let x = HY1; x >= HY0; x -= 6) hyb.push([x, strandY(x, -1) - OFF]);
+    const h0 = hyb[hyb.length - 1];
+    const tail = spline([h0, [h0[0] - 20, h0[1] + 22], [964, 516], [978, 560], [1030, 590], [1104, 600], [1160, 588], [1188, 568]], 10);
+    const rna = hyb.concat(tail.slice(1));
+
+    // bubble: coding (top) bases point down, unpaired; template (bottom) bases point up, paired with the mRNA in the hybrid
+    for (let x = D.b0 + 12; x <= D.b1 - 10; x += 16) {
+      const b = SEQ[(bi + Math.round(x / 16)) % SEQ.length], yT = strandY(x, 1), yB = strandY(x, -1);
+      mid += crayon(rect(x - 4, yT + 5, 8, 15), BASE_C[PAIR[b]], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' });
+      if (x >= HY0 - 4 && x <= HY1 + 4) {
+        const yR = yB - OFF, ym = (yB + yR) / 2;
+        mid += crayon(rect(x - 4, ym, 8, yB - 5 - ym), BASE_C[b], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' });
+        mid += crayon(rect(x - 4, yR + 5, 8, ym - yR - 5), BASE_C[RNA[b]], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' });
+      } else if (x > 992) mid += crayon(rect(x - 4, yB - 20, 8, 15), BASE_C[b], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' });
+    }
+
+    // mRNA teeth on the free tail (bases sticking out below), then its backbone and 5' cap
+    const RNA_SEQ = 'AUGGCUACGUACCAGUUAGC';
+    let ti = 0;
+    walk(tail, 17, 78).forEach((q) => {
+      const u = q.n[1] > 0 ? q.n : [-q.n[0], -q.n[1]];
+      const b = RNA_SEQ[ti++ % RNA_SEQ.length];
+      mid += crayon(bar([q.p[0] + u[0] * 5, q.p[1] + u[1] * 5], u, 16, 8), BASE_C[b], { a: 0.72, op: 0.5, gap: 3, mis: 2, ang: -70, n: 'base' });
+    });
+    mid += pen(rna, { w: 6, c: PAL.c1, overshoot: 3, n: 'mRNA' });
+    const end = rna[rna.length - 1];
+    mid += pip(end[0] + 4, end[1] - 2, 9, PAL.c3, true, Rb);
+
+    strand(1, PAL.c2);
+    strand(-1, PAL.c4);
+    return back + mid + front;
+  }
+
+  // =====================================================================================
+  // Specimen 3 (right): lipid bilayer, transmembrane receptor, docked ligand (framed window)
+  // =====================================================================================
+  const WIN = { x: 1290, y: 230, w: 520, h: 440 };
+  function wedge(cx, cy, w, h, rot) {
+    const cr = Math.cos(rot), sr = Math.sin(rot), T = ([x, y]) => [cx + x * cr - y * sr, cy + x * sr + y * cr];
+    return [[-w / 2, -h / 2], [w / 2, -h / 2], [w * 0.06, h / 2], [-w * 0.06, h / 2]].map(T);
+  }
+  function specimenReceptor() {
+    const { x, y, w, h } = WIN, RX = 1550, YM = 500;
+    let s = shadowBox(x, y, w, h) + RP.plotFill(x, y, w, h, PAL, defs); // Soft Pastel stock, never a flat cream card
+    // cytoplasm side, tinted like the cell's inside
+    s += crayon(rect(x + 3, 566, w - 6, h - (566 - y) - 3), PAL.c1, { a: 0.1, op: 0.14, ang: -28, gap: 7, mis: 0, n: 'cytoplasm' });
+    // hydrophobic core: graphite hatch
+    s += hatch(rect(x + 3, 466, w - 6, 68), { gap: 10, n: 'core' });
+    // phospholipids: two rows of heads, two wavy tails each pointing into the core
+    const Rh = rng(611), heads = [];
+    for (let hx = x + 18; hx <= x + w - 16; hx += 21) {
+      if (Math.abs(hx - RX) < 60) continue;
+      [[YM - 48, 1], [YM + 48, -1]].forEach(([hy, dir]) => {
+        [-4, 4].forEach((dx, k) => {
+          const tl = []; for (let t = 0; t <= 6; t++) tl.push([hx + dx + 2.4 * Math.sin(t * 1.4 + hx * 0.13 + k * 2), hy + dir * (10 + t * 6.2)]);
+          s += pen(tl, { w: 2, c: PAL.c4, op: 0.7, exact: true, overshoot: 0, n: 'tail' });
+        });
+        heads.push([hx + (Rh() - 0.5) * 1.6, hy + (Rh() - 0.5) * 2]);
+      });
+    }
+    heads.forEach((p) => { s += pip(p[0], p[1], 8.6, PAL.c1, true, Rh); });
+
+    // receptor: two transmembrane helices, a Y-shaped extracellular head with a cleft, two intracellular lobes
+    const capsule = (cx) => blob(cx, 501, 17, 74, 40, (a) => 1 / Math.pow(Math.pow(Math.abs(Math.cos(a)), 4) + Math.pow(Math.abs(Math.sin(a)), 4), 0.25));
+    const Y = spline([[1512, 440], [1508, 392], [1470, 320], [1462, 292], [1490, 280], [1530, 348], [1550, 372], [1570, 348], [1610, 280], [1638, 292], [1630, 320], [1592, 392], [1588, 440]], 5);
+    const lobes = [blob(1530, 608, 42, 30, 32, (a) => 1 + 0.06 * Math.sin(3 * a)), blob(1582, 612, 38, 28, 32, (a) => 1 + 0.06 * Math.sin(3 * a + 1))];
+    lobes.forEach((l) => { s += paperFill(l) + crayon(l, PAL.c4, { a: 0.3, op: 0.34, gap: 4, n: 'kinase' }) + pen(l, { w: 3.2, closed: true, n: 'kinase' }); });
+    [1530, 1572].forEach((cx) => { const c = capsule(cx); s += paperFill(c) + crayon(c, PAL.c2, { a: 0.36, op: 0.4, ang: -70, gap: 4, n: 'helix' }) + pen(c, { w: 3.4, closed: true, n: 'helix' }); });
+    s += paperFill(Y) + crayon(Y, PAL.c2, { a: 0.34, op: 0.4, ang: -60, gap: 4, n: 'receptor' }) + pen(Y, { w: 4, closed: true, n: 'receptor' });
+    // the docked ligand, snug in the cleft, with three little "click" ticks
+    const lig = wedge(1550, 321, 100, 82, 0);
+    s += paperFill(lig) + crayon(lig, PAL.c1, { a: 0.62, op: 0.5, gap: 3.5, n: 'ligand' }) + pen(lig, { w: 3.6, closed: true, n: 'ligand' });
+    [[[1488, 266], [1474, 252]], [[1612, 266], [1626, 252]], [[1550, 262], [1550, 244]]].forEach(([a, b]) => { s += seg(a, b, { w: 3, c: PAL.c3, overshoot: 0, n: 'tick' }); });
+    // free ligands drifting in, with motion strokes
+    [[1712, 300, 52, 42, 0.42], [1376, 312, 44, 36, -0.5]].forEach(([cx, cy, ww, hh, r], i) => {
+      const l = wedge(cx, cy, ww, hh, r);
+      s += paperFill(l) + crayon(l, PAL.c1, { a: 0.5, op: 0.45, gap: 3.5, n: 'ligand' }) + pen(l, { w: 3, closed: true, n: 'ligand' });
+      const dx = i ? -1 : 1;
+      [0, 1].forEach((k) => { s += seg([cx + dx * (40 + k * 6), cy - 20 + k * 22], [cx + dx * (58 + k * 6), cy - 26 + k * 22], { w: 2.4, c: PAL.c3, op: 0.8, overshoot: 0, n: 'motion' }); });
+    });
+    // activated signal on the inside: a phosphate pip with two ticks
+    const Rp = rng(73);
+    s += pip(1641, 600, 9, PAL.c1, true, Rp);
+    s += seg([1657, 586], [1669, 574], { w: 2.6, c: PAL.c3, overshoot: 0, n: 'tick' }) + seg([1661, 606], [1677, 608], { w: 2.6, c: PAL.c3, overshoot: 0, n: 'tick' });
+    // the window edges, drawn last, overshooting the corners
+    s += edges(x, y, w, h, { w: 4.6 });
+    return s;
+  }
+
+  // =====================================================================================
+  // page
+  // =====================================================================================
+  function page() {
+    let s = '';
+    s += specimenCell();
+    s += specimenDNA();
+    s += specimenReceptor();
+    // labels: one caps row above the three specimens (colour = the ink that draws each one)
+    s += txt(380, 172, 'CELL', { size: 52 });
+    s += txt(882, 172, 'DNA', { size: 52, c: PAL.c4, anchor: 'end' });
+    s += arrow([902, 154], [930, 142], [958, 154], { c: PAL.ink, w: 3.6, head: 16 });
+    s += txt(978, 172, 'mRNA', { size: 52, c: PAL.c3, anchor: 'start' });
+    s += txt(1550, 172, 'RECEPTOR', { size: 52, c: PAL.c2 });
+    // the zoom: membrane ring on the cell -> the specimen window, x1000
+    const a0 = [RING.x + 0.62 * (RING.r + 14), RING.y + 0.78 * (RING.r + 14)];
+    s += arrow(a0, [930, 800], [1274, 632], { c: PAL.c3, w: 4.2 });
+    s += dotPatch(770, 772, 420, 208);
+    s += heroTxt(980, 948, '×1000', 180);
+    s += txt(404, 786, 'zoom into', { font: 'hand', size: 44, c: PAL.c3, rot: -3 });
+    s += txt(404, 840, 'membrane', { font: 'hand', size: 44, c: PAL.c3, rot: -3 });
+    paintBg([{ x: 100, y: 225, w: 580, h: 475 }, { x: 715, y: 265, w: 500, h: 370 }, { x: WIN.x, y: WIN.y, w: WIN.w, h: WIN.h }]);
+    return s;
+  }
+
+  const body = page() + frame();
+  document.getElementById('fg').innerHTML = `<defs>${defs.join('')}</defs>` + body;
+  // hand notes: Shantell Sans 600 re-drawn in the same Soft 4B pencil once the fonts are in
+  window.__ink = { ready: document.fonts.ready.then(() => { RP.pencilizeHandText(document.getElementById('fg'), PAL); return true; }) };
+})();
+</script>
+</body>
+</html>

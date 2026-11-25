@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>W1-B stage 2 verify</title>
+  <!-- Stage 2 verification sheet for W1-B: the 8 changed cards of out/asset-atlas/sections/02-primitives-micro.js,
+       rendered with the live engine/micro.js in rose + night. One page, one Chrome load (verify.mjs). -->
+  <link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+  <style>
+    :root { --wall: #0B0C0E; --txt: #E8E2D6; --sub: #A9A39A; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--wall); color: var(--txt); width: 1920px; }
+    .sheet { height: 1180px; padding: 14px 16px 0 16px; overflow: hidden; }
+    .row { display: grid; grid-template-columns: 935px 935px; column-gap: 18px; margin-bottom: 14px; }
+    .cap { font: 700 20px 'Space Mono', monospace; color: var(--sub); margin: 0 0 6px 2px; letter-spacing: 0.04em; }
+    .frame { width: 935px; height: 526px; position: relative; overflow: hidden; outline: 1px solid rgba(255, 255, 255, 0.14); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="../../../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../../../engine/tokens.js"></script>
+  <script src="../../../../engine/riso.js"></script>
+  <script src="../../../../engine/ink.js"></script>
+  <script src="../../../../engine/looks.js"></script>
+  <script src="../../../../engine/micro.js"></script>
+  <script>
+    // Minimal ATLAS stub: capture the section's items instead of building the full atlas UI.
+    window.ATLAS = { sections: [], registerSection(sec) { this.sections.push(sec); } };
+    // Record every leader result (page-side wrapper only; engine untouched) for the bounds / no-cross check.
+    window.__leaders = [];
+    (function () {
+      const orig = Ink.micro.leader;
+      Ink.micro.leader = function (S, tgt, pos, o) {
+        const r = orig.apply(this, arguments);
+        if (o && o.label != null && r && r.labelBox) {
+          window.__leaders.push({ pal: S.pal.id, label: String(o.label), within: o.within || null, r });
+        }
+        return r;
+      };
+    })();
+  </script>
+  <script src="../../../../out/asset-atlas/sections/02-primitives-micro.js"></script>
+  <script>
+  (function () {
+    // ?big=id1,id2 renders those cards at full 1888 px width (rose above night) for a close look.
+    const BIG = new URLSearchParams(location.search).get('big');
+    const IDS = BIG ? BIG.split(',') : ['s-dim-live-clip', 'micro-dimline', 'micro-scalebar', 'micro-leader', 'micro-knockout-label', 'micro-marker', 'micro-cell', 'micro-bluntarrow'];
+    if (BIG) document.head.insertAdjacentHTML('beforeend', '<style>.row{grid-template-columns:1888px;row-gap:14px}.frame{width:1888px;height:1062px}.sheet{height:auto}</style>');
+    const items = window.ATLAS.sections[0].items;
+    const byId = Object.fromEntries(items.map((it) => [it.id, it]));
+    const root = document.getElementById('root');
+    const ctrls = {};
+    const readies = [];
+    const PER = BIG ? 1 : 2;
+    for (let s = 0; s < IDS.length; s += PER) {
+      const sheet = document.createElement('section'); sheet.className = 'sheet'; sheet.id = 'sheet-' + (s / PER + 1);
+      IDS.slice(s, s + PER).forEach((id) => {
+        const it = byId[id];
+        const sc = it.scene;
+        Ink.scene(sc);
+        const t = it.animated ? (it.defaultT != null ? it.defaultT : sc.dur) : (sc.dur || 4);
+        const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = `${id}  ·  rose | night  ·  t = ${t}`;
+        sheet.appendChild(cap);
+        const row = document.createElement('div'); row.className = 'row';
+        ['rose', 'night'].forEach((pal) => {
+          const fr = document.createElement('div'); fr.className = 'frame'; row.appendChild(fr);
+          const c = Ink.mount(fr, { scene: sc.id, look: 'plate', pal, t, ui: false, skipGlobal: true });
+          ctrls[id + ':' + pal] = { c, t };
+          readies.push(c.ready);
+        });
+        sheet.appendChild(row);
+      });
+      root.appendChild(sheet);
+    }
+    const ready = document.fonts.ready
+      .then(() => Promise.all(readies))
+      .then(() => { window.__leaders.length = 0; Object.values(ctrls).forEach(({ c, t }) => c.seek(t)); })
+      .then(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
+
+    const segHits = (x0, y0, x1, y1, b) => {
+      let t0 = 0, t1 = 1; const dx = x1 - x0, dy = y1 - y0;
+      for (const [pp, qq] of [[-dx, x0 - b.x], [dx, b.x + b.w - x0], [-dy, y0 - b.y], [dy, b.y + b.h - y0]]) {
+        if (Math.abs(pp) < 1e-9) { if (qq < 0) return false; } else { const tt = qq / pp; if (pp < 0) { if (tt > t1) return false; if (tt > t0) t0 = tt; } else { if (tt < t0) return false; if (tt < t1) t1 = tt; } }
+      }
+      return t1 >= t0;
+    };
+    window.__w1bVerify = function () {
+      const G = ['minFont', 'textOverlap', 'outOfSafe', 'onLine', 'toneBehindText', 'glowCount', 'regViolations', 'flatBodies', 'flatCards', 'unpenciledHand', 'ungroundedPlots', 'inlineSlashFractions', 'smallText', 'issues'];
+      const stages = {};
+      Object.entries(ctrls).forEach(([k, { c, t }]) => {
+        const p = c.probe(t) || {};
+        const r = {};
+        G.forEach((g) => { const v = p[g]; r[g] = Array.isArray(v) ? { n: v.length, first: v.slice(0, 2) } : v; });
+        stages[k] = r;
+      });
+      const leaders = window.__leaders.map((L) => {
+        const b = L.r.labelBox, W = L.within || { x: 74, y: 74, w: 1772, h: 932 };
+        const inBounds = b.x >= W.x && b.y >= W.y && b.x + b.w <= W.x + W.w && b.y + b.h <= W.y + W.h;
+        let crosses = false;
+        const P = L.r.pts;
+        for (let i = 1; i < P.length; i++) if (segHits(P[i - 1][0], P[i - 1][1], P[i][0], P[i][1], b)) crosses = true;
+        return { pal: L.pal, label: L.label, clamped: L.r.clamped, rerouted: L.r.rerouted, inBounds, crosses };
+      });
+      return { stages, leaders };
+    };
+    window.__ink = { ready, dur: 4 };
+  })();
+  </script>
+</body>
+</html>

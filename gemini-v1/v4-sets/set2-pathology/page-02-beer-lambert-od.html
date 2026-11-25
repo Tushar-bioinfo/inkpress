@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Beer-Lambert OD</title>
+  <!-- Set 2 / Pathology, page 2: why two dyes split along two lines in optical-density space.
+       Same seeded specimen and Beer-Lambert model as page 1 (set2-common.js).
+       Left: the central crypt, zoomed, with a beam of light I0 crossing one row of it; the beam leaves as I,
+       narrowed to the mean transmitted fraction of the pixels under it.
+       Right: a seeded sample of pixels under the beam (40 H-rich, 55 E-rich) as points, OD RED vs OD GREEN, where OD = -log10(I / I0).
+       A pixel's OD is cH * H + cE * E (H, E = Ruifrok & Johnston stain vectors). More dye (a thicker section,
+       factor t) moves a point further out along its own ray from the origin; the colour mix sets the ray. So the cloud splits into
+       an H-rich arm and an E-rich arm.
+       Hero: the angle between the H and E vectors in OD space (3-D; the R-G projection drawn rounds the same). -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="set2-common.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  const K = window.Set2, PAL = K.PAL, RP = K.RP, f = K.f, rng = K.rng, pathD = K.pathD;
+  const deg = (r) => r * 180 / Math.PI;
+
+  // ---------- the model ----------
+  const g = K.SP.crypts[0];                                       // the big central crypt from page 1
+  const BOX = { x: 160, y: 230, w: 560, h: 560 };
+  const sc = BOX.w / (2 * g.er * 1.22);
+  const view = { u0: g.cx - BOX.w / 2 / sc, v0: g.cy - BOX.h / 2 / sc, sc };
+  const yBeam = g.cy + 0.62 * g.R;                                 // specimen row the beam crosses (through the lower wall)
+  const beamHalf = 22 / sc;                                        // beam half-height in specimen px
+  const R = rng(5150), pts = [];
+  let tSum = 0, tN = 0;
+  // transmitted fraction along the beam's centre row (mean over RGB, no noise): sets the outgoing beam width
+  for (let x = view.u0; x < view.u0 + BOX.w / sc; x += 1) {
+    const c = K.CONC[K.region(x, yBeam)], tr = K.transmit(c, 1);
+    tSum += (tr.I[0] + tr.I[1] + tr.I[2]) / 3 / K.I0; tN++;
+  }
+  const T = tSum / tN;
+  // the pixels under the beam, one point each: seeded positions, seeded section thickness, seeded camera noise
+  // a sample of them: up to 40 H-rich and 55 E-rich, so both arms read (E-rich pixels outnumber H-rich ~5:1)
+  let nHr = 0, nEr = 0, drawn = 0;
+  for (let i = 0; i < 2000 && (nHr < 40 || nEr < 55); i++) {
+    const x = view.u0 + R() * BOX.w / sc, y = yBeam + (R() - 0.5) * 2 * beamHalf, r = K.region(x, y);
+    const t = 0.6 + 0.75 * R();
+    drawn++;
+    if (r === 'lumen') continue;
+    const tr = K.transmit(K.CONC[r], t, R), u = K.unmix(tr.od), hR = u[0] > u[1];
+    if (hR ? nHr >= 40 : nEr >= 55) continue;
+    if (hR) nHr++; else nEr++;
+    pts.push({ r, od: tr.od, cH: u[0], cE: u[1], t });
+  }
+  const cosHE = K.HV[0] * K.EV[0] + K.HV[1] * K.EV[1] + K.HV[2] * K.EV[2];
+  const ang3 = deg(Math.acos(cosHE)), angH = deg(Math.atan2(K.HV[1], K.HV[0])), angE = deg(Math.atan2(K.EV[1], K.EV[0]));
+  const ang2 = angE - angH;
+  const HERO = Math.round(ang3) + '°';
+
+  // ---------- drawing ----------
+  let s = '';
+  // group 1: the crypt and the beam
+  s += K.plateBox(BOX);
+  const tv = K.tissueView(BOX, view);
+  s += tv.svg;
+  const by = tv.P([0, yBeam])[1], hIn = 22, hOut = Math.max(4, 22 * T);
+  const xs = 80, xe = BOX.x + BOX.w, xo = 868, tip = 906;
+  const beam = [[xs, by - hIn], [BOX.x, by - hIn], [xe, by - hOut], [xo, by - hOut], [xo, by - hOut - 12], [tip, by], [xo, by + hOut + 12], [xo, by + hOut], [xe, by + hOut], [BOX.x, by + hIn], [xs, by + hIn]];
+  s += K.crayon(beam, PAL.c1, { a: 0.24, op: 0.34, ang: -8, mis: 2, n: 'beam' });
+  s += K.pen(RP.resample(beam, 10, true), { w: 3, c: PAL.ink, closed: true, exact: true, op: 0.85, n: 'beam' });
+  s += K.edges(BOX.x, BOX.y, BOX.w, BOX.h, { w: 4.6 });
+  s += K.txt(118, by - 46, 'I<tspan font-size="34" dy="10">0</tspan>', { font: 'num', size: 58, c: PAL.ink });
+  s += K.txt(800, by - 34, 'I', { font: 'num', size: 58, c: PAL.ink });
+
+  // group 2: OD space
+  const PB = { x: 960, y: 170, w: 520, h: 520 }, O = [PB.x + 60, PB.y + PB.h - 60], SC = 358; // px per OD unit
+  const XY = (od) => [O[0] + od[0] * SC, O[1] - od[1] * SC];
+  s += K.plateBox(PB) + K.edges(PB.x, PB.y, PB.w, PB.h, { w: 4.6 });
+  s += K.seg([O[0] - 6, O[1]], [PB.x + PB.w - 24, O[1]], { w: 3.4, overshoot: 10, n: 'axis' });
+  s += K.seg([O[0], O[1] + 6], [O[0], PB.y + 30], { w: 3.4, overshoot: 10, n: 'axis' });
+  s += K.seg([O[0] + SC, O[1]], [O[0] + SC, O[1] + 12], { w: 2.6, overshoot: 0 }) + K.seg([O[0] - 12, O[1] - SC], [O[0], O[1] - SC], { w: 2.6, overshoot: 0 });
+  s += K.txt(O[0] + SC, O[1] + 50, '1', { font: 'num', size: 38, c: PAL.mute });
+  s += K.txt(O[0] - 24, O[1] - SC + 13, '1', { font: 'num', size: 38, c: PAL.mute, anchor: 'end' });
+  s += K.txt(O[0] - 22, O[1] + 46, '0', { font: 'num', size: 38, c: PAL.mute });
+  // the two dye lines: pure H and pure E, OD = amount x vector
+  const hTip = XY([K.HV[0] * 1.22, K.HV[1] * 1.22]), eTip = XY([K.EV[0] * 1.08, K.EV[1] * 1.08]);
+  s += K.pen([O, hTip], { w: 3.6, c: PAL.c4, exact: true, overshoot: 0, n: 'H line' });
+  s += K.pen([O, eTip], { w: 3.6, c: PAL.c3, exact: true, overshoot: 0, n: 'E line' });
+  // the points (drawn under the lines' labels, over the lines)
+  pts.forEach((p, i) => {
+    const q = XY(p.od), lum = p.od[0] + p.od[1] + p.od[2] < 0.08, hRich = p.cH > p.cE;
+    const bp = RP.blobPts(q[0], q[1], 6.4, 9000 + i * 13, 10);
+    s += lum ? K.cell(bp, PAL.mute, { hollow: true, k: 0.85, lc: PAL.mute, a: 0.8, n: 'lumen point' })
+      : K.cell(bp, hRich ? PAL.c2 : PAL.c1, { k: 0.85, a: 0.46, lc: hRich ? PAL.c4 : PAL.c3, n: 'od point' });
+  });
+  s += K.txt(hTip[0] + 20, hTip[1] - 4, 'H', { font: 'mono', size: 50, c: PAL.c4, anchor: 'start' });
+  s += K.txt(eTip[0] + 26, eTip[1] + 16, 'E', { font: 'mono', size: 50, c: PAL.c3, anchor: 'start' });
+  s += K.txt(PB.x + 4, PB.y - 32, 'OD GREEN', { size: 40, anchor: 'start' });
+  s += K.txt(PB.x + PB.w, PB.y + PB.h + 62, 'OD RED', { size: 40, anchor: 'end' });
+  s += K.txt(1690, 300, 'more dye,', { font: 'hand', size: 40, c: PAL.c4, rot: -3 });
+  s += K.txt(1690, 352, 'further out', { font: 'hand', size: 40, c: PAL.ink, rot: -3 });
+
+  // group 3: the answer
+  const PATCH = { x: 1530, y: 560, w: 300, h: 230 }, hx = PATCH.x + PATCH.w / 2;
+  s += K.dotPatch(PATCH.x, PATCH.y, PATCH.w, PATCH.h);
+  s += K.heroTxt(hx, PATCH.y + 196, HERO, 210);
+  s += K.txt(hx, PATCH.y + PATCH.h + 62, 'APART', { size: 48 });
+
+  K.paintBg([BOX, PB, PATCH, { x: 80, y: by - 30, w: 830, h: 60 }], []);
+  K.finish(s);
+  const byR = {};
+  pts.forEach((p) => { byR[p.r] = (byR[p.r] || 0) + 1; });
+  window.__M = { hero: HERO, angle3D: +ang3.toFixed(2), angleRG: +ang2.toFixed(2), angH_RG: +angH.toFixed(2), angE_RG: +angE.toFixed(2),
+    beamT: +T.toFixed(3), points: pts.length, hRich: nHr, eRich: nEr, pixelsDrawn: drawn, byRegion: byR, sc: +sc.toFixed(3) };
+})();
+</script>
+</body>
+</html>

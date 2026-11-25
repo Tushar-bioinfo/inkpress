@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W4-A Stage 2 Production</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 0; width: 2928px; box-sizing: content-box; }
+  body[data-show="all"] section, body[data-show="s1"] #s1, body[data-show="s2"] #s2, body[data-show="s3"] #s3, body[data-show="s4"] #s4 { display: block; }
+  h2 { margin: 0 0 10px; font: 700 34px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 22px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  h3 { margin: 14px 0 6px; font: 700 28px 'Big Shoulders Display', sans-serif; letter-spacing: 0.03em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 960px); gap: 12px 24px; }
+  .grid.two { grid-template-columns: repeat(2, 1440px); }
+  .cell .cap { font: 600 22px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 28px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 26px; margin-right: 8px; }
+  .vp { width: 960px; height: 540px; position: relative; overflow: hidden; border-radius: 6px; }
+  .two .vp { width: 1440px; height: 810px; }
+</style>
+</head>
+<body data-show="all">
+<section id="s1"><h2>W4-A · Stage 2 · 1 · tissueSpecimen (production Ink.comp.render) <small>niche = H&amp;E + rulers + inside-niche panel · histo = pure H&amp;E slide · rose and night</small></h2>
+  <div class="grid two" data-k="tisHero"></div>
+</section>
+<section id="s2"><h2>W4-A · Stage 2 · 2 · tissueSpecimen states, custom labels, LOD <small>tight 45 · wide 105 · custom unit + labels · s / m / l keep the same T-cell count</small></h2>
+  <div class="grid" data-k="tisStates"></div>
+  <h3>TISSUE · LOD s · m · l</h3><div class="grid two" data-k="tisLod"></div>
+</section>
+<section id="s3"><h2>W4-A · Stage 2 · 3 · toggleSwitch A stacked <small>low (u 1, up) · hysteresisHigh (u 1, down) · custom genes cI / cro, inducer aTc · s / m / l</small></h2>
+  <div class="grid" data-k="togStates"></div>
+  <h3>TOGGLE · LOD s · m · l</h3><div class="grid two" data-k="togLod"></div>
+</section>
+<section id="s4"><h2>W4-A · Stage 2 · 4 · phasePortrait A calm quiver <small>rest I 0.12 (stable) · spiking I 0.55 (unstable) · custom axis labels · s / m / l</small></h2>
+  <div class="grid" data-k="phStates"></div>
+  <h3>PHASE · LOD s · m · l</h3><div class="grid two" data-k="phLod"></div>
+</section>
+
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../engine/tiles.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/detail-tissue.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="../../../../engine/comp.js"></script>
+<script src="../../../../engine/comps/bio/tissue-specimen.js"></script>
+<script src="../../../../engine/comps/bio/phase-portrait.js"></script>
+<script src="../../../../engine/comps/bio/toggle-switch.js"></script>
+<script>
+(function () {
+  'use strict';
+  const PALS = ['rose', 'night'];
+  const WITHIN = { x: 74, y: 74, w: 1772, h: 932 };
+  const HERO = { x: 200, y: 90, w: 1520, h: 900 };
+  const LOD = { s: { x: 110, y: 190, w: 180, h: 180 }, m: { x: 340, y: 190, w: 480, h: 440 }, l: { x: 880, y: 190, w: 900, h: 760 } };
+  const errors = [], readies = [], ctrls = [], readouts = {};
+  const prog = window.__s2prog = { step: 'mount', t0: performance.now(), marks: [] };
+  const mark = (step) => { prog.step = step; prog.marks.push([step, Math.round(performance.now() - prog.t0)]); };
+  const keep = (S, fn) => S.g({ dim: false }, fn);
+  const hero = (comp, state) => (id) => ({
+    id, dur: 1, seed: 61, static: true,
+    draw(S) {
+      Ink.micro.beginFrame(S, { within: WITHIN });
+      const r = Ink.comp.render(S, comp, HERO, { size: 'l', state, instanceId: id });
+      readouts[id] = { lod: r.lod, readouts: r.readouts, parts: Object.keys(r.parts || {}) };
+    },
+  });
+  const lod = (comp, state, line) => (id) => ({
+    id, dur: 1, seed: 62, static: true,
+    draw(S) {
+      Ink.micro.beginFrame(S, { within: WITHIN });
+      const rs = ['s', 'm', 'l'].map((z) => Ink.comp.render(S, comp, LOD[z], { size: z, state, instanceId: `${id}-${z}` }));
+      keep(S, () => {
+        S.tag(200, 136, 's', { c: 'c4', size: 36 });
+        S.tag(580, 136, 'm', { c: 'c4', size: 36 });
+        S.tag(1330, 136, 'l', { c: 'c4', size: 36 });
+        if (line) S.label(110, 720, line(rs), { size: 36, c: 'mute', font: 'label', anchor: 'start', preserveCase: true });
+      });
+      readouts[id] = { lods: rs.map((r) => r.lod), readouts: rs.map((r) => r.readouts) };
+    },
+  });
+  const TIS_CUSTOM = { radiusUm: 75, unit: 'um', scaleUm: 40, labels: { tcell: 'CD8 T', mac: 'TAM', fibro: 'CAF', epi: 'crypt', niche: 'within 75 um' } };
+  const TOG_CUSTOM = { u: 1.0, dir: 'down', genes: ['cI', 'cro'], inducerLabel: 'aTc', driverSym: 'c' };
+  const PH_CUSTOM = { I: 0.55, labels: { x: 'voltage', y: 'recovery', t: 'time', driver: 'J' } };
+  const OPTS = {
+    tisHero: [['niche', 'NICHE (A)', hero('tissueSpecimen', 'wide')], ['histo', 'HISTO (B)', hero('tissueSpecimen', 'histo')]],
+    tisStates: [['tight', 'TIGHT', hero('tissueSpecimen', 'tight')], ['wide', 'WIDE', hero('tissueSpecimen', 'wide')], ['custom', 'CUSTOM UNIT + LABELS', hero('tissueSpecimen', TIS_CUSTOM)]],
+    tisLod: [['lod', 'LOD s · m · l', lod('tissueSpecimen', 'wide', (rs) => `T cell × ${rs.map((r) => r.readouts.nT).join(' · ')}`)]],
+    togStates: [['low', 'LOW', hero('toggleSwitch', 'low')], ['high', 'HYSTERESIS HIGH', hero('toggleSwitch', 'hysteresisHigh')], ['custom', 'CUSTOM GENES', hero('toggleSwitch', TOG_CUSTOM)]],
+    togLod: [['lod', 'LOD s · m · l', lod('toggleSwitch', 'hysteresisHigh')]],
+    phStates: [['rest', 'REST', hero('phasePortrait', 'rest')], ['spiking', 'SPIKING', hero('phasePortrait', 'spiking')], ['custom', 'CUSTOM AXIS LABELS', hero('phasePortrait', PH_CUSTOM)]],
+    phLod: [['lod', 'LOD s · m · l', lod('phasePortrait', 'spiking')]],
+  };
+  document.querySelectorAll('.grid').forEach((grid) => {
+    const k = grid.dataset.k;
+    PALS.forEach((palId) => OPTS[k].forEach(([key, name, make]) => {
+      const id = `${k}-${key}-${palId}`;
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.innerHTML = `<div class="cap"><b>${name} · ${palId}</b></div><div class="vp"></div>`;
+      grid.appendChild(cell);
+      try {
+        const ctrl = Ink.mount(cell.querySelector('.vp'), { scene: make(id), look: 'plate', pal: palId, t: 0, ui: false, skipGlobal: true });
+        ctrls.push({ id, ctrl });
+        if (ctrl && ctrl.ready) readies.push(Promise.resolve(ctrl.ready).catch((e) => errors.push(`${id}: ${e.message || e}`)));
+      } catch (e) { errors.push(`${id}: ${e.message || e}`); }
+    }));
+  });
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  window.__s2 = (async () => {
+    mark('mounted ' + ctrls.length);
+    await Promise.allSettled(readies);
+    mark('readies');
+    await document.fonts.ready;
+    mark('fonts');
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 400));
+    const gates = {};
+    for (const { id, ctrl } of ctrls) {
+      try {
+        mark('probe ' + id);
+        const pr = ctrl.probe(0);
+        gates[id] = {
+          minFont: pr.minFont, smallText: n(pr.smallText), textOverlap: n(pr.textOverlap), onLine: n(pr.onLine), outOfSafe: n(pr.outOfSafe),
+          toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards), ungroundedPlots: n(pr.ungroundedPlots),
+          unpenciledHand: n(pr.unpenciledHand), inlineSlashFraction: n(pr.inlineSlashFractions), regViolations: n(pr.regViolations),
+          glowCount: pr.glowCount, glowAreaFrac: pr.glowAreaFrac != null ? +Number(pr.glowAreaFrac).toFixed(3) : null,
+          glowLeak: (pr.glowCount || 0) > 12 || (pr.glowAreaFrac || 0) > 0.12,
+          issues: (pr.issues || []).map((x) => (typeof x === 'string' ? x : JSON.stringify(x).slice(0, 220))),
+          detail: {
+            textOverlap: (Array.isArray(pr.textOverlap) ? pr.textOverlap : []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 200)),
+            onLine: (Array.isArray(pr.onLine) ? pr.onLine : []).slice(0, 6).map((x) => JSON.stringify(x).slice(0, 200)),
+            outOfSafe: (Array.isArray(pr.outOfSafe) ? pr.outOfSafe : []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 200)),
+            smallText: (Array.isArray(pr.smallText) ? pr.smallText : []).slice(0, 4).map((x) => JSON.stringify(x).slice(0, 200)),
+            flat: [...(pr.flatBodies || []), ...(pr.flatCards || [])].slice(0, 4),
+            ungrounded: (pr.ungroundedPlots || []).slice(0, 4),
+            regViolations: (pr.regViolations || []).slice(0, 3).map((x) => JSON.stringify(x).slice(0, 200)),
+          },
+        };
+      } catch (e) { errors.push(`${id} probe: ${e.message || e}`); }
+    }
+    const lodCounts = Object.fromEntries(PALS.map((pal) => [pal, ((readouts[`tisLod-lod-${pal}`] || {}).readouts || []).map((r) => r.nT)]));
+    const pick = (id, f) => (readouts[id] ? f(readouts[id].readouts) : null);
+    const facts = {
+      fhn: Object.fromEntries(PALS.map((pal) => [pal, { rest: pick(`phStates-rest-${pal}`, (r) => r.fixedPoint), spiking: pick(`phStates-spiking-${pal}`, (r) => r.fixedPoint) }])),
+      toggle: Object.fromEntries(PALS.map((pal) => [pal, { low: pick(`togStates-low-${pal}`, (r) => ({ branch: r.branch, tetR: r.tetR })), high: pick(`togStates-high-${pal}`, (r) => ({ branch: r.branch, tetR: r.tetR, highMaxU: r.highMaxU })) }])),
+      tissue: Object.fromEntries(PALS.map((pal) => [pal, pick(`tisHero-niche-${pal}`, (r) => ({ nT: r.nT, nMac: r.nMac, nFibro: r.nFibro, nEpithelial: r.nEpithelial, unit: r.unit }))])),
+      tissueCustomUnit: pick('tisStates-custom-rose', (r) => r.unit),
+    };
+    mark('done');
+    return { stages: ctrls.length, errors, gates, lodCounts, facts, timing: prog.marks.filter((m) => !/^probe/.test(m[0])) };
+  })();
+  window.__ink = { ready: Promise.resolve(true) };
+})();
+</script>
+</body>
+</html>

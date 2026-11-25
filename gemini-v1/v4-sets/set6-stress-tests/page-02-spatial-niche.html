@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Spatial Niche</title>
+  <!-- Set 6, page 2: Spatial niche (tissue neighbourhoods). Split flow drawn directly on the oil-pastel riso plate
+       (the pastel-B look); each figure sits on the Soft Pastel stock ground (RisoPens.plotFill), never a plain paper card.
+       A tissue patch (tumor crypts, stroma, T cells) with a niche ring of radius r around the focal crypt -> the
+       T cells counted inside the ring as r grows, against the count expected if the same cells were placed at
+       random -> the enrichment fold at r as the hero. Cell placement is the slot's own deterministic compute
+       (neon-tests/bio/spatial-niche.slot.js, data cells 18 / seed 11 / maxUm 120); every number is computed here.
+       ?bg=pastel (only background) ?pi=0.6 (pastel strength) -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  const Q = new URLSearchParams(location.search);
+  const PI_ = +(Q.get('pi') || 0.6);       // pastel layer strength (bg is always the oil-pastel plate)
+  const PAL = Ink.tokens.palettes.rose;
+  const RP = window.RisoPens, f = RP.f, rng = RP.rng, pathD = RP.pathD;
+
+  // ---------- kit (same tags as v4-pilot/layouts.html, so __annCheck sees everything) ----------
+  const defs = [];
+  let uid = 0, seedN = 10;
+  const S = () => (seedN += 7);
+  let CUR_PAPER = null;
+  function pen(pts, o) {
+    o = o || {};
+    const tag = `data-k="line" data-n="${o.n || 'stroke'}" data-pts="${pts.map((p) => f(p[0]) + ',' + f(p[1])).join(' ')}"${o.closed ? ' data-closed="1"' : ''}`;
+    return `<g ${tag}>` + RP.draw('sketch', 'soft', pts, Object.assign({ paper: PAL.paper, c: PAL.ink, w: 4, seed: S() }, o)) + '</g>';
+  }
+  function area(d, k, n) { return `<path data-k="${k || 'area'}" data-n="${n || ''}" d="${d}" fill="none" fill-rule="evenodd" stroke="none"/>`; }
+  function seg(a, b, o) { return pen([a, b], Object.assign({ exact: true, overshoot: 8, n: 'edge' }, o)); }
+  function edges(x, y, w, h, o) {
+    return seg([x, y], [x + w, y], o) + seg([x + w, y], [x + w, y + h], o) + seg([x + w, y + h], [x, y + h], o) + seg([x, y + h], [x, y], o);
+  }
+  function rect(x, y, w, h) { return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]; }
+  function bbox(pts) {
+    const b = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+    pts.forEach((p) => { b.x0 = Math.min(b.x0, p[0]); b.y0 = Math.min(b.y0, p[1]); b.x1 = Math.max(b.x1, p[0]); b.y1 = Math.max(b.y1, p[1]); });
+    return b;
+  }
+  function clip(d) { const id = 'c' + (uid++); defs.push(`<clipPath id="${id}"><path d="${d}"/></clipPath>`); return id; }
+  function txt(x, y, s, o) {
+    o = o || {};
+    const fam = o.font === 'num' ? "'Big Shoulders Display', sans-serif" : o.font === 'hand' ? "'Shantell Sans', cursive" : "'Space Mono', monospace";
+    const wt = o.font === 'num' ? 900 : o.font === 'hand' ? 600 : 700, ls = o.font === 'mono' || !o.font ? 2 : 0;
+    return `<text data-k="text" data-font="${o.font || 'mono'}" x="${f(x)}" y="${f(y)}" text-anchor="${o.anchor || 'middle'}" font-family="${fam}" font-weight="${o.wt || wt}" font-size="${o.size || 44}" letter-spacing="${ls}" fill="${o.c || PAL.ink}"${o.op ? ` fill-opacity="${o.op}"` : ''}${o.rot ? ` transform="rotate(${o.rot} ${f(x)} ${f(y)})"` : ''}>${s}</text>`;
+  }
+  function heroTxt(x, y, s, size, anchor) {
+    return `<text x="${f(x + 6)}" y="${f(y + 5)}" text-anchor="${anchor || 'middle'}" font-family="'Big Shoulders Display', sans-serif" font-weight="900" font-size="${size}" fill="${PAL.c1}" fill-opacity="0.6">${s}</text>`
+      + `<text data-k="hero" data-font="num" x="${f(x)}" y="${f(y)}" text-anchor="${anchor || 'middle'}" font-family="'Big Shoulders Display', sans-serif" font-weight="900" font-size="${size}" fill="${PAL.c3}">${s}</text>`;
+  }
+  // Crayon colouring-in: light flat tint + back-and-forth wax strokes + paper flecks, printed 3 px off register.
+  function crayon(pts, hue, o) {
+    o = o || {};
+    const mis = o.mis == null ? 3 : o.mis, sp = pts.map((p) => [p[0] + mis, p[1] + mis]), d = pathD(sp, true), b = bbox(sp), R = rng(o.seed || S());
+    const ang = (o.ang == null ? -24 : o.ang) * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, rad = Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 2 + 10;
+    const gap = o.gap || 5.5, X = (u, v) => [cx + u * ca - v * sa, cy + u * sa + v * ca];
+    let zig = '', run = [], rows = 0, dir = 1;
+    for (let v = -rad; v < rad; v += gap * (0.75 + 0.5 * R())) {
+      const a = -rad - 8 + R() * 10, z = rad + 8 - R() * 10;
+      run.push(X(dir > 0 ? a : z, v), X(dir > 0 ? z : a, v + gap * 0.35));
+      dir = -dir; rows++;
+      if (rows % 7 === 0) { zig += `<path d="${pathD(run, false)}" stroke-width="${f(3 + R() * 1.6)}" stroke-opacity="${((o.op || 0.3) * (0.75 + 0.5 * R())).toFixed(2)}"/>`; run = [run[run.length - 1]]; }
+    }
+    if (run.length > 1) zig += `<path d="${pathD(run, false)}" stroke-width="3.5" stroke-opacity="${(o.op || 0.3).toFixed(2)}"/>`;
+    let fl = '';
+    const n = Math.round((b.x1 - b.x0) * (b.y1 - b.y0) / 110), dark = RP.mixHex(hue, PAL.ink, 0.4);
+    for (let i = 0; i < n; i++) {
+      const x = b.x0 + R() * (b.x1 - b.x0), y = b.y0 + R() * (b.y1 - b.y0), L = 6 + R() * 16, far = ((x - b.x0) / (b.x1 - b.x0 + 1) + (y - b.y0) / (b.y1 - b.y0 + 1)) / 2;
+      const isDark = R() < 0.08 + 0.45 * far;
+      fl += `<path d="M${f(x)} ${f(y)}l${f(ca * L)} ${f(sa * L)}" stroke="${isDark ? dark : (CUR_PAPER || PAL.paper)}" stroke-opacity="${(isDark ? 0.12 + 0.2 * R() : 0.25 + 0.3 * R()).toFixed(2)}" stroke-width="${f(1 + R() * 1.3)}"/>`;
+    }
+    const cid = clip(d);
+    return area(d, 'area', 'fill') + `<path d="${d}" fill="${hue}" fill-opacity="${o.a == null ? 0.2 : o.a}"/>`
+      + `<g clip-path="url(#${cid})" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="${hue}">${zig}</g>${fl}</g>`;
+  }
+  // Hand arrow along a quadratic curve, head drawn as two strokes.
+  function arrow(a, c, b, o) {
+    o = o || {};
+    const pts = [];
+    for (let i = 0; i <= 40; i++) { const t = i / 40, u = 1 - t; pts.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]); }
+    const e = pts[pts.length - 1], q = pts[pts.length - 4], ang = Math.atan2(e[1] - q[1], e[0] - q[0]), hl = o.head || 22;
+    const h1 = [e[0] - hl * Math.cos(ang - 0.45), e[1] - hl * Math.sin(ang - 0.45)], h2 = [e[0] - hl * Math.cos(ang + 0.45), e[1] - hl * Math.sin(ang + 0.45)];
+    const w = o.w || 4.2, c2 = o.c || PAL.ink;
+    return pen(pts, { w, c: c2, overshoot: 0, n: 'arrow' }) + pen([h1, e], { w, c: c2, exact: true, overshoot: 0, n: 'arrowhead' }) + pen([e, h2], { w, c: c2, exact: true, overshoot: 0, n: 'arrowhead' });
+  }
+  function shadowBox(x, y, w, h) {
+    const s = RP.boxShadow({ x, y, w, h }, S(), PAL);
+    defs.push(s.def);
+    const o2 = RP.SH_OFF;
+    return area(pathD(rect(x + o2, y + o2, w, h), true), 'shadow', 'shadow') + area(pathD(rect(x, y, w, h), true), 'hole') + s.body;
+  }
+  // A plot box: plate shadow + Soft Pastel stock ground (locked; never a plain paper card).
+  function plotGround(x, y, w, h) { return shadowBox(x, y, w, h) + RP.plotFill(x, y, w, h, PAL, defs); }
+  function shadowPoly(pts) {
+    const off = RP.SH_OFF, sh = pts.map((p) => [p[0] + off, p[1] + off]), b = bbox(sh);
+    const s = RP.plateShadow(pathD(pts, true), pathD(sh, true), b, S(), PAL, 5);
+    defs.push(s.def);
+    return area(pathD(sh, true), 'shadow', 'shadow') + area(pathD(pts, true), 'hole') + s.body;
+  }
+  // Riso dot patch behind the hero number (the one place tone may sit behind digits).
+  function dotPatch(x, y, w, h) {
+    const R = rng(S()), pts = [];
+    for (let i = 0; i < 48; i++) {
+      const a = i / 48 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+      const k = 1 / Math.max(Math.abs(c) / (w / 2), Math.abs(s) / (h / 2));
+      const r = Math.min(k, Math.hypot(w, h)) * (0.96 + R() * 0.06);
+      pts.push([x + w / 2 + c * Math.min(r, w / 2 + 2), y + h / 2 + s * Math.min(r, h / 2 + 2)]);
+    }
+    const d = pathD(pts, true);
+    let dots = '';
+    const pitch = 9, ang = 18 * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang), Rr = Math.hypot(w, h) / 2 + 10;
+    for (let u = -Rr; u <= Rr; u += pitch) for (let v = -Rr; v <= Rr; v += pitch) {
+      const px = x + w / 2 + u * ca - v * sa, py = y + h / 2 + u * sa + v * ca;
+      dots += `M${f(px + 2.5)} ${f(py)}a2.5 2.5 0 1 0 -5 0a2.5 2.5 0 1 0 5 0`;
+    }
+    return area(d, 'patch', 'hero patch') + `<path d="${d}" fill="${PAL.c1}" fill-opacity="0.10"/><g clip-path="url(#${clip(d)})"><path d="${dots}" fill="${PAL.c1}" fill-opacity="0.42"/></g>`;
+  }
+  // Hand pip: crayon colouring-in + soft 4B pencil outline (RisoPens.cell), never a flat digital fill.
+  function pip(cx, cy, r, color, R) {
+    const sd = R ? Math.floor(R() * 1e6) + 1 : S();
+    return RP.cell(RP.blobPts(cx, cy, r, sd, 9), color, PAL, { k: Math.min(1, r / 8), clip: clip, seed: sd, lc: color, n: 'pip' }).body;
+  }
+  function frame() {
+    let s = pen(RP.resample(rect(36, 36, 1848, 1008), 12, true), { w: 8, closed: true, n: 'frame' });
+    s += pen(RP.resample(rect(52, 52, 1816, 976), 12, true), { w: 2.4, closed: true, op: 0.7, n: 'frame' });
+    [[52, 52, 1, 1], [1868, 52, -1, 1], [52, 1028, 1, -1], [1868, 1028, -1, -1]].forEach(([x, y, sx, sy]) => {
+      for (let k = 0; k < 2; k++) s += seg([x + sx * (14 + k * 9), y + sy * 4], [x + sx * 4, y + sy * (14 + k * 9)], { w: 2.6, overshoot: 0 });
+    });
+    [[18, 18], [18, 1062]].forEach(([x, y]) => {
+      const c = []; for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; c.push([x + 8 * Math.cos(a), y + 8 * Math.sin(a)]); }
+      s += pen(c, { w: 2, closed: true, exact: true }) + seg([x - 13, y], [x + 13, y], { w: 2, overshoot: 0 }) + seg([x, y - 13], [x, y + 13], { w: 2, overshoot: 0 });
+    });
+    return s;
+  }
+
+  // ---------- background: paper, tooth, oil-pastel sky/cloud layer, page-cream band under figures ----------
+  function noise2(seed, cell) {
+    const G = {}, at = (i, j) => { const k = i + ',' + j; if (!(k in G)) G[k] = rng(seed * 7919 + i * 374761 + j * 668265)(); return G[k]; };
+    const sm = (t) => t * t * (3 - 2 * t);
+    return (x, y) => {
+      const u = x / cell, v = y / cell, i = Math.floor(u), j = Math.floor(v), fu = sm(u - i), fv = sm(v - j);
+      const a = at(i, j), b = at(i + 1, j), c2 = at(i, j + 1), d = at(i + 1, j + 1);
+      return a + (b - a) * fu + (c2 - a) * fv + (a - b - c2 + d) * fu * fv;
+    };
+  }
+  function pastelLayer(W, figs) {
+    const off = document.createElement('canvas'); off.width = 1920; off.height = 1080;
+    const c = off.getContext('2d'), R = rng(4242);
+    const mass = noise2(11, 340), mass2 = noise2(12, 130), hue = noise2(13, 420), flow = noise2(14, 520);
+    const mix = RP.mixHex;
+    const cols = {
+      pink: mix(PAL.paper, PAL.c1, 0.26), pinkD: mix(PAL.paper, PAL.c1, 0.42),
+      lilac: mix(PAL.paper, PAL.c2, 0.2), lilacD: mix(PAL.paper, PAL.c4, 0.34),
+      cream: '#FBF7EE', sand: mix(PAL.paper2, PAL.ink, 0.05),
+    };
+    c.lineCap = 'round';
+    const cluster = (x, y, ang, k, gap, L, wd, col, al) => {
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      c.strokeStyle = col;
+      for (let i = 0; i < k; i++) {
+        const o = (i - k / 2) * gap, sx = x - sa * o + ca * (R() - 0.5) * L * 0.3, sy = y + ca * o + sa * (R() - 0.5) * L * 0.3;
+        const l = L * (0.6 + R() * 0.6), bend = (R() - 0.5) * l * 0.12;
+        c.globalAlpha = al * (0.6 + R() * 0.5); c.lineWidth = wd * (0.7 + R() * 0.6);
+        c.beginPath(); c.moveTo(sx, sy); c.quadraticCurveTo(sx + ca * l / 2 - sa * bend, sy + sa * l / 2 + ca * bend, sx + ca * l, sy + sa * l); c.stroke();
+      }
+    };
+    const Mm = (x, y) => Math.min(1, Math.max(0, (mass(x, y) * 0.8 + mass2(x, y) * 0.3 - 0.3) * 1.6));
+    const calmAt = (x, y) => Math.max(0, 1 - 0.95 * W(figs, x, y));
+    const flowAt = (x, y) => (-30 + (flow(x, y) - 0.5) * 50) * Math.PI / 180;
+    for (let n = 0; n < 7000; n++) {
+      const x = R() * 1920, y = R() * 1080, m = Mm(x, y), calm = calmAt(x, y);
+      if (R() > (1 - m) * calm * 0.9) continue;
+      const h = hue(x, y), col = h < 0.45 ? (R() < 0.8 ? cols.lilac : cols.sand) : h > 0.55 ? (R() < 0.8 ? cols.pink : cols.sand) : (R() < 0.5 ? cols.pink : cols.lilac);
+      cluster(x, y, flowAt(x, y) + (R() < 0.18 ? 0.9 : 0), 3 + Math.floor(R() * 4), 5 + R() * 4, 50 + R() * 90, 5 + R() * 5, col, 0.42);
+    }
+    for (let n = 0; n < 9000; n++) {
+      const x = R() * 1920, y = R() * 1080, m = Mm(x, y), calm = calmAt(x, y);
+      if (R() > m * calm) continue;
+      const col = R() < 0.7 ? cols.cream : R() < 0.6 ? cols.sand : (hue(x, y) > 0.5 ? cols.pink : cols.lilac);
+      cluster(x, y, flowAt(x, y) + (R() - 0.5) * 1.2, 3 + Math.floor(R() * 4), 3.5 + R() * 3, 22 + R() * 40, 3 + R() * 4, col, 0.55);
+    }
+    for (let n = 0; n < 6000; n++) {
+      const x = R() * 1920, y = R() * 1080, m = Mm(x, y), edge = Math.max(0, 1 - Math.abs(m - 0.35) / 0.18), calm = calmAt(x, y);
+      if (R() > edge * calm * 0.55) continue;
+      const col = hue(x, y) > 0.5 ? (R() < 0.6 ? cols.pinkD : cols.pink) : (R() < 0.6 ? cols.lilacD : cols.lilac);
+      cluster(x, y, flowAt(x, y) - 0.25, 3 + Math.floor(R() * 3), 3.5 + R() * 2, 18 + R() * 30, 2.5 + R() * 2.5, col, 0.5);
+    }
+    c.globalAlpha = 1; c.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 220000; i++) { c.fillStyle = `rgba(0,0,0,${(0.45 + R() * 0.55).toFixed(2)})`; const sz = 0.8 + R() * 1.6; c.fillRect(R() * 1920, R() * 1080, sz, sz * (0.6 + R() * 0.8)); }
+    c.globalCompositeOperation = 'source-over';
+    return off;
+  }
+  function paintBg(figs) {
+    const c = document.getElementById('bg').getContext('2d'), R = rng(7);
+    const rgb = (h) => RP.hex2rgb(h).join(',');
+    c.fillStyle = PAL.paper; c.fillRect(0, 0, 1920, 1080);
+    c.fillStyle = `rgba(${rgb(PAL.paper2)},0.34)`; for (let i = 0; i < 9500; i++) { const s = 1 + R() * 1.4; c.fillRect(R() * 1920, R() * 1080, s, s); }
+    c.fillStyle = `rgba(${rgb(PAL.ink)},0.026)`; for (let i = 0; i < 4500; i++) { const s = 1 + R() * 1.1; c.fillRect(R() * 1920, R() * 1080, s, s); }
+    const sm = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    const W = (boxes, x, y) => boxes.reduce((m, b) => {
+      const dx = Math.max(b.x - x, 0, x - (b.x + b.w)), dy = Math.max(b.y - y, 0, y - (b.y + b.h));
+      return Math.max(m, 1 - sm(-30, 70, Math.hypot(dx, dy)));
+    }, 0);
+    c.save(); c.globalAlpha = PI_; c.drawImage(pastelLayer(W, figs), 0, 0); c.restore();
+    // no page-wide dot screen: riso dots live only on the hero patch
+    c.save(); c.filter = 'blur(22px)'; c.fillStyle = `rgba(${rgb(PAL.paper)},0.7)`;
+    c.beginPath(); figs.forEach((b) => { c.roundRect(b.x - 18, b.y - 18, b.w + 36, b.h + 36, Math.min(60, (b.w + 36) / 2, (b.h + 36) / 2)); }); c.fill('nonzero');
+    c.restore();
+  }
+
+  // ---------- one model: the slot's own deterministic compute (fallback hash, no random calls) ----------
+  const DATA = { cells: 18, seed: 11, maxUm: 120 };
+  const R_UM = 70;                                   // the probe radius shown (driver range 35..105 µm, mid)
+  const GOLDEN = 2.399963229728653;
+  const M = (function compute(data, r) {
+    const nT = data.cells, seed = data.seed, H = data.maxUm;
+    const h01 = (key) => {
+      let h = (2166136261 ^ seed) >>> 0;
+      for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+      h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+      return (h >>> 0) / 4294967296;
+    };
+    const glands = [{ x: 0, y: 0, R: 26, id: 'g0' }];
+    for (let k = 0; k < 3; k++) {
+      const ang = -0.55 + k * 2.09 + (h01(`ga-${k}`) - 0.5) * 0.3, d = H * 0.7;
+      glands.push({ x: Math.cos(ang) * d, y: Math.sin(ang) * d, R: 20, id: `g${k + 1}` });
+    }
+    for (const g of glands) {
+      const n = Math.max(12, Math.round((2 * Math.PI * g.R * 0.72) / 5.4)), rot = h01(`${g.id}-rot`) * Math.PI;
+      g.lumen = g.R * 0.4; g.cells = [];
+      for (let j = 0; j < n; j++) {
+        g.cells.push({
+          a0: rot + (j / n) * Math.PI * 2, a1: rot + ((j + 1) / n) * Math.PI * 2,
+          out: g.R * (0.95 + h01(`${g.id}-o${j}`) * 0.09), nucR: g.R * (0.7 + h01(`${g.id}-n${j}`) * 0.1),
+        });
+      }
+    }
+    const clearOfGlands = (x, y, pad) => glands.every((g) => Math.hypot(x - g.x, y - g.y) >= g.R + pad);
+    const inField = (x, y, pad) => Math.abs(x) <= H - pad && Math.abs(y) <= H - pad;
+    const tcells = [], dLo = 34, dHi = H * 1.22;
+    for (let i = 0; i < nT; i++) {
+      const d = dLo + ((i + 0.5) / nT) * (dHi - dLo) + (h01(`td-${i}`) - 0.5) * 3;
+      const base = i * GOLDEN + (h01(`ta-${i}`) - 0.5) * 0.5;
+      let best = null, bestScore = -Infinity;
+      for (let k = 0; k < 24; k++) {
+        const ang = base + k * 0.262, x = Math.cos(ang) * d, y = Math.sin(ang) * d;
+        if (!inField(x, y, 9)) continue;
+        let clear = Infinity;
+        for (const g of glands) clear = Math.min(clear, Math.hypot(x - g.x, y - g.y) - g.R - 8);
+        for (const t of tcells) clear = Math.min(clear, Math.hypot(x - t.x, y - t.y) - 17);
+        if (clear >= 0) { best = { x, y }; break; }
+        if (clear > bestScore) { bestScore = clear; best = { x, y }; }
+      }
+      if (!best) continue;
+      tcells.push({ id: i, x: best.x, y: best.y, d, inside: d <= r });
+    }
+    const fibro = [];
+    for (let i = 0; i < 14 && fibro.length < 9; i++) {
+      const x = (h01(`fx-${i}`) * 2 - 1) * (H - 14), y = (h01(`fy-${i}`) * 2 - 1) * (H - 14);
+      if (!clearOfGlands(x, y, 9)) continue;
+      if (tcells.some((t) => Math.hypot(x - t.x, y - t.y) < 15)) continue;
+      fibro.push({ x, y, rot: h01(`fr-${i}`) * Math.PI });
+    }
+    const fibres = [];
+    for (let i = 0; i < 11; i++) {
+      const x0 = (h01(`cx-${i}`) * 2 - 1) * (H - 8), y0 = (h01(`cy-${i}`) * 2 - 1) * (H - 8);
+      const ang = h01(`ca-${i}`) * Math.PI, len = 46 + h01(`cl-${i}`) * 40, ux = Math.cos(ang), uy = Math.sin(ang);
+      let sg = [];
+      for (let s = 0; s <= 16; s++) {
+        const t = (s / 16 - 0.5) * len, wv = Math.sin(s * 0.9 + i) * 2.4;
+        const x = x0 + ux * t - uy * wv, y = y0 + uy * t + ux * wv;
+        if (inField(x, y, 4) && clearOfGlands(x, y, 4)) sg.push([x, y]);
+        else { if (sg.length > 2) fibres.push(sg); sg = []; }
+      }
+      if (sg.length > 2) fibres.push(sg);
+    }
+    // T cells inside radius r (the slot's readout) vs the count expected if the same N cells sat at random
+    // in the square patch: N * (pi r^2) / (2H)^2. Enrichment = seen / expected.
+    const N = tcells.length, A = (2 * H) * (2 * H);
+    const seenAt = (rr) => tcells.filter((t) => t.d <= rr).length;
+    const expAt = (rr) => N * Math.PI * rr * rr / A;
+    const seen = seenAt(r), expd = expAt(r);
+    return { H, r, glands, tcells, fibro, fibres, N, seenAt, expAt, seen, expd, fold: seen / expd };
+  })(DATA, R_UM);
+
+  function ellipsePts(cx, cy, rx, ry, rot, k) {
+    const out = [], c = Math.cos(rot), s = Math.sin(rot);
+    for (let i = 0; i < k; i++) { const th = (Math.PI * 2 * i) / k, lx = rx * Math.cos(th), ly = ry * Math.sin(th); out.push([cx + lx * c - ly * s, cy + lx * s + ly * c]); }
+    return out;
+  }
+  const circ = (cx, cy, r, n) => ellipsePts(cx, cy, r, r, 0, n || 72);
+  // small body: crayon + soft 4B pencil (RisoPens.cell), never a flat digital fill
+  function body(pts, hue, o) {
+    o = o || {};
+    const sd = o.seed || S();
+    return RP.cell(pts, hue, PAL, Object.assign({ clip: clip, seed: sd }, o)).body;
+  }
+
+  // ---------- group 1: the tissue patch on Soft Pastel stock, niche ring of radius r around the focal crypt ----------
+  function tissue(T) {
+    const k = T.s / (2 * M.H), cx = T.x + T.s / 2, cy = T.y + T.s / 2;
+    const P = (xu, yu) => [cx + xu * k, cy + yu * k], rPx = M.r * k;
+    let o = plotGround(T.x, T.y, T.s, T.s);
+    // niche: light c4 crayon wash under the cells
+    o += crayon(circ(cx, cy, rPx, 64), PAL.c4, { a: 0.1, op: 0.16, gap: 6.5, mis: 2 });
+    // stroma: wavy collagen fibres + spindle fibroblast nuclei
+    M.fibres.forEach((fb) => { o += pen(fb.map(([x, y]) => P(x, y)), { w: 2.2, c: PAL.mute, op: 0.6, exact: true, overshoot: 0, n: 'fibre' }); });
+    M.fibro.forEach((fb) => {
+      const [x, y] = P(fb.x, fb.y);
+      o += body(ellipsePts(x, y, 6.5 * k, 1.6 * k, fb.rot, 12), PAL.mute, { k: 0.8, a: 0.5, lc: PAL.ink, n: 'fibroblast' });
+    });
+    // tumor crypts: basement membrane, columnar c1 cells, basal ink nuclei, open paper lumen
+    M.glands.forEach((g, gi) => {
+      const [gx, gy] = P(g.x, g.y);
+      o += pen(circ(gx, gy, (g.R + 1.6) * k, 60), { w: 2.2, c: PAL.ink, op: 0.55, closed: true, exact: true, overshoot: 0, n: 'membrane' });
+      g.cells.forEach((c, j) => {
+        const am = (c.a0 + c.a1) / 2, L = g.lumen * k, Ro = c.out * k, gap = 0.035;
+        const pts = [
+          [gx + Math.cos(c.a0 + gap) * L, gy + Math.sin(c.a0 + gap) * L],
+          [gx + Math.cos(c.a1 - gap) * L, gy + Math.sin(c.a1 - gap) * L],
+          [gx + Math.cos(c.a1 - gap * 0.6) * Ro, gy + Math.sin(c.a1 - gap * 0.6) * Ro],
+          [gx + Math.cos(am) * (Ro + 2), gy + Math.sin(am) * (Ro + 2)],
+          [gx + Math.cos(c.a0 + gap * 0.6) * Ro, gy + Math.sin(c.a0 + gap * 0.6) * Ro],
+        ];
+        o += body(pts, PAL.c1, { k: 0.9, a: 0.34, lc: PAL.c3, w: 1.3, op: 0.75, ang: am * 180 / Math.PI, n: 'epithelium' });
+        const nx = gx + Math.cos(am) * c.nucR * k, ny = gy + Math.sin(am) * c.nucR * k;
+        o += body(ellipsePts(nx, ny, 3 * k, 1.35 * k, am, 10), PAL.ink, { k: 0.7, a: 0.5, lc: PAL.ink, n: 'nucleus' });
+      });
+      o += body(RP.blobPts(gx, gy, g.lumen * 0.9 * k, 300 + gi * 17, 14), PAL.c1, { hollow: true, a: 0.85, lc: PAL.c1, w: 1.8, n: 'lumen' });
+    });
+    // T cells: round c2 lymphocyte (thin cytoplasm rim + dense nucleus); outside the niche drawn lighter
+    M.tcells.forEach((t) => {
+      const [x, y] = P(t.x, t.y);
+      o += body(RP.blobPts(x, y, 4.8 * k, 500 + t.id * 13, 11), PAL.c2, { k: 1, a: t.inside ? 0.2 : 0.12, lc: PAL.c2, op: t.inside ? 0.8 : 0.5, n: 'tcell rim' });
+      o += body(RP.blobPts(x, y, 3.3 * k, 700 + t.id * 13, 10), PAL.c2, { k: 1, a: t.inside ? 0.62 : 0.34, lc: PAL.c4, op: t.inside ? 0.85 : 0.5, n: 'tcell' });
+    });
+    // the niche ring (c4) and its radius, drawn along the clearest bearing from the crypt edge to the ring
+    o += pen(circ(cx, cy, rPx, 96), { w: 5, c: PAL.c4, closed: true, exact: true, overshoot: 0, n: 'niche ring' });
+    let bestA = 0, bestC = -1;
+    for (let i = 0; i < 36; i++) {
+      const a = i / 36 * Math.PI * 2;
+      let c = Infinity;
+      for (let s = M.glands[0].R + 3; s <= M.r + 6; s += 2) {
+        const px = Math.cos(a) * s, py = Math.sin(a) * s;
+        M.tcells.forEach((t) => { c = Math.min(c, Math.hypot(px - t.x, py - t.y) - 6); });
+        M.fibro.forEach((fb) => { c = Math.min(c, Math.hypot(px - fb.x, py - fb.y) - 7); });
+        M.glands.slice(1).forEach((g) => { c = Math.min(c, Math.hypot(px - g.x, py - g.y) - g.R - 4); });
+      }
+      if (c > bestC) { bestC = c; bestA = a; }
+    }
+    const a0 = P(Math.cos(bestA) * (M.glands[0].R + 3), Math.sin(bestA) * (M.glands[0].R + 3)), a1 = [cx + Math.cos(bestA) * rPx, cy + Math.sin(bestA) * rPx];
+    const nx = -Math.sin(bestA) * 11, ny = Math.cos(bestA) * 11;
+    o += seg(a0, a1, { w: 3.6, c: PAL.c4, overshoot: 0, n: 'radius' }) + seg([a1[0] - nx, a1[1] - ny], [a1[0] + nx, a1[1] + ny], { w: 3.6, c: PAL.c4, overshoot: 0, n: 'radius tick' });
+    o += body(RP.blobPts(cx, cy, 6, 911, 9), PAL.c4, { k: 0.75, a: 0.7, lc: PAL.c4, n: 'centre' });
+    // counted T cells: c3 marker ring (same colour as the count curve)
+    M.tcells.filter((t) => t.inside).forEach((t) => {
+      const [x, y] = P(t.x, t.y);
+      o += body(RP.blobPts(x, y, 4.8 * k + 8, 900 + t.id * 7, 14), PAL.c3, { hollow: true, a: 0, lc: PAL.c3, w: 3.2, op: 0.95, n: 'marker' });
+    });
+    o += edges(T.x, T.y, T.s, T.s, { w: 4.6, overshoot: 7 });
+    // legend above the patch (names only) + the probe radius on the right
+    const ly = T.y - 40, gy = ly - 15;
+    o += body(RP.blobPts(T.x + 16, gy, 15, 41, 11), PAL.c2, { k: 1, a: 0.2, lc: PAL.c2, op: 0.8, n: 'key tcell rim' });
+    o += body(RP.blobPts(T.x + 16, gy, 10, 43, 10), PAL.c2, { k: 1, a: 0.62, lc: PAL.c4, op: 0.85, n: 'key tcell' });
+    o += txt(T.x + 46, ly, 'T CELL', { size: 40, c: PAL.c2, anchor: 'start' });
+    const tx = T.x + 270;
+    o += body(ellipsePts(tx + 16, gy, 18, 12, -0.4, 14), PAL.c1, { k: 0.9, a: 0.34, lc: PAL.c3, w: 1.4, op: 0.8, n: 'key tumor' });
+    o += body(ellipsePts(tx + 19, gy + 2, 7, 3.6, -0.4, 10), PAL.ink, { k: 0.7, a: 0.5, lc: PAL.ink, n: 'key nucleus' });
+    o += txt(tx + 46, ly, 'TUMOR', { size: 40, c: PAL.c3, anchor: 'start' });
+    o += txt(T.x + T.s, ly, `r ${M.r} µm`, { font: 'num', size: 46, c: PAL.c4, anchor: 'end' });
+    // 50 µm scale bar under the patch
+    const by = T.y + T.s + 44, bl = 50 * k;
+    o += seg([T.x + 8, by], [T.x + 8 + bl, by], { w: 4, overshoot: 0, n: 'scale' })
+      + seg([T.x + 8, by - 9], [T.x + 8, by + 9], { w: 3, overshoot: 0, n: 'scale' }) + seg([T.x + 8 + bl, by - 9], [T.x + 8 + bl, by + 9], { w: 3, overshoot: 0, n: 'scale' });
+    o += txt(T.x + 8 + bl + 20, by + 15, '50 µm', { font: 'num', size: 40, anchor: 'start' });
+    return { svg: o, marks: [{ x: T.x, y: T.y, w: T.s, h: T.s }, { x: T.x, y: T.y - 80, w: T.s, h: 50 }] };
+  }
+
+  // ---------- group 2: T cells counted inside the ring as r grows (c3 steps) vs the random-placement count (c2) ----------
+  function countCurve(B) {
+    const rMax = 110, nMax = 13;
+    const X = (r) => B.x + 30 + r / rMax * (B.w - 60), base = B.y + B.h - 16, kY = (B.h - 16 - 34) / nMax, Y = (n) => base - n * kY;
+    let o = plotGround(B.x, B.y, B.w, B.h);
+    // random placement: N * pi r^2 / (2H)^2, exact
+    const cp = [];
+    for (let i = 0; i <= 120; i++) { const r = rMax * i / 120; cp.push([X(r), Y(M.expAt(r))]); }
+    o += pen(cp, { w: 4.6, c: PAL.c2, exact: true, overshoot: 0, n: 'random curve' });
+    // seen: a step up at each T cell's distance from the crypt centre
+    const ds = M.tcells.map((t) => t.d).filter((d) => d <= rMax).sort((a, b) => a - b), st = [[X(0), Y(0)]];
+    ds.forEach((d, i) => { st.push([X(d), Y(i)], [X(d), Y(i + 1)]); });
+    st.push([X(rMax), Y(ds.length)]);
+    o += pen(st, { w: 5, c: PAL.c3, exact: true, overshoot: 0, n: 'seen steps' });
+    // the probe radius: c4 rule from the axis to the seen count, both counts marked
+    const xr = X(M.r), ys = Y(M.seen), ye = Y(M.expd);
+    o += seg([xr, B.y + B.h - 3], [xr, ys + 13], { w: 3.6, c: PAL.c4, overshoot: 0, n: 'probe' });
+    o += body(RP.blobPts(xr, ye, 10, 612, 10), PAL.c2, { k: 1, a: 0.5, lc: PAL.c2, n: 'expected pip' });
+    o += body(RP.blobPts(xr, ys, 12, 613, 10), PAL.c3, { k: 1, a: 0.5, lc: PAL.c3, n: 'seen pip' });
+    o += txt(xr - 24, ys - 22, String(M.seen), { font: 'num', size: 46, c: PAL.c3, anchor: 'end' });
+    o += txt(xr + 22, ye + 50, M.expd.toFixed(1), { font: 'num', size: 46, c: PAL.c2, anchor: 'start' });
+    o += txt(X(25), Y(2.6), 'RANDOM', { size: 40, c: PAL.c2 });            // directly above its own curve, left of the crossing
+    o += edges(B.x, B.y, B.w, B.h, { w: 4.6, overshoot: 7 });
+    o += txt(B.x, B.y - 30, 'COUNT', { size: 40, anchor: 'start' });
+    o += txt(B.x + B.w, B.y + B.h + 58, 'RADIUS', { size: 40, anchor: 'end' });
+    return { svg: o, foot: [xr, B.y + B.h], at: Y(3.5), marks: [{ x: B.x, y: B.y, w: B.w, h: B.h }] };
+  }
+
+  // ---------- the page: tissue -> count vs radius against random -> the enrichment fold ----------
+  function page() {
+    let s = '';
+    const T = { x: 130, y: 210, s: 640 };
+    const ts = tissue(T);
+    s += ts.svg;
+    const B = { x: 1110, y: 210, w: 640, h: 470 };
+    const cc = countCurve(B);
+    s += cc.svg;
+    // hand note in the gutter: counting inside the ring is what builds the steps
+    const gx = (T.x + T.s + B.x) / 2 + 4;
+    s += txt(gx, 330, 'count inside', { font: 'hand', size: 44, rot: -3 });
+    s += txt(gx, 382, 'the ring', { font: 'hand', size: 44, rot: -3 });
+    s += arrow([gx + 6, 420], [gx + 40, cc.at + 4], [B.x - 16, cc.at], { head: 18, w: 3.8 });
+    // hero: enrichment fold at r (seen / expected)
+    const hx = 1120, hy = 960;
+    s += dotPatch(hx - 250, 772, 500, 222);
+    s += heroTxt(hx, hy, M.fold.toFixed(2) + '×', 200);
+    s += txt(hx + 276, 904, 'ENRICHMENT', { size: 52, anchor: 'start' });
+    s += arrow([cc.foot[0] - 6, cc.foot[1] + 40], [cc.foot[0] - 4, cc.foot[1] + 170], [hx + 262, 836], {});
+    paintBg([...ts.marks, ...cc.marks, { x: hx - 250, y: 772, w: 500, h: 222 }, { x: gx - 150, y: 290, w: 300, h: 110 }]);
+    return s;
+  }
+
+  const fig = page() + frame();
+  document.getElementById('fg').innerHTML = `<defs>${defs.join('')}</defs>` + fig;
+  window.__NICHE = {
+    data: DATA, r: M.r, N: M.N, distances: M.tcells.map((t) => +t.d.toFixed(1)),
+    seen: M.seen, expected: +M.expd.toFixed(4), fold: +M.fold.toFixed(4),
+  };
+  window.__ink = { ready: document.fonts.ready.then(() => { RP.pencilizeHandText(document.getElementById('fg'), PAL); return true; }) };
+})();
+</script>
+</body>
+</html>

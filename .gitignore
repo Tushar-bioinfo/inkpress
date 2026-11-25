@@ -1,3 +1,14 @@
 out/
 .DS_Store
 node_modules/
+
+# Generated media, logs & bundled HTML dumps under gemini-v1/ (keep code, specs, benchmarks & ledgers)
+gemini-v1/**/*.png
+gemini-v1/**/*.jpg
+gemini-v1/**/*.mp4
+gemini-v1/**/*.orig
+gemini-v1/**/*.log
+gemini-v1/v5-redesign/reviews/w3-c/scripts.inc
+gemini-v1/neon-tests/**/*-page.html
+gemini-v1/neon-tests/**/attention-film.html
+gemini-v1/neon-tests/**/he-unmix.html

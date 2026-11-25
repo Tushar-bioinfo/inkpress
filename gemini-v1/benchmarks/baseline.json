@@ -1,0 +1,527 @@
+{
+  "timestamp": "2026-11-21T05:17:28.590Z",
+  "nodeVersion": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "cpus": 6,
+  "env": {
+    "TMPDIR": "/tmp",
+    "INKPRESS_STATE_DIR": "/tmp/ink-state-bench",
+    "INKPRESS_LIBRARY": "/tmp/ink-lib-bench"
+  },
+  "cliAndKit": {
+    "cliStartup": {
+      "helpMs": 452.82,
+      "tokensMs": 761.57,
+      "partsMs": 338.64
+    },
+    "loadKit": {
+      "tLoadMs": 63.711804000000015,
+      "tLoadFullMs": 23.04114599999997,
+      "tHashMs": 250.503775,
+      "hash": "fcd50d03c496",
+      "rssBeforeMb": 47.93359375,
+      "rssAfterLoadMb": 53.05859375,
+      "rssAfterFullMb": 64.6015625,
+      "heapBeforeMb": 5.6331787109375,
+      "heapAfterLoadMb": 6.725364685058594,
+      "heapAfterFullMb": 8.312057495117188,
+      "formsCount": 11,
+      "patternsCount": 6,
+      "recipesCount": 32,
+      "partsCount": 9,
+      "stickersCount": 4
+    },
+    "computeKitHashScan": {
+      "totalFiles": 147,
+      "totalBytes": 3472445,
+      "totalMb": 3.312,
+      "vendorFiles": 71,
+      "vendorBytes": 1587320,
+      "vendorMb": 1.514
+    }
+  },
+  "bundles": {
+    "pcaAxis": {
+      "katexJsBytes": 275414,
+      "katexCssAndFontsBytes": 367476,
+      "lookFontsBytes": 341430,
+      "lookFontsBreakdown": [
+        {
+          "file": "fonts/big-shoulders-display-900.woff2",
+          "rawBytes": 13920,
+          "dataUriBytes": 18583
+        },
+        {
+          "file": "fonts/bricolage-grotesque-800.woff2",
+          "rawBytes": 21820,
+          "dataUriBytes": 29119
+        },
+        {
+          "file": "fonts/fraunces-800.woff2",
+          "rawBytes": 35696,
+          "dataUriBytes": 47619
+        },
+        {
+          "file": "fonts/inter-tight.woff2",
+          "rawBytes": 44916,
+          "dataUriBytes": 59911
+        },
+        {
+          "file": "fonts/inter-tight.woff2",
+          "rawBytes": 44916,
+          "dataUriBytes": 59911
+        },
+        {
+          "file": "fonts/jetbrains-mono-600.woff2",
+          "rawBytes": 21980,
+          "dataUriBytes": 29331
+        },
+        {
+          "file": "fonts/shantell-sans-600.woff2",
+          "rawBytes": 47584,
+          "dataUriBytes": 63471
+        },
+        {
+          "file": "fonts/space-grotesk-600.woff2",
+          "rawBytes": 13276,
+          "dataUriBytes": 17727
+        },
+        {
+          "file": "fonts/space-mono-700.woff2",
+          "rawBytes": 9552,
+          "dataUriBytes": 12759
+        }
+      ],
+      "stickersBytes": 306714,
+      "detailNetBytes": 49400,
+      "detailTissueBytes": 50528,
+      "tilesAllBytes": 98231,
+      "tilesSplit": {
+        "tilesJs": 3427,
+        "tilesCoreJs": 44694,
+        "tilesBioJs": 50110
+      },
+      "inkJsBytes": 133005,
+      "looksJsBytes": 16346,
+      "partsJsBytes": 18978,
+      "storyJsBytes": 30847,
+      "tourJsBytes": 32347,
+      "tokensJsBytes": 2189,
+      "formsAndPatternsBytes": 21796,
+      "formsAndPatternsFiles": [
+        "forms/plot.js",
+        "patterns/compare-two.js"
+      ],
+      "totalHtmlBytes": 1747384,
+      "totalHtmlMb": 1.666
+    },
+    "autoencoderTour": {
+      "katexJsBytes": 275414,
+      "katexCssAndFontsBytes": 367476,
+      "lookFontsBytes": 341430,
+      "lookFontsBreakdown": [
+        {
+          "file": "fonts/big-shoulders-display-900.woff2",
+          "rawBytes": 13920,
+          "dataUriBytes": 18583
+        },
+        {
+          "file": "fonts/bricolage-grotesque-800.woff2",
+          "rawBytes": 21820,
+          "dataUriBytes": 29119
+        },
+        {
+          "file": "fonts/fraunces-800.woff2",
+          "rawBytes": 35696,
+          "dataUriBytes": 47619
+        },
+        {
+          "file": "fonts/inter-tight.woff2",
+          "rawBytes": 44916,
+          "dataUriBytes": 59911
+        },
+        {
+          "file": "fonts/inter-tight.woff2",
+          "rawBytes": 44916,
+          "dataUriBytes": 59911
+        },
+        {
+          "file": "fonts/jetbrains-mono-600.woff2",
+          "rawBytes": 21980,
+          "dataUriBytes": 29331
+        },
+        {
+          "file": "fonts/shantell-sans-600.woff2",
+          "rawBytes": 47584,
+          "dataUriBytes": 63471
+        },
+        {
+          "file": "fonts/space-grotesk-600.woff2",
+          "rawBytes": 13276,
+          "dataUriBytes": 17727
+        },
+        {
+          "file": "fonts/space-mono-700.woff2",
+          "rawBytes": 9552,
+          "dataUriBytes": 12759
+        }
+      ],
+      "stickersBytes": 306714,
+      "detailNetBytes": 49400,
+      "detailTissueBytes": 50528,
+      "tilesAllBytes": 98231,
+      "tilesSplit": {
+        "tilesJs": 3427,
+        "tilesCoreJs": 44694,
+        "tilesBioJs": 50110
+      },
+      "inkJsBytes": 133005,
+      "looksJsBytes": 16346,
+      "partsJsBytes": 18978,
+      "storyJsBytes": 30847,
+      "tourJsBytes": 32347,
+      "tokensJsBytes": 2189,
+      "formsAndPatternsBytes": 133905,
+      "formsAndPatternsFiles": [
+        "forms/blocks.js",
+        "forms/matrix.js",
+        "forms/plot.js",
+        "patterns/build-up.js",
+        "patterns/worked-calc.js"
+      ],
+      "totalHtmlBytes": 1861050,
+      "totalHtmlMb": 1.775
+    },
+    "softmaxLesson": {
+      "katexJsBytes": 275414,
+      "katexCssAndFontsBytes": 367476,
+      "lookFontsBytes": 341430,
+      "lessonJsBytes": 182773,
+      "lessonJsLegacyBoardBytes": 51227,
+      "lessonJsLegacyBoardLines": 925,
+      "lessonJsFilmBytes": 131545,
+      "lessonJsFilmLines": 1961,
+      "lmathJsBytes": 6374,
+      "tourJsBytes": 32347,
+      "inkJsBytes": 133005,
+      "looksJsBytes": 16346,
+      "partsJsBytes": 18978,
+      "tokensJsBytes": 2189,
+      "lessonSpecBytes": 3994,
+      "totalHtmlBytes": 1391280,
+      "totalHtmlMb": 1.327
+    }
+  },
+  "agentDocs": {
+    "groups": {
+      "plugin": {
+        "fileCount": 3,
+        "bytes": 12083,
+        "words": 2086,
+        "estTokens": 3021,
+        "files": [
+          {
+            "file": "plugin/HOSTS.md",
+            "bytes": 2458,
+            "chars": 2458,
+            "words": 428,
+            "estTokens": 615
+          },
+          {
+            "file": "plugin/README.md",
+            "bytes": 1597,
+            "chars": 1597,
+            "words": 261,
+            "estTokens": 399
+          },
+          {
+            "file": "plugin/SKILL.md",
+            "bytes": 8028,
+            "chars": 8027,
+            "words": 1397,
+            "estTokens": 2007
+          }
+        ]
+      },
+      "plugin-lesson": {
+        "fileCount": 2,
+        "bytes": 11229,
+        "words": 1847,
+        "estTokens": 2796,
+        "files": [
+          {
+            "file": "plugin-lesson/SKILL.md",
+            "bytes": 4002,
+            "chars": 3994,
+            "words": 626,
+            "estTokens": 999
+          },
+          {
+            "file": "plugin-lesson/TEACH.md",
+            "bytes": 7227,
+            "chars": 7191,
+            "words": 1221,
+            "estTokens": 1798
+          }
+        ]
+      },
+      "plugin-motion": {
+        "fileCount": 1,
+        "bytes": 10104,
+        "words": 1601,
+        "estTokens": 2522,
+        "files": [
+          {
+            "file": "plugin-motion/SKILL.md",
+            "bytes": 10104,
+            "chars": 10087,
+            "words": 1601,
+            "estTokens": 2522
+          }
+        ]
+      },
+      "cards": {
+        "fileCount": 19,
+        "bytes": 24858,
+        "words": 3651,
+        "estTokens": 6207,
+        "files": [
+          {
+            "file": "cards/blocks.md",
+            "bytes": 3369,
+            "chars": 3341,
+            "words": 494,
+            "estTokens": 835
+          },
+          {
+            "file": "cards/break-it.md",
+            "bytes": 371,
+            "chars": 371,
+            "words": 46,
+            "estTokens": 93
+          },
+          {
+            "file": "cards/build-up.md",
+            "bytes": 351,
+            "chars": 351,
+            "words": 48,
+            "estTokens": 88
+          },
+          {
+            "file": "cards/compare-two.md",
+            "bytes": 330,
+            "chars": 330,
+            "words": 45,
+            "estTokens": 83
+          },
+          {
+            "file": "cards/dist.md",
+            "bytes": 852,
+            "chars": 852,
+            "words": 128,
+            "estTokens": 213
+          },
+          {
+            "file": "cards/equation.md",
+            "bytes": 918,
+            "chars": 918,
+            "words": 117,
+            "estTokens": 230
+          },
+          {
+            "file": "cards/flow.md",
+            "bytes": 1801,
+            "chars": 1801,
+            "words": 272,
+            "estTokens": 450
+          },
+          {
+            "file": "cards/follow-one.md",
+            "bytes": 340,
+            "chars": 340,
+            "words": 46,
+            "estTokens": 85
+          },
+          {
+            "file": "cards/matrix.md",
+            "bytes": 1223,
+            "chars": 1223,
+            "words": 212,
+            "estTokens": 306
+          },
+          {
+            "file": "cards/one-driver.md",
+            "bytes": 387,
+            "chars": 387,
+            "words": 48,
+            "estTokens": 97
+          },
+          {
+            "file": "cards/plot.md",
+            "bytes": 1122,
+            "chars": 1121,
+            "words": 152,
+            "estTokens": 280
+          },
+          {
+            "file": "cards/scale.md",
+            "bytes": 914,
+            "chars": 914,
+            "words": 111,
+            "estTokens": 229
+          },
+          {
+            "file": "cards/slot.md",
+            "bytes": 7647,
+            "chars": 7647,
+            "words": 1234,
+            "estTokens": 1912
+          },
+          {
+            "file": "cards/table.md",
+            "bytes": 1145,
+            "chars": 1145,
+            "words": 141,
+            "estTokens": 286
+          },
+          {
+            "file": "cards/tour.md",
+            "bytes": 877,
+            "chars": 877,
+            "words": 132,
+            "estTokens": 219
+          },
+          {
+            "file": "cards/tree.md",
+            "bytes": 1166,
+            "chars": 1166,
+            "words": 131,
+            "estTokens": 292
+          },
+          {
+            "file": "cards/vectors.md",
+            "bytes": 997,
+            "chars": 997,
+            "words": 153,
+            "estTokens": 249
+          },
+          {
+            "file": "cards/whole.md",
+            "bytes": 685,
+            "chars": 685,
+            "words": 94,
+            "estTokens": 171
+          },
+          {
+            "file": "cards/worked-calc.md",
+            "bytes": 363,
+            "chars": 363,
+            "words": 47,
+            "estTokens": 91
+          }
+        ]
+      },
+      "lesson/README.md": {
+        "fileCount": 1,
+        "bytes": 10126,
+        "chars": 10116,
+        "words": 1806,
+        "estTokens": 2529
+      }
+    },
+    "total": {
+      "bytes": 68400,
+      "words": 10991,
+      "estTokens": 17075
+    }
+  },
+  "chromeAndBuilds": {
+    "pcaStill": {
+      "cold": {
+        "ms": 6977.1,
+        "peakRssMb": 1620.14,
+        "chromePeakRssMb": 4449.35,
+        "exitCode": 0,
+        "retriesUsed": 0
+      },
+      "warm": {
+        "ms": 479.4,
+        "peakRssMb": 55.8,
+        "chromePeakRssMb": 2901.05,
+        "exitCode": 0,
+        "retriesUsed": 0
+      }
+    },
+    "autoencoderTourHtml": {
+      "ms": 13762.2,
+      "peakRssMb": 1829.62,
+      "chromePeakRssMb": 4608.17,
+      "exitCode": 0,
+      "retriesUsed": 0
+    },
+    "autoencoderTourVideo": {
+      "mode": "timeout_60s",
+      "error": "Timed out after 60000ms: /home/tusharsingh/.local/opt/node-v24.22.3/bin/node /home/tusharsingh/Work/Project/v2-fabel/inkpress/bin/ink build autoencoder-tour --format video --out /tmp/ink-bench-out-jmIxCf/autoencoder-tour.mp4"
+    },
+    "softmaxStill": {
+      "ms": 11668.6,
+      "peakRssMb": 2000.43,
+      "chromePeakRssMb": 4833.46,
+      "exitCode": 0,
+      "retriesUsed": 0
+    },
+    "seq150Softmax": {
+      "frames": 150,
+      "totalMs": 70322,
+      "captureLoopMs": 68679.7,
+      "msPerFrame": 457.86,
+      "fpsMeasured": 2.18,
+      "peakChromeRssMb": 4679.18,
+      "avgPngKb": 696.25
+    },
+    "seq150PcaAxis": {
+      "frames": 150,
+      "totalMs": 69606.6,
+      "captureLoopMs": 67523.1,
+      "msPerFrame": 450.15,
+      "fpsMeasured": 2.22,
+      "peakChromeRssMb": 6365.11,
+      "avgPngKb": 738.81
+    },
+    "knobSweep300": [
+      {
+        "frame": 1,
+        "z1": -1,
+        "mathLayerNodes": 0,
+        "svgDefsChildren": 438,
+        "totalDom": 1145,
+        "usedJSHeapMb": 9.5367431640625
+      },
+      {
+        "frame": 100,
+        "z1": 0.49,
+        "mathLayerNodes": 0,
+        "svgDefsChildren": 438,
+        "totalDom": 1145,
+        "usedJSHeapMb": 9.5367431640625
+      },
+      {
+        "frame": 200,
+        "z1": 1.995,
+        "mathLayerNodes": 0,
+        "svgDefsChildren": 438,
+        "totalDom": 1145,
+        "usedJSHeapMb": 9.5367431640625
+      },
+      {
+        "frame": 300,
+        "z1": 3.5,
+        "mathLayerNodes": 0,
+        "svgDefsChildren": 438,
+        "totalDom": 1145,
+        "usedJSHeapMb": 9.5367431640625
+      }
+    ]
+  }
+}

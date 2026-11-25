@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bio Machines</title>
+  <!-- V4 Set 5, page 2: three more hand-drawn biology specimens directly on the oil-pastel riso plate.
+       Left: a dividing cell (anaphase): pinched membrane, spindle poles with asters, fibres, sister chromatids pulled apart.
+       Centre: a ribosome translating mRNA: two subunits, P- and A-site tRNAs on their codons, the growing protein chain,
+       a charged tRNA drifting in. A brace marks one codon -> hero "3" (3 bases = 1 amino acid).
+       Right: a synapse in a framed specimen window on Soft Pastel stock: terminal full of vesicles, one fusing,
+       transmitter crossing the cleft to receptor channels on the dendrite.
+       ?bg=pastel (default)   ?pi=0.6 -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="set5-kit.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  const K = Set5Kit();
+  const { PAL, RP, rng, TAU, pen, seg, edges, rect, crayon, arrow, brace, shadowPoly, plotBox, dotPatch, frame, pip,
+    paperFill, paintBg, blob, bar, tube, mito, txt, heroTxt, BASE_C } = K;
+
+  // crayon + pencil body with an ink outline (tRNA lobes, centrioles): RisoPens.cell, never a flat fill
+  const body = (pts, hue, o) => RP.cell(pts, hue, PAL, Object.assign({ clip: K.clip, lc: PAL.ink, a: 0.42 }, o || {})).body;
+  const rot = (c, a) => (p) => [c[0] + p[0] * Math.cos(a) - p[1] * Math.sin(a), c[1] + p[0] * Math.sin(a) + p[1] * Math.cos(a)];
+
+  // =====================================================================================
+  // Specimen 1 (left): a dividing cell in anaphase
+  // =====================================================================================
+  const MC = { cx: 380, cy: 460, rx: 275, ry: 190 };
+  const pinch = (x) => 1 - 0.32 * Math.exp(-(((x - MC.cx) / 70) ** 2));
+  const mk = (a) => 1 + 0.03 * Math.sin(3 * a + 0.4) + 0.015 * Math.sin(7 * a + 1);
+  const mAt = (a, sc) => { const x = MC.cx + MC.rx * mk(a) * (sc || 1) * Math.cos(a); return [x, MC.cy + MC.ry * mk(a) * (sc || 1) * Math.sin(a) * pinch(x)]; };
+
+  function specimenMitosis() {
+    let s = '';
+    const outline = []; for (let i = 0; i < 160; i++) outline.push(mAt(i / 160 * TAU));
+    s += shadowPoly(outline) + paperFill(outline);
+    s += crayon(outline, PAL.c1, { a: 0.12, op: 0.18, ang: -28, gap: 6.5, n: 'cytoplasm' });
+
+    // organelles kept away from the spindle
+    s += mito(300, 340, 74, 28, 0.15, 4);
+    s += mito(470, 585, 72, 26, -0.1, -4);
+    const Rf = rng(808), dots = [];
+    for (let i = 0; i < 700 && dots.length < 42; i++) {
+      const a = Rf() * TAU, p = mAt(a, Math.sqrt(Rf()) * 0.84);
+      if (Math.abs(p[1] - MC.cy) < 100 && p[0] > 140 && p[0] < 620) continue;
+      if ([[300, 340, 52], [470, 585, 52]].some(([x, y, r]) => Math.hypot(p[0] - x, p[1] - y) < r)) continue;
+      if (Math.abs(p[0] - MC.cx) < 30) continue; // keep the furrow clean
+      if (dots.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 16)) continue;
+      dots.push(p);
+    }
+    dots.forEach((p) => { s += pip(p[0], p[1], 3, PAL.c4, true, Rf); });
+
+    // spindle: interpolar fibres arching pole to pole, then kinetochore fibres to each chromatid
+    const PL = [185, 460], PR = [575, 460];
+    [-120, -60, 60, 120].forEach((d) => {
+      const A = [PL[0] + 22, PL[1] + d * 0.08], C = [MC.cx, MC.cy + d], B = [PR[0] - 22, PR[1] + d * 0.08], pts = [];
+      for (let i = 0; i <= 30; i++) { const t = i / 30, u = 1 - t; pts.push([u * u * A[0] + 2 * u * t * C[0] + t * t * B[0], u * u * A[1] + 2 * u * t * C[1] + t * t * B[1]]); }
+      s += pen(pts, { w: 1.8, c: PAL.c4, op: 0.4, exact: true, overshoot: 0, n: 'fibre' });
+    });
+    const CH = [[398, 58, PAL.c1], [440, 44, PAL.c2], [482, 58, PAL.c2], [524, 44, PAL.c1]];
+    const groups = [{ pole: PL, ax: 262, dir: 1 }, { pole: PR, ax: 498, dir: -1 }];
+    groups.forEach((g) => CH.forEach(([y]) => {
+      const a = [g.pole[0] + g.dir * 18, g.pole[1] + (y - g.pole[1]) * 0.15], b = [g.ax - g.dir * 6, y];
+      s += pen([a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + (y - 460) * 0.12], b], { w: 1.9, c: PAL.c4, op: 0.65, exact: true, overshoot: 0, n: 'fibre' });
+    }));
+    // asters and centriole pairs at both poles
+    groups.forEach((g, gi) => {
+      const Ra = rng(41 + gi);
+      for (let k = 0; k < 9; k++) {
+        const a = (g.dir > 0 ? Math.PI : 0) + (k - 4) * 0.33 + (Ra() - 0.5) * 0.12, r0 = 22, r1 = r0 + 22 + Ra() * 10;
+        s += seg([g.pole[0] + r0 * Math.cos(a), g.pole[1] + r0 * Math.sin(a)], [g.pole[0] + r1 * Math.cos(a), g.pole[1] + r1 * Math.sin(a)], { w: 1.8, c: PAL.c4, op: 0.55, overshoot: 0, n: 'aster' });
+      }
+      s += crayon(blob(g.pole[0], g.pole[1], 17, 17, 20), PAL.c4, { a: 0.12, op: 0.16, gap: 4, mis: 1, n: 'centrosome' });
+      // two centrioles at right angles, side by side (an L, not a T): one lying flat, one standing beside its end
+      s += body(tube([[g.pole[0] - 13, g.pole[1] + 5], [g.pole[0] + 1, g.pole[1] + 5]], 4.2), PAL.c4, { a: 0.5, k: 0.8 });
+      s += body(tube([[g.pole[0] + 9, g.pole[1] - 11], [g.pole[0] + 9, g.pole[1] + 5]], 4.2), PAL.c4, { a: 0.5, k: 0.8 });
+    });
+    // sister chromatids: V shapes, centromere leading toward the pole, arms trailing toward the furrow
+    groups.forEach((g) => CH.forEach(([y, L, col]) => {
+      const th = 16 * Math.PI / 180, apex = [g.ax, y];
+      const e1 = [g.ax + g.dir * L * Math.cos(th), y - L * Math.sin(th)], e2 = [g.ax + g.dir * L * Math.cos(th), y + L * Math.sin(th)];
+      const m1 = [(apex[0] + e1[0]) / 2 + g.dir * 2, (apex[1] + e1[1]) / 2 - 3], m2 = [(apex[0] + e2[0]) / 2 + g.dir * 2, (apex[1] + e2[1]) / 2 + 3];
+      const t = tube([e1, m1, apex, m2, e2], 6);
+      s += crayon(t, col, { a: 0.55, op: 0.5, gap: 3, mis: 1.5, ang: -60, n: 'chromatid' }) + pen(t, { w: 2.6, closed: true, n: 'chromatid' });
+      s += pip(apex[0], apex[1], 3.6, PAL.c4, true, rng(Math.round(y + g.ax)));
+    }));
+    // contractile ring: short crayon bands just inside the furrow
+    const yT = mAt(-Math.PI / 2)[1], yB = mAt(Math.PI / 2)[1];
+    [[yT + 13], [yB - 13]].forEach(([y]) => { const t = tube([[MC.cx - 16, y], [MC.cx + 16, y]], 4.5); s += crayon(t, PAL.c3, { a: 0.6, op: 0.5, gap: 3, mis: 1, n: 'ring' }) + pen(t, { w: 2.2, c: PAL.c3, closed: true, n: 'ring' }); });
+    // membrane last
+    const leaf = []; for (let i = 0; i < 160; i++) leaf.push(mAt(i / 160 * TAU, 0.965));
+    s += pen(leaf, { w: 2, c: PAL.c3, closed: true, op: 0.55, n: 'leaflet' });
+    s += pen(outline, { w: 5.6, closed: true, n: 'membrane' });
+    return s;
+  }
+
+  // =====================================================================================
+  // Specimen 2 (centre): a ribosome translating mRNA
+  // =====================================================================================
+  const RB = { y: 510, x0: 722, x1: 1210, step: 16, first: 728 };
+  const MSEQ = 'GCAUGGCUAGCAUGUUCGAAGGCUACUGAGC';
+  const baseX = (i) => RB.first + i * RB.step;
+  // tRNA in local coords (anticodon base centre at 0,0, body pointing up), rotated by a about its base
+  function tRNA(c, by, a, codonIdx, bead, Rt) {
+    const T = rot([c, by], a);
+    let s = '';
+    const stem = [[-20, 0], [20, 0], [20, -10], [8, -16], [8, -78], [-8, -78], [-8, -16], [-20, -10]].map(T);
+    s += crayon(stem, PAL.c3, { a: 0.36, op: 0.4, gap: 3.5, mis: 1.5, ang: -70, n: 'tRNA' }) + pen(stem, { w: 2.6, closed: true, n: 'tRNA' });
+    [[-15, -90], [0, -104], [15, -90]].forEach(([x, y]) => { const p = T([x, y]); s += body(RP.blobPts(p[0], p[1], 12, Math.floor(Rt() * 1e6) + 1, 10), PAL.c3, { a: 0.4 }); });
+    [-14, 0, 14].forEach((x, k) => {
+      const b = MSEQ[codonIdx + k], anti = { A: 'U', U: 'A', G: 'C', C: 'G' }[b];
+      const p = T([x, 2]), down = [-Math.sin(a), Math.cos(a)];
+      s += crayon(bar(p, down, 12, 7), BASE_C[anti], { a: 0.75, op: 0.5, gap: 3, mis: 1.5, ang: -70, n: 'anticodon' });
+    });
+    if (bead) { const p = T([0, -128]); s += pen([T([0, -116]), p], { w: 2.2, exact: true, overshoot: 0, n: 'bond' }) + pip(p[0], p[1], 9, bead, true, Rt); }
+    return s;
+  }
+  function specimenRibosome() {
+    let s = '';
+    const Rt = rng(1212);
+    // subunits: small below the mRNA, large above (translucent, so the tRNAs read as inside)
+    const small = blob(960, 556, 122, 50, 60, (a) => 1 + 0.05 * Math.sin(3 * a + 0.5) + 0.02 * Math.sin(7 * a));
+    const large = blob(962, 390, 136, 94, 64, (a) => 1 + 0.06 * Math.sin(2 * a + 1.2) + 0.03 * Math.sin(5 * a + 0.3));
+    s += shadowPoly(small) + paperFill(small) + crayon(small, PAL.c4, { a: 0.2, op: 0.26, ang: -30, gap: 5, n: 'small subunit' }) + pen(small, { w: 4, closed: true, n: 'small subunit' });
+    s += shadowPoly(large) + paperFill(large) + crayon(large, PAL.c2, { a: 0.16, op: 0.22, ang: -30, gap: 6, n: 'large subunit' });
+    // mRNA: codon teeth pointing up, backbone, 5' cap on the left end
+    for (let i = 0; baseX(i) <= RB.x1 - 4; i++) {
+      const b = MSEQ[i % MSEQ.length];
+      s += crayon(rect(baseX(i) - 3.5, RB.y - 20, 7, 14), BASE_C[b], { a: 0.75, op: 0.5, gap: 3, mis: 1.5, ang: -70, n: 'codon base' });
+    }
+    const m = []; for (let x = RB.x0; x <= RB.x1; x += 6) m.push([x, RB.y + 1.6 * Math.sin(x / 37)]);
+    s += pen(m, { w: 6, c: PAL.c1, overshoot: 3, n: 'mRNA' });
+    s += pip(RB.x0 - 4, RB.y, 8.5, PAL.c3, true, Rt);
+    // P-site and A-site tRNAs on codons 11-13 and 14-16
+    s += tRNA(baseX(12), RB.y - 35, -0.17, 11, null, Rt);
+    s += tRNA(baseX(15), RB.y - 35, 0.17, 14, PAL.c4, Rt);
+    // growing protein chain: from the P-site tRNA up through the exit tunnel and out
+    const tip = rot([baseX(12), RB.y - 35], -0.17)([0, -118]);
+    const chain = [tip, [888, 330], [873, 302], [852, 281], [826, 268], [798, 266], [772, 277], [753, 298]];
+    s += pen(K.spline(chain, 6), { w: 2.4, exact: true, overshoot: 0, n: 'peptide' });
+    const AA = [PAL.c1, PAL.c3, PAL.c2, PAL.c4, PAL.c1, PAL.c2, PAL.c3, PAL.c4];
+    chain.forEach((p, i) => { s += pip(p[0], p[1], i ? 9 : 8, AA[i], true, Rt); });
+    // large subunit outline over the chain base and tRNAs
+    s += pen(large, { w: 4.2, closed: true, n: 'large subunit' });
+    // a charged tRNA drifting in from the right, with motion strokes
+    s += tRNA(1150, 462, 0.38, 17, PAL.c1, Rt);
+    [[1230, 382, 1252, 376], [1234, 408, 1256, 405]].forEach(([a, b, c, d]) => { s += seg([a, b], [c, d], { w: 2.4, c: PAL.c3, op: 0.8, overshoot: 0, n: 'motion' }); });
+    // one codon, braced below the mRNA (left of the ribosome): 3 bases
+    const br = brace([baseX(5) + 6, RB.y + 18], [baseX(3) - 6, RB.y + 18], 16, { c: PAL.c3 });
+    s += br.svg;
+    return { svg: s, braceTip: br.tip };
+  }
+
+  // =====================================================================================
+  // Specimen 3 (right): a synapse, framed window on Soft Pastel stock
+  // =====================================================================================
+  const WIN = { x: 1290, y: 230, w: 520, h: 440 };
+  function specimenSynapse() {
+    const { x, y, w, h } = WIN;
+    let s = plotBox(x, y, w, h);
+    // postsynaptic dendrite: membrane sagging slightly, cytoplasm tint below
+    const postY = (px) => 516 + 10 * Math.sin(Math.PI * (px - x) / w);
+    const post = []; for (let px = x + 2; px <= x + w - 2; px += 8) post.push([px, postY(px)]);
+    s += crayon(post.concat([[x + w - 3, y + h - 3], [x + 3, y + h - 3]]), PAL.c4, { a: 0.1, op: 0.14, gap: 7, mis: 0, ang: -28, n: 'dendrite' });
+    // presynaptic terminal: the axon enters from the top, swells into a bulb
+    const bulb = K.spline([[1505, y + 2], [1500, 262], [1420, 292], [1362, 334], [1346, 400], [1380, 458], [1460, 476], [1550, 480], [1640, 476], [1720, 458], [1754, 400], [1738, 334], [1680, 292], [1600, 262], [1595, y + 2]], 8);
+    s += crayon(bulb, PAL.c2, { a: 0.14, op: 0.2, gap: 6, mis: 0, ang: -30, n: 'terminal' });
+    s += mito(1420, 350, 78, 30, 0.35, 4);
+    // vesicles full of transmitter; three docked on the membrane
+    const Rv = rng(5150);
+    const VES = [[1535, 296], [1490, 345], [1585, 335], [1652, 352], [1540, 382], [1610, 400], [1462, 405], [1694, 412], [1410, 430]];
+    // bottom of the terminal membrane at x (the bulb's lower run), so docked vesicles sit right on it
+    const bulbY = (qx) => { let best = null; for (let i = 1; i < bulb.length; i++) { const [a, b] = [bulb[i - 1], bulb[i]];
+      if (a[1] > 430 && (a[0] - qx) * (b[0] - qx) <= 0 && a[0] !== b[0]) { const yy = a[1] + (b[1] - a[1]) * (qx - a[0]) / (b[0] - a[0]); if (best === null || yy > best) best = yy; } } return best; };
+    const DOCK = [1462, 1604, 1672].map((dx) => [dx, bulbY(dx) - 16]);
+    VES.concat(DOCK).forEach(([vx, vy]) => {
+      s += pip(vx, vy, 14, PAL.c2, false, Rv);
+      [[-5, -3], [4, -5], [1, 5]].forEach(([dx, dy]) => { s += pip(vx + dx, vy + dy, 2.6, PAL.c1, true, Rv); });
+    });
+    // one vesicle fusing: an open omega in the membrane, transmitter spilling into the cleft
+    // the membrane opens: its lower run is cut at the release site and the vesicle wall joins it as one omega line
+    const FX = 1530, fy = bulbY(FX), FR = 17, FC = [FX, fy - 12], half = Math.sqrt(FR * FR - 144);
+    const iL = bulb.findIndex((q) => q[1] > 430 && q[0] >= FX - half), iR = bulb.findIndex((q, i) => i > iL && q[0] > FX + half);
+    const om = []; for (let a = 135; a <= 405; a += 9) { const r = a * Math.PI / 180; om.push([FC[0] + FR * Math.cos(r), FC[1] + FR * Math.sin(r)]); }
+    const membrane = bulb.slice(0, iL).concat(om, bulb.slice(iR));
+    s += pen(membrane, { w: 4.2, n: 'terminal' });
+    [[-5, -16], [5, -10], [0, -2]].forEach(([dx, dy]) => { s += pip(FX + dx, fy + dy, 2.6, PAL.c1, true, Rv); });
+    const NT = [[1522, 488], [1536, 494], [1514, 500], [1548, 486], [1562, 498], [1500, 492], [1572, 504]];
+    NT.forEach(([px, py]) => { s += pip(px, py, 2.8, PAL.c1, true, Rv); });
+    // receptor channels on the dendrite; the two under the release site hold transmitter and pass ions
+    [1410, 1480, 1550, 1620, 1690].forEach((rx, i) => {
+      const ry = postY(rx), open = i === 1 || i === 2, g = open ? 5 : 2;
+      [-1, 1].forEach((sd) => { const t = tube([[rx + sd * (g + 6), ry - 14], [rx + sd * (g + 6), ry + 14]], 5.5); s += crayon(t, PAL.c2, { a: 0.5, op: 0.45, gap: 3, mis: 1, ang: -70, n: 'channel' }) + pen(t, { w: 2.4, closed: true, n: 'channel' }); });
+      if (open) {
+        s += pip(rx - 9, ry - 24, 2.8, PAL.c1, true, Rv) + pip(rx + 9, ry - 24, 2.8, PAL.c1, true, Rv);
+        [[0, 30], [-4, 48], [3, 64]].forEach(([dx, dy]) => { s += pip(rx + dx, ry + dy, 3.2, PAL.c3, true, Rv); });
+      }
+    });
+    s += pen(post, { w: 4, n: 'postsynaptic' });
+    s += edges(x, y, w, h, { w: 4.6 });
+    return s;
+  }
+
+  // =====================================================================================
+  // page
+  // =====================================================================================
+  function page() {
+    let s = '';
+    s += specimenMitosis();
+    const rb = specimenRibosome();
+    s += rb.svg;
+    s += specimenSynapse();
+    s += txt(380, 172, 'MITOSIS', { size: 52 });
+    s += txt(962, 172, 'RIBOSOME', { size: 52, c: PAL.c3 });
+    s += txt(1550, 172, 'SYNAPSE', { size: 52, c: PAL.c2 });
+    // the codon -> hero: 3 bases = 1 amino acid
+    s += arrow([rb.braceTip[0], rb.braceTip[1] + 14], [808, 800], [896, 842], { c: PAL.c3, w: 4.2 });
+    s += dotPatch(850, 772, 260, 208);
+    s += heroTxt(980, 950, '3', 220);
+    s += txt(1300, 862, 'bases =', { font: 'hand', size: 44, c: PAL.c3, rot: -3 });
+    s += txt(1300, 918, '1 amino acid', { font: 'hand', size: 44, c: PAL.c3, rot: -3 });
+    paintBg([{ x: 95, y: 260, w: 600, h: 400 }, { x: 715, y: 250, w: 510, h: 370 }, { x: WIN.x, y: WIN.y, w: WIN.w, h: WIN.h }]);
+    return s;
+  }
+
+  const bodySvg = page() + frame();
+  document.getElementById('fg').innerHTML = `<defs>${K.defs.join('')}</defs>` + bodySvg;
+  window.__ink = { ready: K.ready() };
+})();
+</script>
+</body>
+</html>

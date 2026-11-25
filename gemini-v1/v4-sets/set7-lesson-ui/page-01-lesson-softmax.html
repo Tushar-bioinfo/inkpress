@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Softmax Step Lesson</title>
+  <!-- V4 Set 7, page 1: an interactive 4-step softmax lesson on the oil-pastel riso plate, with V4 lesson chrome.
+       Steps: 1 raw scores z -> 2 lift e^z -> 3 sum (think stop) -> 4 shares p = e / sum.
+       The 1920x1080 SVG stage is scaled to 0.8 above the bottom UI (narration + transport + beat pills + scrub + knobs).
+       ?step=1..4  ?pause=1 (step 3 think stop, answer hidden)  ?z1=..  ?z3=..  ?u=0..1 (beat progress)  ?bg=pastel&pi=0.6 -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <link rel="stylesheet" href="../../../engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--paper2); }
+    #app { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+    body { font-family: 'Space Mono', monospace; font-weight: 700; color: var(--ink); }
+    #st { position: absolute; left: 192px; top: 8px; width: 1536px; height: 864px; overflow: hidden;
+      border-radius: 6px 4px 7px 3px; box-shadow: 6px 6px 0 var(--c1s); }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+    body.nobar #st { left: 0; top: 0; width: 1920px; height: 1080px; border-radius: 0; box-shadow: none; }
+    body.nobar #say, body.nobar #bar, body.nobar #notes { display: none !important; }
+    body.nobar #app { width: 1920px !important; }
+    body.nobar #st { left: 0 !important; }
+    /* side toggles in the right margin; with the bar hidden only a small chip stays, bottom-right */
+    #side { position: absolute; left: 1748px; top: 20px; width: 156px; display: flex; flex-direction: column; gap: 14px; }
+    #side .btn { font-size: 14px; padding: 8px 8px; text-align: left; letter-spacing: 0.06em; }
+    #side .btn.on { background: var(--c3t); border-color: var(--c3); color: var(--c3); box-shadow: 4px 4px 0 var(--c3s); }
+    #side .cap { font-size: 12px; color: var(--mute); letter-spacing: 0.1em; text-transform: uppercase; margin-top: 4px; }
+    body.nobar #side { top: auto; bottom: 10px; left: 1770px; width: 140px; }
+    body.nobar #side > :not(#tBar) { display: none; }
+    body.nobar #tBar { opacity: 0.85; }
+    /* notes panel: summary + notation, opened from the think-stop banner or the side toggle */
+    /* notes: a side panel on the right; the app widens to 2400 px and fit() scales stage + bar over to the left */
+    body.notes #app { width: 2560px; }
+    body.notes #st, body.notes #say, body.notes #bar { left: 16px; }
+    body.notes #side { left: 1576px; }
+    #notes { display: none; position: absolute; left: 1752px; top: 8px; width: 792px; height: 1062px; box-sizing: border-box;
+      padding: 22px 26px; overflow: auto; background: var(--npaper); color: var(--ink); font-weight: 400; font-size: 19px; line-height: 1.5;
+      box-shadow: 6px 6px 0 var(--c2s); border-color: var(--ink); }
+    body.notes #notes { display: block; }
+    #notes .hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    #notes h2 { margin: 0; font-size: 24px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; }
+    #notes h3 { margin: 18px 0 8px; font-size: 16px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; color: var(--c2); }
+    #notes p { margin: 0; }
+    #notes .x { font-size: 13px; padding: 5px 12px; background: var(--paper); }
+    #notes .katex { font-size: 1.15em; }
+    #notes ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+    #notes ol li { display: grid; grid-template-columns: 34px 92px 1fr; align-items: center; gap: 10px; padding: 8px 12px;
+      background: var(--paper); border: 2px solid var(--line); border-radius: 12px 8px 13px 7px / 8px 13px 7px 12px; }
+    #notes ol li .n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 52% 46% 50% 44%;
+      background: var(--c2t); border: 2px solid var(--ink); font-weight: 700; font-size: 15px; }
+    #notes ol li b { font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 16px; }
+    #notes table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--paper);
+      border: 2px solid var(--ink); border-radius: 12px 8px 13px 7px / 8px 13px 7px 12px; overflow: hidden; font-size: 17px; }
+    #notes th { text-align: left; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700;
+      padding: 9px 12px; background: var(--c2t); border-bottom: 2px solid var(--ink); }
+    #notes td { padding: 7px 12px; vertical-align: middle; border-bottom: 1.5px dashed var(--line); line-height: 1.35; }
+    #notes tr:last-child td { border-bottom: 0; }
+    #notes tbody tr:nth-child(even) td { background: var(--zebra); }
+    #notes td.sym { width: 112px; text-align: center; white-space: nowrap; }
+    #notes td.now { width: 190px; font-weight: 700; font-size: 15px; color: var(--c2); white-space: nowrap; }
+    #notes .tip { margin-top: 18px; padding: 10px 14px; border-left: 5px solid var(--c3); background: var(--paper); border-radius: 4px 10px 10px 4px; font-size: 17px; }
+    #say .nb { margin-left: auto; font-size: 14px; padding: 4px 12px; }
+    #say.think .nb { border-color: var(--c3); color: var(--c3); box-shadow: 3px 3px 0 var(--c3s); }
+    .eq { white-space: nowrap; line-height: 1; color: var(--ink); }
+    .eq .katex { font-size: 1em !important; line-height: 1.2 !important; }
+    .eq .katex-display { margin: 0 !important; text-align: left; }
+    .eq .katex-display > .katex { display: inline-block; text-align: left; }
+    /* ---------- V4 lesson chrome: paper stock, 2.5 px ink, wobbly radii, 4 px riso plate shadow ---------- */
+    .wob { border: 2.5px solid var(--ink); border-radius: 15px 9px 16px 8px / 9px 16px 8px 15px; box-shadow: 4px 4px 0 var(--c1s); }
+    #say { position: absolute; left: 192px; width: 1536px; top: 884px; height: 58px; box-sizing: border-box;
+      display: flex; align-items: center; gap: 16px; padding: 0 22px; background: var(--paper);
+      font-size: 21px; letter-spacing: 0.02em; font-weight: 400; }
+    #say .tag { display: none; font-weight: 700; font-size: 17px; letter-spacing: 0.12em; padding: 4px 12px;
+      background: var(--c3); color: var(--paper); border-radius: 9px 6px 10px 5px; }
+    #say.think { background: var(--c3t); border-color: var(--c3); color: var(--c3); box-shadow: 4px 4px 0 var(--c3s); font-weight: 700; }
+    #say.think .tag { display: inline-block; }
+    #say .katex { font-size: 1.12em; }
+    #bar { position: absolute; left: 192px; width: 1536px; top: 954px; height: 116px; box-sizing: border-box;
+      display: grid; grid-template-columns: auto 1fr auto; gap: 0 14px; align-items: center; padding: 10px 14px;
+      background: var(--paper); font-size: 16px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .btn { font: inherit; font-weight: 700; color: var(--ink); background: var(--paper2); cursor: pointer; padding: 8px 12px;
+      text-transform: uppercase; letter-spacing: 0.1em; white-space: nowrap; }
+    .btn:hover { background: var(--c1t); }
+    .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--c1s); }
+    #nav { display: flex; gap: 8px; }
+    #nav .btn { font-size: 18px; min-width: 64px; }
+    #pp { background: var(--c1t); min-width: 104px !important; }
+    #mid { display: grid; grid-template-rows: 44px 34px; gap: 8px; }
+    #rail { display: flex; gap: 8px; }
+    .pill { font: inherit; font-weight: 700; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+      color: var(--mute); background: var(--paper); padding: 6px 11px; border: 2.5px solid var(--mute);
+      border-radius: 13px 8px 14px 7px / 8px 14px 7px 13px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .pill b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50% 46% 52% 44%;
+      border: 2px solid currentColor; font-size: 14px; }
+    .pill.done { color: var(--ink); border-color: var(--ink); background: var(--paper2); }
+    .pill.on { color: var(--ink); border-color: var(--ink); background: var(--c1t); box-shadow: 4px 4px 0 var(--c1s); }
+    .pill .stop { display: none; width: 10px; height: 10px; border-radius: 50% 40% 55% 45%; background: var(--c3); }
+    .pill.think .stop { display: inline-block; }
+    #scrubWrap { display: flex; align-items: center; gap: 14px; font-size: 14px; color: var(--mute); }
+    /* sliders: paper2 track inside a 2.5 px ink wobble, filled part in tint, c1 / c4 thumbs with a plate shadow */
+    input[type=range] { -webkit-appearance: none; appearance: none; background: none; height: 28px; margin: 0; --f: 50%; --tc: var(--c1); }
+    input[type=range]::-webkit-slider-runnable-track { height: 12px; box-sizing: border-box; border: 2.5px solid var(--ink);
+      border-radius: 9px 5px 10px 4px / 5px 10px 4px 9px;
+      background: linear-gradient(90deg, var(--c1t) 0 var(--f), var(--paper2) var(--f) 100%); }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -8.5px;
+      border-radius: 52% 46% 50% 44% / 46% 52% 44% 50%; background: var(--tc); border: 2.5px solid var(--ink); box-shadow: 3px 3px 0 var(--c1s); cursor: grab; }
+    #scrub { flex: 1; }
+    #knobs { display: flex; gap: 12px; align-items: center; }
+    .knob { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--paper2); font-size: 17px; }
+    .knob .nm { font-size: 30px; color: var(--c1); min-width: 34px; text-transform: none; }
+    .knob .nm .katex { font-size: 1em; }
+    .knob input { width: 88px; --tc: var(--c4); }
+    .knob .v { min-width: 58px; text-align: right; }
+  </style>
+  <script src="../../../engine/vendor/katex/katex.min.js"></script>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="../set5-library-motion/set5-kit.js"></script>
+</head>
+<body>
+<div id="app">
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<div id="say" class="wob"><span class="tag">Think stop</span><span id="sayTxt"></span><button class="btn wob nb" id="nb" title="summary and notation (n)">+ notes</button></div>
+<div id="notes" class="wob"><div class="hd"><h2>Notes · softmax</h2><button class="btn wob x" id="nx">close ✕</button></div><div id="nBody"></div></div>
+<div id="side">
+  <span class="cap">lesson options</span>
+  <button class="btn wob" id="tThink" title="pause at think stops (t)">⊕ think stops</button>
+  <button class="btn wob" id="tNotes" title="summary and notation (n)">ⓘ notes</button>
+  <button class="btn wob" id="tBar" title="hide / show controls (h)">▼ hide bar</button>
+</div>
+<div id="bar" class="wob">
+  <div id="nav"><button class="btn wob" id="prev" title="previous (←)">◀ prev</button><button class="btn wob" id="pp" title="play / pause (space)">▶ play</button><button class="btn wob" id="next" title="next (→)">next ▶</button></div>
+  <div id="mid">
+    <div id="rail"></div>
+    <div id="scrubWrap"><span>beat</span><input type="range" id="scrub" min="0" max="1000" value="1000"><span id="beatN">1 / 4</span></div>
+  </div>
+  <div id="knobs"></div>
+</div>
+</div>
+<script>
+(function () {
+  'use strict';
+  const Q = new URLSearchParams(location.search);
+  const PAL = Ink.tokens.palettes.rose, RP = window.RisoPens, f = RP.f;
+  const R0 = document.documentElement.style;
+  ['paper', 'paper2', 'ink', 'mute', 'c1', 'c2', 'c3', 'c4'].forEach((k) => R0.setProperty('--' + k, PAL[k]));
+  R0.setProperty('--c1s', PAL.c1 + '73'); R0.setProperty('--c1t', PAL.c1 + '2e');
+  R0.setProperty('--c3s', PAL.c3 + '66'); R0.setProperty('--c2s', PAL.c2 + '55'); R0.setProperty('--c2t', RP.mixHex(PAL.paper, PAL.c2, 0.16));
+  R0.setProperty('--npaper', RP.mixHex(PAL.paper2, PAL.c2, 0.07)); R0.setProperty('--zebra', RP.mixHex(PAL.paper, PAL.c2, 0.05));
+  R0.setProperty('--line', RP.mixHex(PAL.paper, PAL.ink, 0.25)); R0.setProperty('--c3t', RP.mixHex(PAL.paper, PAL.c3, 0.12));
+
+  // ---------------- lesson state (only z is typed; e, s, p are computed) ----------------
+  const BASE = [2.0, 1.0, -1.0];
+  const num = (k, d) => { const v = parseFloat(Q.get(k)); return Number.isFinite(v) ? v : d; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const KNOBS = [
+    { id: 'z1', i: 0, min: -1, max: 3.5, tex: 'z_1' },
+    { id: 'z3', i: 2, min: -2, max: 3, tex: 'z_3' },
+  ];
+  const ST = {
+    step: clamp(Math.round(num('step', 1)), 1, 4),
+    u: clamp(num('u', 1), 0, 1),
+    z: [clamp(num('z1', BASE[0]), -1, 3.5), BASE[1], clamp(num('z3', BASE[2]), -2, 3)],
+    paused: false,
+  };
+  let THINK = Q.get('think') !== '0';
+  ST.paused = THINK && ST.step === 3 && Q.get('pause') === '1';
+  const calc = (z) => { const e = z.map(Math.exp), s = e.reduce((a, b) => a + b, 0); return { z, e, s, p: e.map((v) => v / s) }; };
+  const d1 = (v) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1), d2 = (v) => v.toFixed(2);
+
+  const STEPS = [
+    { name: 'scores', say: 'Three raw scores $z$, one per class. One is negative, so it cannot be a share yet.' },
+    { name: 'lift', say: 'Lift each score with $e^{z}$. Every lifted value lands above zero.' },
+    { name: 'sum', say: 'Add the lifted values: the total $\\textstyle\\sum_j e^{z_j}$ is what we share out.',
+      think: 'Before you look: add the three lifted values. What is the total? Next reveals it.' },
+    { name: 'shares', say: 'Divide each lifted value by the total. Same shape, new scale: the shares add to one.' },
+  ];
+
+  // ---------------- stage layout (1920 x 1080 user units) ----------------
+  const A = { x: 130, y: 340, w: 760, h: 470 }, B = { x: 1030, y: 340, w: 640, h: 470 };
+  const PA = { x0: 220, x1: A.x + A.w - 40, y0: A.y + 50, y1: A.y + A.h - 80 }, ZR = [-2.2, 3.8];
+  const PB = { x0: B.x + 100, x1: B.x + B.w - 40, y0: B.y + 70, y1: B.y + B.h - 80 };
+  const HERO = { x: 1320, y: 66, w: 480, h: 196 };
+  const FIGS = [A, B, { x: 130, y: 70, w: 1670, h: 200 }];
+  const Xz = (z) => PA.x0 + (z - ZR[0]) / (ZR[1] - ZR[0]) * (PA.x1 - PA.x0);
+  const EQ_TEX = `\\textcolor{${PAL.c3}}{p_i} = \\frac{e^{\\textcolor{${PAL.c1}}{z_i}}}{\\textstyle\\sum_j e^{\\textcolor{${PAL.c1}}{z_j}}}`;
+  const EQ_HTML = katex.renderToString(EQ_TEX, { throwOnError: true, displayMode: true, strict: false });
+  const ease = (t) => t * t * (3 - 2 * t);
+
+  function scene() {
+    const K = Set5Kit(); // fresh kit per draw: same seeds every time, so the wobble never jitters
+    const { pen, seg, edges, rect, crayon, hatch, plotBox, dotPatch, frame, pip, txt, heroTxt } = K;
+    const c = calc(ST.z), st = ST.step, u = ease(ST.u);
+    const box = (pts) => RP.resample(pts, 12, true);
+    let s = frame();
+
+    // ---- box A: the e^z curve on Soft Pastel stock ----
+    s += plotBox(A.x, A.y, A.w, A.h);
+    s += txt(A.x, A.y - 26, 'SCORE Z ON THE EXP CURVE', { anchor: 'start', size: 40 });
+    const ymax = Math.max(8, Math.max(...c.e) * 1.15);
+    const Ye = (v) => PA.y1 - v / ymax * (PA.y1 - PA.y0);
+    s += seg([200, PA.y1], [PA.x1 + 20, PA.y1], { w: 3.4, n: 'axis' }) + seg([200, PA.y1], [200, PA.y0 - 10], { w: 3.4, n: 'axis' });
+    let cur = [];
+    if (st >= 2) {
+      cur = []; const zEnd = Math.min(ZR[1], Math.log(ymax));
+      for (let z = ZR[0]; z <= zEnd + 1e-9; z += 0.025) cur.push([Xz(z), Ye(Math.exp(z))]);
+      cur.push([Xz(zEnd), Ye(Math.exp(zEnd))]);
+      const n = Math.max(2, Math.round(cur.length * (st === 2 ? 0.25 + 0.75 * u : 1)));
+      s += pen(cur.slice(0, n), { exact: true, overshoot: 0, w: 3.8, n: 'curve' });
+    }
+    const W40 = (str) => str.length * 21 + 6, placed = [];
+    const zl = c.z.map((z, i) => ({ i, x: Xz(z), w: W40(d1(z)) })).sort((a, b) => a.x - b.x);
+    for (let k = 1; k < zl.length; k++) { const need = (zl[k - 1].w + zl[k].w) / 2 + 16; if (zl[k].x - zl[k - 1].x < need) zl[k].x = zl[k - 1].x + need; }
+    const zx = []; zl.forEach((o) => { zx[o.i] = o.x; });
+    const hitR = (r, self) => placed.some((q) => r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1)
+      || cur.some((p) => p[0] > r.x0 - 4 && p[0] < r.x1 + 4 && p[1] > r.y0 - 4 && p[1] < r.y1 + 4)
+      || c.z.some((z2, j) => { if (j === self) return false; const px = Xz(z2), py = Ye(c.e[j]); return px + 18 > r.x0 && px - 18 < r.x1 && py + 18 > r.y0 && py - 18 < r.y1; });
+    c.z.forEach((z, i) => {
+      const x = Xz(z);
+      s += txt(zx[i], PA.y1 + 52, d1(z), { font: 'num', size: 40, c: PAL.c1 });
+      if (st === 1) { s += pip(x, PA.y1, 14, PAL.c1, true); return; }
+      const rise = st === 2 ? u : 1, y = PA.y1 + (Ye(c.e[i]) - PA.y1) * rise;
+      s += pip(x, PA.y1, 11, PAL.c1, false) + pip(x, y, 14, PAL.c1, true);
+      if (rise > 0.6) {
+        const str = d2(c.e[i]), w = W40(str);
+        const cands = [[x - 24, y - 20, 'end'], [x + 30, y + 54, 'start'], [x - 24, y - 66, 'end'], [x + 30, y + 98, 'start'], [x - 70, y - 20, 'end']];
+        let pick = cands[0];
+        for (const cd of cands) {
+          const x0 = cd[2] === 'end' ? cd[0] - w : cd[0], r = { x0: x0 - 8, x1: x0 + w + 8, y0: cd[1] - 38, y1: cd[1] + 8 };
+          if (!hitR(r, i) && r.y1 < PA.y1 - 4 && r.y0 > A.y + 8 && r.x0 > 206 && r.x1 < A.x + A.w - 8) { pick = cd; placed.push(r); break; }
+        }
+        s += txt(pick[0], pick[1], str, { font: 'num', size: 40, anchor: pick[2] });
+      }
+    });
+
+    // ---- box B: one bar per class (z, then e, then p) ----
+    s += plotBox(B.x, B.y, B.w, B.h);
+    s += txt(B.x, B.y - 26, ['RAW SCORES Z', 'LIFTED E = EXP(Z)', 'LIFTED E, TOTAL S', 'SHARES P = E OVER S'][st - 1], { anchor: 'start', size: 40 });
+    let vals, vmin, vmax, hue, lab;
+    if (st === 1) { vals = c.z; vmin = Math.min(0, ...c.z); vmax = Math.max(0.5, ...c.z); hue = PAL.c1; lab = d1; }
+    else if (st < 4) { vals = c.e; vmin = 0; vmax = Math.max(...c.e); hue = PAL.c2; lab = d2; }
+    else {
+      // morph: the e bars shrink onto the 0..1 scale (division keeps the shape, changes the scale)
+      vals = c.p.map((p, i) => p * u + (c.e[i] / Math.max(...c.e)) * (1 - u)); vmin = 0; vmax = 1; hue = PAL.c3; lab = d2;
+    }
+    const Hp = PB.y1 - PB.y0, zeroY = PB.y0 + vmax / (vmax - vmin) * Hp, Yb = (v) => zeroY - v / (vmax - vmin) * Hp;
+    s += seg([PB.x0 - 20, zeroY], [PB.x1 + 20, zeroY], { w: 3.4, n: 'axis' }) + seg([PB.x0 - 20, PB.y1], [PB.x0 - 20, PB.y0 - 10], { w: 3.4, n: 'axis' });
+    if (st === 4) s += txt(PB.x0 - 30, PB.y0 + 14, '1.0', { font: 'num', size: 40, anchor: 'end' });
+    const bw = 110, cw = (PB.x1 - PB.x0) / 3;
+    vals.forEach((v, i) => {
+      const cx = PB.x0 + (i + 0.5) * cw, top = Math.min(zeroY, Yb(v)), bot = Math.max(zeroY, Yb(v));
+      if (bot - top > 2) {
+        const pts = box(rect(cx - bw / 2, top, bw, bot - top));
+        s += crayon(pts, hue, { a: v < 0 ? 0.12 : 0.26, op: 0.34 });
+        if (v < 0) s += hatch(pts);
+        s += pen(pts, { w: 3.4, closed: true, n: 'bar' });
+      }
+      const ly = v >= 0 ? top - 14 : zeroY - 14;
+      const show = !(st === 4 && u < 0.6);
+      if (show) s += txt(cx, ly, st === 4 ? d2(c.p[i]) : lab(v), { font: 'num', size: 40, c: st === 1 ? PAL.c1 : st === 4 ? PAL.c3 : PAL.ink });
+      s += txt(cx, PB.y1 + 52, 'C' + (i + 1), { size: 40 });
+    });
+    s += edges(A.x, A.y, A.w, A.h) + edges(B.x, B.y, B.w, B.h);
+
+    // ---- hero (dual plate on c1 dot patch) + its label, left of the patch ----
+    const hero = [d1(c.z[2]), d2(c.e[2]), ST.paused ? '?' : d2(c.s), d2(c.p[0])][st - 1];
+    const hl = [['ONE SCORE', 'IS NEGATIVE'], ['E TO THE Z3', 'STILL ABOVE 0'], ['TOTAL S', 'OF ALL THREE'], ['SHARE OF', 'CLASS 1']][st - 1];
+    s += dotPatch(HERO.x, HERO.y, HERO.w, HERO.h) + heroTxt(HERO.x + HERO.w / 2, HERO.y + (hero.length > 4 ? 152 : 166), hero, hero.length > 4 ? 140 : 176);
+    s += txt(HERO.x - 30, 152, hl[0], { anchor: 'end', size: 40 }) + txt(HERO.x - 30, 204, hl[1], { anchor: 'end', size: 40, c: st === 4 ? PAL.c3 : PAL.ink });
+
+    // ---- the arithmetic of this step, one line ----
+    const row = [
+      `Z = [${c.z.map(d1).join(', ')}]`,
+      `E = EXP(Z) = [${c.e.map(d2).join(', ')}]`,
+      `S = ${c.e.map(d2).join(' + ')} = ${ST.paused ? '?' : d2(c.s)}`,
+      `P = [${c.p.map(d2).join(', ')}]   SUM = 1.00`,
+    ][st - 1];
+    s += txt(A.x, 912, row, { anchor: 'start', size: 40, c: st === 4 ? PAL.c3 : PAL.ink });
+
+    // ---- hand note in the bottom-right gutter (2 short lines, Shantell Sans 600, pencilized) ----
+    const note = [['one score is negative:', 'a share can\'t be'], ['e^z lifts every score', 'above zero'],
+      [ST.paused ? 'add them in your head' : 'one total for all three', ST.paused ? 'before you press next' : 'we share it out next'],
+      ['same shape, new scale', 'and the bars add to 1']][st - 1];
+    s += txt(1340, 894, note[0], { font: 'hand', size: 38, anchor: 'start' }) + txt(1340, 954, note[1], { font: 'hand', size: 38, anchor: 'start' });
+
+    // ---- KaTeX equation (80-100 px), placed in the SVG so it scales with the stage ----
+    s += `<foreignObject x="130" y="64" width="800" height="230"><div xmlns="http://www.w3.org/1999/xhtml" class="eq" style="font-size:80px">${EQ_HTML}</div></foreignObject>`;
+    const fg = document.getElementById('fg');
+    fg.innerHTML = `<defs>${K.defs.join('')}</defs>` + s;
+    tagEquation(fg);
+    if (FONTS_IN) RP.pencilizeHandText(fg, PAL);
+  }
+  // tag the KaTeX box as an area so ann-check flags any label or stroke landing on it
+  function tagEquation(fg) {
+    const k = fg.querySelector('.eq .katex'), m = fg.getScreenCTM().inverse(), r = k.getBoundingClientRect();
+    const P = (x, y) => { const p = new DOMPoint(x, y).matrixTransform(m); return [p.x, p.y]; };
+    const a = P(r.left, r.top), b = P(r.right, r.bottom);
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('data-k', 'area'); p.setAttribute('data-n', 'equation'); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'none');
+    p.setAttribute('d', `M${f(a[0])} ${f(a[1])}H${f(b[0])}V${f(b[1])}H${f(a[0])}Z`);
+    fg.appendChild(p);
+  }
+
+  // ---------------- chrome ----------------
+  const $ = (id) => document.getElementById(id);
+  const sayEl = $('say'), sayTxt = $('sayTxt'), pp = $('pp'), scrub = $('scrub');
+  const tex = (str) => str.replace(/\$([^$]+)\$/g, (m, t) => katex.renderToString(t, { throwOnError: false, strict: false }));
+  const pills = STEPS.map((S, i) => {
+    const el = document.createElement('button');
+    el.className = 'pill' + (S.think ? ' think' : '');
+    el.innerHTML = `<b>${i + 1}</b>${S.name}<span class="stop" title="think stop"></span>`;
+    el.onclick = () => go(i + 1, true);
+    $('rail').appendChild(el);
+    return el;
+  });
+  const knobEls = KNOBS.map((k) => {
+    const row = document.createElement('label'); row.className = 'knob wob';
+    row.innerHTML = `<span class="nm">${katex.renderToString(k.tex, { strict: false })}</span><input type="range" min="${k.min}" max="${k.max}" step="0.05"><span class="v"></span>`;
+    const inp = row.querySelector('input');
+    inp.oninput = () => { ST.z[k.i] = +inp.value; sync(); scene(); };
+    $('knobs').appendChild(row);
+    return { k, inp, v: row.querySelector('.v') };
+  });
+  const reset = document.createElement('button'); reset.className = 'btn wob'; reset.textContent = 'reset';
+  reset.onclick = () => { ST.z = BASE.slice(); sync(); scene(); };
+  $('knobs').appendChild(reset);
+  const fillPct = (inp) => inp.style.setProperty('--f', (100 * (inp.value - inp.min) / (inp.max - inp.min)).toFixed(1) + '%');
+
+  function sync() {
+    const S = STEPS[ST.step - 1];
+    pills.forEach((el, i) => { el.classList.toggle('on', i === ST.step - 1); el.classList.toggle('done', i < ST.step - 1); });
+    sayEl.classList.toggle('think', ST.paused);
+    sayTxt.innerHTML = tex(ST.paused ? S.think : S.say);
+    $('nb').textContent = notesEl.classList.contains('open') ? '− notes' : '+ notes';
+    $('tThink').classList.toggle('on', THINK); $('tThink').textContent = THINK ? '⊕ think: on' : '⊖ think: off';
+    $('tNotes').classList.toggle('on', notesEl.classList.contains('open'));
+    $('tBar').textContent = document.body.classList.contains('nobar') ? '▲ show bar' : '▼ hide bar';
+    if (notesEl.classList.contains('open')) fillNotes();
+    scrub.value = Math.round(ST.u * 1000); fillPct(scrub);
+    $('beatN').textContent = `${ST.step} / 4`;
+    knobEls.forEach(({ k, inp, v }) => { inp.value = ST.z[k.i]; v.textContent = ST.z[k.i].toFixed(2); fillPct(inp); });
+    pp.textContent = playing ? '❚❚ pause' : '▶ play';
+  }
+  // segments: 1, 2, 3 (think stop, answer hidden), 3 (revealed), 4
+  let SEGS;
+  const mkSegs = () => { SEGS = THINK ? [[1, false], [2, false], [3, true], [3, false], [4, false]] : [[1, false], [2, false], [3, false], [4, false]]; };
+  mkSegs();
+  const segOf = () => SEGS.findIndex(([s, p]) => s === ST.step && p === ST.paused);
+  function goSeg(i, full) {
+    i = clamp(i, 0, SEGS.length - 1);
+    const [s, p] = SEGS[i], sameStep = s === ST.step;
+    ST.step = s; ST.paused = p; ST.u = full || sameStep ? 1 : 0;
+    sync(); scene();
+    if (!full && !sameStep) play(true);
+  }
+  function go(step, full) { goSeg(SEGS.findIndex(([s]) => s === step), full); }
+  let playing = false, raf = 0, last = 0, chain = false;
+  function tick(ts) {
+    if (!playing) return;
+    const dt = last ? Math.min(0.1, (ts - last) / 1000) : 0; last = ts;
+    ST.u = Math.min(1, ST.u + dt / 1.4);
+    if (ST.u >= 1) {
+      const i = segOf();
+      if (chain && i < SEGS.length - 1 && !SEGS[i][1]) { const [s, p] = SEGS[i + 1]; ST.step = s; ST.paused = p; ST.u = s === SEGS[i][0] ? 1 : 0; }
+      else playing = false;
+      if (ST.paused) playing = false;
+    }
+    sync(); scene();
+    if (playing) raf = requestAnimationFrame(tick);
+  }
+  function play(once) { playing = true; chain = !once; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); sync(); }
+  function stop() { playing = false; cancelAnimationFrame(raf); sync(); }
+  $('prev').onclick = () => { stop(); goSeg(segOf() - 1, true); };
+  $('next').onclick = () => { stop(); goSeg(segOf() + 1, false); };
+  pp.onclick = () => {
+    if (playing) return stop();
+    if (ST.paused) { ST.paused = false; sync(); scene(); }
+    if (ST.u >= 1) { const i = segOf(); if (i >= SEGS.length - 1) { ST.step = 1; ST.u = 0; } else goSeg(i + 1, false); }
+    play(false);
+  };
+  scrub.oninput = () => { stop(); ST.u = scrub.value / 1000; fillPct(scrub); scene(); };
+  window.addEventListener('keydown', (ev) => {
+    if (ev.target.tagName === 'INPUT') return;
+    if (ev.key === 'ArrowRight') { ev.preventDefault(); $('next').onclick(); }
+    else if (ev.key === 'ArrowLeft') { ev.preventDefault(); $('prev').onclick(); }
+    else if (ev.code === 'Space') { ev.preventDefault(); pp.onclick(); }
+    else if (ev.key === 't') $('tThink').onclick();
+    else if (ev.key === 'n') $('tNotes').onclick();
+    else if (ev.key === 'h') $('tBar').onclick();
+    else if (ev.key === 'Escape') toggleNotes(false);
+  });
+
+  // ---------------- boot ----------------
+  let FONTS_IN = false;
+  // ---- notes: one-breath summary + every symbol on the page (live numbers) ----
+  const notesEl = $('notes');
+  const K_ = (s) => katex.renderToString(s, { throwOnError: false, strict: false });
+  function fillNotes() {
+    const c = calc(ST.z), L = (a) => a.join(' · ');
+    const rows = [
+      ['i', 'which class we look at: 1, 2 or 3', '1, 2, 3'],
+      ['j', 'runs over every class inside a sum', 'all 3'],
+      ['C_1, C_2, C_3', 'the three classes (one bar each)', ''],
+      ['z_i', 'raw score of class i; any number, can be negative', L(c.z.map(d1))],
+      ['e', 'Euler’s number, the base of the lift', '2.718'],
+      ['e^{z_i}', 'lifted value: always above 0, keeps the order', L(c.e.map(d2))],
+      ['s', 'the total of every lifted value', d2(c.s)],
+      ['p_i', 'share of class i, between 0 and 1', L(c.p.map(d2))],
+      ['\\textstyle\\sum_i p_i', 'all shares together', '1.00'],
+    ];
+    $('nBody').innerHTML =
+      `<p>Softmax turns any list of scores into <b>shares</b>: every share is above zero and together they add up to one.</p>`
+      + `<h3>The three moves</h3><ol>`
+      + `<li><span class="n">1</span><b>Lift</b><span>${K_('e^{z_i}')} &nbsp;makes every score positive</span></li>`
+      + `<li><span class="n">2</span><b>Add</b><span>${K_('s = \\textstyle\\sum_j e^{z_j}')} &nbsp;one total</span></li>`
+      + `<li><span class="n">3</span><b>Divide</b><span>${K_('p_i = \\dfrac{e^{z_i}}{s}')} &nbsp;each value over the total</span></li></ol>`
+      + `<h3>Notation</h3><table><thead><tr><th>Symbol</th><th>Meaning</th><th>Now</th></tr></thead><tbody>`
+      + rows.map(([a, b, n]) => `<tr><td class="sym">${K_(a)}</td><td>${b}</td><td class="now">${n}</td></tr>`).join('')
+      + `</tbody></table>`
+      + `<div class="tip">Move ${K_('z_1')} or ${K_('z_3')}: every share changes, but the shares still add to one.</div>`;
+  }
+  const toggleNotes = (on) => {
+    notesEl.classList.toggle('open', on == null ? !notesEl.classList.contains('open') : on);
+    document.body.classList.toggle('notes', notesEl.classList.contains('open')); fit(); sync();
+  };
+  $('nb').onclick = () => toggleNotes(); $('tNotes').onclick = () => toggleNotes(); $('nx').onclick = () => toggleNotes(false);
+  $('tThink').onclick = () => {
+    THINK = !THINK; mkSegs();
+    if (!THINK && ST.paused) ST.paused = false;
+    sync(); scene();
+  };
+  $('tBar').onclick = () => { document.body.classList.toggle('nobar'); fit(); sync(); scene(); };
+  if (Q.get('bar') === '0') document.body.classList.add('nobar');
+  if (Q.get('notes') === '1') { notesEl.classList.add('open'); document.body.classList.add('notes'); }
+  // fit the 1920x1080 app inside any window, centred (1:1 at 1920x1080)
+  function fit() {
+    const app = $('app'), W = app.offsetWidth, s = Math.min(innerWidth / W, innerHeight / 1080);
+    app.style.transform = `translate(${(innerWidth - W * s) / 2}px, ${(innerHeight - 1080 * s) / 2}px) scale(${s})`;
+  }
+  window.addEventListener('resize', () => { fit(); scene(); });
+  fit();
+  Set5Kit().paintBg(FIGS);
+  sync(); scene();
+  window.__lesson = { state: ST, calc, go, goSeg, scene };
+  window.__ink = {
+    ready: document.fonts.ready.then(() => { FONTS_IN = true; scene(); return true; }),
+  };
+})();
+</script>
+</body>
+</html>

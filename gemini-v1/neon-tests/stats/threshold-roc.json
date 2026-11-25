@@ -1,0 +1,20 @@
+{
+  "id": "threshold-roc",
+  "pattern": "one-driver",
+  "slot": "threshold-roc.slot.js",
+  "look": "plate",
+  "pal": "rose",
+  "seed": 11,
+  "motion": "calm",
+  "question": "How does moving one score threshold trace the ROC curve?",
+  "data": {
+    "muNeg": 0.0,
+    "muPos": 1.5,
+    "sd": 0.85
+  },
+  "driver": {
+    "param": "tau",
+    "from": 0.0,
+    "to": 1.8
+  }
+}

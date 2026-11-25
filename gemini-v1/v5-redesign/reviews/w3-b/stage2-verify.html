@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W3-B Stage 2 Verify</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 0; width: 3912px; box-sizing: content-box; }
+  body[data-show="all"] section, body[data-show="f"] #f, body[data-show="b"] #b, body[data-show="t"] #t { display: block; }
+  h2 { margin: 0 0 10px; font: 700 34px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 22px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  .grid { display: grid; grid-template-columns: repeat(4, 960px); gap: 12px 24px; }
+  .cell .cap { font: 600 22px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 28px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 26px; margin-right: 8px; }
+  .vp { width: 960px; height: 540px; position: relative; overflow: hidden; border-radius: 6px; }
+</style>
+</head>
+<body data-show="all">
+<section id="f"><h2>W3-B · Stage 2 · LIVE forms/flow.js on the exact Atlas specs (+ snake with via) <small>static rose · static night · focused (timed) rose · focused night</small></h2><div class="grid" data-s="f"></div></section>
+<section id="b"><h2>W3-B · Stage 2 · LIVE forms/blocks.js on the exact Atlas specs <small>static rose · static night · focused (timed) rose · focused night</small></h2><div class="grid" data-s="b"></div></section>
+<section id="t"><h2>W3-B · Stage 2 · LIVE forms/tree.js + forms/whole.js on the exact Atlas specs <small>static rose · static night · focused (timed) rose · focused night</small></h2><div class="grid" data-s="t"></div></section>
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../stickers/stickers.js"></script>
+<script src="../../../../engine/tiles.js"></script>
+<script src="../../../../engine/tiles-core.js"></script>
+<script src="../../../../engine/tiles-bio.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/detail-tissue.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="../../../../engine/comp.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<script src="../../../../engine/story.js"></script>
+<script src="../../../../engine/tour.js"></script>
+<script src="../../../../kit.index.js"></script>
+<script src="../../../../forms/blocks.js"></script>
+<script src="../../../../forms/dist.js"></script>
+<script src="../../../../forms/equation.js"></script>
+<script src="../../../../forms/flow.js"></script>
+<script src="../../../../forms/matrix.js"></script>
+<script src="../../../../forms/plot.js"></script>
+<script src="../../../../forms/scale.js"></script>
+<script src="../../../../forms/table.js"></script>
+<script src="../../../../forms/tree.js"></script>
+<script src="../../../../forms/vectors.js"></script>
+<script src="../../../../forms/whole.js"></script>
+<script src="../../../../patterns/break-it.js"></script>
+<script src="../../../../patterns/build-up.js"></script>
+<script src="../../../../patterns/compare-two.js"></script>
+<script src="../../../../patterns/follow-one.js"></script>
+<script src="../../../../patterns/one-driver.js"></script>
+<script src="../../../../patterns/worked-calc.js"></script>
+<script src="../../../../engine/lmath.js"></script>
+<script src="../../../../engine/lesson.js"></script>
+<script src="stage2-specs.js"></script>
+<script>
+(function () {
+  'use strict';
+  const errors = [], readies = [], ctrls = [];
+  const VIA = ['', 'drop bad', '80 : 20', 'train', 'eval'];
+  const EXTRA = {
+    'flow-snake-via': () => {
+      const s = JSON.parse(JSON.stringify(window.__specs['form-flow-snake']));
+      s.data.steps.forEach((st, i) => { if (VIA[i]) st.via = VIA[i]; });
+      return s;
+    },
+    'blocks-notes': () => {
+      const s = JSON.parse(JSON.stringify(window.__specs['form-blocks']));
+      const notes = { image: 'the input', 'U-Net': 'pixels in', seeds: 'a peak each', embed: 'to the peak', mask: 'per cell' };
+      const add = (b) => { if (notes[b.name]) b.note = notes[b.name]; };
+      s.data.blocks.forEach((b) => (Array.isArray(b) ? b.forEach(add) : add(b)));
+      return s;
+    },
+  };
+  // [atlas id, item k to focus in the timed frame, caption]
+  const ROWS = {
+    f: [['form-flow-row', 2, 'row: values + gauge part (focus: amplify)'],
+        ['form-flow-snake', 2, 'snake (Atlas, no via): numbered stages + derived results (focus: split)'],
+        ['flow-snake-via', 1, 'snake + steps[i].via verb pills on each hop (focus: clean)'],
+        ['form-flow-cycle', 2, 'cycle: cell tiles on a ring (focus: G2)']],
+    b: [['form-blocks', 2, 'pipeline: detail pictures, fork + join (focus: seeds)'],
+        ['blocks-notes', 1, 'pipeline + optional blocks[i].note captions (focus: U-Net)'],
+        ['atlas-blocks-op', 2, 'op: crayon disc + 4B pictogram, symbol + name under (focus: ReLU)'],
+        ['atlas-blocks-bars', 1, 'bars: rows -> one stacked whole, Σ = 1.00 (focus: probs)']],
+    t: [['form-tree-topdown', 2, 'topdown: straight pills, c3 path, branch p, joint row (focus: ill)'],
+        ['form-tree-dendrogram', 3, 'dendrogram: pip leaves, cut line (focus)'],
+        ['form-whole-bar', 1, 'bar: crayon segments + 4B elbow leaders (focus: protein)'],
+        ['form-whole-grid', 1, 'grid: pip waffle, plain labels, no circling (data.focus ice)']],
+  };
+  const specOf = (id) => {
+    if (EXTRA[id]) return EXTRA[id]();
+    const s = window.__specs[id];
+    if (!s) throw new Error('no Atlas spec captured for ' + id);
+    const out = JSON.parse(JSON.stringify(s)); delete out.id; delete out.look;
+    return out;
+  };
+  const M = Ink.tokens.motion;
+  const only = new URLSearchParams(location.search).get('s');
+  if (only) document.body.dataset.show = only;
+  document.querySelectorAll('.grid').forEach((grid) => {
+    if (only && grid.dataset.s !== only) return;
+    ROWS[grid.dataset.s].forEach(([id, k, cap]) => {
+      let spec;
+      try { spec = specOf(id); } catch (e) { errors.push(e.message); return; }
+      const mo = M[spec.motion || 'calm'] || M.calm;
+      const tFocus = 0.3 + k * (mo.move + mo.hold) + mo.move * 0.9;
+      [['static', 'rose'], ['static', 'night'], ['focus', 'rose'], ['focus', 'night']].forEach(([mode, palId]) => {
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        cell.innerHTML = `<div class="cap"><b>${id} · ${mode}${mode === 'focus' ? ' k' + k : ''} · ${palId}</b>${cap}</div><div class="vp"></div>`;
+        grid.appendChild(cell);
+        const el = cell.querySelector('.vp');
+        const key = `${id}-${mode}-${palId}`;
+        try {
+          const sid = Ink.story({ ...spec, id: `w3bs2-${id}-${mode}` }, { comp: mode === 'static' ? 'static' : 'timed', target: 'html' });
+          const t = mode === 'static' ? 0 : tFocus;
+          const ctrl = Ink.mount(el, { scene: sid, look: 'plate', pal: palId, t, ui: false, skipGlobal: true });
+          ctrls.push({ id: key, ctrl, t });
+          if (ctrl && ctrl.ready) {
+            readies.push(Promise.race([
+              Promise.resolve(ctrl.ready).then(() => null),
+              new Promise((r) => setTimeout(() => r('timeout'), 20000)),
+            ]).then((v) => { if (v === 'timeout') errors.push(`${key}: ready not settled in 20 s`); }).catch((e) => errors.push(`${key}: ${e.message || e}`)));
+          }
+        } catch (e) { errors.push(`${key}: ${e.message || e}`); }
+      });
+    });
+  });
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  const j = (a, k) => (a || []).slice(0, k).map((x) => JSON.stringify(x).slice(0, 220));
+  window.__w3bS2 = (async () => {
+    await Promise.allSettled(readies);
+    await document.fonts.ready;
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 500));
+    const gates = {};
+    for (const { id, ctrl, t } of ctrls) {
+      try {
+        const pr = ctrl.probe(t);
+        gates[id] = {
+          minFont: pr.minFont, smallText: n(pr.smallText), textOverlap: n(pr.textOverlap), onLine: n(pr.onLine), outOfSafe: n(pr.outOfSafe),
+          toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards), ungroundedPlots: n(pr.ungroundedPlots),
+          unpenciledHand: n(pr.unpenciledHand), inlineSlashFraction: n(pr.inlineSlashFractions), regViolations: n(pr.regViolations), boxedText: n(pr.boxedText),
+          glowCount: pr.glowCount, glowAreaFrac: pr.glowAreaFrac != null ? +Number(pr.glowAreaFrac).toFixed(3) : null,
+          glowLeak: (pr.glowCount || 0) > 12 || (pr.glowAreaFrac || 0) > 0.12,
+          issues: (pr.issues || []).map((x) => (typeof x === 'string' ? x : JSON.stringify(x).slice(0, 240))),
+          detail: {
+            textOverlap: j(pr.textOverlapPairs || pr.textOverlap, 4), onLine: j(pr.onLine, 4), outOfSafe: j(pr.outOfSafe, 4),
+            flat: j([...(pr.flatBodies || []), ...(pr.flatCards || [])], 4), toneBehindText: j(pr.toneBehindText, 3),
+            regViolations: j(pr.regViolations, 3), ungroundedPlots: j(pr.ungroundedPlots, 3), smallText: j(pr.smallText, 3),
+          },
+        };
+      } catch (e) { errors.push(`${id} probe: ${e.message || e}`); }
+    }
+    return { stages: ctrls.length, specsCaptured: Object.keys(window.__specs), errors, gates };
+  })();
+  window.__ink = { ready: window.__w3bS2 };
+})();
+</script>
+</body>
+</html>

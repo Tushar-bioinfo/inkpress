@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Basis Warp</title>
+  <!-- V4 Set 4, page 3: a 2x2 matrix warps the plane, and its determinant is the area scale. Split flow on the oil-pastel plate.
+       One model: M = [[1.35, 0.45], [0.15, 1.05]] (columns = where the unit vectors land).
+       det M = 1.35 (exact), eigenvalues 1.5 and 0.9. Every warped grid line, the parallelogram and the hero come from M.
+       Kit: set4-kit.js (verbatim copy of the V4 pilot kit). Query: ?bg=pastel (default), ?pi=0.6, ?plotbg= (default soft pastel, locked). -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="set4-kit.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  const Q = new URLSearchParams(location.search);
+  const PLOTBG = Q.get('plotbg'); // null -> locked default (soft pastel)
+  const K = Set4Kit({ pal: Ink.tokens.palettes.rose, bg: Q.get('bg') || 'pastel', pi: +(Q.get('pi') || 0.6) });
+  const { PAL, RP, pathD, seg, edges, txt, heroTxt, crayon, hatch, brace, arrow, shadowBox, dotPatch, paintBg, ring, polyArrow, vec, dashed, clipLine, inside, headAt, pen } = K;
+
+  // ---------- one model ----------
+  const M = { m: [[1.35, 0.45], [0.15, 1.05]] };
+  M.det = M.m[0][0] * M.m[1][1] - M.m[0][1] * M.m[1][0];
+  const tr = M.m[0][0] + M.m[1][1], disc = Math.sqrt(tr * tr - 4 * M.det);
+  M.eig = [(tr + disc) / 2, (tr - disc) / 2];
+  const ap = (p) => [M.m[0][0] * p[0] + M.m[0][1] * p[1], M.m[1][0] * p[0] + M.m[1][1] * p[1]];
+  // unit square vs its image: shoelace area
+  const sq = [[0, 0], [1, 0], [1, 1], [0, 1]], img = sq.map(ap);
+  M.area = Math.abs(img.reduce((a, p, i) => { const q = img[(i + 1) % 4]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
+
+  function plane(bx, by, warp) {
+    const B = 480, lo = -0.6, hi = 2.4, sc = B / (hi - lo);
+    const X = (u) => bx + (u - lo) * sc, Y = (v) => by + B - (v - lo) * sc, P = (p) => { const q = warp ? ap(p) : p; return [X(q[0]), Y(q[1])]; };
+    const box = { x0: bx + 3, y0: by + 3, x1: bx + B - 3, y1: by + B - 3 };
+    let s = shadowBox(bx, by, B, B) + K.plotFill(bx, by, B, B, PLOTBG);
+    // unit square (or its image), crayon c1
+    s += crayon(sq.map(P), PAL.c1, { a: 0.26, op: 0.36, ang: -24 });
+    // grid: lines u = c and v = c for c = -1..3, mapped; axes (c = 0) firmer
+    for (let c = -1; c <= 3; c++) {
+      [[[c, -4], [c, 6]], [[-4, c], [6, c]]].forEach(([a, b]) => {
+        const l = clipLine(P(a), P(b), box);
+        if (l) s += seg(l[0], l[1], { w: c === 0 ? 3 : 2, c: c === 0 ? PAL.ink : PAL.mute, op: c === 0 ? 0.75 : 0.45, overshoot: 0, n: 'grid' });
+      });
+    }
+    // far edges of the square, dashed; the two near edges are the basis vectors
+    s += dashed(P([1, 0]), P([1, 1]), { c: PAL.ink, w: 2.6, op: 0.7 }) + dashed(P([0, 1]), P([1, 1]), { c: PAL.ink, w: 2.6, op: 0.7 });
+    // ghost of the original unit square, for comparing areas
+    if (warp) s += dashed([X(1), Y(0)], [X(1), Y(1)], { c: PAL.mute, w: 2.2, op: 0.6 }) + dashed([X(0), Y(1)], [X(1), Y(1)], { c: PAL.mute, w: 2.2, op: 0.6 });
+    s += vec(P([0, 0]), P([1, 0]), { c: PAL.c1, w: 5.4, head: 24 });
+    s += vec(P([0, 0]), P([0, 1]), { c: PAL.c2, w: 5.4, head: 24 });
+    s += edges(bx, by, B, B, { w: 4.4 });
+    return { svg: s, P, B };
+  }
+
+  function page() {
+    let s = '';
+    const L = plane(150, 170, false), R = plane(1290, 170, true);
+    s += L.svg + R.svg;
+    // the matrix between the two planes: hand brackets, columns coloured like the vectors they become
+    const mx0 = 850, mx1 = 1090, my0 = 300, my1 = 470;
+    [[mx0, 1], [mx1, -1]].forEach(([x, d]) => {
+      s += seg([x, my0], [x, my1], { w: 4.4, overshoot: 0, n: 'bracket' }) + seg([x, my0], [x + d * 18, my0], { w: 4.4, overshoot: 0, n: 'bracket' }) + seg([x, my1], [x + d * 18, my1], { w: 4.4, overshoot: 0, n: 'bracket' });
+    });
+    const fmt = (v) => v.toFixed(2);
+    s += txt(912, 370, fmt(M.m[0][0]), { font: 'num', size: 52, c: PAL.c1 }) + txt(912, 446, fmt(M.m[1][0]), { font: 'num', size: 52, c: PAL.c1 });
+    s += txt(1028, 370, fmt(M.m[0][1]), { font: 'num', size: 52, c: PAL.c2 }) + txt(1028, 446, fmt(M.m[1][1]), { font: 'num', size: 52, c: PAL.c2 });
+    s += txt(818, 408, 'M', { size: 54, anchor: 'end' });
+    // before -> after, under the matrix
+    s += arrow([660, 560], [970, 640], [1268, 560], { c: PAL.ink });
+    // ---- the answer ----
+    s += dotPatch(722, 742, 476, 236);
+    s += heroTxt(960, 945, '×' + M.det.toFixed(2), 200);
+    s += txt(690, 870, 'AREA', { size: 54, anchor: 'end' });
+    s += txt(686, 940, '= det M', { font: 'hand', size: 46, c: PAL.c3, anchor: 'end', rot: -3 });
+    s += arrow([1330, 700], [1290, 820], [1214, 850], { c: PAL.ink });
+    paintBg([{ x: 150, y: 170, w: 480, h: 480 }, { x: 1290, y: 170, w: 480, h: 480 }, { x: 840, y: 290, w: 260, h: 190 }], [{ x: 150, y: 170, w: 480, h: 480 }, { x: 1290, y: 170, w: 480, h: 480 }]);
+    return s;
+  }
+
+  K.mount(page());
+  window.__M = { m: M.m, det: +M.det.toFixed(6), area: +M.area.toFixed(6), eig: M.eig.map((v) => +v.toFixed(6)) };
+  // hand notes in the same Soft 4B pencil as the art (after fonts load, before any check or capture)
+  window.__ink = { ready: document.fonts.ready.then(() => { RP.pencilizeHandText(document.getElementById('fg'), PAL); return true; }) };
+})();
+</script>
+</body>
+</html>

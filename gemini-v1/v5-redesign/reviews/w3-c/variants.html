@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W3-C Pattern Variants</title>
+<link rel="stylesheet" href="../../../../engine/vendor/fonts.css">
+<link rel="stylesheet" href="../../../../engine/vendor/katex/katex.min.css">
+<style>
+  :root { --bg: #E7E1D6; --fg: #2B1A4F; --mute: #6c6080; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Shantell Sans', system-ui, sans-serif; }
+  section { display: none; padding: 22px 40px 0; width: 2928px; box-sizing: content-box; }
+  body[data-show="all"] section, body[data-show="g1"] #g1, body[data-show="g2"] #g2, body[data-show="g3"] #g3, body[data-show="r2f"] #r2f, body[data-show="r2g"] #r2g { display: block; }
+  .pal { font: 700 30px 'Big Shoulders Display', sans-serif; margin: 8px 0 4px; color: var(--mute); }
+  h2 { margin: 0 0 10px; font: 700 34px/1.1 'Big Shoulders Display', 'Shantell Sans', sans-serif; letter-spacing: 0.02em; }
+  h2 small { font: 600 22px 'Shantell Sans', sans-serif; color: var(--mute); margin-left: 14px; letter-spacing: 0; }
+  h3 { margin: 14px 0 6px; font: 700 28px 'Big Shoulders Display', sans-serif; letter-spacing: 0.03em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 960px); gap: 12px 24px; }
+  .grid.two { grid-template-columns: repeat(2, 960px); }
+  .cell .cap { font: 600 22px/1.2 'Shantell Sans', sans-serif; margin: 0 0 6px; height: 28px; white-space: nowrap; overflow: hidden; }
+  .cell .cap b { font-family: 'Big Shoulders Display', sans-serif; font-size: 26px; margin-right: 8px; }
+  .vp { width: 960px; height: 540px; position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 1px 0 rgba(0,0,0,0.08); }
+</style>
+</head>
+<body data-show="all">
+<section id="g1"><h2>W3-C · 1 · compare-two overhaul <small>exact atlas spec (dist/curve · A σ=1 cut=1 vs B σ=1.5 cut=0.5 · ratio B/A) · final settled frame · one hero per frame</small></h2>
+  <div class="pal">ROSE</div><div class="grid" data-k="cmp" data-pal="rose"></div>
+  <div class="pal">NIGHT</div><div class="grid" data-k="cmp" data-pal="night"></div>
+</section>
+<section id="g2"><h2>W3-C · 2 · follow-one transitions <small>exact atlas spec (tree/topdown · path people → ill → hit) · filmstrip: stop 1 settled | mid 1 → 2 (p = 0.5, E.io) | stop 2 settled</small></h2>
+  <div data-k="fol"></div>
+</section>
+<section id="g3"><h2>W3-C · 3 · build-up · worked-calc · tour · one-driver · break-it <small>A neon minimal · B neon + step ledger · C neon + control plates &amp; bars — zero rings, zero filters, hatch never behind text</small></h2>
+  <div data-k="craft"></div>
+</section>
+<section id="r2f"><h2>W3-C · round 2 · follow-one B (picked) at a softer glow <small>lit wire + step pill · glow × 0.55 vs × 0.35 (round 1 was × 1) · stop 1 | mid 1 → 2 | stop 2</small></h2>
+  <div data-k="r2f"></div>
+</section>
+<section id="r2g"><h2>W3-C · round 2 · tour · one-driver · break-it (C body) <small>redesigned from scratch · no left knob: the driven number moves along its own axis</small></h2>
+  <div data-k="r2g"></div>
+</section>
+<script src="../../../../engine/vendor/katex/katex.min.js"></script>
+<script src="../../../../engine/tokens.js"></script>
+<script src="../../../../engine/riso.js"></script>
+<script src="../../../../engine/ink.js"></script>
+<script src="../../../../engine/looks.js"></script>
+<script src="../../../../engine/parts.js"></script>
+<script src="../../../../stickers/stickers.js"></script>
+<script src="../../../../engine/tiles.js"></script>
+<script src="../../../../engine/tiles-core.js"></script>
+<script src="../../../../engine/tiles-bio.js"></script>
+<script src="../../../../engine/detail-net.js"></script>
+<script src="../../../../engine/detail-tissue.js"></script>
+<script src="../../../../engine/micro.js"></script>
+<script src="../../../../engine/cue.js"></script>
+<script src="../../../../engine/comp.js"></script>
+<script src="../../../../engine/fx.js"></script>
+<script src="../../../../engine/story.js"></script>
+<script src="../../../../engine/tour.js"></script>
+<script src="../../../../forms/blocks.js"></script>
+<script src="../../../../forms/dist.js"></script>
+<script src="../../../../forms/equation.js"></script>
+<script src="../../../../forms/flow.js"></script>
+<script src="../../../../forms/matrix.js"></script>
+<script src="../../../../forms/plot.js"></script>
+<script src="../../../../forms/scale.js"></script>
+<script src="../../../../forms/table.js"></script>
+<script src="../../../../forms/tree.js"></script>
+<script src="../../../../forms/vectors.js"></script>
+<script src="../../../../forms/whole.js"></script>
+<script src="../../../../patterns/break-it.js"></script>
+<script src="../../../../patterns/build-up.js"></script>
+<script src="../../../../patterns/compare-two.js"></script>
+<script src="../../../../patterns/follow-one.js"></script>
+<script src="../../../../patterns/one-driver.js"></script>
+<script src="../../../../patterns/worked-calc.js"></script>
+<script src="specs.js"></script>
+<script src="proto.js"></script>
+<script>
+(function () {
+  'use strict';
+  const X = window.W3C, PALS = ['rose', 'night'];
+  const errors = [], readies = [], ctrls = [];
+  function mount(parent, id, cap, scene, palId) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.innerHTML = `<div class="cap">${cap}</div><div class="vp"></div>`;
+    parent.appendChild(cell);
+    try {
+      const ctrl = Ink.mount(cell.querySelector('.vp'), { scene, look: 'plate', pal: palId, t: 0, ui: false, skipGlobal: true });
+      ctrls.push({ id, ctrl });
+      if (ctrl && ctrl.ready) readies.push(Promise.resolve(ctrl.ready).catch((e) => errors.push(`${id}: ${e.message || e}`)));
+    } catch (e) { errors.push(`${id}: ${e.message || e}`); }
+  }
+  const CMP = { A: ['BALANCED PANELS', 'own stock per state · header pills · centre card: stacked B/A + c3 hero'],
+    B: ['OPEN BRIDGE', 'readouts drop into pills · c3 bridge into a lit ratio medallion · ΔP'],
+    C: ['DRAFTING PLATE', 'one plate · shared baseline guide · A/B bars on one 0–1 scale · heroPatch ratio'] };
+  const BUILD = {};
+  BUILD.g1 = () => document.querySelectorAll('.grid[data-k="cmp"]').forEach((g) => ['A', 'B', 'C'].forEach((k) =>
+    mount(g, `cmp-${k}-${g.dataset.pal}`, `<b>${k} · ${CMP[k][0]} · ${g.dataset.pal}</b>${CMP[k][1]}`, X.compareScene(k), g.dataset.pal)));
+  const FOL = { A: ['GLOW BEAD + LIT TRAIL', 'crayon bead + comet wake · old stop glow falls as new rises · readout rolls up'],
+    B: ['LIT WIRE + STEP PILL', 'wire lights as it fills · pill rides the bead with the new number · ripple landing'],
+    C: ['SPOTLIGHT HANDOFF', 'pastel stage plate hands over · dashed breadcrumbs + hollow pips · spring readout swap'] };
+  BUILD.g2 = () => { const fol = document.querySelector('[data-k="fol"]');
+  ['A', 'B', 'C'].forEach((k) => PALS.forEach((pal) => {
+    const h = document.createElement('div'); h.className = 'pal'; h.textContent = `${k} · ${FOL[k][0]} · ${pal.toUpperCase()}`; fol.appendChild(h);
+    const g = document.createElement('div'); g.className = 'grid'; fol.appendChild(g);
+    X.FOLLOW_PHASES.forEach((ph, i) => mount(g, `fol-${k}-${pal}-${i}`, `<b>${k} · ${ph.name}</b>${FOL[k][1]}`, X.followScene(k, ph), pal));
+  })); };
+  const SUBJ = [['build-up', X.buildScene, 'plot/scatter · item 2 of 3 (points) live'], ['worked-calc', X.calcScene, 'matrix/multiply · cell 1 terms shown · result mid-flight'],
+    ['tour', X.tourScene, 'blocks overview · stop 1 seen · token at stop 2'], ['one-driver', X.driverScene, 'plot/projections · mid-turn'], ['break-it', X.breakScene, 'scale/line · pushed past the flip']];
+  const OPT = { A: 'NEON MINIMAL', B: 'NEON + LEDGER', C: 'NEON + PLATES & BARS' };
+  BUILD.g3 = () => { const craft = document.querySelector('[data-k="craft"]');
+  SUBJ.forEach(([nm, make, note]) => {
+    const h3 = document.createElement('h3'); h3.textContent = `${nm.toUpperCase()} — ${note}`; craft.appendChild(h3);
+    PALS.forEach((pal) => {
+      const g = document.createElement('div'); g.className = 'grid'; craft.appendChild(g);
+      ['A', 'B', 'C'].forEach((k) => mount(g, `${nm}-${k}-${pal}`, `<b>${k} · ${OPT[k]} · ${pal}</b>${nm}`, make(k), pal));
+    });
+  }); };
+  BUILD.r2f = () => { const el = document.querySelector('[data-k="r2f"]');
+  [0.55, 0.35].forEach((gk) => PALS.forEach((pal) => {
+    const h = document.createElement('div'); h.className = 'pal'; h.textContent = `B · LIT WIRE + STEP PILL · glow × ${gk} · ${pal.toUpperCase()}`; el.appendChild(h);
+    const g = document.createElement('div'); g.className = 'grid'; el.appendChild(g);
+    X.FOLLOW_PHASES.forEach((ph, i) => mount(g, `r2f-${gk}-${pal}-${i}`, `<b>B · glow × ${gk} · ${ph.name}</b>`, X.followScene('B', ph, { glow: gk }), pal));
+  })); };
+  const R2 = [['tour', (k) => X.tourScene2(k), { A: 'METRO RAIL', B: 'VIEWFINDER', C: 'LIT ROUTE' }, 'blocks overview · stop 1 seen · camera at stop 2'],
+    ['one-driver', (k) => X.driveScene2('oneDriver', k), { A: 'UNDER-RAIL', B: 'READOUT RAIL', C: 'ANSWER CHART' }, 'plot/projections · mid-turn θ = 10°'],
+    ['break-it', (k) => X.driveScene2('breakIt', k), { A: 'UNDER-RAIL', B: 'READOUT RAIL', C: 'ANSWER CHART' }, 'scale/line · C body · pushed past the flip']];
+  BUILD.r2g = () => { const el = document.querySelector('[data-k="r2g"]');
+  R2.forEach(([nm, make, opt, note]) => {
+    const h3 = document.createElement('h3'); h3.textContent = `${nm.toUpperCase()} — ${note}`; el.appendChild(h3);
+    PALS.forEach((pal) => {
+      const g = document.createElement('div'); g.className = 'grid'; el.appendChild(g);
+      ['A', 'B', 'C'].forEach((k) => mount(g, `r2-${nm}-${k}-${pal}`, `<b>${k} · ${opt[k]} · ${pal}</b>${nm}`, make(k), pal));
+    });
+  }); };
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const n = (v) => (Array.isArray(v) ? v.length : typeof v === 'number' ? v : v == null ? 0 : (typeof v === 'object' ? Object.keys(v).length : Number(Boolean(v))));
+  function gatesOf(list) {
+    const gates = {};
+    for (const { id, ctrl } of list) {
+      try {
+        const pr = ctrl.probe(0);
+        gates[id] = {
+          minFont: pr.minFont, smallText: n(pr.smallText), textOverlap: n(pr.textOverlap), onLine: n(pr.onLine), outOfSafe: n(pr.outOfSafe),
+          toneBehindText: n(pr.toneBehindText), flatBodies: n(pr.flatBodies), flatCards: n(pr.flatCards), ungroundedPlots: n(pr.ungroundedPlots),
+          unpenciledHand: n(pr.unpenciledHand), inlineSlashFraction: n(pr.inlineSlashFraction), regViolations: n(pr.regViolations),
+          glowCount: pr.glowCount, glowLeak: pr.glowLeak,
+          detail: { textOverlap: pr.textOverlap, toneBehindText: pr.toneBehindText, flatBodies: pr.flatBodies, outOfSafe: pr.outOfSafe, smallText: pr.smallText, ungroundedPlots: pr.ungroundedPlots, regViolations: pr.regViolations },
+          issues: (pr.issues || []).map((x) => (typeof x === 'string' ? x : JSON.stringify(x).slice(0, 220))),
+        };
+      } catch (e) { errors.push(`${id} probe: ${e.message || e}`); }
+    }
+    return gates;
+  }
+  // Mount one group on demand (one page load; groups mount one at a time to stay inside the ready window and RAM).
+  window.__w3cMount = async (g) => {
+    const i0 = ctrls.length, r0 = readies.length;
+    document.body.dataset.show = g;
+    BUILD[g]();
+    await Promise.allSettled(readies.slice(r0));
+    await document.fonts.ready;
+    await raf(); await raf();
+    await new Promise((r) => setTimeout(r, 500));
+    return { stages: ctrls.length - i0, errors: errors.slice(), gates: gatesOf(ctrls.slice(i0)) };
+  };
+  const params = new URLSearchParams(location.search);
+  window.__w3c = params.get('g') ? window.__w3cMount(params.get('g')) : Promise.resolve(true);
+  window.__ink = { ready: Promise.resolve(true) };
+})();
+</script>
+</body>
+</html>

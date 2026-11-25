@@ -1,0 +1,15 @@
+{
+  "id": "gene-circuit",
+  "pattern": "one-driver",
+  "slot": "gene-circuit.slot.js",
+  "data": {
+    "alpha": 4.0,
+    "n": 3
+  },
+  "driver": {
+    "param": "u",
+    "from": 0,
+    "to": 1.5
+  },
+  "question": "When does inducer break repression and flip LacI on?"
+}

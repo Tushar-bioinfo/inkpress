@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Toggle Switch</title>
+  <!-- V4 Set 4, page 1: the genetic toggle switch (bistable memory), Split flow on the oil-pastel plate.
+       One model drives every mark: Gardner-Collins mutual repression,
+         du/dt = a/(1+v^n) - u,  dv/dt = a/(1+u^n) - v,  a = 4, n = 3.
+       Nullclines, fixed points (solved by bisection) and trajectories (RK4) are computed here.
+       Kit: set4-kit.js (verbatim copy of the V4 pilot kit, shared by the set).
+       Query: ?bg=pastel (default) | pastel-dots | dots ; ?pi=0.6 pastel strength; ?plotbg= (default soft pastel, locked). -->
+  <link rel="stylesheet" href="../../../engine/vendor/fonts.css">
+  <style>
+    html, body { margin: 0; background: #000; }
+    #st { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    #st canvas, #st svg { position: absolute; left: 0; top: 0; }
+  </style>
+  <script src="../../../engine/tokens.js"></script>
+  <script src="../../v4-pilot/riso-pens.js"></script>
+  <script src="../../v4-pilot/ann-check.js"></script>
+  <script src="set4-kit.js"></script>
+</head>
+<body>
+<div id="st"><canvas id="bg" width="1920" height="1080"></canvas><svg id="fg" width="1920" height="1080" viewBox="0 0 1920 1080"></svg></div>
+<script>
+(function () {
+  'use strict';
+  const Q = new URLSearchParams(location.search);
+  const PLOTBG = Q.get('plotbg'); // null -> locked default (soft pastel)
+  const K = Set4Kit({ pal: Ink.tokens.palettes.rose, bg: Q.get('bg') || 'pastel', pi: +(Q.get('pi') || 0.6), pitch: +(Q.get('pitch') || 20) });
+  const { PAL, RP, pathD, pen, seg, edges, txt, heroTxt, crayon, hatch, arrow, shadowBox, shadowPoly, dotPatch, paintBg, ring } = K;
+
+  // ---------- one model: Gardner-Collins toggle switch ----------
+  const M = { a: 4.0, n: 3 };
+  M.du = (u, v) => M.a / (1 + v ** M.n) - u;
+  M.dv = (u, v) => M.a / (1 + u ** M.n) - v;
+  const bis = (g, lo, hi) => { for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2; if (g(lo) * g(m) <= 0) hi = m; else lo = m; } return (lo + hi) / 2; };
+  // saddle on u = v: u (1 + u^n) = a ; stable pair: u = a / (1 + (a / (1 + u^n))^n) with u high
+  M.saddle = bis((u) => u * (1 + u ** M.n) - M.a, 0.1, M.a);
+  M.uHi = bis((u) => u - M.a / (1 + (M.a / (1 + u ** M.n)) ** M.n), M.saddle + 0.05, M.a + 0.5);
+  M.vLo = M.a / (1 + M.uHi ** M.n);
+  M.aOn = [M.uHi, M.vLo]; M.bOn = [M.vLo, M.uHi]; M.sad = [M.saddle, M.saddle];
+  M.states = 2;
+  function rk4(p, dt, steps) {
+    const out = [p.slice()];
+    let [u, v] = p;
+    for (let i = 0; i < steps; i++) {
+      const k1 = [M.du(u, v), M.dv(u, v)];
+      const k2 = [M.du(u + dt / 2 * k1[0], v + dt / 2 * k1[1]), M.dv(u + dt / 2 * k1[0], v + dt / 2 * k1[1])];
+      const k3 = [M.du(u + dt / 2 * k2[0], v + dt / 2 * k2[1]), M.dv(u + dt / 2 * k2[0], v + dt / 2 * k2[1])];
+      const k4 = [M.du(u + dt * k3[0], v + dt * k3[1]), M.dv(u + dt * k3[0], v + dt * k3[1])];
+      u += dt / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+      v += dt / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+      out.push([u, v]);
+    }
+    return out;
+  }
+
+  // ---------- page figures ----------
+  // A gene drawn as an SBOL-style coding block (arrow-ended box) with a bent promoter arrow on top.
+  function cdsPts(x, y, w, h) { const tip = 46; return [[x, y], [x + w - tip, y], [x + w, y + h / 2], [x + w - tip, y + h], [x, y + h]]; }
+  function promoter(x, y, c, op) {
+    const top = y - 40, ex = x + 52;
+    return seg([x, y - 2], [x, top], { w: 4, c, op, overshoot: 0, n: 'promoter' }) + seg([x, top], [ex, top], { w: 4, c, op, overshoot: 0, n: 'promoter' })
+      + seg([ex - 15, top - 11], [ex, top], { w: 4, c, op, overshoot: 0, n: 'promoter' }) + seg([ex, top], [ex - 15, top + 11], { w: 4, c, op, overshoot: 0, n: 'promoter' });
+  }
+  function gene(x, y, w, h, on) {
+    const base = cdsPts(x, y, w, h);
+    let s = shadowPoly(base) + `<path d="${pathD(base, true)}" fill="${PAL.paper}"/>`;
+    s += on ? crayon(base, PAL.c1, { a: 0.34, op: 0.42, ang: -22 }) : hatch(base, { c: PAL.ink });
+    s += pen(RP.resample(base, 12, true), { w: on ? 4.6 : 4, c: on ? PAL.ink : PAL.c2, op: on ? 1 : 0.8, closed: true, n: 'gene' });
+    s += promoter(x + 26, y - 6, on ? PAL.ink : PAL.c2, on ? 1 : 0.8);
+    return s;
+  }
+  // Blunt repression: a half-ellipse arc ending in a flat T-bar (-|) square to the arrival direction.
+  function repress(cx, cy, rx, ry, a0, a1, o) {
+    const pts = [];
+    for (let i = 0; i <= 48; i++) { const t = a0 + (a1 - a0) * i / 48; pts.push([cx + rx * Math.cos(t), cy + ry * Math.sin(t)]); }
+    const e = pts[pts.length - 1], q = pts[pts.length - 3], L = Math.hypot(e[0] - q[0], e[1] - q[1]), nx = -(e[1] - q[1]) / L, ny = (e[0] - q[0]) / L, hb = o.bar || 26;
+    return pen(pts, { w: o.w, c: o.c, op: o.op, overshoot: 0, n: 'repress' })
+      + seg([e[0] - nx * hb, e[1] - ny * hb], [e[0] + nx * hb, e[1] + ny * hb], { w: o.w + 1, c: o.c, op: o.op, overshoot: 0, n: 'T-bar' });
+  }
+  // Exact trajectory with a hand arrowhead, stopped short of the attractor dot.
+  function traj(pts, o) {
+    const head = 20, e = pts[pts.length - 1], q = pts[Math.max(0, pts.length - 4)], ang = Math.atan2(e[1] - q[1], e[0] - q[0]);
+    const h1 = [e[0] - head * Math.cos(ang - 0.45), e[1] - head * Math.sin(ang - 0.45)], h2 = [e[0] - head * Math.cos(ang + 0.45), e[1] - head * Math.sin(ang + 0.45)];
+    const halo = `<path d="${pathD(pts, false)}" fill="none" stroke="${PAL.paper}" stroke-opacity="0.75" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>`;
+    return halo + pen(pts, { w: 3.6, c: o.c || PAL.ink, exact: true, overshoot: 0, n: 'trajectory' })
+      + pen([h1, e], { w: 3.6, c: o.c || PAL.ink, exact: true, overshoot: 0, n: 'arrowhead' }) + pen([e, h2], { w: 3.6, c: o.c || PAL.ink, exact: true, overshoot: 0, n: 'arrowhead' });
+  }
+  function pageToggle() {
+    let s = '';
+    // ---- left group: the mutual-repression circuit (A on, B silent) ----
+    const gx = 330, gw = 260, gh = 110, ay = 250, by = 530;
+    s += gene(gx, ay, gw, gh, true);
+    s += gene(gx, by, gw, gh, false);
+    const mid = (ay + gh / 2 + by + gh / 2) / 2, ry = (by - ay) / 2;
+    // A -| B : strong (A is on), right side, ends square onto B's arrow tip
+    s += repress(gx + gw + 12, mid, 112, ry, -Math.PI / 2 + 0.06, Math.PI / 2 - 0.16, { w: 5, c: PAL.c1, op: 1 });
+    // B -| A : weak (B is silent), left side, ends onto A's flat end
+    s += repress(gx - 12, mid, 112, ry, Math.PI / 2 + 0.06, Math.PI * 1.5 - 0.16, { w: 4.2, c: PAL.c2, op: 0.6 });
+    s += txt(gx + gw / 2 - 10, ay - 78, 'GENE A', { size: 50, c: PAL.c1 });
+    s += txt(gx + gw / 2 - 10, by + gh + 88, 'GENE B', { size: 50, c: PAL.c2 });
+
+    // ---- right group: the exact phase plane ----
+    const px = 1000, py = 175, PS = 560, top = 4.5;
+    const X = (u) => px + u / top * PS, Y = (v) => py + PS - v / top * PS;
+    s += shadowBox(px, py, PS, PS);
+    s += K.plotFill(px, py, PS, PS, PLOTBG);
+    // basins split by the separatrix u = v (the saddle's stable manifold, by symmetry)
+    s += crayon([[X(0), Y(0)], [X(top), Y(0)], [X(top), Y(top)]], PAL.c1, { a: 0.2, op: 0.3, ang: -24 });
+    s += hatch([[X(0), Y(0)], [X(0), Y(top)], [X(top), Y(top)]], { gap: 13 });
+    for (let t = 0; t < 1; t += 0.045) {
+      const t1 = Math.min(1, t + 0.026);
+      s += seg([X(top * t), Y(top * t)], [X(top * t1), Y(top * t1)], { w: 3, c: PAL.c4, overshoot: 0, op: 0.85, n: 'separatrix' });
+    }
+    // nullclines, exact: u = a/(1+v^n) (c1) and v = a/(1+u^n) (c2)
+    const nu = [], nv = [];
+    for (let k = 0; k <= 180; k++) { const t = top * k / 180; nu.push([X(M.a / (1 + t ** M.n)), Y(t)]); nv.push([X(t), Y(M.a / (1 + t ** M.n))]); }
+    s += pen(nu, { w: 5, c: PAL.c1, exact: true, n: 'nullcline' });
+    s += pen(nv, { w: 5, c: PAL.c2, exact: true, n: 'nullcline' });
+    // trajectories (RK4): one per basin, pulled toward the saddle, then out to its attractor
+    const starts = [[4.4, 3.2], [3.2, 4.4]]; // one per basin, mirror pair; each swings ~76 px past the saddle
+    window.__traj = [];
+    starts.forEach((p0) => {
+      const run = rk4(p0, 0.02, 600), goal = p0[0] > p0[1] ? M.aOn : M.bOn, gp = [X(goal[0]), Y(goal[1])];
+      const pts = [];
+      for (const p of run) { const q = [X(p[0]), Y(p[1])]; if (Math.hypot(q[0] - gp[0], q[1] - gp[1]) < 34) break; pts.push(q); }
+      const end = run[run.length - 1];
+      window.__traj.push({ from: p0, to: [+end[0].toFixed(3), +end[1].toFixed(3)] });
+      s += traj(RP.resample(pts, 6, false), {});
+    });
+    // fixed points: two filled attractors, one open saddle
+    s += ring(X(M.aOn[0]), Y(M.aOn[1]), 13, { fill: PAL.c1, c: PAL.ink, n: 'attractor' });
+    s += ring(X(M.bOn[0]), Y(M.bOn[1]), 13, { fill: PAL.c2, c: PAL.ink, n: 'attractor' });
+    s += ring(X(M.sad[0]), Y(M.sad[1]), 12, { c: PAL.ink, n: 'saddle' });
+    // box edges (separate strokes, overshoot 8) and ticks
+    s += edges(px, py, PS, PS, { w: 4.6 });
+    s += seg([X(4), Y(0)], [X(4), Y(0) + 12], { w: 2.8, overshoot: 0 }) + seg([X(0), Y(4)], [X(0) - 12, Y(4)], { w: 2.8, overshoot: 0 });
+    s += txt(X(0) - 22, Y(0) + 50, '0', { font: 'num', size: 40, c: PAL.mute });
+    s += txt(X(4), Y(0) + 62, '4', { font: 'num', size: 40, c: PAL.mute });
+    s += txt(X(0) - 24, Y(4) + 14, '4', { font: 'num', size: 40, c: PAL.mute, anchor: 'end' });
+    s += txt(px + PS / 2, Y(0) + 78, 'A', { size: 50, c: PAL.c1 });
+    s += txt(px - 44, py + PS * 0.68, 'B', { size: 50, c: PAL.c2, anchor: 'end' });
+    s += txt(px - 4, py - 34, 'B ON', { size: 46, c: PAL.c2, anchor: 'start' });
+    s += txt(px + PS + 34, Y(M.aOn[1]) + 14, 'A ON', { size: 46, c: PAL.c1, anchor: 'start' });
+
+    // circuit -> plane
+    s += arrow([738, mid - 10], [870, mid - 90], [972, mid - 40], { c: PAL.ink });
+
+    // ---- bottom group: the answer ----
+    s += dotPatch(330, 772, 340, 218);
+    s += heroTxt(500, 968, String(M.states), 230);
+    s += txt(722, 882, 'STATES', { size: 54, anchor: 'start' });
+    s += txt(726, 952, '= memory', { font: 'hand', size: 46, c: PAL.c3, anchor: 'start', rot: -3 });
+    // plane -> hero
+    s += arrow([1170, Y(0) + 100], [1090, 905], [968, 878], { c: PAL.ink });
+
+    paintBg([{ x: 200, y: 160, w: 540, h: 600 }, { x: px, y: py, w: PS, h: PS }], [{ x: px, y: py, w: PS, h: PS }]);
+    return s;
+  }
+
+  K.mount(pageToggle());
+  window.__M = { a: M.a, n: M.n, aOn: M.aOn.map((v) => +v.toFixed(4)), bOn: M.bOn.map((v) => +v.toFixed(4)), saddle: +M.saddle.toFixed(4) };
+  // hand notes in the same Soft 4B pencil as the art (after fonts load, before any check or capture)
+  window.__ink = { ready: document.fonts.ready.then(() => { RP.pencilizeHandText(document.getElementById('fg'), PAL); return true; }) };
+})();
+</script>
+</body>
+</html>

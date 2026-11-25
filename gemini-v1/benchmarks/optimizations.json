@@ -1,0 +1,218 @@
+{
+  "timestamp": "2026-11-21T05:42:13.614Z",
+  "bundlerAndParity": {
+    "pca-axis": {
+      "baselineBytes": 1747385,
+      "optimizedBytes": 964133,
+      "baselineMb": 1.666,
+      "optimizedMb": 0.919,
+      "reductionPct": 44.82,
+      "features": {
+        "needsKatex": true,
+        "needsStickers": false,
+        "needsTiles": false,
+        "needsTilesBio": false,
+        "needsDetailNet": false,
+        "needsDetailTissue": false,
+        "needsTour": false,
+        "selectedKitFiles": [
+          "forms/plot.js",
+          "patterns/compare-two.js"
+        ]
+      },
+      "pixelParity": {
+        "equal": true,
+        "diffPixels": 0,
+        "totalPixels": null,
+        "maxChannelDiff": 0
+      }
+    },
+    "autoencoder": {
+      "baselineBytes": 1798376,
+      "optimizedBytes": 1213393,
+      "baselineMb": 1.715,
+      "optimizedMb": 1.157,
+      "reductionPct": 32.53,
+      "features": {
+        "needsKatex": true,
+        "needsStickers": false,
+        "needsTiles": true,
+        "needsTilesBio": true,
+        "needsDetailNet": true,
+        "needsDetailTissue": true,
+        "needsTour": false,
+        "selectedKitFiles": [
+          "forms/blocks.js",
+          "patterns/build-up.js"
+        ]
+      },
+      "pixelParity": {
+        "equal": true,
+        "diffPixels": 0,
+        "totalPixels": null,
+        "maxChannelDiff": 0
+      }
+    },
+    "lessons/softmax.js": {
+      "baselineBytes": 1391280,
+      "optimizedBytes": 1068599,
+      "baselineMb": 1.327,
+      "optimizedMb": 1.019,
+      "reductionPct": 23.19,
+      "isFilm": true,
+      "needsKatex": true,
+      "pixelParity": [
+        {
+          "t": 0.5,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "t": 4,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "t": 12,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        }
+      ]
+    }
+  },
+  "renderer150Frames": {
+    "softmax150": {
+      "baseline": {
+        "totalMs": 74658,
+        "captureLoopMs": 73131.5,
+        "msPerFrame": 487.54,
+        "peakChromeRssMb": 5578.34
+      },
+      "fast4Tabs": {
+        "totalMs": 41531,
+        "captureLoopMs": 39227.4,
+        "msPerFrame": 261.52,
+        "peakChromeRssMb": 6183.57,
+        "capturedCount": 122,
+        "dedupedCount": 28
+      },
+      "totalSpeedupX": 1.8,
+      "captureSpeedupX": 1.86,
+      "pixelParity": [
+        {
+          "frame": 0,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "frame": 37,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "frame": 75,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "frame": 112,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "frame": 149,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        }
+      ]
+    },
+    "pcaAxis150": {
+      "baseline": {
+        "totalMs": 74448.1,
+        "captureLoopMs": 72542.3,
+        "msPerFrame": 483.62,
+        "peakChromeRssMb": 5840.33
+      },
+      "fast4Tabs": {
+        "totalMs": 34955.8,
+        "captureLoopMs": 32260.9,
+        "msPerFrame": 215.07,
+        "peakChromeRssMb": 6899.92,
+        "capturedCount": 126,
+        "dedupedCount": 24
+      },
+      "totalSpeedupX": 2.13,
+      "captureSpeedupX": 2.25,
+      "pixelParity": [
+        {
+          "frame": 0,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "frame": 37,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "frame": 75,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "frame": 112,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        },
+        {
+          "frame": 149,
+          "equal": true,
+          "diffPixels": 0,
+          "totalPixels": null,
+          "maxChannelDiff": 0
+        }
+      ]
+    }
+  },
+  "cliStartupFast": {
+    "computeKitHash": {
+      "baselineMs": 37.39,
+      "fastNoVendorMs": 22.39,
+      "fastNoVendorFiles": 76,
+      "fastNoVendorBytes": 1885125,
+      "fastStatMtimeMs": 4.73
+    },
+    "tokensVsLoadKit": {
+      "directTokensJsonMs": 0.263,
+      "directTokensHeapDeltaKb": 24.5,
+      "fullLoadKitMs": 37.99,
+      "fullLoadKitHeapDeltaKb": 1853.9,
+      "speedupX": 144.3,
+      "palettesMatch": true
+    }
+  }
+}

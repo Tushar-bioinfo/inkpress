@@ -109,7 +109,7 @@
       "waxBandMaxFrac": 0.8,
       "nightBandMinContrast": 3.0,
       "labelClearZone": 28,
-      "focusMaxScale": 1.08
+      "focusMaxScale": 1.0
     },
     "motion": {
       "calm": {

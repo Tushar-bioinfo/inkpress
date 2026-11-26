@@ -119,7 +119,7 @@
     const a = o.a, live = o.live;
     if (type === 'number') {
       const VL = Math.min(72, Math.round(L * 1.15)), bh = Math.max(10, h * 0.09);
-      S.val(id, x, y - h * 0.1, { size: VL, anchor: 'start', a, live, c: o.c || 'ink' });
+      S.val(id, x, y - h * 0.1, { size: VL, anchor: 'start', a, live, c: o.c || 'ink', _kind: 'cell' });
       const bw = Math.max(0, w - L * 0.6) * Math.abs(v) / cg.max;
       // V5: a wax bar sized by the value (no track); a negative value is a c2 bar.
       if (bw > 2 && has(S, 'bar')) S.bar(x, y + h * 0.26 - bh / 2, Math.max(8, bw), Math.max(14, Math.min(20, h * 0.14)), 1, { c: v < 0 ? 'c2' : (o.c || 'c1'), ticks: false, a: a * o.p });
@@ -133,7 +133,7 @@
     } else if (type === 'text') {
       // V4 lock: never an inline slash fraction; "3/4" is stacked as \dfrac{3}{4}.
       const fr = /^\s*(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(v);
-      if (fr && typeof S.math === 'function') S.math(x, y, `\\dfrac{${fr[1]}}{${fr[2]}}`, { size: Math.round(L * 0.9), anchor: 'start', a, live });
+      if (fr && typeof S.math === 'function') S.math(x, y, `\\dfrac{${fr[1]}}{${fr[2]}}`, { size: Math.round(L * 0.9), anchor: 'start', a, live, isCell: true });
       else if (o.fit(v, w - L * 0.4)) S.label(x, y, v, { size: L, anchor: 'start', a, live, font: 'hand', _kind: 'cell' });
     } else if (type === 'bool') {
       const r = Math.min(L * 0.65, h * 0.22), cx = x + r;

@@ -852,12 +852,13 @@
       seed,
       uncapped: o.uncapped,
     });
-    const bandHex = o.bandHex || (dark ? chalk(pal, pal.c4, 0.08) : pal.c1);
-    const fgHex = o.fgHex || (dark ? mixHex(pal.c3, pal.ink, 0.12) : pal.c3);
-    // Night band contrast safeguard: default group op 0.50 (clamped lower if needed for >= 3.0 WCAG large contrast).
-    let bandOp = o.bandOp != null ? Number(o.bandOp) : (dark ? 0.50 : 1.0);
+    const bandHex = o.bandHex || (dark ? '#303078' : pal.c1);
+    const fgHex = o.fgHex || pal.c3;
+    // Sprint 3 N3b: Night defaults to navy #303078 at op 1.0 (WCAG large >= 3.0); custom bright Night bandHex auto-clamps unless opted out.
+    let bandOp = o.bandOp != null ? Number(o.bandOp) : 1.0;
+    const doAutoContrast = o.autoContrast != null ? o.autoContrast !== false : Boolean(dark && o.bandHex);
     let contrastInfo = bandContrast(fgHex, bandHex, pal.paper, bandOp);
-    if (dark && o.autoContrast !== false && contrastInfo.contrast < 3.0 && bandOp > 0.2) {
+    if (dark && doAutoContrast && contrastInfo.contrast < 3.0 && bandOp > 0.2) {
       let lo = 0.2, hi = bandOp;
       for (let it = 0; it < 10; it++) {
         const mid = (lo + hi) * 0.5;
@@ -905,20 +906,23 @@
     });
     return s;
   }
+  function shadowPink(pal) {
+    return mixHex((pal && pal.c3) || '#D4276F', '#000000', 0.35);
+  }
   function focusHeroTxt(x, y, s, size, pal, o) {
     o = o || {};
     const dark = isDark(pal), anchor = o.anchor || 'middle';
     const k = o.focus == null ? 1 : Math.max(0, Math.min(1, Number(o.focus)));
     const sz = o.maxW ? fitHero(s, size, o.maxW) : size;
-    const sc = 1 + 0.08 * k;
+    const sc = 1.0;
     const wRaw = o.inkWidth != null ? Number(o.inkWidth) : textWidth(s, sz, "'Big Shoulders Display', sans-serif", 900);
     const cx = anchor === 'start' ? x + wRaw * 0.5 : anchor === 'end' ? x - wRaw * 0.5 : x;
-    const inkL = cx - (wRaw * 0.5) * sc, inkR = cx + (wRaw * 0.5) * sc;
-    const H = (o.capH != null ? Number(o.capH) : 0.81 * sz) * sc;
-    const topHex = o.c || (dark ? mixHex(pal.c3, pal.ink, 0.12) : pal.c3);
-    const secondHex = o.secondHex || (dark ? chalk(pal, pal.c2, 0.08) : pal.c4);
-    const dx2 = 6 + (10 - 6) * k, dy2 = 5 + (8 - 5) * k;
-    const op2 = o.secondOp != null ? Number(o.secondOp) : 0.45;
+    const inkL = cx - wRaw * 0.5, inkR = cx + wRaw * 0.5;
+    const H = o.capH != null ? Number(o.capH) : 0.81 * sz;
+    const topHex = o.c || pal.c3;
+    const secondHex = o.secondHex || (dark ? '#5059C8' : shadowPink(pal));
+    const dx2 = 6 + 4 * k, dy2 = 5 + 3 * k;
+    const op2 = o.secondOp != null ? Number(o.secondOp) : (dark ? 0.45 : 0.85);
     const blend2 = dark ? 'screen' : 'multiply';
     const wb = waxBand({ left: inkL, right: inkR, baseY: y, H }, pal, {
       k,
@@ -931,7 +935,29 @@
       uncapped: o.uncapped,
       autoContrast: o.autoContrast,
     });
-    const tf = 'translate(' + f(cx) + ' ' + f(y) + ') scale(' + sc.toFixed(4) + ') translate(' + f(-cx) + ' ' + f(-y) + ')';
+    let glowDef = '';
+    let glowSvg = '';
+    if (dark && k > 0.05) {
+      const gHue = chalk(pal, topHex);
+      const nSc = CLASS_SCALE.num;
+      const gDefsSeen = new Set();
+      for (const L of GLOW_RECIPES.G4.layers) {
+        const c = L.col(gHue, pal);
+        const opL = Math.min(1, L.op * k);
+        const sd = L.blur ? (L.blur * nSc) : 0;
+        let filt = '';
+        if (sd > 0) {
+          const fid = glowFilterId(sd);
+          if (typeof o.onFilter === 'function') o.onFilter(sd);
+          else if (!gDefsSeen.has(fid)) { gDefsSeen.add(fid); glowDef += glowFilterDef(sd); }
+          filt = ' filter="url(#' + fid + ')"';
+        }
+        const trG = (L.dx || L.dy) ? ' transform="translate(' + f((L.dx || 0) * nSc) + ' ' + f((L.dy || 0) * nSc) + ')"' : '';
+        const blG = L.blend && L.blend !== 'normal' ? ' style="mix-blend-mode:' + L.blend + '"' : '';
+        glowSvg += '<g data-riso="glow" data-glow="num" data-glow-recipe="G4" opacity="' + opL.toFixed(3) + '"' + filt + trG + blG + '>'
+          + '<text x="' + f(x) + '" y="' + f(y) + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz) + '" fill="' + c + '" stroke="' + c + '" stroke-width="' + f(L.w * nSc) + '" stroke-linejoin="round">' + s + '</text></g>';
+      }
+    }
     const under = '<g filter="url(#crayon-c1-0)" style="mix-blend-mode:' + blend2 + '"><text x="' + f(x + dx2) + '" y="' + f(y + dy2)
       + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz)
       + '" fill="' + secondHex + '" fill-opacity="' + op2.toFixed(3) + '">' + s + '</text></g>';
@@ -956,11 +982,11 @@
         + draw('sketch', 'soft', h2, { paper: pal.paper, c: aCol, w: 5, exact: true, seed: aSeed + 2 })
         + '</g>';
     }
-    const reservedW = wRaw * 1.08, reservedH = (o.capH != null ? Number(o.capH) : 0.81 * sz) * 1.08;
-    const body = '<g data-riso="focus-num" data-focus-style="F4-C" data-focus-scale="' + sc.toFixed(3) + '">'
-      + wb.body + '<g transform="' + tf + '">' + under + topP + '</g>' + arrowSvg + '</g>';
+    const reservedW = wRaw, reservedH = H;
+    const body = '<g data-riso="focus-num" data-focus-style="F4-C" data-focus-scale="1.000">'
+      + wb.body + '<g>' + glowSvg + under + topP + '</g>' + arrowSvg + '</g>';
     return {
-      def: wb.def,
+      def: wb.def + glowDef,
       body,
       waxBand: wb,
       scale: sc,
@@ -1485,14 +1511,62 @@
     NA_RIM: [[3, 0.50], [7, 0.26], [12, 0.12]],
     NB: [[2, 0.60], [5, 0.32], [10, 0.15]].concat(Array.from({ length: 10 }, (_, i) => [16 + 4 * i, 0.005])),
   };
-  // Glow-area accounting reach (px past the item's edge) per class. Night B's 0.005 ambient pool is not counted.
+  // Sprint 3 locked Night glow blur filters & recipes (G4 editorial, G2 motion, G3 data) + Rose zero-glow.
+  const GLOW_FILTER_REGION = 'filterUnits="userSpaceOnUse" x="-400" y="-400" width="2720" height="1880" color-interpolation-filters="sRGB"';
+  function glowFilterId(sd) {
+    const v = Math.round(Number(sd) * 2) / 2;
+    return 'ink-glow-b' + String(v).replace('.', '_');
+  }
+  function glowFilterDef(sd) {
+    const v = Math.round(Number(sd) * 2) / 2;
+    return '<filter id="' + glowFilterId(v) + '" data-ink-glow-filter="1" ' + GLOW_FILTER_REGION + '><feGaussianBlur stdDeviation="' + v + '"/></filter>';
+  }
+  const CLASS_SCALE = { num: 1.5, motion: 1.0, data: 0.9 };
+  const textGlowScale = (size) => Math.max(0.6, Math.min(1, Number(size || 44) / 80));
+  const textGlowOp = (size) => (Number(size || 44) < 56 ? 0.75 : 1);
+  const GLOW_RECIPES = {
+    G4: {
+      layers: [
+        { w: 16, blur: 10, op: 0.60, col: (_h, pal) => mixHex(pal.paper, pal.ink, 0.15), dy: -1 },
+        { w: 4, blur: 6, op: 0.55, col: (h) => h, blend: 'screen', dy: 4 },
+      ],
+      core: 'hue',
+      shimmer: true,
+    },
+    G2: {
+      layers: [
+        { w: 22, blur: 22, op: 0.30, col: (h) => h, blend: 'screen' },
+        { w: 8, blur: 10, op: 0.50, col: (h) => h, blend: 'screen' },
+        { w: 2, blur: 3, op: 0.60, col: (h) => h, blend: 'screen' },
+      ],
+      core: 'lit',
+    },
+    G3: {
+      layers: [
+        { w: 9, blur: 8, op: 0.45, col: (h) => h, blend: 'screen' },
+        { w: 5, op: 0.34, col: (h) => h, blend: 'screen' },
+        { w: 2, op: 0.65, col: (h) => h, blend: 'screen' },
+      ],
+      core: 'lit',
+      wireCore: true,
+    },
+  };
+  function shimmerSvg(x0, x1, y, hue, pal, o) {
+    o = o || {};
+    if (typeof o.onFilter === 'function') o.onFilter(3.5);
+    const def = o.withDef ? '<defs>' + glowFilterDef(3.5) + '</defs>' : '';
+    const opK = o.op != null ? Math.max(0, Math.min(1, Number(o.op))) : 1;
+    const opAttr = opK < 0.999 ? ' opacity="' + opK.toFixed(3) + '"' : '';
+    const soft = '<g opacity="0.55" filter="url(#' + glowFilterId(3.5) + ')" style="mix-blend-mode:screen"><path d="M'
+      + f(x0) + ',' + f(y + 1) + 'L' + f(x1) + ',' + f(y + 1.6) + '" stroke="' + hue + '" stroke-width="9" stroke-linecap="round" fill="none"/></g>';
+    const core = '<g opacity="0.9" filter="url(#crayon-c1-0)">' + taperLine(x0, x1, y, 3.4, 1.5, hue, pal, { seed: o.seed || 77 }) + '</g>';
+    return def + '<g data-riso="shimmer"' + opAttr + '>' + soft + core + '</g>';
+  }
   const GLOW_REACH_OF = {
-    light: { disc: 6, text: 6, container: 6, wire: 19, body: 9, outline: 9 },
-    dark: { disc: 13, text: 13, container: 13, wire: 13, body: 13, outline: 13 },
+    light: { disc: 0, text: 0, container: 0, wire: 0, body: 0, outline: 0 },
+    dark: { disc: 22, text: 16, container: 9, wire: 22, body: 9, outline: 9 },
   };
   function glowReach(pal, cls) { const t = GLOW_REACH_OF[isDark(pal) ? 'dark' : 'light']; return t[cls] != null ? t[cls] : GLOW_REACH; }
-  // Text rungs (SVG text ladder + KaTeX text-shadow): night B core + pool; rose text uses textBacking instead (RA is
-  // only the fallback for callers that still ask for rungs on a light palette).
   function glowRungs(pal) { return isDark(pal) ? GLOW_HYBRID.NB : GLOW_HYBRID.RA; }
   function ladderBody(d, hex, rungs, k, base, fill) {
     let body = '';
@@ -1505,46 +1579,71 @@
   }
   const growRect = (b, grow, r) => rrectD(b.x - grow, b.y - grow, b.w + 2 * grow, b.h + 2 * grow,
     Math.max(0, Math.min(r + grow, (b.h + 2 * grow) / 2, (b.w + 2 * grow) / 2)));
-  // cls: 'disc' | 'body' | 'outline' | 'wire' | 'container'. shape: a path d, or { d, fill, w (own stroke px), transform,
-  // box (container: the pill / frame box, unrotated), r (its corner radius, default 6), tag (bool) }. hex: the glow hue
-  // (ink.js passes chalk(hue)). o: { k (0..1) }. Returns { behind, front, reach }: behind goes before the item, front
-  // (tag keyline / hairline only) right after it.
+  // cls: 'disc' | 'body' | 'outline' | 'wire' | 'container'. Rose (!dark): always empty (flipped duotone handles Rose).
+  // Night (dark): routes to G2 (motion: curves, arrows, dots, S.pip r >= 22) or G3 (data: bars, cells, cards, small pips).
   function focusMark(cls, shape, hex, pal, o) {
     o = o || {};
+    const dark = isDark(pal);
     const sh = typeof shape === 'string' ? { d: shape } : (shape || {});
-    const k = o.k == null ? 1 : o.k, kk = Math.min(1, k).toFixed(3), base = sh.w || 0, dark = isDark(pal);
-    const wrap = (body) => (body ? '<g data-riso="glow" data-glow="' + cls + '"' + (sh.transform ? ' transform="' + sh.transform + '"' : '') + '>' + body + '</g>' : '');
-    const out = (behind, front) => ({ def: '', behind: wrap(behind), front: wrap(front || ''), body: wrap(behind) + wrap(front || ''), reach: glowReach(pal, cls) });
-    if (cls === 'container') {
-      const b = sh.box, r = sh.r == null ? 6 : sh.r, tag = Boolean(sh.tag);
-      // V6 L3 lock: open labels/tags NEVER receive a container keyline or border.
-      if (tag) return out('', '');
-      const at = (grow) => (b ? growRect(b, grow, r) : sh.d);
-      if (dark) {
-        const glow = ladderBody(at(0), hex, GLOW_HYBRID.NA_RIM, 0.45 * k, 0, false);
-        const hair = '<path d="' + at(0) + '" fill="none" stroke="' + mixHex(hex, pal.ink, 0.5) + '" stroke-opacity="' + kk + '" stroke-width="2" stroke-linejoin="round"/>';
-        return out(glow + hair, '');
+    if (!dark) {
+      return { def: '', behind: '', front: '', body: '', reach: 0 };
+    }
+    const k = o.k == null ? 1 : Math.max(0, Math.min(1, Number(o.k)));
+    const base = sh.w || 0;
+    const defsSeen = new Set();
+    let defHtml = '';
+    const regFilter = (sd) => {
+      if (typeof o.onFilter === 'function') o.onFilter(sd);
+      else {
+        const fid = glowFilterId(sd);
+        if (!defsSeen.has(fid)) { defsSeen.add(fid); defHtml += glowFilterDef(sd); }
       }
-      const key = '<path d="' + at(6) + '" fill="none" stroke="' + hex + '" stroke-opacity="' + kk + '" stroke-width="3.5" stroke-linejoin="round"/>';
-      return out(key, '');
+    };
+    const b = sh.box, r = sh.r == null ? 6 : sh.r;
+    const d = sh.d || (b ? rrectD(b.x, b.y, b.w, b.h, r) : '');
+    if ((cls === 'container' && sh.tag) || !d || k <= 0.002) {
+      return { def: '', behind: '', front: '', body: '', reach: glowReach(pal, cls) };
     }
-    if (cls === 'disc') {
-      if (dark) return out(ladderBody(sh.d, hex, GLOW_HYBRID.NB, k, 0, true));
-      const gapC = stockBase(pal);
-      return out('<path d="' + sh.d + '" fill="none" stroke="' + hex + '" stroke-opacity="' + kk + '" stroke-width="' + f(base + 11) + '" stroke-linejoin="round"/>'
-        + '<path d="' + sh.d + '" fill="' + gapC + '" fill-opacity="' + kk + '" stroke="' + gapC + '" stroke-opacity="' + kk + '" stroke-width="' + f(base + 5) + '" stroke-linejoin="round"/>');
+    let group = o.group || null;
+    if (!group) {
+      if (cls === 'wire' || cls === 'disc') group = 'motion';
+      else if (cls === 'body') {
+        const rad = sh.radius != null ? Number(sh.radius) : (() => { const m = /A\s*([\d.]+)[ ,]/.exec(d); return m ? Number(m[1]) : 0; })();
+        group = rad >= 22 ? 'motion' : 'data';
+      } else {
+        group = 'data';
+      }
     }
-    // V6 F4-C lock: crisp 4B arrows/wires get zero blurry wide halo on Rose, and at most 2 tight crisp rungs on Night.
-    if (cls === 'wire') {
-      return dark
-        ? out(ladderBody(sh.d, hex, [[2, 0.45], [5, 0.18]], k, base, Boolean(sh.fill)))
-        : out('', '');
+    const recName = group === 'motion' ? 'G2' : ((group === 'num' || group === 'text') ? 'G4' : 'G3');
+    const rec = GLOW_RECIPES[recName];
+    const sc = o.scale != null ? Number(o.scale) : (CLASS_SCALE[group] || 1);
+    const fill = cls === 'disc' ? true : cls === 'body' ? sh.fill !== false : false;
+    let behindBody = '';
+    for (const L of rec.layers) {
+      const c = L.col(hex, pal);
+      const opL = Math.min(1, L.op * k);
+      const sd = L.blur ? L.blur * sc : 0;
+      let filtAttr = '';
+      if (sd > 0) {
+        regFilter(sd);
+        filtAttr = ' filter="url(#' + glowFilterId(sd) + ')"';
+      }
+      const trAttr = (L.dx || L.dy) ? ' transform="translate(' + f((L.dx || 0) * sc) + ' ' + f((L.dy || 0) * sc) + ')"' : '';
+      const blendAttr = L.blend && L.blend !== 'normal' ? ' style="mix-blend-mode:' + L.blend + '"' : '';
+      behindBody += '<g opacity="' + opL.toFixed(3) + '"' + filtAttr + trAttr + blendAttr + '>'
+        + '<path d="' + d + '" fill="' + (fill ? c : 'none') + '" stroke="' + c + '" stroke-width="' + f(base + L.w * sc)
+        + '" stroke-linejoin="round" stroke-linecap="round"/></g>';
     }
-    if (cls === 'outline') return out(ladderBody(sh.d, hex, dark ? GLOW_HYBRID.NA : GLOW_HYBRID.RA, k, base, false));
-    // body: bars, pips, crayon fills, filled cue marks
-    return dark
-      ? out(ladderBody(sh.d, hex, GLOW_HYBRID.NA, k, base, sh.fill !== false))
-      : out(ladderBody(sh.d, mixHex(hex, CREAM, 0.30), GLOW_HYBRID.RA, k, base, sh.fill !== false));
+    let frontBody = '';
+    if (rec.wireCore && cls === 'wire' && base > 0) {
+      frontBody = '<path d="' + d + '" fill="none" stroke="' + litInk(pal, hex) + '" stroke-opacity="' + Math.min(1, 0.9 * k).toFixed(3)
+        + '" stroke-width="' + f(base * 0.42) + '" stroke-linejoin="round" stroke-linecap="round"/>';
+    }
+    const wrap = (inner) => (inner ? '<g data-riso="glow" data-glow="' + cls + '" data-glow-recipe="' + recName + '"'
+      + (sh.transform ? ' transform="' + sh.transform + '"' : '') + '>' + inner + '</g>' : '');
+    const behind = wrap(behindBody);
+    const front = wrap(frontBody);
+    return { def: defHtml, behind, front, body: behind + front, reach: glowReach(pal, cls) };
   }
   // V6 F4-C lock: retired rounded cream pill behind focused text; emits a ragged partial-height wax band (<= 0.72*H,
   // zero rx, zero stroked border, zero blur) so no legacy caller can produce a boxed/blurred text container.
@@ -1671,7 +1770,7 @@
     DEEP, CREAM, SH_OFF, VARIANTS,
     rng, f, hex2rgb, mixHex, relLuminance, wcagContrast, bandContrast, smooth, hashStr, noiseFn, resample, arcLen, splitPolylineByDash, normals, displace, pathD, openLoop, extendEnds, ribbon, dashSeq, strands,
     draw, chalk, deepPaper, handPal, plateShadow, boxShadow, rrectD, plotFill, stockBase, stockTexture, stockPattern, stockRects, plotGround, edges,
-    blobPts, cell, pip, crayon, dotPatch, rrectPts, GLOW_RUNGS, GLOW_REACH, GLOW_HYBRID, GLOW_REACH_OF, glowReach, glowRungs, litInk, glowLadder, focusMark, textBacking, tagBody, barBody, tableRules, waxBandPts, waxBand, taperLine, focusHeroTxt, heroTxt, fitHero, textWidth, pencilizeHandText, paintPastelBg, figWeight, spreadTicks, placeLabel,
+    blobPts, cell, pip, crayon, dotPatch, rrectPts, GLOW_RUNGS, GLOW_REACH, GLOW_HYBRID, GLOW_REACH_OF, GLOW_RECIPES, CLASS_SCALE, textGlowScale, textGlowOp, glowFilterId, glowFilterDef, shimmerSvg, shadowPink, glowReach, glowRungs, litInk, glowLadder, focusMark, textBacking, tagBody, barBody, tableRules, waxBandPts, waxBand, taperLine, focusHeroTxt, heroTxt, fitHero, textWidth, pencilizeHandText, paintPastelBg, figWeight, spreadTicks, placeLabel,
     get canvas() { return Boolean(makeCanvas(4, 4)); },
   };
   // restroke (pilot-only re-stroking of a rendered frame) is kept for pages that call it.

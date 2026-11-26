@@ -679,8 +679,11 @@ test('engine/ink.js + engine/looks.js: tightened glowCss, focal-only useGlow, ho
   const rootRose = dom.makeEl('div');
   const ctrlRose = Ink.mount(rootRose, { scene: 'v3-glow-test', look: 'plate', pal: 'rose', t: 1 });
   const pRose = ctrlRose.probe(1);
-  assert.equal(pRose.glowCount, 1, 'V5: the same single focal mark glows on rose');
-  assert.ok(pRose.glowAreaFrac > 0 && pRose.glowAreaFrac < 0.05);
+  const fgHtmlRose = rootRose.children[0].children[2].children[1].children[0]._fgGroup.innerHTML;
+  assert.equal(pRose.glowCount, 0, 'Sprint 3: Rose omits blur/neon glow marks in favor of flipped duotone');
+  assert.equal(pRose.glowAreaFrac, 0, 'Sprint 3: Rose glowAreaFrac is 0');
+  assert.equal(pRose.duotoneActive, true, 'Sprint 3: Rose activates flipped duotone on focused scene');
+  assert.ok(fgHtmlRose.includes('data-riso="duotone"') && pRose.focusBlurs.length === 0, 'Sprint 3: Rose emits duotone under-pass with zero blur');
 
   // 4b. hold: 'solo' centered opening title lifecycle & auto-extended dur
   const drawCalls = [];

@@ -392,13 +392,17 @@ test('Decisions 3A & 4A + Engine Hooks: Rose sunlit pill + soft rim, Night --ink
   assert.ok(swMatch && Number(swMatch[1]) >= 6, '4A strike width >= 6 px');
   ctrlRose.destroy();
 
-  // Night mount: --ink-glow CSS variable set, node.style.textShadow kept empty, c2 strike color matches night.c2
+  // Night mount: G4 .ink-glow-clone + shimmer inside .ink-math-fx, legacy --ink-glow retired, textShadow kept empty, c2 strike color matches night.c2
   const ctrlNight = Ink.mount(dom.root, { scene: 'hooks-test', look: 'plate', pal: 'night', t: 0 });
   const mathLayerN = dom.root.children[0].children[2].children[1].children[1];
-  const lvNight = mathLayerN.children.find((n) => n.dataset.latex.includes('\\lv'));
-  const trapNight = mathLayerN.children.find((n) => n.dataset.latex === '1.771');
+  const lvNight = mathLayerN.children.find((n) => n.dataset && n.dataset.latex && n.dataset.latex.includes('\\lv'));
+  const trapNight = mathLayerN.children.find((n) => n.dataset && n.dataset.latex === '1.771');
+  const fxLayerN = mathLayerN.children.find((n) => n.classList && n.classList.contains('ink-math-fx'));
   assert.equal(lvNight.style.textShadow, '', 'Night glow must NOT sit on inline node.style.textShadow');
-  assert.ok(lvNight.style.getPropertyValue('--ink-glow').includes('rgba('), 'Night glow written to --ink-glow CSS variable');
+  assert.equal(lvNight.style.getPropertyValue('--ink-glow'), '', 'Legacy --ink-glow inline variable retired');
+  assert.ok(fxLayerN, 'Night live math creates .ink-math-fx glow layer');
+  assert.ok(fxLayerN.children.some((c) => c.dataset && c.dataset.inkGlowClone === '1' && c.classList.contains('ink-lvonly')), 'Night \\lv math emits G4 .ink-glow-clone.ink-lvonly');
+  assert.ok(fxLayerN.children.some((c) => ((c.getAttribute && c.getAttribute('data-ink-overlay') === 'glow') || (c.dataset && c.dataset.inkOverlay === 'glow')) && c.innerHTML.includes('data-riso="shimmer"')), 'Night live math emits G4 shimmer overlay');
   assert.ok(trapNight.querySelector('svg.ink-math-strike').innerHTML.includes(`stroke="${night.c2}"`));
   ctrlNight.destroy();
 

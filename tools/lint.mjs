@@ -43,7 +43,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   focusNoBlur: 0,
   waxBandMaxFrac: 0.8,
   nightBandMinContrast: 3.0,
-  focusMaxScale: 1.08,
+  focusMaxScale: 1.0,
 });
 
 export const QUALIFIED_SYMBOL_RE = /(?:pop\.|population|sample|true)\s+(?:mean|SD|std|variance|SE|standard error)\s+of\s+/i;
@@ -640,6 +640,25 @@ export function isAllowedLightFilter(entry) {
   return /^url\(\s*['"]?(?:[^'")#]*)?#crayon-c1-(?:0|sm)['"]?\s*\)$/i.test(val);
 }
 
+export function isAllowedNightGlowFilter(entry) {
+  if (!entry) return true;
+  if (isAllowedLightFilter(entry)) return true;
+  if (typeof entry === 'string') {
+    const s = entry.trim();
+    if (/drop-shadow|feDropShadow/i.test(s)) return false;
+    return /^url\(\s*['"]?(?:[^'")#]*)?#ink-glow-b\d+(?:_\d+)?['"]?\s*\)$/i.test(s);
+  }
+  const kind = String(entry.kind || '');
+  const id = String(entry.id || '').trim();
+  const val = String(entry.value || '').trim();
+  if (/drop-shadow|feDropShadow/i.test(val)) return false;
+  if (kind === 'svg-filter') {
+    return (/^ink-glow-b\d+(?:_\d+)?$/.test(id) || /^url\(\s*['"]?(?:[^'")#]*)?#ink-glow-b\d+(?:_\d+)?['"]?\s*\)$/i.test(val)) && !/feDropShadow/i.test(val);
+  }
+  if (/^url\(\s*['"]?(?:[^'")#]*)?#ink-glow-b\d+(?:_\d+)?['"]?\s*\)$/i.test(val)) return true;
+  return Boolean(entry.engineGlow && /^(?:blur\s*\([^)]+\)|url\(\s*['"]?#ink-glow-b\d+(?:_\d+)?['"]?\s*\))$/i.test(val));
+}
+
 export function checkLightPaletteFilters(filters, opts = {}) {
   if (opts.dark === true) {
     return { pass: true, disallowed: [], allowed: Array.isArray(filters) ? filters.slice() : [] };
@@ -654,7 +673,7 @@ export function checkLightPaletteFilters(filters, opts = {}) {
   return { pass: disallowed.length === 0, disallowed, allowed };
 }
 
-// ---------- V6 Visual-Lock Gates (F4-C, L3, S1, Night Band Contrast) ----------
+// ---------- Visual-Lock Gates (Scale 1.0, Rose Duotone, Night Glow, L3, S1, Night Band Contrast) ----------
 
 const GREEK_OUTSIDE_KATEX_RE = /[\u00b5\u0370-\u03FF\u1F00-\u1FFF\u0304]/;
 const BLUR_FILTER_RE = /blur\s*\(|drop-shadow\s*\(|feGaussianBlur|feDropShadow/i;
@@ -685,11 +704,12 @@ export function wcagContrast(hexA, hexB) {
 }
 
 /**
- * V6 F4-C: Focus must never use blur/drop-shadow filters or a closed/rounded container behind text,
- * and scale must stay <= focusMaxScale (1.08x).
+ * Focus must keep scale <= focusMaxScale (1.0), use zero closed/rounded container behind text,
+ * and keep zero blur on Rose while allowing only engine Night blur glow layers on Night.
  */
 export function checkFocusRules(probe, opts = {}) {
   const maxScale = opts.focusMaxScale != null ? Number(opts.focusMaxScale) : DEFAULT_LIMITS.focusMaxScale;
+  const isDark = Boolean(opts && opts.dark != null ? opts.dark : (probe && probe.palette && probe.palette.dark));
   const containers = [];
   const blurs = [];
   const scaleViolations = [];
@@ -700,13 +720,18 @@ export function checkFocusRules(probe, opts = {}) {
     for (const fc of probe.focusContainers) if (fc) containers.push(fc);
   }
   if (Array.isArray(probe.focusBlurs)) {
-    for (const fb of probe.focusBlurs) if (fb) blurs.push(fb);
+    for (const fb of probe.focusBlurs) {
+      if (!fb) continue;
+      if (isDark && isAllowedNightGlowFilter(fb)) continue;
+      blurs.push(fb);
+    }
   }
   if (Array.isArray(probe.filters)) {
     for (const fl of probe.filters) {
       if (!fl) continue;
       const val = typeof fl === 'string' ? fl : String(fl.value || '');
       if ((typeof fl === 'object' && fl.hasBlur) || BLUR_FILTER_RE.test(val)) {
+        if (isDark && isAllowedNightGlowFilter(fl)) continue;
         blurs.push(typeof fl === 'string' ? { kind: 'filter', value: fl } : fl);
       }
     }
@@ -2123,13 +2148,13 @@ export function evaluate(samples, opts = {}) {
     );
   }
 
-  // 19. V6 F4-C focusNoContainer & focusNoBlur (both Rose & Night: zero blur/drop-shadow, zero pill/box behind focused text, scale <= 1.08x)
+  // 19. focusNoContainer & focusNoBlur (scale <= 1.0, zero pill/box behind focused text; Rose strict zero blur, Night allows only engine ink-glow-b* blur)
   let focusContainerCount = 0;
   let focusBlurCount = 0;
   const seenFocusContainer = new Set();
   const seenFocusBlur = new Set();
   for (const { t, probe } of norm) {
-    const fr = checkFocusRules(probe, { focusMaxScale: lim.focusMaxScale });
+    const fr = checkFocusRules(probe, { focusMaxScale: lim.focusMaxScale, dark: Boolean(probe?.palette?.dark) });
     for (const fc of fr.containers) {
       focusContainerCount += 1;
       const desc = singleLine(fc.what || fc.str || fc.kind || 'focus container');
@@ -2140,7 +2165,7 @@ export function evaluate(samples, opts = {}) {
         'focusNoContainer',
         fmtT(t),
         `focusNoContainer at t=${fmtT(t)}: focused text has container ${JSON.stringify(desc)}`,
-        'use F4-C (1.08x scale + second offset pass + partial-height wax band <= 0.8*H) or L3 hue+opacity fade, never a pill or stroked box',
+        'use flipped duotone (Rose) or G4 glow + wax band <= 0.8*H (Night) at scale 1.0, never a pill or stroked box',
       );
     }
     for (const sv of fr.scaleViolations) {
@@ -2153,7 +2178,7 @@ export function evaluate(samples, opts = {}) {
         'focusNoContainer',
         fmtT(t),
         `focusNoContainer at t=${fmtT(t)}: focused ${sv.kind || 'item'} ${JSON.stringify(sv.str || '')} scaled to ${sv.scale}x (> ${sv.maxScale}x)`,
-        `cap focus scale at <= ${sv.maxScale}x anchored at baseline center`,
+        `cap focus scale at <= ${sv.maxScale}x`,
       );
     }
     for (const fb of fr.blurs) {
@@ -2165,8 +2190,8 @@ export function evaluate(samples, opts = {}) {
         fails,
         'focusNoBlur',
         fmtT(t),
-        `focusNoBlur at t=${fmtT(t)}: blur/drop-shadow filter ${JSON.stringify(desc)} is banned on focus`,
-        'remove blur(), drop-shadow(), feGaussianBlur, and feDropShadow; use crisp F4-C dual print pass + wax band',
+        `focusNoBlur at t=${fmtT(t)}: blur/drop-shadow filter ${JSON.stringify(desc)} is disallowed on focus`,
+        'use zero blur on Rose (flipped duotone) and only engine ink-glow-b* blur layers on Night',
       );
     }
   }

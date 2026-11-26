@@ -16,6 +16,7 @@ import {
   checkNightFillStrength,
   checkNightBandContrast,
   isAllowedLightFilter,
+  isAllowedNightGlowFilter,
 } from '../tools/lint.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -277,12 +278,13 @@ test('1. Oil-Pastel Background & Plate Frame (v3): pi=0.42, figs=[] (no calm ban
   assert.ok(inner && inner.st.w === 2.6 && inner.st.a === 0.65, 'inner frame inset 50 mute w 2.6 a 0.65');
 });
 
-test('2. F4-C Focus Hero Number: 1.08x baseline scale, dual pass (+10,+8 @ 0.45), partial wax band <= 0.8*H, Rose/Night contrast, crisp 4B arrow, zero blur/container', () => {
+test('2. Theme-keyed Focus Hero Number: 1.0x scale, Rose P2 pink + wine shadow #8A1948 @ 0.85 multiply + c1 band, Night N3b navy #303078 @ 1.0 + #5059C8 + G4, legacy focusStyle no-op', () => {
   const { Ink, dom } = loadV6Env();
   const rose = Ink.palette('rose');
   const night = Ink.palette('night');
 
-  // Direct Ink.riso.waxBand & focusHeroTxt verification
+  // Direct Ink.riso.waxBand & shadowPink verification
+  assert.equal(Ink.riso.shadowPink(rose).toLowerCase(), '#8a1948', 'Rose shadowPink derives #8A1948 from mix(c3, #000, 0.35)');
   const wbRose = Ink.riso.waxBand({ left: 500, right: 860, baseY: 500, H: 175 }, rose, { seed: 90 });
   assert.ok(wbRose.heightFrac <= 0.80 && Math.abs(wbRose.heightFrac - 0.72) < 1e-6, 'waxBand heightFrac defaults to 0.72 (<= 0.80)');
   assert.ok(wbRose.body.includes('data-riso="wax-band"'));
@@ -291,19 +293,21 @@ test('2. F4-C Focus Hero Number: 1.08x baseline scale, dual pass (+10,+8 @ 0.45)
   assert.ok(wbRose.body.includes(rose.c1), 'Rose wax band uses #EE4C8B (c1)');
 
   const wbNight = Ink.riso.waxBand({ left: 500, right: 860, baseY: 500, H: 175 }, night, { seed: 91 });
-  assert.ok(wbNight.bandOp <= 0.51 && wbNight.bandOp >= 0.45, `Night band group op ~0.50, got ${wbNight.bandOp}`);
+  assert.equal(wbNight.bandHex.toLowerCase(), '#303078', 'Night N3b band defaults to navy #303078');
+  assert.equal(wbNight.bandOp, 1.0, `Night N3b band op is 1.0, got ${wbNight.bandOp}`);
   assert.ok(wbNight.contrast >= 3.0, `Night digit/band contrast >= 3.0, got ${wbNight.contrast}`);
 
   // Hard cap <= 0.80*H when caller requests > 0.80
   const wbCapped = Ink.riso.waxBand({ left: 500, right: 860, baseY: 500, H: 175 }, rose, { heightFrac: 0.96 });
   assert.equal(wbCapped.heightFrac, 0.80, 'waxBand caps heightFrac at 0.80 by default');
 
-  // Engine S.focusNum integration across Rose and Night
+  // Engine S.focusNum integration across Rose and Night (and legacy focusStyle silent no-op)
   Ink.scene({
     id: 'f4c-hero-scene',
     dur: 2,
     draw(S) {
-      S.focusNum(679, 320, 63.3, { dec: 1, size: 200, c: 'c3', to: [679, 460] });
+      S.focus({ style: 'legacy' });
+      S.focusNum(679, 320, 63.3, { dec: 1, size: 200, c: 'c3', to: [679, 460], focusStyle: 'f4c' });
       S.label(1100, 320, 'sibling context', { font: 'labelVideo', size: 40, c: 'c2' });
     },
   });
@@ -311,20 +315,28 @@ test('2. F4-C Focus Hero Number: 1.08x baseline scale, dual pass (+10,+8 @ 0.45)
   for (const palId of ['rose', 'night']) {
     const root = dom.makeEl('div');
     const ctrl = Ink.mount(root, { scene: 'f4c-hero-scene', look: 'plate', pal: palId, t: 1 });
-    const fgHtml = root.children[0].children[2].children[1].children[0]._fgGroup.innerHTML;
+    const fgSvg = root.children[0].children[2].children[1].children[0];
+    const fgHtml = fgSvg._fgGroup.innerHTML;
+    const defsHtml = fgSvg._defs ? fgSvg._defs._raw : '';
     const pr = ctrl.probe(1);
-    assert.ok(fgHtml.includes('data-focus-style="F4-C"'), `${palId}: F4-C focus style emitted`);
-    assert.ok(fgHtml.includes('data-focus-scale="1.080"'), `${palId}: 1.08x scale`);
-    assert.ok(fgHtml.includes('scale(1.0800)'), `${palId}: baseline-anchored 1.08x transform`);
-    assert.ok(fgHtml.includes('fill-opacity="0.450"'), `${palId}: second pass at 0.45 opacity`);
-    assert.ok(fgHtml.includes('data-riso="wax-band"'), `${palId}: ragged partial wax band emitted`);
+    assert.ok(fgHtml.includes('data-focus-scale="1.000"'), `${palId}: 1.000 scale (1.08x retired)`);
+    assert.ok(!fgHtml.includes('scale(1.0800)'), `${palId}: zero 1.08x scaling transform`);
+    assert.ok(fgHtml.includes('data-riso="wax-band"'), `${palId}: ragged partial band emitted`);
     assert.ok(fgHtml.includes('filter="url(#crayon-c1-0)"'), `${palId}: crayon tooth applied`);
-    assert.ok(fgHtml.includes(palId === 'rose' ? 'mix-blend-mode:multiply' : 'mix-blend-mode:screen'), `${palId}: second pass blend mode`);
     assert.ok(fgHtml.includes(palId === 'rose' ? 'opacity="0.380"' : 'opacity="0.420"'), `${palId}: sibling fade 0.38 / 0.42`);
-    assert.ok(!/blur\(|drop-shadow\(|feGaussianBlur|feDropShadow/i.test(fgHtml), `${palId}: zero blur filters`);
-    assert.ok(!fgHtml.includes('data-glow="text"'), `${palId}: zero rounded textBacking pill`);
+    if (palId === 'rose') {
+      assert.ok(/#8a1948/i.test(fgHtml) && fgHtml.includes('fill-opacity="0.850"') && fgHtml.includes('mix-blend-mode:multiply'), 'rose: wine shadow #8A1948 @ 0.85 multiply');
+      assert.ok(!/blur\(|drop-shadow\(|feGaussianBlur|feDropShadow/i.test(fgHtml), 'rose: zero blur filters');
+      assert.equal(pr.duotoneActive, true, 'rose: duotoneActive reported');
+    } else {
+      assert.ok(/#303078/i.test(fgHtml) && fgHtml.includes('data-band-op="1.000"'), 'night: N3b navy band #303078 @ 1.0');
+      assert.ok(/#5059c8/i.test(fgHtml) && fgHtml.includes('fill-opacity="0.450"') && fgHtml.includes('mix-blend-mode:screen'), 'night: #5059C8 shadow @ 0.45 screen');
+      assert.ok(fgHtml.includes('data-riso="glow"') && fgHtml.includes('data-glow="num"') && fgHtml.includes('filter="url(#ink-glow-b') && (defsHtml + fgHtml).includes('id="ink-glow-b'), 'night: G4 blur glow layers + ink-glow-b* defs');
+      assert.ok(!/drop-shadow\(|feDropShadow/i.test(fgHtml), 'night: zero drop-shadow filters');
+      assert.equal(pr.duotoneActive, false, 'night: duotoneActive false');
+    }
     assert.equal(pr.focusContainers.length, 0, `${palId}: zero focusContainers`);
-    assert.equal(pr.focusBlurs.length, 0, `${palId}: zero focusBlurs`);
+    assert.equal(pr.focusBlurs.length, 0, `${palId}: zero disallowed focusBlurs`);
     assert.equal(pr.waxBands.length, 1, `${palId}: probe records waxBand metadata`);
     assert.ok(pr.waxBands[0].heightFrac <= 0.80, `${palId}: wax band <= 0.80*H`);
     const lintRes = evaluate([{ t: 1, probe: pr }], { comp: 'static', enforceGraphicFill: false });
@@ -334,6 +346,9 @@ test('2. F4-C Focus Hero Number: 1.08x baseline scale, dual pass (+10,+8 @ 0.45)
     assert.equal(lintRes.checks.nightBandContrast, 0, `${palId}: nightBandContrast passes`);
     ctrl.destroy();
   }
+
+  // focusMaxScale locked to 1.0 rejects legacy 1.08x scaling
+  assert.equal(checkFocusRules({ focusItems: [{ kind: 'num', str: '63.3', scale: 1.08 }], palette: rose }).pass, false);
 });
 
 test('3. L3 Open Editorial Labels: capsule S.tag retired everywhere, bare #crayon-c1-0 hue type + optional 4B underline/leader + 28px clear zone', () => {
@@ -425,7 +440,7 @@ test('4. S1 Crayon Writing Everywhere + Matched KaTeX Greek Islands + Small-size
     assert.equal(n.style.filter, '', 'Zero inline blur/drop-shadow filter on .ink-lab-item');
   }
   // Night live S.math has ZERO drop-shadow blur
-  const eqNode = mathLayer.children.find((n) => !n.classList.contains('ink-lab-item'));
+  const eqNode = mathLayer.children.find((n) => (String(n.className || '').split(/\s+/).includes('ink-math-item') || n.classList.contains('ink-math-item')) && !n.classList.contains('ink-lab-item'));
   assert.equal(eqNode.style.filter, '', 'Night live S.math has zero drop-shadow blur');
   assert.equal(pr.greekOutsideKatex.length, 0, 'Zero Greek outside KaTeX in probe');
   const lintRes = evaluate([{ t: 0, probe: pr }], { comp: 'static', enforceGraphicFill: false });
@@ -522,14 +537,35 @@ test('6. Generalized Visual Linter Gates in tools/lint.mjs catch all V6 defects 
   const nightPal = JSON.parse(read('engine/tokens.json')).palettes.night;
   const rosePal = JSON.parse(read('engine/tokens.json')).palettes.rose;
 
-  // Light filter allowlist accepts #crayon-c1-0 AND #crayon-c1-sm, rejects blur/drop-shadow
+  // Light filter allowlist accepts #crayon-c1-0 AND #crayon-c1-sm, rejects blur/drop-shadow; Night allows #ink-glow-b* & engineGlow blurs
   assert.equal(isAllowedLightFilter('url(#crayon-c1-0)'), true);
   assert.equal(isAllowedLightFilter('url(#crayon-c1-sm)'), true);
   assert.equal(isAllowedLightFilter({ kind: 'svg-filter', id: 'crayon-c1-sm', value: 'url(#crayon-c1-sm)', hasBlur: false }), true);
   assert.equal(isAllowedLightFilter('blur(4px)'), false);
   assert.equal(isAllowedLightFilter('drop-shadow(0 0 8px #F8348D)'), false);
+  assert.equal(isAllowedNightGlowFilter('url(#ink-glow-b10)'), true);
+  assert.equal(isAllowedNightGlowFilter('url(#ink-glow-b3_5)'), true);
+  assert.equal(isAllowedNightGlowFilter({ kind: 'svg-filter', id: 'ink-glow-b10', value: 'url(#ink-glow-b10)', hasBlur: true }), true);
+  assert.equal(isAllowedNightGlowFilter({ kind: 'css-filter', value: 'blur(10.0px)', engineGlow: true }), true);
+  assert.equal(isAllowedNightGlowFilter({ kind: 'css-filter', value: 'blur(8px)', engineGlow: false }), false);
+  assert.equal(isAllowedNightGlowFilter('drop-shadow(0 0 8px #F8348D)'), false);
 
-  // Gate A: focusNoContainer & focusNoBlur
+  // Gate A: focusNoContainer & focusNoBlur (Rose rejects ALL blur; Night allows engineGlow blur, rejects drop-shadow/scale > 1.0)
+  const nightPassGlow = checkFocusRules({
+    filters: [{ kind: 'svg-filter', id: 'ink-glow-b10', value: 'url(#ink-glow-b10)', hasBlur: true, engineGlow: true }],
+    focusBlurs: [],
+    focusItems: [{ kind: 'num', str: '63.3', scale: 1.0 }],
+    palette: nightPal,
+  });
+  assert.equal(nightPassGlow.pass, true);
+  const roseRejectGlow = checkFocusRules({
+    filters: [{ kind: 'svg-filter', id: 'ink-glow-b10', value: 'url(#ink-glow-b10)', hasBlur: true, engineGlow: true }],
+    focusBlurs: [{ kind: 'svg-filter', value: 'url(#ink-glow-b10)' }],
+    focusItems: [{ kind: 'num', str: '63.3', scale: 1.0 }],
+    palette: rosePal,
+  });
+  assert.equal(roseRejectGlow.pass, false);
+
   const badFocus = evaluate([{
     t: 0,
     probe: {
@@ -538,7 +574,7 @@ test('6. Generalized Visual Linter Gates in tools/lint.mjs catch all V6 defects 
       inkBox: { x: 200, y: 120, w: 1200, h: 720 },
       focusContainers: [{ kind: 'html-focus-pill', str: '63.3' }],
       focusBlurs: [{ kind: 'css-filter', value: 'drop-shadow(0 0 12px #F8348D)' }],
-      focusItems: [{ kind: 'num', str: '63.3', scale: 1.25 }],
+      focusItems: [{ kind: 'num', str: '63.3', scale: 1.08 }],
       palette: nightPal,
     },
   }], { comp: 'static' });

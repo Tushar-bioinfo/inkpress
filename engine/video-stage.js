@@ -1823,7 +1823,9 @@
     };
 
     if (typeof S.focus === 'function') {
-      S.focus({ style: 'neon', dim: focusDimFor(dark) });
+      const fCfg = { style: 'neon', dim: focusDimFor(dark) };
+      if (o.duotone !== undefined) fCfg.duotone = o.duotone;
+      S.focus(fCfg);
     }
 
     const withCam = (Ink.cue && typeof Ink.cue.withCamera === 'function')
@@ -2018,7 +2020,7 @@
           if (pState.rejectTag && strikeBox && strikeA > 0.01 && typeof S.tag === 'function') {
             S.g({ dim: false, a: strikeA }, () => {
               S.tag(strikeBox.x + strikeBox.w * 0.5, Math.max(SAFE.y0 + 36, strikeBox.y - 38), pState.rejectTag, {
-                c: 'c2', size: 36, preserveCase: true,
+                c: 'c2', size: 36, preserveCase: true, duotone: false,
               });
             });
           }
@@ -2107,6 +2109,7 @@
       dur: timeline.dur,
       clipToPlate: o.clipToPlate !== false,
       pen: o.pen != null ? o.pen : (episodeSpec.pen != null && episodeSpec.pen !== '' ? episodeSpec.pen : '4b'),
+      duotone: o.duotone !== undefined ? o.duotone : episodeSpec.duotone,
       draw(S, t) {
         lastFrame = renderFrame(S, t, timeline, assetsModule, o, stateRef, o.onFrame);
       },

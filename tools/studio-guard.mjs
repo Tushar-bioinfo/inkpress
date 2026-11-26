@@ -641,9 +641,13 @@ function parseRunCount(thread) {
   return m ? Number(m[1]) : 0;
 }
 
-function evaluateThreadThresholds(roleKey, thread, thresholds) {
-  const itemCount = Number(thread.itemCount ?? 0);
-  const runCount = parseRunCount(thread);
+function evaluateThreadThresholds(roleKey, thread, thresholds, entry = {}) {
+  const totalItemCount = Number(thread.itemCount ?? 0);
+  const totalRunCount = parseRunCount(thread);
+  const baseItems = Number(entry?.rotatedAtItemCount ?? 0);
+  const baseRuns = Number(entry?.rotatedAtRunCount ?? 0);
+  const itemCount = Math.max(0, totalItemCount - baseItems);
+  const runCount = Math.max(0, totalRunCount - baseRuns);
   if (roleKey === 'delegator') {
     const maxItems = thresholds.delegator?.maxItems ?? DEFAULT_THRESHOLDS.delegator.maxItems;
     const maxRuns = thresholds.delegator?.maxRuns ?? DEFAULT_THRESHOLDS.delegator.maxRuns;
@@ -731,7 +735,7 @@ function cmdStatus(root, flags, state) {
         actionNeeded = true;
         continue;
       }
-      const evalRes = evaluateThreadThresholds(role, meta, thresholds);
+      const evalRes = evaluateThreadThresholds(role, meta, thresholds, entry);
       if (evalRes.state !== 'OK') actionNeeded = true;
       threadReports.push({ role, threadId: entry.threadId, status: meta.status, ...evalRes });
     }
@@ -742,7 +746,7 @@ function cmdStatus(root, flags, state) {
         threadReports.push({ role: `workshop:${idx}`, threadId: w.threadId, state: 'NOT_FOUND' });
         continue;
       }
-      const evalRes = evaluateThreadThresholds(`workshop:${idx}`, meta, thresholds);
+      const evalRes = evaluateThreadThresholds(`workshop:${idx}`, meta, thresholds, w);
       if (evalRes.state === 'ROTATE_NEEDED') actionNeeded = true;
       threadReports.push({ role: `workshop:${w.team || idx}`, threadId: w.threadId, status: meta.status, ...evalRes });
     }
@@ -802,9 +806,10 @@ function cmdPreDispatch(root, positionals, flags, state) {
     const thresholds = state?.thresholds || DEFAULT_THRESHOLDS;
     checks.rotation = {};
     for (const role of [team, 'delegator']) {
-      const id = state?.threads?.[role]?.threadId;
+      const entry = state?.threads?.[role];
+      const id = entry?.threadId;
       if (id && byId[id]) {
-        const evalRes = evaluateThreadThresholds(role, byId[id], thresholds);
+        const evalRes = evaluateThreadThresholds(role, byId[id], thresholds, entry);
         checks.rotation[role] = evalRes;
         if (evalRes.state === 'ROTATE_NEEDED') failures.push(`${role.toUpperCase()}_ROTATE_NEEDED`);
       }

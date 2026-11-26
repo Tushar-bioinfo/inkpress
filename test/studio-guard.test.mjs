@@ -291,3 +291,34 @@ test('rotate-payload enforces <=60-line state file limit and injects delegate-fi
   assert.equal(fail.status, 1);
   assert.equal(fail.json.code, 'STATE_FILE_TOO_LONG');
 });
+
+test('status and pre-dispatch subtract rotatedAtItemCount/rotatedAtRunCount baselines after freshContext rotation', () => {
+  const { dir, statePath } = makeFixture();
+  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  state.threads.team1.rotatedAtItemCount = 86;
+  state.threads.team1.rotatedAtRunCount = 7;
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+  fs.writeFileSync(path.join(dir, 'docs/branch1/STUDIO-LEDGER.md'), '# Ledger\n');
+
+  const threadsJson = path.join(dir, 'threads.json');
+  fs.writeFileSync(threadsJson, JSON.stringify({
+    threads: [
+      { threadId: 'thread:del-v2', status: 'completed', itemCount: 10, runCount: 2 },
+      { threadId: 'thread:t1', status: 'waiting', itemCount: 95, runCount: 8 },
+      { threadId: 'thread:t2', status: 'waiting', itemCount: 20, runCount: 3 },
+      { threadId: 'thread:t3', status: 'waiting', itemCount: 20, runCount: 3 },
+      { threadId: 'thread:integ', status: 'running', itemCount: 20, runCount: 3 },
+    ],
+  }));
+
+  const st = runGuard(['status', '--threads-json', threadsJson], { root: dir, statePath });
+  assert.equal(st.status, 0);
+  const t1 = st.json.threads.find((t) => t.role === 'team1');
+  assert.equal(t1.state, 'OK');
+  assert.equal(t1.itemCount, 9);
+  assert.equal(t1.runCount, 1);
+
+  const pre = runGuard(['pre-dispatch', 'team1', '--threads-json', threadsJson], { root: dir, statePath });
+  assert.equal(pre.status, 0);
+  assert.equal(pre.json.code, 'ALLOW');
+});

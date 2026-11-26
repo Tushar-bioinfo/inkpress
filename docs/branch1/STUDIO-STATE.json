@@ -18,7 +18,9 @@
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
       "title": "Team 1 Orchestrator — Story / Teaching / Docs",
-      "auditSincePosition": 51
+      "auditSincePosition": 86,
+      "rotatedAtItemCount": 86,
+      "rotatedAtRunCount": 7
     },
     "team2": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:1",
@@ -44,7 +46,9 @@
       "providerInstanceId": "antigravity",
       "model": "gemini-pro-orchestrator-neon",
       "options": { "thought_level": "high" },
-      "title": "Integration & Pack Orchestrator — Pack / Tests / Proof Clip"
+      "title": "Integration & Pack Orchestrator — Pack / Tests / Proof Clip",
+      "rotatedAtItemCount": 210,
+      "rotatedAtRunCount": 6
     },
     "legacyDelegator": {
       "threadId": "thread:mcp:3051d7ec-173c-4b1a-bf9f-79c4b8348965:inkpress-top-level-delegator-v1:0",

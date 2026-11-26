@@ -31,7 +31,7 @@ export const GATE6_RUBRICS = Object.freeze({
   fourAngleIntuition: 'All 4 transfer intuition angles (Logical, Mathematical, Visual, Geometrical) organically proven and mapped via meta.angles or beat angles[].',
   qualifiedNaming: 'Keep real technical terms and unpack generously; exact "of what" qualifiers across speech, bare L3 plate labels (S1), and Symbol Ledger.',
   calmPacing: 'Warm friend-over-coffee voice, divided breathing beats (30-65 words), [pause 0.7] (0.60-0.80s) inline pauses, 0.30/1.20/1.60s holds, [120, 162] spoken WPM (rate 0.92), clean captions.vtt.',
-  fullPlateCraft: 'paintPastelBg oil-pastel ground, F4-C dual-pass spotlight + partial wax band (<=0.8H), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera.',
+  fullPlateCraft: 'paintPastelBg oil-pastel ground, engine-automatic live:1 1.0x focus (zero expansion/containers: Rose flipped duotone no glow, Night soft theme glow, dim 0.38/0.42), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera.',
   l3ClassFidelity: 'All 9 L3+ sections complete in offline class.html, live toy.compute sliders, per-move Kokoro Listen .mk sync, mobile Expand >= 820px, zero stretching.',
 });
 

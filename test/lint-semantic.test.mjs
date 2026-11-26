@@ -267,7 +267,7 @@ test('6. #crayon-c1-0 allowlist: passes light-palette check while blur/drop-shad
     assert.ok(res.fails.some((f) => f.check === 'lightFilter'));
   }
 
-  // Dark palette skips lightFilter (checks.lightFilter === 0), while V6 F4-C focusNoBlur rejects drop-shadow blur on all palettes
+  // Dark palette skips lightFilter (checks.lightFilter === 0), while focusNoBlur rejects drop-shadow blur on all palettes (only engine #ink-glow-b* blur is allowed on Night)
   const darkDropRes = evaluate([{
     t: 0,
     probe: baseProbe({
@@ -292,6 +292,29 @@ test('6. #crayon-c1-0 allowlist: passes light-palette check while blur/drop-shad
   }], { comp: 'static' });
   assert.equal(darkCleanRes.pass, true);
   assert.equal(darkCleanRes.checks.lightFilter, 0);
+
+  // Engine #ink-glow-b* blur passes on Night, while Rose still rejects it with focusNoBlur + lightFilter
+  const nightGlowRes = evaluate([{
+    t: 0,
+    probe: baseProbe({
+      palette: TOKENS.palettes.night,
+      filters: [{ kind: 'svg-filter', id: 'ink-glow-b0', value: 'url(#ink-glow-b0)', hasBlur: true }],
+    }),
+  }], { comp: 'static' });
+  assert.equal(nightGlowRes.pass, true, `Night #ink-glow-b0 should pass: ${JSON.stringify(nightGlowRes.fails)}`);
+  assert.equal(nightGlowRes.checks.focusNoBlur, 0);
+  assert.equal(nightGlowRes.checks.lightFilter, 0);
+
+  const roseGlowRes = evaluate([{
+    t: 0,
+    probe: baseProbe({
+      palette: TOKENS.palettes.rose,
+      filters: [{ kind: 'svg-filter', id: 'ink-glow-b0', value: 'url(#ink-glow-b0)', hasBlur: true }],
+    }),
+  }], { comp: 'static' });
+  assert.equal(roseGlowRes.pass, false);
+  assert.ok(roseGlowRes.fails.some((f) => f.check === 'focusNoBlur'));
+  assert.ok(roseGlowRes.fails.some((f) => f.check === 'lightFilter'));
 });
 
 // ---------- 7. Qualified symbol exemption ----------

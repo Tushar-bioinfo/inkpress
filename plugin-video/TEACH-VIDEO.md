@@ -1,6 +1,6 @@
 # Inkpress Video Authoring & Pedagogy Manual (`TEACH-VIDEO.md`)
 
-Read once per episode before editing `SPINE.md`, `assets.js`, and `episode.json`. Covers ONLY author choices: voice, visual-proof pedagogy, composition, timing, schema, story lint, and Gate 6. (Auto-defaults handle pastel ground, 4B pen, crayon grain, Night fill scaling, symbol-island typography, z-order, loudness DSP, and visual lint — see `DESIGN.md` / `ENGINE.md`.)
+Read once per episode before editing `SPINE.md`, `assets.js`, `episode.json`. Covers ONLY author choices: voice, visual-proof pedagogy, composition, timing, schema, story lint, Gate 6. (Engine defaults handle pastel ground, 4B pen, crayon grain, Night fill scaling, symbol-island type, z-order, DSP, visual lint — see `DESIGN.md`/`ENGINE.md`.)
 
 **Golden Rule:** Minimal stage text never means minimal information — draw crisp registered (`S.g({ reg: true })`) data/anatomy, prove every causal/geometric claim in motion on screen, cut into the mechanism doing the work, and speak warmly and unhurriedly.
 
@@ -23,7 +23,7 @@ Read once per episode before editing `SPINE.md`, `assets.js`, and `episode.json`
 ### 2.1 Bad vs. Good — Voice & Visual-Proof Contrast
 - **BAD (Clipped + Parked Table):** *"For a 95% two-sided CI (`df = 13`), do not pick `1.771` under `0.05` because mirroring `0.05` leaves `90%`. Pick `2.160` under `0.025`."* Stage parked on `tTable` — unshown mental math.
 - **GOOD (Friend-Over-Coffee + Active Cutaway):** *"Pause with me for a second — that one point seven seven one under point zero five is the classic trap. `[pause 0.6]` Put point zero five on the right and mirror point zero five on the left, and you've lost ten percent total — leaving only ninety percent in the middle, right? Not ninety-five. `[pause 0.7]` So we cross it out, step over to **two-sided** point zero two five per tail — all that really means is splitting five percent fairly across both ends — `[pause 0.6]` and lock in two point one six zero as our **critical value**, `t*`."*
-  - *Stage:* `clause:0` zooms `1.771` (`tTable`) -> `clause:1` **hard cutaway (`cutaway: true`, `replace`) to `tCurveAuc`** mirroring `0.05+0.05=10%` and shrinking middle to `90%` -> `clause:2` **snaps to `tTable`**, `c2` strike (`4A`) on `1.771`, slides to `0.025`, spotlights `2.160` (`F4-C`).
+  - *Stage:* `clause:0` zooms `1.771` (`tTable`) -> `clause:1` **hard cutaway (`cutaway: true`, `replace`) to `tCurveAuc`** mirroring `0.05+0.05=10%` and shrinking middle to `90%` -> `clause:2` **snaps to `tTable`**, `c2` strike (`4A`) on `1.771`, slides to `0.025`, spotlights `2.160` (`live: 1`).
 
 **Voice-rhythm anchors:** *"pause with me for a second — ..."* | *"your brain naturally goes..."* | *"right?"* | *"here's the wild part:"* | *"what I mean by that is..."* | *"all that really means is..."* | *"sounds great — except look underneath..."*
 
@@ -41,9 +41,9 @@ Invent your subject's native cutaway and set a geometry/mechanism `kind` in `ass
 ## 3. Composition, Visual Choices & Stage Craft
 
 - **Solo-Hero & Lifecycle (Anti-Collage):** One bold hero is first-class; keep **`<= 2` active boxed panels**, no dimmed non-landmark lingering `>= 2` beats. Sequence with `solo: ["next"]`, `retire: ["old"]` (`0.6 s` fade+drift), `replace: { out, in, breathSec: 0.3 }`, or `dockChip: { id, corner, w, h, label, value }` (`<= 12%` safe area).
-- **Nothing Behind Text:** Text/equations sit on the pastel plate. **`S.plotBox` is an invisible layout/lint region only**; real objects (`S.table`, cards, blocks, rulers, beam) stay; **zero tape, patches, wireframe rounded-rect boxes, or capsules** behind text (`heroPatch` retired; accent bars `<= 30 px` stay).
+- **Nothing Behind Text:** Text/equations sit directly on the pastel plate. **`S.plotBox` is an invisible layout/lint region**; real objects (`S.table`, cards, blocks, rulers, beam) stay; **zero tape, patches, wireframe boxes, or capsules** behind text (accent bars `<= 30 px` stay).
 - **Visual Roles:**
-  - **Focus (`F4-C`):** Baseline-centered `1.08×` spotlight (reserve room so siblings don't shift), sibling dim (`0.38` Rose / `0.42` Night), crisp pointer arrow — zero box/pill/blur.
+  - **Focus:** Engine-automatic via `live: 1` at `1.0×` scale (zero expansion, zero containers): Rose prints flipped duotone (no glow), Night adds soft theme glow (siblings dim `0.38` Rose / `0.42` Night).
   - **Labels (`L3`):** Bare crayon type + at most one partial underline/leader, `>= 28 px` clear zone, **zero capsule `S.tag`**. Qualified labels `{ qual: true }` (`<= 7` words = 1 unit of 12-word stage cap).
   - **Math & Fills:** Stacked `\dfrac` only (never `\frac` or `/`). Distinguish curves by **hue AND dash**. Use `fill: "crayon"` (`{ wash: true }` under pips/axes; flat `fill: "solid"` only for knockouts, tiny cells, `<= 0.14` tracks).
   - **Rejection (`4A`):** Opposer `c2` diagonal strike (`S.strike`/`rejected`) **above** readable `70%` digits + bare `L3` `c2` callout (KaTeX: `{ rejected: true, rejectTok: 'c2' }`).
@@ -58,8 +58,8 @@ Invent your subject's native cutaway and set a geometry/mechanism `kind` in `ass
 
 | Scene | Template & Ground | Hero & Metaphor | Cutaway / Proof | Riso Primitives | Callback |
 |---|---|---|---|---|---|
-| `s01` | `T5` pastel plate | Concrete study setup | — | `S.pip`, `F4-C`, `L3` | Sets recurring marks |
-| `s03` | `T3` / Back-and-Forth | Working mechanism | Active `kind: "cutaway"` + snap-back | `S.table`, `S.crayon`, `S.strike`, `F4-C` | Echoes `s01` hues |
+| `s01` | `T5` pastel plate | Concrete study setup | — | `S.pip`, `live: 1`, `L3` | Sets recurring marks |
+| `s03` | `T3` / Back-and-Forth | Working mechanism | Active `kind: "cutaway"` + snap-back | `S.table`, `S.crayon`, `S.strike`, `live: 1` | Echoes `s01` hues |
 
 - **Scene 1 (`<= 45 s`), Zero Spoilers & Predict Stops:** No roadmaps or cold Greek: concrete study + hook -> `unknown` + `?` -> summary 1 -> summary 2 -> `release: true`. Never reveal derived answers early (`±t*`). Use `think: { prompt, target }` or `stop: true` (`5.50 s` hold) before hard turns; completed worked rows `0.62` alpha.
 
@@ -140,9 +140,9 @@ Requires `<ep>/audit-gate6.json` passing `ink video audit <ep> --check-gate6` fr
 { "schemaVersion": 2, "verdict": "PASS", "reviewer": { "model": "<model>", "role": "fresh-eyes pedagogical & visual critic" }, "unresolvedHigh": 0, "defects": [],
   "pillars": { "sayItShowIt": "PASS", "firstPrinciples": "PASS", "qualifiedNaming": "PASS", "calmPacing": "PASS", "fullPlateCraft": "PASS", "l3ClassFidelity": "PASS", "zeroImagination": "PASS", "fourAngleIntuition": "PASS" } }
 ```
-- **6 Core Pillars:** `sayItShowIt` (`±0.25 s`, zero spoilers, `4A` `> 70%`) | `firstPrinciples` (study->provenance, `<= 3` ideas, break, `part >= 2` `reachBack`) | `qualifiedNaming` (terms kept+unpacked, *"of what"*) | `calmPacing` (`30–65` w, `[pause 0.7]`, `[120, 162]` WPM, 1-min clip, clean VTT) | `fullPlateCraft` (pastel, `>= 55%` fill, `F4-C`, bare `L3`, nothing behind text, `<= 2` panels, `5A+`) | `l3ClassFidelity` (9 sections, live knobs, Listen sync, expand `>= 820 px`, no stretch).
+- **6 Core Pillars:** `sayItShowIt` (`±0.25 s`, zero spoilers, `4A` `> 70%`) | `firstPrinciples` (study->provenance, `<= 3` ideas, break, `part >= 2` `reachBack`) | `qualifiedNaming` (terms kept+unpacked, *"of what"*) | `calmPacing` (`30–65` w, `[pause 0.7]`, `[120, 162]` WPM, 1-min clip, clean VTT) | `fullPlateCraft` (pastel, `>= 55%` fill, `1.0×` focus, bare `L3`, nothing behind text, `<= 2` panels, `5A+`) | `l3ClassFidelity` (9 sections, live knobs, Listen sync, expand `>= 820 px`, no stretch).
 - **2 Story Checks:** `zeroImagination` (zero static-table causal/geometric speech + `>= 1` cutaway) | `fourAngleIntuition` (all 4 angles proven & mapped).
 
 **Anti-AI-Slop (reject):** static table/card during causal/geometric speech; Input->Output teleportation; cold math (`knows < 2`); clipped bullets/jargon; capsules, backdrops/patches, wireframe boxes, flat area fills; `>= 3` cards or lingering dimmed panels; crammed beats/formulas or skipped states; hype (*"amazing"*, *"powerful"*, *"magic"*, *"simply"*, *"just"*, *"let's dive in"*), roadmaps, burned subtitles, spoilers, `a / b`, `[pause]`/phonetic VTT leaks.
 
-**Five-Second Frame Test:** (1) **Finger:** spot focus `< 1 s`? (2) **Zero-Imagination:** spoken geometry/mechanism moving now? (3) **Squint:** at `25%`, context/structure/subject separate? (4) **Paper:** Riso ink on pastel — zero white/blur/capsules/chrome? (5) **Truth:** one provenance, one truth, one geometric twin per number?
+**Five-Second Frame Test:** (1) **Finger:** spot focus `< 1 s`? (2) **Zero-Imagination:** spoken geometry/mechanism moving now? (3) **Squint:** at `25%`, context/structure/subject separate? (4) **Paper:** Riso ink on pastel — zero white/boxes/capsules/chrome? (5) **Truth:** one provenance, one truth, one geometric twin per number?

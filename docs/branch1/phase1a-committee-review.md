@@ -1,0 +1,36 @@
+# Phase 1A `mid $committee` Design Review Synthesis
+
+> **Run:** `route.py committee mid` (`n = 3`, equal 33.3% weights) · **Briefs:** `/tmp/committee/inkpress-b1-phase1a/`
+> **Audited Inputs:** `docs/INK-VIDEO-PROGRAM-CHARTER.md`, `HANDOFF-CASE-STUDY.md`, `docs/branch1/storytelling-research.md`, `docs/branch1/master-design-spec.md`, `docs/branch1/creative-direction.md`, and the live Inkpress repository on branch `version-2`.
+> **Post-Audit Status:** **ALL verified blocking defects resolved** directly in [master-design-spec.md](/home/tusharsingh/Work/Project/v2-fabel/inkpress/docs/branch1/master-design-spec.md) and [creative-direction.md](/home/tusharsingh/Work/Project/v2-fabel/inkpress/docs/branch1/creative-direction.md). Ready for User Taste/Style Approval Gate before Phase 1B.
+
+---
+
+## 1. Board Verdict Table
+
+**Recommendation: Proceed to the User Taste/Style Approval Gate (all 10 verified committee defects have been resolved in the revised Phase 1A specs; zero production code was touched).**
+
+| Seat | Model (Verified) | Weight | Verdict (Pre-Revision) | Deciding Evidence Verified Against Repo |
+|---|---|---|---|---|
+| **committee-1** | `claude-opus-5-5` (`xhigh`) | 33.3% | **APPROVE WITH REVISIONS** | `Ink.stage` already exists (`engine/cue.js:1233`, `test/v3-engine-guardrails.test.mjs:486-506`); competing camera path vs `cue.camera` + `ink.js:1208,3117`; `memory.py:8,151-154` rejects `voice: L3+`; `rose` `c1-c3` ($\Delta E_{00}=9.4$) & `c2-c4` ($\Delta E_{00}=6.7$) fail naive all-pair $\Delta E < 18$; missing Wave ownership (`looks.js`, `riso.js`, `ink.js` hooks); duplicate Listen bar (`cli/lesson.mjs:207-213`). |
+| **committee-2** | `gemini-4-neon-high` (`high`) | 33.3% | **APPROVE WITH REVISIONS** | `ink profile` already owned by `cli/meta.mjs:420-447` (`~/.inkpress/profile.json`); missing new flags in `cli/main.mjs:14-15` `BOOL_FLAGS`; adding parked fonts to `LOCKED_LOOK_FONTS` (`cli/bundle.mjs:32-37`) breaks `test/engine-opt.test.mjs:764-766`; `#cam`/`#tex` split breaks `probe()` + `tools/lint.mjs:757` `>=2.0s` hold fail + 1,080 samples on 9-min video; missing `<= 19.8 MB` encode cap & `video-stage.html` in `tools/pack.mjs:80`. |
+| **committee-3** | `gpt-6.2-sol` (`xhigh`) | 33.3% | **APPROVE WITH REVISIONS** | `storyboard.json` missing from package tree while referenced by cues; `Ink.probe` (`tools/chrome.mjs:611`) & `S.g` ignoring `_cameraScale` (`engine/ink.js:1454`); outer-box `graphicFill` gamed by two 6 px marks; non-empty `shows[]` doesn't prove timed reveal; Gate 6 omitted `--format all`; `parseLearnerYaml` (`cli/profile.mjs:167`) permissive on broken YAML (`voice: [broken`) + no concurrent write lock. |
+
+*Repo hygiene verified after `agy` & `codex` runs: `git status -sb` showed zero modifications to tracked files.*
+
+---
+
+## 2. Verified Findings & Exact Resolutions Applied
+
+Every factual objection raised by the 3 reviewers was independently checked against source files and mathematical calculations before updating the specs:
+
+| # | Verified Finding & Source Evidence | Resolution Applied in Revised Spec |
+|---|---|---|
+| **1** | **`Ink.stage` name collision & dual camera path** (`engine/cue.js:1233`, `test/v3-engine-guardrails.test.mjs:486-506`, `engine/ink.js:1208,1454,3117`, `tools/chrome.mjs:611`). | Renamed new runtime to **`Ink.video`** (`engine/video-stage.js`), compiling to standard `Ink.scene` so `Ink.probe()` works natively. Unified on **ONE camera path** (`Ink.cue.camera` + `Ink.cue.withCamera` + `S.g` stroke scaling via `S._cameraScale` + CSS `clipToPlate` on `contentViewport`). Added inline `.ink-math-strike` SVG overlay inside `.ink-math-item` so HTML KaTeX rejections also paint strictly above digits (`master-design-spec.md §3.1–3.2`). |
+| **2** | **CLI namespace collision (`ink profile`) & unregistered `BOOL_FLAGS`** (`cli/meta.mjs:420-447`, `cli/main.mjs:14-15`). | Kept `ink profile` strictly for `~/.inkpress/profile.json`; introduced **`ink learner show\|record`** for `~/.viz-os/learner.yaml` (keeping `ink lesson profile` as alias). Assigned registration of `draft`, `adaptive-wpm`, `check-gate6`, `skip-audit`, `confirm-knows`, `add-confusion`, `prereqs` in `cli/main.mjs` (`master-design-spec.md §2.2`, Wave 3-A). |
+| **3** | **`learner.yaml` compatibility with `viz-os/memory.py` + YAML validation/locking** (`memory.py:8,151-154`, `cli/profile.mjs:167`). | Stopped writing `voice: L3+` or custom `ink_media:` blocks into `learner.yaml` (`voice` strictly `short\|full`; Inkpress media/L3+ prefs live in `~/.inkpress/profile.json`). Added strict pre-write YAML validation (PyYAML when present + strict JS bracket/quote validator) + exclusive lockfile (`.learner.yaml.lock`) + atomic rename (`master-design-spec.md §7.1`). |
+| **4** | **`LOCKED_LOOK_FONTS` regression** (`cli/bundle.mjs:32-37`, `test/engine-opt.test.mjs:764-766`). | Kept `LOCKED_LOOK_FONTS` completely untouched; added separate `VIDEO_FONT_FAMILIES` (`+ JetBrains Mono`) and `CLASS_FONT_FAMILIES` (`+ JetBrains Mono, Bricolage Grotesque, Inter Tight`) allowlists (`master-design-spec.md §4.1`). |
+| **5** | **Dual manifest (`episode.json` vs `storyboard.json`), missing Class adapter, duplicate Listen bar & `<= 19.8 MB` encode cap** (`cli/lesson.mjs:207-248,253,801`). | Froze **`episode.json`** as the sole manifest (eliminating separate `storyboard.json`). Specified `Ink.video.createClassAdapter(episode, assets, cues, toy)` sharing `assets.js`, `toy.compute(knobs)`, and `cues.json` clause highlighting (`.mk`). Consolidated audio playback into `InkClassShell` (removing duplicate `voiceBar` in `cli/lesson.mjs`). Added dynamic `-maxrate` + CRF fallback guaranteeing MP4 `<= 19.8 MB` (`master-design-spec.md §8.1–8.2`). |
+| **6** | **Linter false-passes & zoom/hold conflicts** (`tools/lint.mjs:757,1070`, verified CIEDE2000: `rose` `c1-c3 = 9.4`, `c2-c4 = 6.7`). | Replaced outer-box `graphicFill` with an anti-gaming **`32×18` non-text graphic tile grid**. Scoped exact **CIEDE2000 ($\Delta E_{00} \ge 18$)** strictly to **contrasting semantic pairs** (`ink/paper`, `mathInk/paper`, `c1/c2`, `c2/c3`, `hit/miss`, `trap/answer` — verified passing on both `rose` and `night`). Made `ghostChips`/`zOcclusion` non-opt-in via engine auto-tagging + DOM rect scans. Added `window.__ink.holds`, `--sample keyframes`, bound `shows: [{ claim, target, at }]`, and Gate 6 enforcement on BOTH `--format video` and `--format all` (`master-design-spec.md §10.1`). |
+| **7** | **Unowned files in Phase 1B waves** (`engine/looks.js`, `engine/riso.js`, `engine/ink.js` hooks, `cli/meta.mjs`, `cli/kit.mjs`, `video-stage.html` in `tools/pack.mjs:80`, `tools/index.mjs` / `kit.index.js`). | Assigned every single touched file to an explicit, strictly disjoint wave (`master-design-spec.md §11`), noting `cli/video.mjs` uses packed `tools/chrome.mjs` rather than unpacked `tools/render.mjs`. |
+| **8** | **Bug/regression options inside User Taste Decisions** (`creative-direction.md §7` D2-B, D3-B, D4-B/C, D5-B/C). | Pruned all 6 non-compliant taste options (`s`/`S` caps collapse, 1.02:1 faint backing, crimson/`c3` collision, ambiguous ghost trap, continuous documentary creep, ultra-static lecture) and replaced them with 100% acceptance-criterion-compliant aesthetic choices (`creative-direction.md §7`). |

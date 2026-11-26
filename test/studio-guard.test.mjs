@@ -1,0 +1,212 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '..');
+const GUARD_BIN = path.join(REPO_ROOT, 'tools/studio-guard.mjs');
+
+function runGuard(args, { root, statePath } = {}) {
+  const fullArgs = [
+    GUARD_BIN,
+    ...args,
+    ...(root ? ['--root', root] : []),
+    ...(statePath ? ['--state', statePath] : []),
+  ];
+  const res = spawnSync(process.execPath, fullArgs, {
+    cwd: root || REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, T3_ACP_MCP_NODE: '' },
+  });
+  let json = null;
+  try {
+    json = JSON.parse(res.stdout);
+  } catch {
+    json = { rawStdout: res.stdout, rawStderr: res.stderr };
+  }
+  return { status: res.status, json };
+}
+
+function makeFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-studio-guard-'));
+  fs.mkdirSync(path.join(dir, 'docs/branch1/state'), { recursive: true });
+  const statePath = path.join(dir, 'docs/branch1/STUDIO-STATE.json');
+  const state = {
+    version: 2,
+    threads: {
+      delegator: { threadId: 'thread:del-v2' },
+      team1: { threadId: 'thread:t1' },
+      team2: { threadId: 'thread:t2' },
+      team3: { threadId: 'thread:t3' },
+      integration: { threadId: 'thread:integ' },
+      workshops: [],
+    },
+    thresholds: {
+      delegator: { maxItems: 50, maxRuns: 8 },
+      orchestrator: { maxItems: 80, maxRuns: 10 },
+      workshop: { warnItems: 100, maxItems: 140 },
+      maxFixRounds: 2,
+      maxLedgerLines: 120,
+      maxStateLines: 60,
+    },
+    ownership: {
+      team1: ['plugin-video/**', 'cli/video-lint.mjs', 'test/lint-semantic.test.mjs', 'test/story-lint.test.mjs', 'docs/branch1/state/team1.md'],
+      team2: ['engine/**', 'forms/**', 'patterns/**', 'tools/lint.mjs', 'DESIGN.md', 'ENGINE.md', 'test/v*-*.test.mjs', 'docs/branch1/state/team2.md'],
+      team3: ['cli/audio*.mjs', 'cli/kit.mjs', 'cli/video.mjs', 'test/audio*.test.mjs', 'docs/branch1/state/team3.md'],
+      integration: ['dist/inkpress/**', 'tools/pack.mjs', 'tools/studio-guard.mjs', 'test/studio-guard.test.mjs', 'test/profile-rw.test.mjs', 'test/video-cli.test.mjs', 'test/class-shell-l3.test.mjs', 'docs/branch1/STUDIO-LEDGER.md', 'docs/branch1/STUDIO-STATE.json', 'docs/branch1/state/integration.md'],
+    },
+  };
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+  return { dir, statePath };
+}
+
+test('stamp-approval and check-approval enforce exact SHA-256 lock', () => {
+  const { dir, statePath } = makeFixture();
+  const spec = path.join(dir, 'docs/branch1/spec.md');
+  fs.writeFileSync(spec, '# Locked Spec\nRule 1\n');
+
+  assert.equal(runGuard(['check-approval', spec], { root: dir, statePath }).status, 1);
+
+  const stamped = runGuard(['stamp-approval', spec], { root: dir, statePath });
+  assert.equal(stamped.status, 0);
+  assert.equal(stamped.json.code, 'STAMPED');
+
+  const ok = runGuard(['check-approval', spec], { root: dir, statePath });
+  assert.equal(ok.status, 0);
+  assert.equal(ok.json.code, 'APPROVAL_OK');
+
+  // 1-byte tamper invalidates approval
+  const content = fs.readFileSync(spec, 'utf8');
+  fs.writeFileSync(spec, content.replace('Rule 1', 'Rule 2'));
+  const tampered = runGuard(['check-approval', spec], { root: dir, statePath });
+  assert.equal(tampered.status, 1);
+  assert.equal(tampered.json.code, 'APPROVAL_HASH_MISMATCH');
+});
+
+test('check-ledger passes at <=120 lines and fails at 121 lines', () => {
+  const { dir, statePath } = makeFixture();
+  const ledger = path.join(dir, 'docs/branch1/STUDIO-LEDGER.md');
+  fs.writeFileSync(ledger, Array.from({ length: 120 }, (_, i) => `line ${i + 1}`).join('\n') + '\n');
+  assert.equal(runGuard(['check-ledger'], { root: dir, statePath }).status, 0);
+
+  fs.writeFileSync(ledger, Array.from({ length: 121 }, (_, i) => `line ${i + 1}`).join('\n') + '\n');
+  const fail = runGuard(['check-ledger'], { root: dir, statePath });
+  assert.equal(fail.status, 1);
+  assert.equal(fail.json.code, 'LEDGER_TOO_LONG');
+});
+
+test('check-loop enforces max 2 fix rounds', () => {
+  const { dir, statePath } = makeFixture();
+  assert.equal(runGuard(['check-loop', 'team2', '2'], { root: dir, statePath }).status, 0);
+  const fail = runGuard(['check-loop', 'team2', '3'], { root: dir, statePath });
+  assert.equal(fail.status, 1);
+  assert.equal(fail.json.code, 'FIX_LOOP_EXCEEDED');
+});
+
+test('check-scope isolates team ownership and rejects cross-team overlaps', () => {
+  const { dir, statePath } = makeFixture();
+
+  // test/video-cli.test.mjs rejected for team3, allowed for integration
+  assert.equal(
+    runGuard(['check-scope', 'team3', '--files', 'cli/audio.mjs,test/video-cli.test.mjs'], { root: dir, statePath }).status,
+    1,
+  );
+  assert.equal(
+    runGuard(['check-scope', 'integration', '--files', 'test/video-cli.test.mjs,docs/branch1/STUDIO-LEDGER.md'], { root: dir, statePath }).status,
+    0,
+  );
+
+  // engine/type.css rejected for integration, allowed for team2
+  assert.equal(
+    runGuard(['check-scope', 'integration', '--files', 'engine/type.css'], { root: dir, statePath }).status,
+    1,
+  );
+  assert.equal(
+    runGuard(['check-scope', 'team2', '--files', 'engine/type.css,test/v6-visuals-locked.test.mjs'], { root: dir, statePath }).status,
+    0,
+  );
+});
+
+test('check-scope --since-snapshot detects newly modified files on dirty git repo', () => {
+  const { dir, statePath } = makeFixture();
+  const snapDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-studio-snaps-'));
+  execFileSync('git', ['init'], { cwd: dir });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir });
+  fs.mkdirSync(path.join(dir, 'cli'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'engine'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'cli/audio.mjs'), 'export const a = 1;\n');
+  fs.writeFileSync(path.join(dir, 'engine/ink.js'), 'export const b = 1;\n');
+  execFileSync('git', ['add', '.'], { cwd: dir });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir });
+
+  // Pre-existing dirty change outside team3 should be ignored after snapshot
+  fs.writeFileSync(path.join(dir, 'engine/ink.js'), 'export const b = 2;\n');
+  assert.equal(runGuard(['snapshot', 'team3', '--snapshot-dir', snapDir], { root: dir, statePath }).status, 0);
+
+  // Team 3 edits its own file -> allowed
+  fs.writeFileSync(path.join(dir, 'cli/audio.mjs'), 'export const a = 2;\n');
+  assert.equal(runGuard(['check-scope', 'team3', '--since-snapshot', '--snapshot-dir', snapDir], { root: dir, statePath }).status, 0);
+
+  // Team 3 edits engine/ink.js -> rejected
+  fs.writeFileSync(path.join(dir, 'engine/ink.js'), 'export const b = 3;\n');
+  const fail = runGuard(['check-scope', 'team3', '--since-snapshot', '--snapshot-dir', snapDir], { root: dir, statePath });
+  assert.equal(fail.status, 1);
+  assert.deepEqual(fail.json.violations, ['engine/ink.js']);
+});
+
+test('check-delegator allows messaging tools and flags shell, edits, subagents, and file/PNG reads', () => {
+  const { dir, statePath } = makeFixture();
+  const cleanJson = path.join(dir, 'clean.json');
+  fs.writeFileSync(cleanJson, JSON.stringify({
+    items: [
+      { position: 1, type: 'reasoning', text: 'routing' },
+      { position: 2, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'mcp_t3-code_t3_thread_send', input: {} }) },
+      { position: 3, type: 'assistant_message', text: 'Done' },
+    ],
+  }));
+  assert.equal(runGuard(['check-delegator', '--activity-json', cleanJson], { root: dir, statePath }).status, 0);
+
+  const badJson = path.join(dir, 'bad.json');
+  fs.writeFileSync(badJson, JSON.stringify({
+    items: [
+      { position: 1, type: 'command_execution', text: 'node tools/pack.mjs' },
+      { position: 2, type: 'file_change', text: 'docs/branch1/STUDIO-LEDGER.md' },
+      { position: 3, type: 'subagent', title: 'leaf worker' },
+      { position: 4, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'Read', input: { Path: 'engine/ink.js' } }) },
+      { position: 5, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'read_file', input: { Path: '/tmp/contact-sheet.png' } }) },
+    ],
+  }));
+  const bad = runGuard(['check-delegator', '--activity-json', badJson], { root: dir, statePath });
+  assert.equal(bad.status, 1);
+  assert.equal(bad.json.violations.length, 5);
+  assert.deepEqual(
+    bad.json.violations.map((v) => v.code),
+    [
+      'DELEGATOR_SHELL_FORBIDDEN',
+      'DELEGATOR_EDIT_FORBIDDEN',
+      'DELEGATOR_DELEGATE_FORBIDDEN',
+      'DELEGATOR_TOOL_FORBIDDEN',
+      'DELEGATOR_TOOL_FORBIDDEN',
+    ],
+  );
+});
+
+test('rotate-payload enforces <=60-line state file limit and builds clean prompt', () => {
+  const { dir, statePath } = makeFixture();
+  const stateFile = path.join(dir, 'docs/branch1/state/team1.md');
+  fs.writeFileSync(stateFile, Array.from({ length: 40 }, (_, i) => `row ${i + 1}`).join('\n') + '\n');
+  const ok = runGuard(['rotate-payload', 'team1'], { root: dir, statePath });
+  assert.equal(ok.status, 0);
+  assert.match(ok.json.prompt, /STUDIO-LEDGER\.md/);
+
+  fs.writeFileSync(stateFile, Array.from({ length: 61 }, (_, i) => `row ${i + 1}`).join('\n') + '\n');
+  const fail = runGuard(['rotate-payload', 'team1'], { root: dir, statePath });
+  assert.equal(fail.status, 1);
+  assert.equal(fail.json.code, 'STATE_FILE_TOO_LONG');
+});

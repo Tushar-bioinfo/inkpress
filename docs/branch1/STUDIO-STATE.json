@@ -1,0 +1,131 @@
+{
+  "version": 2,
+  "branch": "version-2",
+  "branch2Gated": true,
+  "threads": {
+    "delegator": {
+      "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-delegator:0",
+      "link": "[Inkpress Studio Delegator v2](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-delegator:0)",
+      "providerInstanceId": "antigravity",
+      "model": "gemini-4-neon",
+      "options": { "thought_level": "high" },
+      "title": "Inkpress Studio Delegator v2"
+    },
+    "team1": {
+      "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:0",
+      "link": "[Team 1 Orchestrator — Story / Teaching / Docs](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:0)",
+      "providerInstanceId": "antigravity",
+      "model": "gemini-4-neon",
+      "options": { "thought_level": "high" },
+      "title": "Team 1 Orchestrator — Story / Teaching / Docs"
+    },
+    "team2": {
+      "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:1",
+      "link": "[Team 2 Orchestrator — Visuals / Engine / Visual Lint](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:1)",
+      "providerInstanceId": "antigravity",
+      "model": "gemini-4-neon",
+      "options": { "thought_level": "high" },
+      "title": "Team 2 Orchestrator — Visuals / Engine / Visual Lint"
+    },
+    "team3": {
+      "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:2",
+      "link": "[Team 3 Orchestrator — Audio / Video CLI](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:2)",
+      "providerInstanceId": "antigravity",
+      "model": "gemini-4-neon",
+      "options": { "thought_level": "high" },
+      "title": "Team 3 Orchestrator — Audio / Video CLI"
+    },
+    "integration": {
+      "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:3",
+      "link": "[Integration & Pack Orchestrator — Pack / Tests / Proof Clip](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:3)",
+      "providerInstanceId": "antigravity",
+      "model": "gemini-pro-orchestrator-neon",
+      "options": { "thought_level": "high" },
+      "title": "Integration & Pack Orchestrator — Pack / Tests / Proof Clip"
+    },
+    "legacyDelegator": {
+      "threadId": "thread:mcp:3051d7ec-173c-4b1a-bf9f-79c4b8348965:inkpress-top-level-delegator-v1:0",
+      "link": "[Inkpress /ink-video Delegator (Neon High)](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:3051d7ec-173c-4b1a-bf9f-79c4b8348965:inkpress-top-level-delegator-v1:0)",
+      "providerInstanceId": "antigravity",
+      "model": "gemini-4-neon",
+      "options": { "thought_level": "high" },
+      "title": "Inkpress /ink-video Delegator (Neon High)"
+    },
+    "legacyInFlight": [
+      {
+        "threadId": "thread:delegated-task:command%3Amcp%3A4d8a40df-1bd0-4f6b-b1b8-3e16acbd5785%3Adelegate-task%3Ainkpress-team2-sprint2b-v3-approved",
+        "link": "[Team 2 Sprint 2b v3 Approved](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:delegated-task:command%3Amcp%3A4d8a40df-1bd0-4f6b-b1b8-3e16acbd5785%3Adelegate-task%3Ainkpress-team2-sprint2b-v3-approved)",
+        "handoffTo": ["team2", "integration"]
+      },
+      {
+        "threadId": "thread:delegated-task:command%3Amcp%3A4d8a40df-1bd0-4f6b-b1b8-3e16acbd5785%3Adelegate-task%3Ainkpress-sprint2-integ-fix-v1",
+        "link": "[Sprint 2 Integration Fixer](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:delegated-task:command%3Amcp%3A4d8a40df-1bd0-4f6b-b1b8-3e16acbd5785%3Adelegate-task%3Ainkpress-sprint2-integ-fix-v1)",
+        "handoffTo": ["integration"]
+      }
+    ],
+    "workshops": []
+  },
+  "thresholds": {
+    "delegator": { "maxItems": 50, "maxRuns": 8 },
+    "orchestrator": { "maxItems": 80, "maxRuns": 10 },
+    "workshop": { "warnItems": 100, "maxItems": 140 },
+    "maxFixRounds": 2,
+    "maxLedgerLines": 120,
+    "maxStateLines": 60
+  },
+  "auditor": {
+    "providerInstanceId": "claudeAgent",
+    "model": "claude-haiku-5-5",
+    "options": { "effort": "xhigh" },
+    "mode": "exception-only"
+  },
+  "ownership": {
+    "team1": [
+      "plugin-video/**",
+      "cli/video-lint.mjs",
+      "test/lint-semantic.test.mjs",
+      "test/story-lint.test.mjs",
+      "docs/branch1/state/team1.md"
+    ],
+    "team2": [
+      "engine/**",
+      "forms/**",
+      "patterns/**",
+      "tools/lint.mjs",
+      "DESIGN.md",
+      "ENGINE.md",
+      "test/v*-*.test.mjs",
+      "test/video-stage.test.mjs",
+      "test/tools.test.mjs",
+      "test/story.test.mjs",
+      "test/forms*.test.mjs",
+      "test/patterns.test.mjs",
+      "docs/branch1/state/team2.md"
+    ],
+    "team3": [
+      "cli/audio*.mjs",
+      "cli/kit.mjs",
+      "cli/video.mjs",
+      "test/audio*.test.mjs",
+      "docs/branch1/state/team3.md"
+    ],
+    "integration": [
+      "dist/inkpress/**",
+      "tools/pack.mjs",
+      "tools/studio-guard.mjs",
+      "test/studio-guard.test.mjs",
+      "test/profile-rw.test.mjs",
+      "test/video-cli.test.mjs",
+      "test/class-shell-l3.test.mjs",
+      "docs/branch1/STUDIO-LEDGER.md",
+      "docs/branch1/STUDIO-STATE.json",
+      "docs/branch1/state/integration.md",
+      "docs/branch1/state/delegator.md"
+    ]
+  },
+  "approvedSpecs": [
+    "docs/branch1/user-coauthored-scene-draft.md",
+    "docs/branch1/user-visuals-locked.md",
+    "docs/branch1/user-audio-locked.md"
+  ]
+}

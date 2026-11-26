@@ -1,4 +1,4 @@
-<!-- APPROVED_BY_USER: 2026-11-26T13:54:19.981Z sha256=2d83606960deabf9451fe2f752cdaa8e597de14b579d8ffd71e801ddaf413b84 -->
+<!-- APPROVED_BY_USER: 2026-11-26T19:45:53.513Z sha256=86a06462203afe1d3460dab7ea387cb16cc37b587efb2c12ff156cf50aa1a6d2 -->
 # Branch 1 · Team 2 · User-Locked Visual Rules (Sprint 1, APPROVED 2026-11-26)
 
 > The user approved these in a direct workshop. They are **engine-wide rules**, not fixes for one episode.
@@ -9,15 +9,11 @@
 ## 1. Core principle
 **Nothing sits behind text.** Text, numbers and equations go straight onto the textured paper. Focus is shown by the type itself (scale, colour, a second print pass, a crayon underline or band), never by a container.
 
-## 2. Focus on a number → F4-C (dual-pass Riso spotlight + tall wax band)
-- Applies to any hero number (`S.num`, cards, results) that is live. At rest: a plain two-pass print with **no** patch, dots or box.
-- When live: scale ≤ 1.08×, anchored at the baseline centre, with layout room reserved. Add a second print pass offset by (+10, +8) px at 0.45, in `c4` (Rose, multiply) / `cyan` (Night, screen).
-- Wax band = one `fill: 'crayon'` polygon (`#crayon-c1-0`, `mis: 0`):
-  - It runs from **0.07·H below the baseline up to 0.72·H above it**. Its width is the ink bounds +18 px left and +26 px right.
-  - Its long edges are ragged (±3 px), its ends hand-cut (±5 px), and it is rotated −1°.
-  - Rose: `c1` at op 0.55. Night: group opacity ≈ 0.5.
-  - A full-height band reads as a box again and is banned.
-- Retire `heroPatch` (the halftone patch behind digits) and the blurred glow/box focus.
+## 2. Focus → Theme-Keyed Default (Sprint 3 Approved, Scale 1.0 — Retires F4-C)
+- Authors write only `live: 1` (scale `1.0` — `1.08×` F4-C expansion & `heroPatch` retired; `focusStyle` ignored).
+- **Rose (light) — Flipped duotone print, zero glow/blur:** resting items print `mathInk` (`#3A2766`) over `c3` (`#D4276F`) under-pass (`0.55` multiply, sibling dim `0.38`); focused items flip to `c3` over wine shadow `#8A1948` (`0.85` multiply). Native Rose-only `duotone` engine option covers text, KaTeX (incl. `\lv` symbol flips), shapes, bars, cards (outline-only under-pass), and stroke-layer lines.
+- **Night (dark) — Glow + `N3b` hero (never duotone):** `N3b` hero keeps scale `1.0`, navy wax band (`#303078`, op `1.0`, `0.07·H` below to `0.72·H` above baseline, `≤ 0.8·H`), `#5059C8` offset pass, `c3` digits, sibling dim `0.42`. Glow recipes behind item: **G4** (numbers, labels, equations; no shimmer on tags), **G2** (curves, arrows, dots, ball), **G3** (bars, table cells/rows, cards, pips).
+- Lint: `focusMaxScale: 1.0`; `focusNoBlur` is Rose-only (Rose bans blur/glow; Night allows `G2`/`G3`/`G4`). Paper `pi = 0.42` memoized in-memory per theme.
 
 ## 3. Labels → L3 (open type + partial pencil rule)
 - Every label or tag is **bare crayon type in its hue**, plus at most one partial 4B underline (about 62% of the text width, 3.4 px).
@@ -50,7 +46,7 @@
 | Rule | Where |
 |---|---|
 | `pi 0.42`, no calm band; crayon-pen frame | `engine/looks.js` `plate.bg` / `plate.ornament` (`pen: 'crayon'`) |
-| F4-C replaces `heroPatch` and focus glow | `engine/ink.js` `S.num`; `look.num` |
+| Theme-keyed focus (`live: 1`, scale `1.0`: Rose flipped duotone, Night `N3b` + `G4`/`G2`/`G3`) replaces F4-C & `heroPatch` | `engine/ink.js`, `engine/looks.js`, `tools/lint.mjs` |
 | L3 replaces the `S.tag` pill and the live-label pill | `engine/ink.js` `S.tag`, `S.label` (`highlightBlock` on live / hero) |
 | Greek → KaTeX islands in labels; crayon filter on all text | `engine/ink.js` `S.label` text items; `type.css` |
 | No plot-box edges; invisible lint region | `engine/ink.js` `S.plotBox`; `engine/video-stage.js:1446` |

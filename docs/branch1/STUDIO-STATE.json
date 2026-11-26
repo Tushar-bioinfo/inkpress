@@ -171,8 +171,10 @@
       "test/profile-rw.test.mjs",
       "test/video-cli.test.mjs",
       "test/class-shell-l3.test.mjs",
+      "test/golden.json",
       "docs/branch1/STUDIO-LEDGER.md",
       "docs/branch1/STUDIO-STATE.json",
+      "docs/branch1/user-visuals-locked.md",
       "docs/branch1/state/integration.md",
       "docs/branch1/state/delegator.md"
     ]

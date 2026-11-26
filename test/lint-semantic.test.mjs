@@ -20,6 +20,7 @@ import {
   GATE6_PILLARS,
   GATE6_STORY_CHECKS,
   estimateBeatMaxSec,
+  formatVisualLintLines,
   lintVideoEpisode,
   validateGate6Audit,
 } from '../cli/video-lint.mjs';
@@ -1149,4 +1150,33 @@ test('12. Sprint 2 video-lint: calmPacing [120,162] / fail <110 or >175, estimat
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+// ---------- 13. W4c text-mode formatVisualLintLines against real tools/lint.mjs evaluate() ----------
+test('13. W4c text-mode formatVisualLintLines formats real tools/lint.mjs evaluate() output cleanly with zero "undefined"', () => {
+  const realFailRes = evaluate([{
+    t: 0,
+    probe: baseProbe({
+      items: [{ kind: 'label', str: 'tiny label', size: 24, box: { x: 240, y: 160, w: 180, h: 30 } }],
+      graphicBoxes: [{ x: 300, y: 160, w: 1120, h: 680, kind: 'plotBox' }],
+    }),
+  }], { comp: 'static' });
+  assert.equal(realFailRes.pass, false);
+  assert.ok(realFailRes.fails.some((f) => f.check === 'minFont'));
+  assert.ok(realFailRes.warns.some((w) => w.check === 'graphicFill'));
+
+  const failLines = formatVisualLintLines(realFailRes, 'out/stage.html');
+  const failText = failLines.join('\n');
+  assert.ok(!/\bundefined\b/i.test(failText), `real evaluate() formatted text must not contain undefined: ${failText}`);
+  assert.match(failLines[0], /^FAIL visual lint out\/stage\.html \(fails=\d+, warns=\d+ graphicFill=/);
+  for (const line of failLines.slice(1)) {
+    const fixMatches = line.match(/\| fix:/g) || [];
+    assert.equal(fixMatches.length, 1, `expected single "| fix:" segment on line: ${line}`);
+  }
+
+  const realPassRes = evaluate([{ t: 0, probe: baseProbe() }], { comp: 'static' });
+  assert.equal(realPassRes.pass, true);
+  const passLines = formatVisualLintLines(realPassRes, 'out/stage.html');
+  assert.equal(passLines.length, 1);
+  assert.match(passLines[0], /^OK   visual lint out\/stage\.html \(fails=0, warns=0 graphicFill=/);
 });

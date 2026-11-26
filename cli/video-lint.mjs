@@ -88,13 +88,15 @@ export const GEOMETRY_PART_KINDS = new Set([
   'diagram', 'schematic', 'anatomy', 'molecule', 'enzyme', 'pocket',
   'cell', 'tissue', 'membrane', 'network', 'circuit', 'tree', 'flow', 'pipeline',
   'fence', 'threshold', 'slider', 'dial', 'gauge', 'map', 'geometry',
+  'surface', 'contour', 'trajectory', 'landscape', 'grid', 'lattice',
+  'population', 'cohort', 'scanner', 'parabola',
   'mechanism', 'cutaway', 'morph', 'visual',
 ]);
 
 const GEOMETRY_ID_RE = /(?:curve|plot|tail|ramp|roc|auc|dist|density|hist|bell|scatter|axis|axes|graph|chart|bar|fence|threshold|slider|dial|gauge|wedge|overlap|dot|pip|line|vector|subspace|proj(?:ection)?|plane|field|wave|signal|spectrum|diagram|schematic|anatomy|molecule|enzyme|pocket|(?<!table)cell|tissue|membrane|network|circuit|tree|flow|pipeline|map|geom(?:etry)?|mech(?:anism)?|cutaway|morph)/i;
 
 const CAUSAL_GEOMETRIC_PATTERNS = [
-  // Existing t-table / softmax / ROC causal & geometric claims
+  // Spatial, area, symmetry, and distribution-shape claims
   'mirror(?:s|ed|ing)?',
   'split(?:s|ting)?',
   'shrink(?:s|ing)?|shrank|shrunk',
@@ -151,10 +153,10 @@ const CAUSAL_GEOMETRIC_PATTERNS = [
 ];
 export const CAUSAL_GEOMETRIC_CLAIM_RE = new RegExp(`\\b(?:${CAUSAL_GEOMETRIC_PATTERNS.join('|')})\\b`, 'i');
 
-const LOOKUP_TRAP_RE = /\b(?:t-table|z-table|lookup|trap|cross\s+out|reject(?:ed|ing)?|decision\s+threshold)\b/i;
+const LOOKUP_TRAP_RE = /\b(?:(?:[ztf]|chi-?square)[-\s]table|lookup|trap|cross\s+out|reject(?:ed|ing)?|decision\s+threshold)\b/i;
 
 const MATH_TRANSFORM_PATTERNS = [
-  // Existing softmax / ROC / AUC / transform terms
+  // Core nonlinear, probabilistic, and scoring transform terms
   'softmax',
   'exponential',
   'e\\^',
@@ -281,6 +283,76 @@ const BUILTIN_PHONETIC_LEAKS = [
 
 function isPlainObject(v) {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function interpolateNumbersInText(text, numbers) {
+  const src = String(text ?? '');
+  if (!isPlainObject(numbers)) return src;
+  return src.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*\}\}|\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g, (full, m1, m2) => {
+    const keyPath = m1 || m2;
+    const res = resolveNumberPath(numbers, keyPath);
+    return res.found && res.value !== undefined && res.value !== null ? String(res.value) : full;
+  });
+}
+
+/**
+ * Extract spoken cue payload text from WebVTT, skipping header/metadata blocks,
+ * cue identifiers, timestamps, and standard WebVTT inline cue span tags.
+ */
+export function extractVttCueText(vttText) {
+  const norm = String(vttText || '').replace(/\r\n?/g, '\n');
+  const blocks = norm.split(/\n[ \t]*\n/);
+  const parts = [];
+  const tsRe = /^\s*(?:\d{2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->\s*(?:\d{2}:)?\d{2}:\d{2}[.,]\d{3}/;
+  const vttTagRe = /<\/?(?:c|i|b|u|v|lang|ruby|rt)(?:\.[^>\s]+)?(?:\s+[^>]*)?>/gi;
+  for (const block of blocks) {
+    const lines = block.split('\n').map((l) => l.trimEnd());
+    const firstNonEmpty = lines.find((l) => l.trim().length > 0);
+    if (!firstNonEmpty) continue;
+    if (/^(?:WEBVTT|NOTE|STYLE|REGION)\b/i.test(firstNonEmpty.trim())) continue;
+    const tsIdx = lines.findIndex((l) => tsRe.test(l));
+    const textLines = tsIdx >= 0
+      ? lines.slice(tsIdx + 1)
+      : lines.filter((l) => l.trim().length > 0 && !/^\d+$/.test(l.trim()));
+    if (textLines.length === 0) continue;
+    const cleaned = textLines.join(' ').replace(vttTagRe, ' ').trim();
+    if (cleaned) parts.push(cleaned);
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Count whole-token occurrences of `phrase` in `text` (case-insensitive, whitespace-normalized)
+ * using Unicode word boundaries so substrings like "eta" in "detail" never collide.
+ */
+export function countPhraseTokenMatches(text, phrase) {
+  const normText = String(text || '').replace(/\s+/g, ' ').trim();
+  const normPhrase = String(phrase || '').replace(/\s+/g, ' ').trim();
+  if (!normText || !normPhrase) return 0;
+  const escaped = escapeRegExp(normPhrase).replace(/ /g, '\\s+');
+  const lead = /^[\p{L}\p{N}_]/u.test(normPhrase) ? '(?<![\\p{L}\\p{N}_])' : '';
+  const trail = /[\p{L}\p{N}_]$/u.test(normPhrase) ? '(?![\\p{L}\\p{N}_])' : '';
+  const re = new RegExp(`${lead}${escaped}${trail}`, 'giu');
+  return (normText.match(re) || []).length;
+}
+
+function collectEpisodeAuthoredPlainText(episode, numbers) {
+  const chunks = [];
+  const scenes = Array.isArray(episode?.scenes) ? episode.scenes : [];
+  for (const sc of scenes) {
+    const beats = Array.isArray(sc?.beats) ? sc.beats : [];
+    for (const beat of beats) {
+      if (!isPlainObject(beat)) continue;
+      const raw = interpolateNumbersInText(collectBeatNarrationText(beat), numbers);
+      const plain = stripPauseTags(raw);
+      if (plain) chunks.push(plain);
+    }
+  }
+  return chunks.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 function toList(val) {
@@ -1207,7 +1279,7 @@ function evaluateMechanismCutaway(episode, assetsInfo) {
 
 const GREEK_TEX_RE = /\\(?:alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|pi|varpi|rho|varrho|sigma|varsigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega)\b/;
 const SYMBOLIC_TEX_IDENT_RE = new RegExp(
-  `(?:(?<!\\\\)\\b[a-zA-Z]\\b|${GREEK_TEX_RE.source}|\\\\(?:mathrm|operatorname|text|mathbf|boldsymbol|mathit|mathsf)\\s*\\{\\s*[A-Za-z][A-Za-z0-9]*\\s*\\}|\\\\(?:bar|hat|tilde|vec|dot)\\s*\\{\\s*(?:[a-zA-Z]|${GREEK_TEX_RE.source})\\s*\\}|t\\^\\*)`,
+  `(?:(?<!\\\\)\\b[a-zA-Z]\\b|${GREEK_TEX_RE.source}|\\\\(?:mathrm|operatorname|text|mathbf|boldsymbol|mathit|mathsf)\\s*\\{\\s*[A-Za-z][A-Za-z0-9]*\\s*\\}|\\\\(?:bar|hat|tilde|vec|dot)\\s*\\{\\s*(?:[a-zA-Z]|${GREEK_TEX_RE.source})\\s*\\}|(?:[a-zA-Z]|${GREEK_TEX_RE.source})\\^\\*)`,
 );
 
 function inspectTexForWorkedPlugged(tex) {
@@ -2338,7 +2410,7 @@ export function validateGate6Audit(epDir, opts = {}) {
   if (doc.verdict !== 'PASS') {
     fails.push({
       field: 'audit-gate6.verdict',
-      msg: `Gate 6 verdict is ${JSON.stringify(doc.verdict)} (required "PASS")`,
+      msg: `Gate 6 verdict is ${JSON.stringify(doc.verdict ?? null)} (required "PASS")`,
       fix: 'resolve all high defects and update verdict to "PASS" in audit-gate6.json',
     });
   }
@@ -2793,21 +2865,35 @@ export function lintVideoEpisode(epInput, opts = {}) {
         fix: 'regenerate captions.vtt via `ink video narrate` using stripPauseTags()',
       });
     }
-    const lowerVtt = vttText.toLowerCase();
+    const vttCueText = extractVttCueText(vttText);
+    const authoredPlain = collectEpisodeAuthoredPlainText(episode, numbers);
+    const reportedLeaks = new Set();
+
     for (const [k, v] of Object.entries(episode.pronounce || {})) {
-      const rep = String(v || '').trim();
-      if (!rep || rep.toLowerCase() === String(k).trim().toLowerCase()) continue;
-      if (lowerVtt.includes(rep.toLowerCase())) {
+      const key = String(k || '').trim();
+      const rep = String(v || '').replace(/\s+/g, ' ').trim();
+      if (!rep || rep.toLowerCase() === key.toLowerCase()) continue;
+      const vttCount = countPhraseTokenMatches(vttCueText, rep);
+      if (vttCount === 0) continue;
+      const authoredCount = countPhraseTokenMatches(authoredPlain, rep);
+      if (vttCount > authoredCount) {
+        reportedLeaks.add(rep.toLowerCase());
         fails.push({
+          rule: 'vtt-pronounce-leak',
           field: 'captions.vtt',
-          msg: `captions.vtt contains phonetic pronounce replacement ${JSON.stringify(rep)} (for ${JSON.stringify(k)})`,
+          msg: `captions.vtt contains leaked phonetic pronounce replacement ${JSON.stringify(rep)} (for ${JSON.stringify(key)}; ${vttCount} in VTT vs ${authoredCount} authored)`,
           fix: 'keep normalizeForSpeech() strictly on TTS input; write sayPlain to captions.vtt',
         });
       }
     }
     for (const leak of BUILTIN_PHONETIC_LEAKS) {
-      if (lowerVtt.includes(leak)) {
+      if (reportedLeaks.has(leak.toLowerCase())) continue;
+      const vttCount = countPhraseTokenMatches(vttCueText, leak);
+      if (vttCount === 0) continue;
+      const authoredCount = countPhraseTokenMatches(authoredPlain, leak);
+      if (vttCount > authoredCount) {
         fails.push({
+          rule: 'vtt-pronounce-leak',
           field: 'captions.vtt',
           msg: `captions.vtt contains phonetic TTS artifact ${JSON.stringify(leak)}`,
           fix: 'regenerate captions.vtt from sayPlain text instead of spoken TTS string',
@@ -2825,19 +2911,20 @@ export function lintVideoEpisode(epInput, opts = {}) {
         : Object.values(isPlainObject(cues.beats) ? cues.beats : {});
       for (const bc of beatCues) {
         if (!bc || !(bc.words > 0) || !(bc.spokenWpm > 0)) continue;
+        const bid = bc.beatId || 'beat';
         const wpm = Number(bc.spokenWpm);
         if (wpm > CALM_PACING_BOUNDS.failMax || wpm < CALM_PACING_BOUNDS.failMin) {
           fails.push({
             rule: 'calmPacing',
-            field: `cues.${bc.beatId}.spokenWpm`,
-            msg: `beat "${bc.beatId}" spokenWpm ${wpm} outside calm-tutor required range [${CALM_PACING_BOUNDS.failMin}, ${CALM_PACING_BOUNDS.failMax}]`,
+            field: `cues.${bid}.spokenWpm`,
+            msg: `beat "${bid}" spokenWpm ${wpm} outside calm-tutor required range [${CALM_PACING_BOUNDS.failMin}, ${CALM_PACING_BOUNDS.failMax}]`,
             fix: 're-narrate with --preset calm-tutor --rate 0.92 --adaptive-wpm',
           });
         } else if (wpm > CALM_PACING_BOUNDS.passMax || wpm < CALM_PACING_BOUNDS.passMin) {
           warns.push({
             rule: 'calmPacing',
-            field: `cues.${bc.beatId}.spokenWpm`,
-            msg: `beat "${bc.beatId}" spokenWpm ${wpm} outside calm-tutor target [${CALM_PACING_BOUNDS.passMin}, ${CALM_PACING_BOUNDS.passMax}]`,
+            field: `cues.${bid}.spokenWpm`,
+            msg: `beat "${bid}" spokenWpm ${wpm} outside calm-tutor target [${CALM_PACING_BOUNDS.passMin}, ${CALM_PACING_BOUNDS.passMax}]`,
             fix: 'adjust narration rate toward --rate 0.92 or enable --adaptive-wpm',
           });
         }
@@ -2951,17 +3038,78 @@ export function lintVideoEpisode(epInput, opts = {}) {
   };
 }
 
+function formatLintFindingLine(level, item) {
+  if (typeof item === 'string') {
+    const msg = item.trim() || 'lint finding';
+    return `${level} lint | ${msg}`;
+  }
+  const label = String(item?.field ?? item?.check ?? item?.rule ?? 'lint').trim() || 'lint';
+  const fix = item?.fix != null ? String(item.fix).trim() : '';
+  const candidates = [item?.detail, item?.msg, item?.message];
+  let body = '';
+  for (const cand of candidates) {
+    if (cand != null && String(cand).trim()) {
+      body = String(cand).trim();
+      break;
+    }
+  }
+  if (fix) {
+    body = body.replace(/\s*\|\s*fix:\s*[\s\S]*$/i, '').trim();
+  }
+  if (!body) {
+    body = item?.at != null ? `at t=${item.at}` : 'lint finding';
+  }
+  return fix ? `${level} ${label} | ${body} | fix: ${fix}` : `${level} ${label} | ${body}`;
+}
+
+/**
+ * Format visual lint results (`tools/lint.mjs` `{ check, at, msg, fix }`, legacy `.detail`,
+ * or skipped/null in text/draft mode) into deterministic lines with zero `"undefined"` strings.
+ */
+export function formatVisualLintLines(visualRes, targetLabel = '') {
+  const labelSuffix = targetLabel ? ` ${targetLabel}` : '';
+  if (!isPlainObject(visualRes)) {
+    return [`SKIP visual lint${labelSuffix} (skipped or unavailable in text/draft mode)`];
+  }
+  const fails = Array.isArray(visualRes.fails) ? visualRes.fails : [];
+  const warns = Array.isArray(visualRes.warns) ? visualRes.warns : [];
+  const pass = visualRes.pass !== undefined
+    ? Boolean(visualRes.pass)
+    : (visualRes.ok !== undefined ? Boolean(visualRes.ok) : fails.length === 0);
+  const tag = pass ? 'OK  ' : 'FAIL';
+  const gfVal = visualRes.checks?.graphicFill;
+  const gf = gfVal != null && gfVal !== '' && Number.isFinite(Number(gfVal))
+    ? ` graphicFill=${gfVal}`
+    : '';
+  const idSuffix = labelSuffix || (visualRes.id ? ` ${visualRes.id}` : '');
+  const lines = [`${tag} visual lint${idSuffix} (fails=${fails.length}, warns=${warns.length}${gf})`];
+  for (const f of fails) lines.push(formatLintFindingLine('FAIL', f));
+  for (const w of warns) lines.push(formatLintFindingLine('WARN', w));
+  return lines;
+}
+
 export function formatVideoLintLines(res) {
+  if (!isPlainObject(res)) {
+    return ['FAIL lint | empty or invalid lint result'];
+  }
   const lines = [];
-  for (const w of res.warns || []) lines.push(`WARN ${w.field} | ${w.msg} | fix: ${w.fix}`);
-  for (const f of res.fails || []) lines.push(`FAIL ${f.field} | ${f.msg} | fix: ${f.fix}`);
-  if (res.ok) lines.push(`OK   ${res.id} (${res.warns?.length || 0} warns)`);
+  const warns = Array.isArray(res.warns) ? res.warns : [];
+  const fails = Array.isArray(res.fails) ? res.fails : [];
+  for (const w of warns) lines.push(formatLintFindingLine('WARN', w));
+  for (const f of fails) lines.push(formatLintFindingLine('FAIL', f));
+  const ok = res.ok !== undefined
+    ? Boolean(res.ok)
+    : (res.pass !== undefined ? Boolean(res.pass) : fails.length === 0);
+  if (ok) lines.push(`OK   ${res.id || 'episode'} (${warns.length} warns)`);
+  if (res.visual !== undefined) {
+    lines.push(...formatVisualLintLines(res.visual, res.visualLabel || ''));
+  }
   return lines;
 }
 
 export function runVideoLint(epInput, flags = {}) {
   if (!epInput || flags.help) {
-    console.log('usage: ink video lint <ep-dir> [--draft] [--json] [--check-gate6]');
+    console.log('usage: ink video lint <ep-dir> [--draft] [--visual] [--json] [--check-gate6]');
     return flags.help ? 0 : 1;
   }
   const res = lintVideoEpisode(epInput, { draft: Boolean(flags.draft) });

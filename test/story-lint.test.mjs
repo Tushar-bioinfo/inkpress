@@ -13,12 +13,16 @@ import {
   GEOMETRY_PART_KINDS,
   MATH_TRANSFORM_RE,
   REQUIRED_ANGLES,
+  countPhraseTokenMatches,
   estimateBeatMaxSec,
+  extractVttCueText,
+  formatVideoLintLines,
+  formatVisualLintLines,
   lintVideoEpisode,
   validateGate6Audit,
 } from '../cli/video-lint.mjs';
 
-function makeTempEpisode({ assets = {}, assetsSrc = null, episode, cues = null, gate6 = null }) {
+function makeTempEpisode({ assets = {}, assetsSrc = null, episode, cues = null, gate6 = null, vtt = null, numbers = null }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-story-lint-'));
   fs.mkdirSync(path.join(dir, 'narration'), { recursive: true });
   fs.writeFileSync(
@@ -33,12 +37,23 @@ function makeTempEpisode({ assets = {}, assetsSrc = null, episode, cues = null, 
     JSON.stringify(episode, null, 2) + '\n',
     'utf8',
   );
+  if (numbers) {
+    fs.writeFileSync(
+      path.join(dir, 'numbers.json'),
+      JSON.stringify(numbers, null, 2) + '\n',
+      'utf8',
+    );
+  }
   if (cues) {
     fs.writeFileSync(
       path.join(dir, 'narration', 'cues.json'),
       JSON.stringify(cues, null, 2) + '\n',
       'utf8',
     );
+  }
+  if (vtt != null) {
+    fs.mkdirSync(path.join(dir, 'out'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'out', 'captions.vtt'), String(vtt), 'utf8');
   }
   if (gate6) {
     fs.writeFileSync(
@@ -1950,5 +1965,301 @@ test('13. beat-state-dwell: catches skipped-before-enter frames, post-voice sett
     assert.equal(res.warns.length, 0, JSON.stringify(res.warns));
   } finally {
     wellPaced.cleanup();
+  }
+});
+
+// ---------- 14. captions.vtt pronounce leak detection (W4c) ----------
+test('14. captions.vtt pronounce leak detection: allows authored plain-word usage, substrings, VTT headers/NOTE, and {number} interpolation while catching true excess/builtin leaks', () => {
+  const assets = {
+    parts: {
+      heroPlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } },
+    },
+  };
+  const makeEp = (pronounce, narration) => ({
+    meta: { id: 'vtt-pronounce-test', title: 'VTT pronounce test', angles: fullAngles('s01.a') },
+    pronounce,
+    scenes: [{
+      id: 's01',
+      layout: 'solo',
+      beats: [{
+        id: 's01.a',
+        narration,
+        shows: [{ claim: 'plot display', target: 'heroPlot', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', solo: ['heroPlot'] }],
+        holds: { leadSec: 0.3, postSec: 1.2 },
+      }],
+    }],
+    class: { cover: {}, knobs: [], moves: [], l3: {} },
+  });
+
+  // 14a. Plain-word authored narration matching pronounce values -> PASS (zero false positives)
+  const plainAuthoredText = 'Set learning rate eta to zero point two, update theta alongside x bar, and read the probability of positive given sick carefully.';
+  const epPlainAuthored = makeTempEpisode({
+    assets,
+    episode: makeEp(
+      { 'η': 'eta', 'θ': 'theta', 'x̄': 'x bar', 'P(+|sick)': 'probability of positive given sick' },
+      plainAuthoredText,
+    ),
+    vtt: `WEBVTT\n\n1\n00:00:00.300 --> 00:00:08.500\n${plainAuthoredText}\n`,
+  });
+  try {
+    const res = lintVideoEpisode(epPlainAuthored.dir, { draft: false });
+    assert.equal(res.ok, true, `plain authored pronounce words must not false-fail: ${JSON.stringify(res.fails)}`);
+  } finally {
+    epPlainAuthored.cleanup();
+  }
+
+  // 14b. Substring collisions ("eta" in "detail"/"beta", "mu" in "formula", "pi" in "picture"/"spike") + VTT header/NOTE -> PASS
+  const substringNarr = 'Notice every beta detail in our formula [pause 0.7] as we inspect the clear picture around each tall spike on screen.';
+  const epSubstrings = makeTempEpisode({
+    assets,
+    episode: makeEp({ 'η': 'eta', 'μ': 'mu', 'π': 'pi' }, substringNarr),
+    vtt: 'WEBVTT\n\nNOTE eta mu pi\n\n1\n00:00:00.300 --> 00:00:07.000\nNotice every beta detail in our formula as we inspect the clear picture around each tall spike on screen.\n',
+  });
+  try {
+    const res = lintVideoEpisode(epSubstrings.dir, { draft: false });
+    assert.equal(res.ok, true, `substrings and NOTE headers must not trigger pronounce leaks: ${JSON.stringify(res.fails)}`);
+  } finally {
+    epSubstrings.cleanup();
+  }
+
+  // 14c. {number.placeholder} interpolation matching a pronounce value -> PASS
+  const epPlaceholder = makeTempEpisode({
+    assets,
+    numbers: { label: { rateName: 'eta' } },
+    episode: makeEp(
+      { 'η': 'eta' },
+      'Adjust step size {label.rateName} slowly across the loss curve [pause 0.7] until every parameter update settles calmly.',
+    ),
+    vtt: 'WEBVTT\n\n1\n00:00:00.300 --> 00:00:06.800\nAdjust step size eta slowly across the loss curve until every parameter update settles calmly.\n',
+  });
+  try {
+    const res = lintVideoEpisode(epPlaceholder.dir, { draft: false });
+    assert.equal(res.ok, true, `interpolated placeholder matching pronounce value must pass: ${JSON.stringify(res.fails)}`);
+  } finally {
+    epPlaceholder.cleanup();
+  }
+
+  // 14d. True leak caught: authored symbol replaced in VTT (including multi-line cue wrapping "x\nbar") -> FAIL
+  const epTrueLeak = makeTempEpisode({
+    assets,
+    episode: makeEp(
+      { 'η': 'eta', 'x̄': 'x bar' },
+      'Step along parameter η smoothly [pause 0.7] around sample center x̄ as we trace the curve.',
+    ),
+    vtt: 'WEBVTT\n\n1\n00:00:00.300 --> 00:00:06.500\nStep along parameter eta smoothly around sample center x\nbar as we trace the curve.\n',
+  });
+  try {
+    const res = lintVideoEpisode(epTrueLeak.dir, { draft: false });
+    assert.equal(res.ok, false);
+    const leaks = res.fails.filter((f) => f.rule === 'vtt-pronounce-leak');
+    assert.equal(leaks.length, 2, `expected 2 pronounce leak fails, got: ${JSON.stringify(res.fails)}`);
+    assert.ok(leaks.some((f) => f.msg.includes('"eta"')));
+    assert.ok(leaks.some((f) => f.msg.includes('"x bar"')));
+  } finally {
+    epTrueLeak.cleanup();
+  }
+
+  // 14e. Mixed authored + leaked count: 1 authored "eta" + 1 symbol "η" -> clean VTT passes, 2x "eta" in VTT fails
+  const mixedNarr = 'First name eta clearly [pause 0.7] then write symbol η cleanly beside our plotted curve.';
+  const epMixedClean = makeTempEpisode({
+    assets,
+    episode: makeEp({ 'η': 'eta' }, mixedNarr),
+    vtt: 'WEBVTT\n\n1\n00:00:00.300 --> 00:00:06.500\nFirst name eta clearly then write symbol η cleanly beside our plotted curve.\n',
+  });
+  const epMixedLeaked = makeTempEpisode({
+    assets,
+    episode: makeEp({ 'η': 'eta' }, mixedNarr),
+    vtt: 'WEBVTT\n\n1\n00:00:00.300 --> 00:00:06.500\nFirst name eta clearly then write symbol eta cleanly beside our plotted curve.\n',
+  });
+  try {
+    assert.equal(lintVideoEpisode(epMixedClean.dir, { draft: false }).ok, true);
+    const leakRes = lintVideoEpisode(epMixedLeaked.dir, { draft: false });
+    assert.equal(leakRes.ok, false);
+    assert.ok(leakRes.fails.some((f) => f.rule === 'vtt-pronounce-leak' && /2 in VTT vs 1 authored/.test(f.msg)));
+  } finally {
+    epMixedClean.cleanup();
+    epMixedLeaked.cleanup();
+  }
+
+  // 14f. BUILTIN_PHONETIC_LEAKS + deduplication with episode.pronounce + [pause] tag still caught
+  const epBuiltinDedup = makeTempEpisode({
+    assets,
+    episode: makeEp(
+      { ReLU: 'rel-loo' },
+      'Feed positive inputs through ReLU cleanly [pause 0.7] so the ramp stays active across the domain.',
+    ),
+    vtt: 'WEBVTT\n\n1\n00:00:00.300 --> 00:00:05.000\nFeed positive inputs through rel-loo cleanly [pause 0.7] so the ramp stays active.\n',
+  });
+  const epBuiltinOnly = makeTempEpisode({
+    assets,
+    episode: makeEp({}, 'Feed positive inputs through ReLU cleanly [pause 0.7] so the ramp stays active across the domain.'),
+    vtt: 'WEBVTT\n\n1\n00:00:00.300 --> 00:00:05.000\nFeed positive inputs through rel-loo cleanly so the ramp stays active.\n',
+  });
+  try {
+    const dedupRes = lintVideoEpisode(epBuiltinDedup.dir, { draft: false });
+    assert.equal(dedupRes.ok, false);
+    assert.equal(dedupRes.fails.filter((f) => f.field === 'captions.vtt' && /rel-loo/i.test(f.msg)).length, 1, 'rel-loo must be reported once, not duplicated');
+    assert.ok(dedupRes.fails.some((f) => f.field === 'captions.vtt' && /\[pause/.test(f.msg)));
+
+    const builtinRes = lintVideoEpisode(epBuiltinOnly.dir, { draft: false });
+    assert.equal(builtinRes.ok, false);
+    assert.ok(builtinRes.fails.some((f) => f.field === 'captions.vtt' && /rel-loo/.test(f.msg)));
+  } finally {
+    epBuiltinDedup.cleanup();
+    epBuiltinOnly.cleanup();
+  }
+
+  // 14g. extractVttCueText preserves math < / > inequalities while stripping WebVTT cue tags
+  const extracted = extractVttCueText('WEBVTT\n\nNOTE ignore eta\n\n1\n00:00:01.000 --> 00:00:03.500\n<v Speaker>Check <i>x</i> & a < b and c > d cleanly.</v>\n');
+  assert.equal(extracted, 'Check x & a < b and c > d cleanly.');
+  assert.equal(countPhraseTokenMatches(extracted, 'eta'), 0);
+  assert.equal(countPhraseTokenMatches(extracted, 'x'), 1);
+});
+
+// ---------- 15. Text-mode visual & video lint formatting + generalized regexes (W4c) ----------
+test('15. Text-mode visual & video lint formatting (zero "undefined") and generalized regexes', () => {
+  // 15a. formatVisualLintLines on tools/lint.mjs shaped fails & warns (no .detail, embedded | fix:)
+  const lintJsRes = {
+    pass: false,
+    checks: { graphicFill: 0.48 },
+    fails: [{
+      check: 'minFont',
+      at: '1.20',
+      msg: 'minFont at t=1.20: label "eta" is 28 px (< 34 px by 6 px) | fix: increase size by 6 px to >= 34 px',
+      fix: 'increase size by 6 px to >= 34 px',
+    }],
+    warns: [{
+      check: 'graphicFill',
+      at: '0.00',
+      msg: 'graphicFill at t=0.00: 0.48 below 0.55 target | fix: expand figure bounds',
+      fix: 'expand figure bounds',
+    }],
+  };
+  const visLines = formatVisualLintLines(lintJsRes, 'out/stage.html');
+  const joinedVis = visLines.join('\n');
+  assert.ok(!/\bundefined\b/i.test(joinedVis), `must never contain undefined: ${joinedVis}`);
+  assert.equal(visLines[0], 'FAIL visual lint out/stage.html (fails=1, warns=1 graphicFill=0.48)');
+  assert.equal(visLines[1], 'FAIL minFont | minFont at t=1.20: label "eta" is 28 px (< 34 px by 6 px) | fix: increase size by 6 px to >= 34 px');
+  assert.equal(visLines[2], 'WARN graphicFill | graphicFill at t=0.00: 0.48 below 0.55 target | fix: expand figure bounds');
+
+  // 15b. formatVisualLintLines on skipped/null (text/draft mode), missing fix, legacy detail, and passing result
+  assert.deepEqual(
+    formatVisualLintLines(null, 'out/stage.html'),
+    ['SKIP visual lint out/stage.html (skipped or unavailable in text/draft mode)'],
+  );
+  const edgeLines = formatVisualLintLines({
+    pass: false,
+    fails: [{ check: 'zOcclusion', detail: 'cover overlaps strike by 40%' }, { check: 'motion', at: '2.00' }],
+    warns: [],
+  });
+  assert.ok(!/\bundefined\b/i.test(edgeLines.join('\n')));
+  assert.equal(edgeLines[1], 'FAIL zOcclusion | cover overlaps strike by 40%');
+  assert.equal(edgeLines[2], 'FAIL motion | at t=2.00');
+  assert.deepEqual(
+    formatVisualLintLines({ pass: true, checks: { graphicFill: 0.62 }, fails: [], warns: [] }, 'out/stage.html'),
+    ['OK   visual lint out/stage.html (fails=0, warns=0 graphicFill=0.62)'],
+  );
+
+  // 15c. formatVideoLintLines preserves OK format, handles visual attachments, missing fields, and null
+  assert.deepEqual(formatVideoLintLines({ ok: true, id: 'demo-ep', fails: [], warns: [] }), ['OK   demo-ep (0 warns)']);
+  assert.deepEqual(formatVideoLintLines(null), ['FAIL lint | empty or invalid lint result']);
+  const combinedLines = formatVideoLintLines({
+    ok: false,
+    id: 'demo-ep',
+    fails: [{ field: 'meta.title', msg: 'missing title' }],
+    warns: [{ check: 'calmPacing', msg: 'slightly fast | fix: use --rate 0.92', fix: 'use --rate 0.92' }],
+    visual: lintJsRes,
+    visualLabel: 'out/stage.html',
+  });
+  const combinedText = combinedLines.join('\n');
+  assert.ok(!/\bundefined\b/i.test(combinedText), `combined lint text must not contain undefined: ${combinedText}`);
+  assert.ok(combinedLines.includes('WARN calmPacing | slightly fast | fix: use --rate 0.92'));
+  assert.ok(combinedLines.includes('FAIL meta.title | missing title'));
+  assert.ok(combinedLines.includes('FAIL visual lint out/stage.html (fails=1, warns=1 graphicFill=0.48)'));
+
+  // 15d. Generalized symbolic starred symbols (z^*, \theta^*) & lookup tables (f-table)
+  const assets = {
+    parts: {
+      fTable: { kind: 'table', box: { x: 180, y: 140, w: 1200, h: 680 } },
+      zWorked: {
+        kind: 'worked',
+        box: { x: 240, y: 260, w: 1100, h: 280 },
+        math: { x: 790, y: 400, tex: '\\mathrm{ME} = z^* \\cdot \\mathrm{SE} = 1.96 \\cdot 2.50 = 4.90' },
+      },
+      thetaWorked: {
+        kind: 'worked',
+        box: { x: 240, y: 260, w: 1100, h: 280 },
+        math: { x: 790, y: 400, tex: '\\mathrm{Loss} = \\theta^* - \\eta g = 3.00 - 0.20 \\cdot 1.50 = 2.70' },
+      },
+      curveCutaway: { kind: 'curve', box: { x: 180, y: 160, w: 1480, h: 700 } },
+    },
+  };
+  // z^* and \theta^* inline symbolic recipes recognized when 2 provenance cues are supplied
+  for (const [partId, symA, symB] of [
+    ['zWorked', 'z^*', '\\mathrm{SE}'],
+    ['thetaWorked', '\\theta^*', 'g'],
+  ]) {
+    const epStar = makeTempEpisode({
+      assets,
+      episode: {
+        meta: { id: `star-${partId}`, title: 'Starred symbolic recipe', angles: fullAngles('s01.a') },
+        scenes: [{
+          id: 's01',
+          layout: 'solo',
+          beats: [
+            {
+              id: 's01.a',
+              narration: 'First inspect the active geometry curve cleanly [pause 0.7] to ground how our critical reference point shifts the output.',
+              shows: [{ claim: 'geometry cutaway', kind: 'cutaway', cutaway: true, target: 'curveCutaway', at: 'clause:0' }],
+              subCues: [{ at: 'clause:0', solo: ['curveCutaway'] }],
+              holds: { leadSec: 0.3, postSec: 1.2 },
+            },
+            {
+              id: 's01.b',
+              narration: 'Now compute our worked estimate from the starred symbolic recipe [pause 0.7] plugging the first critical reference [pause 0.7] alongside the second operand cleanly.',
+              shows: [{ claim: 'worked calculation', target: partId, at: 'clause:0' }],
+              subCues: [
+                { at: 'clause:0', replace: { out: ['curveCutaway'], in: [partId], breathSec: 0.3 }, provenance: { symbol: symA, meaning: 'critical or optimal reference', color: 'c1' } },
+                { at: 'clause:1', focus: [partId], provenance: { symbol: symB, meaning: 'second operand', color: 'c2' } },
+              ],
+              holds: { leadSec: 0.3, postSec: 1.2 },
+            },
+          ],
+        }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+    try {
+      const res = lintVideoEpisode(epStar.dir, { draft: false });
+      assert.equal(res.ok, true, `expected ${partId} starred recipe to pass, got: ${JSON.stringify(res.fails)}`);
+    } finally {
+      epStar.cleanup();
+    }
+  }
+
+  // Generalized f-table lookup trigger requires cutaway
+  const epFTable = makeTempEpisode({
+    assets: { parts: { fGrid: { kind: 'plot', box: { x: 180, y: 140, w: 1200, h: 680 } } } },
+    episode: {
+      meta: { id: 'f-table-no-cut', title: 'F-table without cutaway', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        beats: [{
+          id: 's01.a',
+          narration: 'Do not read an F-table blindly without checking the tail ratio directly on the density curve.',
+          shows: [{ claim: 'F distribution view', target: 'fGrid', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['fGrid'] }],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(epFTable.dir, { draft: false });
+    assert.equal(res.ok, false);
+    assert.ok(res.fails.some((f) => f.rule === 'mechanism-cutaway-present'));
+  } finally {
+    epFTable.cleanup();
   }
 });

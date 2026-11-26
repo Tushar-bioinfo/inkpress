@@ -22,8 +22,13 @@
 - **User Verdict (`2026-11-26`):** **Gate A APPROVED ("loved it")**; **Gate B (cold Hydrogen) FAIL** -> Branch 1 NOT signed off, **Branch 2 GATED**.
   - Root causes spotted: Hydrogen guessed nonexistent `ctx.t`/`pState.prog` props (static ball frames), crammed 3 visual states into 1 beat (`s01.b` rushed formula), and `F4-C` expansion looked bad (user prefers **glow**, iterated directly with user across asset types).
 - **Sprint 3 Status:**
-  - Recorded `freshContext` baselines in `docs/branch1/STUDIO-STATE.json`: `delegator` (`85/17`), `team1` (`168/14`, `auditSincePosition: 168`), `team2` (`70/8`), `team3` (`73/8`), `integration` (`389/16`); registered Team 2 Focus Glow workshop (`team2-sprint3-focus-glow-workshop-v1:0`).
-  - Verified `cloud-render` (`render-cloud.mjs` & `render-colab.mjs` **READY**) and synced `window.LL` + bundle/timings contract with Team 3.
-  - Landed: Team 1 Worker A pacing/dwell lint (`31fbbb7`), Team 2 Motion Primitives (`60b7d9d`, `-24 B` net docs).
-  - In-flight: Team 1 Worker B (`team1-sprint3-docs-sync-v1`), Team 2 Focus Glow workshop (`opus-5-5 xhigh`, awaiting user lock), Team 3 `cloud-render` + dedup/timing worker.
-- **Next:** Stand by for Teams 1–3 Sprint 3 receipts (engine motion primitives, user-approved Focus Glow, pacing/dedup fix, `cloud-render` bridge, zero-bloat skill pruning) -> `pack.mjs` + size deltas + `test/video-cli.test.mjs` + full tests + **Re-Gate B** (cold **Hydrogen `high`** vs **Opus 5.5 `high`**, multiple ~1-min unseen topics/transitions) + Rule #3 direct-to-user review. Branch 2 stays **GATED**.
+  - All Teams 1–3 landed & committed (`d793230` Team 3, `e678204` locked visuals + 40 golden frames, `36875a0` packed `dist/inkpress/`).
+  - **Packed Doc Deltas (`14` docs):** `124,591 -> 121,554 B` (**`-3,037 B` / `-2.4%`**; `DESIGN.md -1,016 B`, `ENGINE.md -108 B`, `ink-audio -1,748 B`, `ink-video/TEACH-VIDEO.md -288 B`, `ink/SKILL.md -83 B`).
+  - **Full Verification:** **41/41** test suites green (`28/28` pure-Node + `13/13` Chromium), `golden ok: 40/40`, `LEDGER_OK` (`55/120`), `APPROVAL_OK`, `DELEGATOR_CLEAN` (`117/117`), `ORCHESTRATOR_CLEAN` (`team1`/`team2`/`team3`).
+  - **Re-Gate B Complete (4/4 cold skill-only runs, `0` static/visual fails, `0` warns):**
+    1. Cold Hydrogen `high` — Gradient Descent (Rose): `/tmp/inkpress-regate-b/hydrogen-gd-rose/out/clip.mp4` (`64.47 s`, `8.87 MiB`, `132.9–148.7` WPM, `graphicFill=57.6%`).
+    2. Cold Opus 5.5 `high` — Gradient Descent (Rose): `/tmp/inkpress-regate-b/opus-gd-rose/out/clip.mp4` (`65.73 s`, `7.71 MB`, `131–152` WPM, `graphicFill=63.2%`, local VM `--workers 1` after Cloud encode hit `20.6 MB`).
+    3. Cold Hydrogen `high` — Bayes Screening (Night): `/tmp/inkpress-regate-b/hydrogen-bayes-night/out/clip.mp4` (`62.70 s`, `18.64 MB`, `129.3–151.1` WPM, `graphicFill=88.9%`, Cloud Run Jobs `--tasks 4`).
+    4. Cold Opus 5.5 `high` — Bayes Screening (Night): `/tmp/inkpress-regate-b/opus-bayes-night/out/clip.mp4` (`65.80 s`, `17.48 MB`, `131.8–158.2` WPM, `graphicFill=55.2%`, Cloud Run segments + 3.7s mux).
+  - **Rule #3 Direct-to-User Review Live:** `thread:mcp:cc08a8c4-f9ec-4888-b0f7-4cbc911c6ff9:integ-regate-b-user-review-v1:0` (return address: Integration).
+- **Next:** Await user's Re-Gate B / Branch 1 sign-off verdict (and address small polish notes if requested). Branch 2 stays **GATED**.

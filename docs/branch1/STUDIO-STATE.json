@@ -164,6 +164,7 @@
     ],
     "integration": [
       "dist/inkpress/**",
+      "cli/main.mjs",
       "tools/pack.mjs",
       "tools/studio-guard.mjs",
       "test/studio-guard.test.mjs",

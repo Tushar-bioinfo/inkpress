@@ -450,6 +450,14 @@ describe('cli/main.mjs flag registration & command dispatch', () => {
       '--adaptive-wpm',
       '--check-gate6',
       '--skip-audit',
+      '--cloud',
+      '--dry-run',
+      '--no-dedup',
+      '--render', 'cloud',
+      '--tasks', '4',
+      '--task-timeout', '20m',
+      '--cloud-format', 'png',
+      '--cloud-workers', '4',
       '--confirm-knows', 's=2',
       '--confirm-knows', 'df=1',
       '--add-confusion', 'sigma vs s',
@@ -479,6 +487,14 @@ describe('cli/main.mjs flag registration & command dispatch', () => {
     assert.equal(parsed.flags['adaptive-wpm'], true);
     assert.equal(parsed.flags['check-gate6'], true);
     assert.equal(parsed.flags['skip-audit'], true);
+    assert.equal(parsed.flags.cloud, true);
+    assert.equal(parsed.flags['dry-run'], true);
+    assert.equal(parsed.flags['no-dedup'], true);
+    assert.equal(parsed.flags.render, 'cloud');
+    assert.equal(parsed.flags.tasks, '4');
+    assert.equal(parsed.flags['task-timeout'], '20m');
+    assert.equal(parsed.flags['cloud-format'], 'png');
+    assert.equal(parsed.flags['cloud-workers'], '4');
     assert.deepEqual(parsed.flags['confirm-knows'], ['s=2', 'df=1']);
     assert.deepEqual(parsed.flags['add-confusion'], ['sigma vs s']);
     assert.deepEqual(parsed.flags.prereqs, ['mean,sd']);
@@ -501,6 +517,28 @@ describe('cli/main.mjs flag registration & command dispatch', () => {
     assert.equal(vh.status, 0);
     assert.match(vh.stdout, /ink video <init\|lint\|narrate\|build\|audit>/);
     assert.match(vh.stdout, /--rate 0\.92/);
+  });
+
+  test('bin/ink video build accepts bare --cloud --dry-run --no-dedup flags cleanly', () => {
+    const epDir = path.join(TMP, 'bin-cloud-dryrun-ep');
+    initVideoEpisode('bin-cloud-dryrun', { out: epDir });
+    const capPath = path.join(TMP, 'bin-cloud-dryrun-cap.json');
+    const mockCloud = path.join(TMP, 'mock-bin-cloud.mjs');
+    fs.writeFileSync(mockCloud, `
+      import fs from 'node:fs';
+      fs.writeFileSync(${JSON.stringify(capPath)}, JSON.stringify(process.argv.slice(2)));
+      console.log('[dry-run] bin-ink cloud ok');
+    `, 'utf8');
+    const res = runInk(
+      ['video', 'build', epDir, '--format', 'video', '--draft', '--cloud', '--dry-run', '--no-dedup', '--tasks', '2', '--cloud-workers', '3', '--fps', '4'],
+      { INKPRESS_CLOUD_RENDER_SCRIPT: mockCloud },
+    );
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const argv = JSON.parse(fs.readFileSync(capPath, 'utf8'));
+    assert.ok(argv.includes('--dry-run'));
+    assert.ok(argv.includes('--tasks') && argv[argv.indexOf('--tasks') + 1] === '2');
+    assert.ok(argv.includes('--workers') && argv[argv.indexOf('--workers') + 1] === '3');
+    assert.ok(argv.includes('--stage-query') && argv[argv.indexOf('--stage-query') + 1] === 'dedup=0');
   });
 });
 

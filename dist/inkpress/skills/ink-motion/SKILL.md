@@ -15,9 +15,8 @@ Use `ink-motion` whenever the learner needs **order**, **dataflow**, a **step-by
 
 Every `data` key and every `ops` output is a standalone part: use `pick` to lift a row, column, or cell out (`do NOT set blank: true` on a `pick` output), `stage` to compose parts with operators + faded context (`{ id, s: 0.6, a: 0.45 }`, always `s >= 0.54`), and `focus` to push in without rebuilding the scene. Borrow small moves from `lessons/softmax.js` and `lessons/parts-demo.js` — never copy whole films blindly.
 
-## 2. Progressive-disclosure workflow (saves >70% tokens)
+## 2. Progressive-disclosure workflow
 
-Instead of memorizing full tables or boilerplate, run `ink catalog`:
 1. **Scaffold a valid v8 film starter** (already uses `shot:`, `rowTex`/`colTex`, valid `pick`, and closing `q`):
    ```bash
    ink catalog --scaffold film --name <id> --ops <fn1,fn2,...> --out lessons/<id>.js --compact
@@ -34,7 +33,7 @@ Instead of memorizing full tables or boilerplate, run `ink catalog`:
    - Colour = identity (`x c1`, `W c4`, `b c2`, answer/shares `c3`, intermediates `ink`).
    - Hard caps: `q <= 8` words (use on last beat), `say <= 14` words, `think.q <= 12` words, `<= 2` knobs/beat, vectors `<= 6` cells, matrices `<= 4x4`, `s >= 0.54`.
    - Zero typed derived numbers or retired v2 keys (`rows`/`rowRole`/`layout`/`show`/`dotUnroll`/`fanOut`).
-   - `STORY_PLAN` (1 focal idea/beat, 5-year-old clarity); `title` `null`/`hold: 'solo'`; never place halftone dots behind digits/pips.
+   - `STORY_PLAN` (1 focal idea/beat, 5-year-old clarity); `title` `null`/`hold: 'solo'`; nothing behind text/digits (no halftone dots, patches, or capsules).
 4. **Pre-check, lint, stills, video:**
    ```bash
    ink catalog --budget-check lessons/<id>.js --compact && ink lesson lint lessons/<id>.js --strict-v8
@@ -42,13 +41,11 @@ Instead of memorizing full tables or boilerplate, run `ink catalog`:
    ink lesson build lessons/<id>.js --format video --out out/<id>         # or --format play / --format page
    ```
 
-## 3. V4 look and FX (locked; `DESIGN.md` section 11)
+## 3. Visual lock & FX (v3; `DESIGN.md` §§11–14, `ENGINE.md`)
 
-- Oil-pastel plate with no page-wide dot screen; cream band behind figure/plot boxes only; every plot box on Soft Pastel stock (`shadowBox` + `RisoPens.plotFill` + `edges`); small bodies via `RisoPens.cell()`.
-- Type: KaTeX 60-72 px beside tables/plots (80-100 alone), mono 34-36 px outside them, Shantell Sans 600 hand notes 36-38 px pencilized. Stacked fractions only (`\dfrac`), never `a / b`. Golden centering between boundaries.
-- Motion FX: `Ink.fx` `trace`, `sweep`, `travel`, `pulse`, `pop`, `gridWarp` (a plot grid carried by a 2x2 matrix) + the `focus` cue; a Beat 0 title plays alone. Dark = Tokens Night (`night`). Every keyframe must lint to 0.
-- V5 FX contracts (`ENGINE.md` "V5 engine contracts"): `travel` is edge-trimmed with a `carry` pill; `pulse` ripples a box or point; `bluntArrow` draws, snaps, recoils (`{ from, to }`, `route: 'elbow'`); `dualSync` fills twin `gauges`; `basisShear` (0.36x, `shape: 'F'`, det tag) and `gridWarp` (0.27x zoom, identity ghost) for linear maps; `ponder` + `Ink.fx.qMark` cloud `?` for think stops; `Ink.motion.E.spring` for one settle overshoot.
-- Focus = Hybrid glow on the target + fade on the rest: 0.38 on `rose`, 0.42 on `night` (`glow`, `focus` cues); `spotlight` fades to 0.45. Never a felt ring or circle. Cue `travel` defaults to `dur: 1.4` (lit wire + paper flag); `annotate` = pastel tag + bounded leader.
+- **Plate, pens & type:** Oil-pastel plate (`pi = 0.42`, no calm band), crayon-pen frame, **nothing behind text** (invisible `S.plotBox`, zero wireframe text boxes; real tables/cards/bars stay drawn). Default **4B crayon pen** + `fill: 'crayon'` (`pen: 'felt'` opt-in only; Night large non-wash fills dimmed `0.5×` / `0.72` op), `RisoPens.cell()` small bodies. `S1` crayon Space Mono 700 (`34–36 px`) + automatic KaTeX Greek islands, `1B + C1-0` KaTeX (`60–72 px` beside tables/plots, `80–100 px` alone, stacked `\dfrac` only, never `a / b`), pencilized Shantell Sans 600 hand notes (`36–38 px`), optical centering, Tokens Night (`night`). Every keyframe must lint to 0.
+- **Focus & labels (`F4-C` / `L3`):** Bare focus only — zero capsules, boxes, blur, glow halos, halftone patches, or rings. Live hero numbers use `F4-C` (`<= 1.08×` scale, dual print pass, partial wax band `<= 0.80·H`); labels/tags use bare `L3` hue crayon type + partial 4B underline or bounded 4B leader (`28 px` clear zone). Siblings dim to `0.38` (`rose`) / `0.42` (`night`) (`spotlight` `0.45`).
+- **FX & cues (`ENGINE.md` "V5 engine contracts"):** `Ink.fx` (`trace`, `sweep`, `travel` with `carry`, `pulse`, `pop`, `bluntArrow` with `route: 'elbow'`, `dualSync`, `basisShear`, `gridWarp`, `ponder`, `qMark`), `Ink.motion.E.spring` settle overshoot, `cue` `travel` (`dur: 1.4`), `annotate` (`L3` label + bounded leader); Beat 0 title plays alone.
 
 ## 4. Under another skill (`video`, `class`, `deck`)
 

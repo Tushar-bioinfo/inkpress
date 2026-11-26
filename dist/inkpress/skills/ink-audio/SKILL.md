@@ -39,9 +39,9 @@ Pass `--voice <preset>` (mapped cleanly per engine):
 ## 4. Pacing presets, `[pause Xs]` & spoken-prose rules
 
 - **Two pacing presets (`--preset`):**
-  - `calm-tutor` *(default for `/ink-video`)*: `kokoro` `af_heart @ 0.88`, adaptive **`105–138` spoken WPM** (target `124`), `lead 0.6s`, `hold 2.4s`, `result 3.2s`, `predict 5.5s`, earcons `<= 0.14` peak (`< -16 dBFS`).
+  - `calm-tutor` *(default for `/ink-video`)*: `kokoro` `af_heart @ 0.92`, adaptive **`120–162` spoken WPM** (target `145`), `lead 0.30s`, `hold 1.20s` (`1.50s` inter-beat gap), `result 1.60s`, `predict 5.50s`, `compute 6.50s`, earcons `<= 0.14` peak (`< -16 dBFS`).
   - `standard-clip` *(existing 30 s `ink-motion` clips)*: `rate 1.0`, **155–175 WPM** (`45–55` words per 15–20 s cut; `lead 0.35s`, `hold 0.65s`).
-- **Inline `[pause Xs]` & `cues.json`:** Insert `[pause 0.6]`–`[pause 0.8]` after naming new quantities or camera pushes. Synthesis splices exact PCM silence and writes clause/pause timestamps to `narration/cues.json` for `Ink.video` and `InkClassShell` `.mk` highlights.
+- **Inline `[pause Xs]` & `cues.json`:** Insert `[pause 0.7]` default (`0.6–0.8s` range) after naming new quantities or camera pushes. Synthesis splices exact PCM silence and writes clause/pause timestamps to `narration/cues.json` for `Ink.video` and `InkClassShell` `.mk` highlights.
 - **Clean text & phonetic isolation:** Write plain clauses with punctuation (strip markdown bullets/headers). LaTeX (`\frac`, `e^z`, `x_1`), arrows (`->`), and terms (`ReLU`, `softmax`, `PCA`, `scRNA-seq`, `H&E`) normalize ONLY on TTS input; `sayPlain` strips `[pause Xs]` and omits `pronounce` substitutions so `captions.vtt` never leaks phonetic text.
 - **Beat narration override:** Lesson `beats[*].say` stays `<= 14` words for on-stage captions; use `beats[*].narration` (`30–65` words in `ink-video`) for fuller spoken explanation.
 
@@ -60,6 +60,6 @@ Check available engines with `ink audio doctor`.
 
 ## 6. Token budget & advanced options
 
-- Spend **0 extra tool calls** to voice `ink-motion` / `ink-lesson` builds: just add `--audio` (defaults to `kokoro` `af_heart` + `--sfx subtle`).
+- Spend **0 extra tool calls** to voice `ink-motion` / `ink-lesson` builds: just add `--audio` (uses profile defaults).
 - Spend **1–2 calls** for standalone summaries, dialogues, or video muxing (`ink audio` caches clips by content hash in `~/.inkpress/state/audio-cache/`).
 - Read `AUDIO-GUIDE.md` ONLY when authoring structured multi-speaker `.json` scripts, custom `pronounce` maps, or BYOK API setups.

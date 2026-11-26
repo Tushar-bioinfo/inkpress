@@ -1,6 +1,6 @@
 # Lessons: v8 Motion Film Schema (Single Source of Truth)
 
-A lesson = toy `data` + optional `ops` + named `objects` + camera `shot` beats. Plays as a film: one focused object big on pale felt tiles (flat shade, active cell stronger tint, soft colour glow behind focus, background faded to ~30%). Runtime places objects, moves the camera, and animates effects.
+A lesson = toy `data` + optional `ops` + named `objects` + camera `shot` beats. Plays as a film on the v3 oil-pastel plate (nothing behind text, default 4B crayon pen + crayon fills, `F4-C` bare focus, `L3` bare crayon labels): one focused object big, rest dimmed. Runtime places objects, moves the camera, and animates effects.
 
 - **Scaffold & pre-check:** `bin/ink catalog --scaffold film --name <id> --ops map,sum,div --out lessons/<id>.js` | `bin/ink catalog --budget-check lessons/<id>.js --compact`
 - **Build & inspect:** `bin/ink lesson lint lessons/<id>.js --strict-v8` | `bin/ink lesson build lessons/<id>.js --format class|page|play|still|video` | `node lesson/shots.mjs <id> plate rose <outDir> [--mode play|step|class] [--beats 1,4]` | `lesson.html?lesson=<id>&look=plate|poster&pal=rose|night&mode=play|step`
@@ -40,10 +40,10 @@ Never type a derived number. Every product, sum, output tensor, and shape chip (
 |---|---|
 | `'wide'`, `['wide', {fan: n}]` | Full `arch`; `fan` pulses `n` neurons in turn |
 | `['dive', 'arch.block']` | Camera flies into block (`inner` becomes stage; `net` edges fly into `W`) |
-| `['rise', 'arch.block']` | Camera zooms out; `out` rides lane under arrows to glowing next block |
+| `['rise', 'arch.block']` | Camera zooms out; `out` rides lane under arrows to highlighted next block |
 | `['hero', id]` | Single object centred large (`plot` docks its `map` input left, output right) |
 | `['dock', id, 'left'\|'right', heroId]` | Context `id` small & faded beside `heroId` |
-| `['meet', A, v]` | `(n×k) × (k×1)` column picture `v_1 a_1 + ... = A v` + shape-match glow |
+| `['meet', A, v]` | `(n×k) × (k×1)` column picture `v_1 a_1 + ... = A v` + shape-match focus |
 | `['close', W, row]`, `['pull', row]` | Layer row dot product close-up / pull view (needs `layer`) |
 | `['focus', id, part?, {zoom}?]` | Keeps whole object + labels framed, then pushes 1.15–1.8× onto `{row:i}`, `{col:j}`, or `{cell:[i,j]}` (`bars`: `{row:i}`, crumb `bar i`); others fade to 30% |
 | `['stage', items, {y, s, dock}?]` | Line of ids & ops (`+ - = × x * / -> →` or TeX), `'|'` newline. `{id, s, a, focus}` uses exact `s`; unsized items share fit scale (`s < 0.54` throws; `< 0.8` omits indices). `y` is 470 with line calc else 580 |
@@ -70,5 +70,5 @@ Every `data` key or `ops` output can be its own stage object: use `pick` to extr
 
 ## Think stops, `qStyle`, and hard caps
 - `think: { q, reveal, at? }` pauses before the first `do` step matching `reveal`. Beat `q` runs after beat work + glide settle and holds 2.6 s (recommended on final beat). Both render in sentence-case handwriting.
-- `qStyle` (beat overrides lesson): `'bubble'` (default — trailing dots to `think.at`, else focus/glow/first object; auto-falls back to `'pause'` if crowded) or `'pause'` (dim scene, centred prompt for big predict beats like `softmax`'s `what if`).
+- `qStyle` (beat overrides lesson): `'bubble'` (default — trailing dots to `think.at`, else focus/first object; auto-falls back to `'pause'` if crowded) or `'pause'` (dim scene, centred prompt for big predict beats).
 - **Caps:** `q <= 8` words, `say <= 14` words, `think.q <= 12` words, `<= 2` knobs/beat, vectors `<= 6` cells, matrices `<= 4×4`, `stage` `s >= 0.54`. New lessons MUST use `shot` (v2 board specs still run for legacy tests only).

@@ -44,7 +44,9 @@
 
 ---
 
-## 4. Sprint 2 Complete -> Gate A & Gate B (ACTIVE)
-1. **Completed:** Team 1 (`plugin-video/` v3 sync + `story-lint`/`lint-semantic` `22/22`), Team 2 (v3 visuals + `matrix-heat` `DATA_OBJECT_CRAYON_ROLES` fix), Team 3 (`calm-tutor` `11/11` + `17/17`), Integration (`pack.mjs` `282` files / `5` skills + `38/38` test suites passing, 0 failures). Legacy drain complete (`legacyInFlight: []`).
-2. **Pre-Gate A & Gate A:** Team 3 parallelizing `cli/video.mjs:renderFramesAndMux` (`3–4` Chromes, `>= 2 GiB` free RAM) + Teams 1–3 executing disjoint plugin-file optimal-writing tightening passes. Render **Gate A** (~45–60 s proof clip `t-basics` `s03.0a..s03.b`) and open direct-to-user `create_threads` review thread once Team 3 lands `cli/video.mjs`.
-3. **Final Pack & Gate B -> Branch 2:** Hold final `pack.mjs` (`dist/inkpress/` + packed file-size deltas), full parallel test sweep, and **Gate B** (cold `antigravity/gemini-4-hydrogen` `high` on unseen topic) until **all** Teams 1, 2, and 3 report clean/landed. Branch 2 stays **GATED** until Branch 1 user sign-off.
+## 4. Packed, Verified & Awaiting Gate A/B User Sign-Off (ACTIVE)
+1. **All 3 Teams + Optimal-Writing Tightening Complete:** Team 1 (`b915eb5`, `3782acf`: `plugin-video/SKILL.md` `14.87→5.38 KB`, `TEACH-VIDEO.md` `52.68→20.19 KB`, sibling skills aligned), Team 2 (`29be369`: `DESIGN.md` `42.84→29.32 KB`, `ENGINE.md` `41.72→19.76 KB`), Team 3 (`2211cef` `renderFramesAndMux` `2.86×` speedup at `w=3`, `0` framemd5 diffs; `9b53e64` `plugin-audio/` synced).
+2. **Final Pack & Full Verification:** `node tools/pack.mjs` clean (`282` files, `5.4 MB`; 12 packed plugin docs **`187.6→110.6 KB`**, `-77.0 KB` / **`-41.0%`**); **38/38** test files green (`0` failures); `LEDGER_OK`, `DELEGATOR_CLEAN`, `ORCHESTRATOR_CLEAN` (`team1`/`team2`/`team3`).
+3. **Gate A & Gate B Delivered -> Branch 2 GATED:**
+   - **Gate A** (`t-basics` `s03.0a1..s03.b2`, `/tmp/inkpress-gate-a-t-basics/out/clip.mp4`, `184.0 s`, `17.53 MB`, `0/0` visual lint) & **Gate B** (cold `antigravity/gemini-4-hydrogen` `high` on unseen *Gradient Descent & Learning Rate η*, `/tmp/inkpress-gate-b-gd-lr/out/clip.mp4`, `59.3 s`, `6.82 MB`, `0/0` visual lint, **PASS** on all 4 rubrics) delivered directly to user in `[Gate A & Gate B Sign-Off Review — t-basics Proof Clip + Cold Hydrogen Reprodu...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:d80f328d-c65b-4574-bc4d-1e6c229ea27e:integ-gate-a-user-review-v1:0)`.
+   - **Branch 2 stays GATED** until explicit Branch 1 user sign-off.

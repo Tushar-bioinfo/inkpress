@@ -8,11 +8,15 @@
   - `node tools/pack.mjs` clean (`282` files, `5.5 MB`, 5 skills); all **38/38** test files green (`0` failures; post-fix targeted `50/50`).
   - Studio v2 governance upgrade: `check-orchestrator` (`team1`/`team2`/`team3`) + `auditSincePosition`, Rule #3 direct-to-user `create_threads`, `workerRouting`, `computeBudget` (`--test-concurrency=6` Node, `INKPRESS_MAX_BROWSERS=3..4` + `--test-concurrency=3..4` Chrome, `>= 2 GiB` free RAM).
   - Persisted **Standing Plugin Optimal-Writing Standard** (ALL plugin files, old & new: single-source, tight, generalizing, replace/tighten in place, zero quality/signal loss) into `STUDIO-LEDGER.md`, `STUDIO-STATE.json`, and `tools/studio-guard.mjs` (`rotate-payload`).
-- **Pre-Tightening Packed Doc Baselines (`dist/inkpress/`):**
-  - `ink-video/SKILL.md` `14873 B`, `ink-video/TEACH-VIDEO.md` `52681 B`
-  - `ink-audio/SKILL.md` `5462 B`, `ink-audio/AUDIO-GUIDE.md` `2627 B`
-  - `ink-lesson/SKILL.md` `5759 B`, `ink-lesson/TEACH.md` `4923 B`
-  - `ink-motion/SKILL.md` `5397 B`
-  - `ink/SKILL.md` `8474 B`, `ink/HOSTS.md` `1693 B`, `README.md` `1117 B`
-  - `_kit/docs/ENGINE.md` `41722 B`, `_kit/docs/DESIGN.md` `42841 B`
-- **Next:** Stand by for Team 3 (`cli/video.mjs` parallelization + plugin audit) -> render **Gate A** (`t-basics` `s03.0a..s03.b`) + direct-to-user `create_threads` (return to Integration). Hold final `pack.mjs` (report file-size deltas), full parallel tests, and **Gate B** (`antigravity/gemini-4-hydrogen` `high` on unseen topic) until **all** Teams 1, 2, and 3 report clean/landed. Branch 2 GATED.
+- **Packed Doc Size Deltas (`dist/inkpress/`, `282` files, `5.4 MB`, 12 plugin docs `187,569 B -> 110,591 B`, `-76,978 B` / `-41.0%`):**
+  - `ink-video/SKILL.md`: `14,873 -> 5,382 B` (`-63.8%`) · `ink-video/TEACH-VIDEO.md`: `52,681 -> 20,190 B` (`-61.7%`)
+  - `_kit/docs/ENGINE.md`: `41,722 -> 19,757 B` (`-52.6%`) · `_kit/docs/DESIGN.md`: `42,841 -> 29,316 B` (`-31.6%`)
+  - `ink/SKILL.md`: `8,474 -> 8,351 B` · `ink/HOSTS.md`: `1,693 B` · `README.md`: `1,117 -> 1,111 B`
+  - `ink-audio/SKILL.md`: `5,462 -> 5,494 B` · `ink-audio/AUDIO-GUIDE.md`: `2,627 B`
+  - `ink-lesson/SKILL.md`: `5,759 -> 6,167 B` · `ink-lesson/TEACH.md`: `4,923 -> 5,095 B` · `ink-motion/SKILL.md`: `5,397 -> 5,408 B`
+- **Verification & Gates:**
+  - **38/38** test files green (`0` failures); `LEDGER_OK`, `DELEGATOR_CLEAN`, `ORCHESTRATOR_CLEAN` (`team1`/`team2`/`team3`).
+  - **Gate A (`t-basics` `s03.0a1..s03.b2`):** `/tmp/inkpress-gate-a-t-basics/out/clip.mp4` (`184.0 s`, `17.53 MB`, `8/8` beats `135–153` WPM, `0/0` visual lint `graphicFill=0.5903`).
+  - **Gate B (cold `antigravity/gemini-4-hydrogen` `high` on unseen *Gradient Descent & Learning Rate η*):** `/tmp/inkpress-gate-b-gd-lr/out/clip.mp4` (`59.3 s`, `6.82 MB`, `4/4` beats `130–162` WPM, `0/0` visual lint `graphicFill=0.7813`, **PASS** across all 4 rubrics).
+  - **Direct-to-User Review Thread (Rule #3):** `thread:mcp:d80f328d-c65b-4574-bc4d-1e6c229ea27e:integ-gate-a-user-review-v1:0` (return address: Integration).
+- **Next:** Await explicit user sign-off in Gate A/B review thread before unlocking Branch 2. Branch 2 stays **GATED**.

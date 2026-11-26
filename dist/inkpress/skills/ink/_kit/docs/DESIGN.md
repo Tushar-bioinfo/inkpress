@@ -1,225 +1,142 @@
 # Inkpress — design contract
 
-One look-and-motion system for teaching visuals: animated scenes, static SVG, HTML pages, video.
-The picture explains. Text only names things. Everything below is a rule, not a suggestion.
+One riso-print visual and motion system for teaching visuals: animated scenes, static SVG, HTML lessons, and video.
+The picture explains; text only names things. Every clause below is a rule enforced by code and lint. API signatures live in `ENGINE.md`.
 
 ## 1. The five laws (plus Law 0)
 
-0. **Few words, many facts.** Minimal text never means minimal information. Every hero shows, inside the
-   drawing itself, four things: the **cause** (what moves or is changed), the **mechanism** (the parts it acts on
-   and how), the **quantity** (how much, encoded in geometry a learner could measure), and the **context** (the
-   larger structure it sits in). The real object, its abstraction, and the link between them appear together.
-   Detail is drawn with registered, precise lines; print effects stay on the frame, tags and hero type.
+0. **Few words, many facts.** Minimal text never means minimal information. Every hero shows, inside the drawing itself, four things: **cause** (what moves or is changed), **mechanism** (the parts it acts on and how), **quantity** (how much, encoded in geometry a learner could measure), and **context** (the larger structure it sits in). The real object, its abstraction, and the link between them appear together. Detail uses registered, precise lines; print effects stay on the frame, open labels, and hero type.
+1. **One driver, one response.** Every scene has ONE number that changes over time (angle, temperature, energy, row index). The picture reacts in the same frame, and every displayed number is computed from it. Nothing is tweened on its own or hard-coded.
+2. **The main event sits in the middle.** The hero occupies the centre of the stage and `>= 50%` of its width. Side elements exist only while showing what the hero cannot, entering when needed. Free scenes allow at most 3 groups on screen (standard forms allow up to 6 pictured parts); otherwise cut to a new scene.
+3. **Read less.** At most 12 content words on screen at once (numbers, math, and structural chips like `× SE` or `bpm` are free; qualified labels `qual: true`, max 7 words, count as 1 semantic unit). No sentences, subtitles, or separate legends—label objects directly. An optional title is `<= 4` words and uses an exclusive centered opening beat (`hold: 'solo'`) exiting completely before foreground drawing (`hold: 'stay'` on `static: true` stills only).
+4. **Big type or no type.** Stage is `1920x1080`. Floor **34 px** (nothing smaller). Labels 40–56, equations 80–120, hero numbers 140–240, KaTeX beside a table/plot 60–72, secondary mono outside a table 34–36, hand notes 36–38. Fractions are always stacked (`\frac` / `\dfrac`, or `OVER` in mono titles), never `a / b`.
+5. **Nothing behind text; texture means something.**
+   - **Nothing sits behind text (`textBackdrop`):** Text, numbers, and equations sit directly on textured paper. Focus is shown by the type itself (scale, hue, dual print pass, partial 4B underline, or partial-height wax band), never by a container, capsule, halftone patch, calm band, or tape strip. Only F4-C partial wax bands (`<= 0.80·H`), thin accent bars / underline swooshes (`h <= 30 px`), and real drawn data objects (cards, tables and row/cell highlights via `DATA_OBJECT_CRAYON_ROLES`, bars, blocks, rulers, beam) stay.
+   - **Texture semantics:** Flat ink = the object; `shade` = directional halftone dots across part of a shape (`>= 60%` across toward the far edge); `tone1..4` = full-coverage density where dot density IS the quantity on unlabelled surfaces only; `hatch` = absent, blocked, or negative. Never place `tone1..4` or `hatch` behind text or countable pips (`toneBehindText`); numeric/matrix cells use `Ink.micro.cell` (rounded paper stock + flat/crayon tint + corner polarity pip).
 
-1. **One driver, one response.** Every scene has ONE number that changes over time (an angle, a
-   temperature, an energy, a row index). The picture reacts to it in the same frame, and every number
-   on screen is computed from it. Nothing is tweened on its own. Nothing is hardcoded.
-2. **The main event sits in the middle.** The hero occupies the centre of the stage and at least half
-   its width. A side element may exist only while it shows something the hero cannot, and it enters
-   when it is needed, not before. In free scenes, never more than 3 groups on screen (standard forms
-   allow up to 6 pictured parts). If more are needed, cut to a new scene.
-3. **Read less.** At most 12 content words on screen at any moment (numbers, math, and structural labels
-   such as shape chips and row/col roles are free). No sentences. No subtitles. No legends: label the object
-   itself. A title is optional, at most 4 words, and uses an exclusive centered opening moment (`hold: 'solo'`)
-   that exits completely before foreground drawing (`hold: 'stay'` is allowed on `static: true` stills only).
-4. **Big type or no type.** Stage is 1920x1080. Nothing below 34 px. Labels 40-56. Equations 80-120.
-   Hero numbers 140-240. V4 companion scale (section 11): KaTeX beside a table or plot 60-72, secondary mono
-   labels outside the table 34-36, hand notes 36-38. Fractions are always stacked (`\dfrac`), never `a / b`.
-5. **Texture means something: tone = how much; shade = form; never tone as decoration or behind text/pips.**
-   Flat ink = the thing. Shade = halftone that falls across PART of a shape from the scene's one light, never a
-   coat over the whole shape. Full-coverage tone (`tone1..4`) only where the dot density IS the quantity on
-   unlabelled surfaces (a liquid getting denser, a probability area without digits or pips). Halftone `tone1..4`
-   and `hatch` are **NEVER** placed directly behind digits/text or underneath countable pip grids (only pale
-   hero-number patches are exempt); numeric/matrix cells use solid `paper`/`paper2` + flat intensity tint +
-   geometric polarity bar (`Ink.micro.cell`). Hatch = absent / blocked / negative. Never fill an area with dots
-   because it is empty.
+## 2. Banned (linter and reviewer rejections)
 
-## 2. Banned (these are the slop patterns; the linter and the reviewer reject them)
-
-- Bordered text cards, info panels, "label over tiny value" boxes, stat tiles, and thin-bordered wireframe rounded-rectangle text/equation boxes (`wireframeTextBoxes`).
-- Identical full-bleed `S.plotBox` rectangles repeated across non-plot scenes (reserve `S.plotBox` for genuine plots, tables, and tactile cards).
-- Flat `fill: 'solid'` on colored data areas, wedges, bars, or bodies (`flatAreas`; use `fill: 'crayon'` / `S.crayon` / `S.pip` / `S.bar`).
-- A heading on every scene; a sentence under a heading; footers, brand pills, page chrome with words.
-- Text under 34 px; grey-on-cream captions; mono micro-labels.
-- Two charts side by side with nothing in the centre.
-- A static frame: any 2 s span (except the final hold or a declared hold) where nothing moves.
-- A number that changes with no visible cause; a bar that grows with no source.
-- Raw hex colours in scenes (use palette tokens); more than 4 hues; gradients (use halftone).
-- Decorative glow. Glow marks the single live thing being talked about (section 4, Hybrid glow), nothing else.
-- Offset or wobble on a data point, data curve, data cell or anatomy line (instrument register only).
-- A number with no geometric twin; an invariant repeated per panel.
-- A topic about a real object (tissue, image, signal) drawn without the object.
-- Hatch used for emphasis (hatch means absent, blocked or negative).
-- Three scenes in a row with the same skeleton.
+- **Any text backdrop (`textBackdrop`):** `heroPatch` halftone patches, capsule `S.tag` pills (`labelContainer`), live-label focus pills (`focusNoContainer`), calm bands behind figures, equation/text tape strips, sunlit text pills, or full-height wax bands (`> 0.80·H` fails `waxBandHeight`; `>= 0.90·H` also fails `boxedText` / `wireframeTextBox`).
+- **Boxes & collage:** Bordered text cards, stat tiles, wireframe rounded-rect text/equation boxes (`wireframeTextBoxes`), `>= 3` simultaneous boxed panels (`antiCollage`), lingering dimmed full-size panels across beats, visible `S.plotBox` edges/shadows/fills, and repeated identical full-bleed boxes across scenes.
+- **Flat fills & ungrounded small bodies:** Flat `fill: 'solid'` on colored data areas, wedges, bars, or bodies (`flatAreas`; use `fill: 'crayon'`, `S.crayon`, `S.pip`, or `S.bar`), flat digital cells/pips (`flatBodies`), or flat `PAL.paper` plot cards (`flatCards`).
+- **Blur filters & fallback glyphs:** Any CSS/SVG `blur()`, `drop-shadow()`, `feGaussianBlur`, or `feDropShadow` (`focusNoBlur`, `lightFilter`; light palettes allow ONLY `#crayon-c1-0` and `#crayon-c1-sm` wax tooth); raw Greek Unicode or combining macrons outside KaTeX (`greekFallback` / `greekOutsideKatex`); inline slash fractions (`inlineSlashFraction`); unpenciled Shantell hand notes (`unpenciledHand`).
+- **Typography & chrome slop:** Text `< 34 px`, grey-on-cream captions, micro-labels, headings on every scene, sentences, footers, brand chrome, two side-by-side charts with nothing between, or `domTextCut` overflow.
+- **Raw colors, RNG & register violations:** Raw hex/rgb/hsl outside `S.data()` / `Ink.TRUE.*` (`rawColour`), `> 4` hues, CSS/SVG gradients, `Math.random`, decorative glow, felt circling, or offset/wobble on instrument-register data/anatomy (`regViolation`).
+- **Story slop:** Static `>= 2 s` span outside declared/final holds (`motion`), unmotivated number/bar change, number without geometric twin, repeated invariant, topic about a real object without drawing it, hatch used for emphasis, or 3 consecutive scenes with the same skeleton.
 
 ## 3. Palettes (tokens)
 
-`paper` background, `paper2` quiet panel tone, `ink` lines and text, `mute` guides and ticks,
-`c1` the subject / positive, `c2` the opposer / negative, `c3` the answer (one thing per frame),
-`c4` the control or parameter.
+Semantic roles: `paper` background, `paper2` quiet stock, `ink` lines/text, `mathInk` equations/qualified labels, `mute` guides/ticks, `c1` subject/positive, `c2` opposer/negative, `c3` answer (one per frame), `c4` control/parameter.
 
-| id | kind | paper | paper2 | ink | mute | c1 | c2 | c3 | c4 |
-|---|---|---|---|---|---|---|---|---|---|
-| rose  | light, 2-ink | #F4ECDD | #EADFCB | #2B1A4F | #7A6A93 | #EE4C8B | #6A4BA8 | #D4276F | #4E3A9E |
-| night | dark | #15122B | #1F1A3D | #F5EAD3 | #9D94BC | #6880F1 | #4CC9F0 | #F8348D | #B95AF7 |
+| id | kind | paper | paper2 | ink | mathInk | mute | c1 | c2 | c3 | c4 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `rose` | light, 2-ink | `#F4ECDD` | `#EADFCB` | `#2B1A4F` | `#3A2766` | `#7A6A93` | `#EE4C8B` | `#6A4BA8` | `#D4276F` | `#4E3A9E` |
+| `night` | dark | `#15122B` | `#1F1A3D` | `#F5EAD3` | `#F5EAD3` | `#9D94BC` | `#6880F1` | `#4CC9F0` | `#F8348D` | `#B95AF7` |
 
-V5.5 adds `mathInk` (`#3A2766` warm plum on `rose`, `#F5EAD3` warm cream on `night`) for KaTeX equations and qualified reading labels.
+- **Category tokens (`cat1`–`cat4`):** Only when 3–4 items of one kind must be distinguished (bases, amino acids, masks, chips, vectors). Rose: `#EE4C8B #7E5DBD #AD0255 #433193` (L\* 57, 47, 37, 28). Night: `c3, c1, c2, c4` (`#F8348D #6880F1 #4CC9F0 #B95AF7`). Keep `c2` (not `cat2`) beside `c3`.
+- **Derived dark-object tokens:** `'deep'` (`#070512` on dark, `ink` on light) and `'rubber'` (dark tyre rubber in both palettes; never use `ink` for dark physical objects—`ink` is cream on Night).
+- **Rose discipline:** `c3` marks ONE element per frame and pairs with shape/print differentiation (F4-C dual pass + wax band or distinct geometry). Use `ink` at 62% (`ink2` role) for secondary structure, `mute` at 55% (`hair` role) for context, 7 px halftone pitch inside instrument shapes `< 120 px` (14 px large).
+- **Night discipline (AA-lifted, locked):** Every Night hue is `>= 4.61:1` on `paper`/`paper2`. At most 2 hues at full saturation per frame (secondary hues at 60% alpha); context `mute` at 50%; minimum hairline **1.5 px**; deep indigo-black shadow `#070512`.
+- **Night large-fill rule (`crayonDark`):** Non-wash solid Night crayon fills (bars, blocks, slabs) use **`0.5×` Rose fill strength at `0.72` opacity** (`<= 0.55×` / `<= 0.78` op enforced by `nightFillStrength`); card plate shadows drop to **`0.43`**. (`waxBand` and 12 px `tableRules` row tabs pass `noNightDim: true`.)
 
-Category shades `cat1`-`cat4`: only where 3 or 4 things of one kind must be told apart (DNA and RNA bases,
-amino-acid beads, mask instances, table chips, a third vector or series). Rose: #EE4C8B #7E5DBD #AD0255 #433193,
-the c1-c4 hues spread in lightness (L* 57, 47, 37, 28); night: cat1-cat4 = c3, c1, c2, c4 (#F8348D #6880F1
-#4CC9F0 #B95AF7). Next to the answer (c3) keep c2, not
-cat2: they have the same lightness. Everything else keeps c1-c4.
-
-Palette discipline refinements:
-- **rose:** `c1` and `c3` share a pink family, so `c3` appears on **one** element per frame and always pairs with a print/highlight device (hero patch or `c3` glow) so the answer is marked by shape as well as hue. Use `ink` at 62% opacity (`ink2` role) for secondary structure and `mute` at 55% (`hair` role) for the context plane. Use 7 px halftone pitch inside instrument shapes narrower than 120 px (14 px for page texture and large areas).
-- **night (V5 W5 R1 AA-lifted, locked).** Every night hue is >= 4.61 : 1 on `paper` and `paper2`. At most **two** hues at full saturation per frame; secondary hues drop to 60% alpha. Context plane uses `mute` at 50%. Glow appears only on the single live element, never on context. Minimum hairline width is **1.5 px** on dark palettes.
-
-No pure white paper, ever. Any look works with any palette. Default: `rose`; dark: `night`.
-Four more palettes (`press`, `mint`, `pitch`, `plum`) are parked in `engine/parked.js`.
+No pure white paper. Default palette `rose`; dark `night`. Parked palettes (`press`, `mint`, `pitch`, `plum`) reside in `engine/parked.js`.
 
 ## 4. Two registers and the pens
 
-Every mark belongs to exactly one register:
+Every mark belongs to one register:
 
 | | **Print register** (editorial) | **Instrument register** (precision) |
 |---|---|---|
-| What | plate frame, background, brush tags, hero numbers and hero words, highlighter blocks, hero patch, medallion rings, stickers, large flat apparatus bodies (>= 40 px), teacher pen marks from cues (`mark`) | anything whose **position, size, count or shape is data or anatomy**: axes, ticks, curves, data points, grid/matrix cells, kernel windows, network edges, vectors, membranes, nuclei, organelles, DNA, leaders, dimension lines, scale bars |
-| Wobble | 1.4 px | `0` for straight segments and data curves; `<= 0.25 px` for organic membranes; `<= 0.4 px` outer silhouette |
-| Offset fill | scaled `clamp(0.035 * min(w, h), 3, 8)` px; none below 90 px | **never**: fills sit inside their outline (`S.g({ reg: true })`, `off: false`) |
-| Joins | round | `sharp: true` for rectilinear structure (cells, grids, plot frames); round for organic |
-| Halftone | may spill one end (highlighter) | clipped to the shape; dot size ramps for shade; full coverage only where density is quantity |
+| What | crayon plate frame, background, L3 open labels/tags, F4-C hero numbers/words, medallion rings, stickers, large apparatus bodies (`>= 40 px`), cue pen marks (`mark`) | anything whose **position, size, count, or shape is data or anatomy**: axes, ticks, curves, data points, matrix/grid cells, kernels, network edges, vectors, membranes, nuclei, organelles, DNA, leaders, dimLines, scaleBars |
+| Wobble | `1.4 px` (or pen default) | `0` straight/curves; `<= 0.25 px` organic membranes; `<= 0.4 px` outer silhouette |
+| Offset (`mis`) | `mis: 3` (`1.5` wash; legacy `clamp(0.035 * min(w, h), 3, 8)`, 0 `< 90 px`) | **never** (`S.g({ reg: true })`, `mis: 0`, `off: false`) |
+| Joins | round | `sharp: true` rectilinear (cells, grids, axes); round organic |
+| Halftone | may spill slightly on non-text apparatus | clipped to shape; dot size ramps for shade; full `tone1..4` only when density is quantity |
 
 ### Instrument stroke hierarchy (5 widths) & 3-plane depth
-- **5 widths:** `hair` (`1.25 px`, `1.5 px` min on `night` — internal grids, chromatin, ECM fibres, minor ticks, hatch), `fine` (`2 px` — secondary structure, major ticks, leaders, dimLines, quiver arrows), `guide` (`3 px` — axes, plot frames, context outlines), `mark` (`5 px` instrument / `6 px` print — primary structure, data curves, primary edges), `hero` (`7 px` instrument / `9 px` print — outer silhouette). Under `scale` cues and zoom, divide stroke widths by the scale factor for screen-space stroke invariance.
-- **3 depth planes (squint test at 25% size must separate them):**
-  - **Context:** `mute`, alpha `0.35–0.55`, `hair` stroke (surrounding tissue, unused grid cells, reference diagonal).
-  - **Structure:** `ink`, alpha `0.62–1.0`, `fine` / `guide` stroke (axes, cell walls, scaffold).
-  - **Subject:** hue token, alpha `1.0`, `mark` / `hero` stroke + clipped shade (live teaching target).
+- **5 widths:** `hair` (`1.25 px`, `1.5 px` min on `night` — internal grids, chromatin, ECM fibres, minor ticks, hatch), `fine` (`2 px` — secondary structure, major ticks, leaders, dimLines, quiver), `guide` (`3 px` — axes, context outlines), `mark` (`5 px` instrument / `6 px` print — primary structure, data curves, primary edges), `hero` (`7 px` instrument / `9 px` print — outer silhouette). Under camera zoom, stroke widths divide by `S._cameraScale` (`√s` in print register).
+- **3 depth planes (must separate at 25% squint test):** **Context** (`mute`, alpha `0.35–0.55`, `hair`), **Structure** (`ink`, alpha `0.62–1.0`, `fine`/`guide`), **Subject** (hue token, alpha `1.0`, `mark`/`hero` + clipped shade).
 
-All geometry is seeded: same scene + seed = same bytes. No `Math.random`, no SVG filters on light palettes.
+All geometry is seeded (`Math.random` banned).
 
-- **Default 4B sketch/crayon pen (`pen: '4b'`).** Whenever `engine/riso.js` is loaded, **4B soft sketch pencil (`pen: '4b'`) is the default pen** across all geometry primitives (`S.line`, `S.path`, `S.arrow`, `S.axes`, `S.rect`, `S.poly`, `S.circle`, `S.wedge`, `S.brace`, `S.arc`, `S.wave`), including dashed strokes (`splitPolylineByDash` compound paths — never silently reverting to flat felt dashes). In instrument register (`reg: true`), strokes draw with `exact: true` (zero offset, zero wobble distortion) and scale inversely with camera zoom (`S._cameraScale`). `pen: 'felt'` / `false` is explicit opt-out only, `S.ring` stays felt dashed, and `S.strike` uses `pen: 'crayon'` + `data-role="strike"`.
-- **Felt line (legacy opt-out & `S.ring`).** Round caps and joins. Print widths: guide 3, mark 6, hero 9. A slow wobble: displace points
-  along the normal by smooth seeded noise, amplitude 1.4 px, wavelength about 90 px. Straight lines
-  stay nearly straight; circles close with a 6-10 px overshoot tail like a pen lifting. Not shaky.
-- **Offset & crayon fills.** In print register, fills sit offset under the outline (`(+8, +8)` for legacy fills, `mis: 3` or `1.5` wash for `fill: 'crayon'`, zero below 90 px); in instrument register (`S.g({ reg: true })`), offset (`mis`) is strictly `0`. **`fill: 'crayon'`** works in **both** print register and `reg: true` (dark-aware via Night `C1` Velvet Cross-Grain Oil-Pastel) and replaces flat `solid` / dot `shade` on colored data areas, wedges, bars, and bodies. Reserve `solid` for `paper`/`paper2` knockouts, tiny pixel/grid cells, and faint low-alpha tracks (`<= 0.14`); `tone1..4` for pure density data; `hatch` for absent/blocked/negative. Fill kinds: `crayon`, `solid`, `shade` (legacy fallback when `Ink.riso.crayon` is absent), `tone1..tone4`, `hatch`.
-- **Halftone pen = shade.** One light per scene (seeded, default from the top-left). A shaded shape
-  gets a flat tint of its hue (light palettes 16 %, dark 22 %); dots of the same hue cover only the
-  far side, away from the light: they start about 60 % across the shape with tiny dots and grow to
-  full size at the far edge (true halftone: the dot SIZE ramps), so at most about a third of the
-  area carries dots. Grid pitch 14 px (7 px inside instrument shapes < 120 px), angle per look. Dots are a second ink: they may overlap outlines by the offset in print register, and stay clipped in instrument register. Full-coverage tone (tone1 r=1.8 .. tone4 r=4.8) is for data only.
-- **Highlighter block** (behind a brush tag): a rough parallelogram, rotated -1.5 deg, no outline,
-  flat hue (light 35 %, dark 24 %), with dots spilling off ONE end only (the shaded end: the last
-  25 % of the block and a little past its edge). Hand placed, never a neat box or card.
-- **Hero patch** (behind a hero number or hero word): see section 9.
-- **Brush tag.** A short label (1-2 words) on a brushed swatch with ragged ends.
-- **Medallion.** A subject sits on an offset shaded disc inside a dashed felt ring.
-- **Sticker.** The body is clean flat colour (the art's own halftone is smoothed away); it may take
-  the scene's shade on its far side, subtly, nothing more.
-- **Focus & markers (V5 W5 Hybrid glow).** One element at a time is "live". The live element gets a glow chosen
-  per element class and palette (stepped same-hue rungs, zero CSS/SVG filters), and every non-focus group fades:
-  - **Rose Hybrid** (siblings dim to `0.38`): discs get Option B (a 2.5 px stock gap + 3 px spot keyline); text and
-    KaTeX get a warm sunlit paper backing (never on tags, never on container keylines); containers (tags, boxes)
-    get a crisp offset spot keyline; wires keep the CURRENT 6-rung open ladder; bars and pips get the Option A
-    tight 4-rung halo.
-  - **Night Hybrid** (siblings dim to `0.42`): discs, text and KaTeX get Option B (luminous core + ambient pool,
-    lit glyph fill); containers get Option A (hairline + rim); wires, bars and pips get the Option A tight halo.
-  - `Ink.cue` `spotlight` keeps its own sibling dim of `0.45` in both palettes.
-  Glow applies ONLY to active focal marks or front digits (`<= 12`
-  elements, `<= 12%` stage area — never whole containers, outer frames, hatch/tone fills; `S.plotBox({ live })`
-  lights the rim only and never dims its ground). **No felt circling** anywhere (the old `focusMark` rings are
-  retired). When a shape mark is needed, use `Ink.micro.marker` `box`, `underline`, `focus`, `highlight` or
-  `tick` (legacy `circle` / `corners` / `bracket` map to these). A live hero number gets no underline: its
-  patch already marks it.
+- **Default 4B sketch pen (`pen: '4b'`):** Whenever `engine/riso.js` is loaded, `pen: '4b'` (`RisoPens.draw('sketch', 'soft', ...)`) is default across all geometry primitives (`S.line`, `S.path`, `S.arrow`, `S.axes`, `S.rect`, `S.poly`, `S.circle`, `S.wedge`, `S.brace`, `S.arc`, `S.wave`), including dashed strokes (`splitPolylineByDash` compound paths, `<= 24` `<path>` elements). In `reg: true`, strokes draw with `exact: true`. Opt out explicitly with `pen: 'felt' | 'none' | false`; `S.ring` stays felt dashed; plate frame and `S.strike` use `pen: 'crayon'`.
+- **Felt line (opt-out & `S.ring`):** Round caps/joins, print widths 3/6/9, smooth seeded normal wobble (1.4 px amp, ~90 px wavelength), 6–10 px overshoot on circles.
+- **Crayon & offset fills (`fill: 'crayon'`):** Default area/body fill in **both** print register (`mis: 3`, `1.5` wash) and `reg: true` (`mis: 0`), replacing flat `solid` / dot `shade` on colored data areas, wedges, bars, and bodies. Light: crayon tint + clipped `-24°` wax strokes + flecks; Night **`C1` Velvet Cross-Grain Oil-Pastel**: pure hue tint + two clipped wax passes (`-24°` main, `+12°` cross-weave) + `paper2` pin-tooth flecks + `litInk` sheen (zero `DEEP` flecks), with large non-wash solid bodies dimmed per §3 (`0.5× @ 0.72 op`); `wash: true` uses tint + one `-24°` pass + soft 4B edge (no flecks). One 12 px down-right plate shadow (`c4` 0.30 + grain on Rose; `#070512` at `0.43` on Night). Reserve `solid` for `paper`/`paper2` knockouts, tiny pixel cells, and faint low-alpha tracks (`<= 0.14`); `tone1..4` (`r=1.8..4.8`) for density data only; `shade` (legacy fallback: 16% light / 22% dark tint + far-side dot ramp from 60%, pitch 14 px / 7 px `< 120 px`); `hatch` for absent/blocked/negative.
+- **Small bodies & layer-value contrast:** Cells, nuclei, pips, dots, and particles use `RisoPens.cell()` + `RisoPens.blobPts()` (`S.pip` with dark 4B rim: `ink`-mixed light / `DEEP` dark; below scale 1 use thinner pencil `~0.95` + stronger fill; `flatBodies: 0`). Behind foreground `S.pip`, ticks, or marks, dim colored washes with `{ wash: true }` (never heavy `fa >= 0.3 / op >= 0.4` behind marks).
+- **Focus & markers (zero blur, zero text containers):** One element at a time is live; siblings fade to **`0.38` (`rose`) / `0.42` (`night`)** (`Ink.cue` `spotlight` keeps `0.45`; verify faded text stays legible on textured paper—raise fade before strengthening paper). No CSS/SVG blur/drop-shadow, no felt circling, and no containers/pills behind text/labels/tags (`focusMark('container', { tag: true })` is empty; `S.plotBox` draws nothing).
+  - Hero numbers use **F4-C** (§9); open labels/tags use **L3** (§9).
+  - Non-text focal elements (`<= 12` elements, `<= 12%` stage area): **Rose** discs = 2.5 px stock gap + 3 px spot keyline, boxes = offset spot keyline, wires = crisp 4B (zero wide halo), bars/pips = 4-rung `RA` halo; **Night** discs = `NB` core + pool, boxes = hairline + `NA_RIM`, wires = at most 2 tight crisp rungs (`[[2, 0.45], [5, 0.18]]`), bars/pips = `NA` halo.
+  - Geometric marks use `Ink.micro.marker` (`box`, `underline`, `focus`, `highlight`, `tick`).
 
-## 5. Backgrounds (never the same twice, never busy)
+## 5. Backgrounds (seeded, never busy)
 
-Painted once per scene on a canvas from `seed`: paper colour, fine grain, then the look's recipe
-picks from seeded options (which hues, where, screen angle, pitch). Ink coverage of the background
-stays under 18 % of the stage and never sits under the hero's centre: blooms live at edges and corners.
-The page's own screen (the `plate` dot screen, the `poster` disc) is paper texture and stays as it is;
-law 5's shade rule is about the assets drawn on the page, not the page.
-One scene in four gets a `quiet` background (paper and grain only).
-**V4 (locked, section 11):** the V4 plate is oil-pastel only, with no page-wide dot screen; the dot screen
-above belongs to the V3 `plate` look.
-Scenes with dense instrument-register detail may set `bg: 'knockout'` (via `Ink.micro.knockout`) to clear
-the plate's dot screen inside a borderless, soft-edged paper region behind the precision subject without
-creating a bordered box or card.
+Painted once per scene on canvas from `seed` (paper + deterministic grain + look recipe); background ink stays `< 18%` of stage.
 
-## 6. The two looks
+- **`plate` (default, v3 locked):** `paintPastelBg` oil-pastel sky at **`pi = 0.42`** on both Rose and Night with **no calm band** (`figs: []`, `plate.calmBand = false`) and no page-wide dot screen. `quiet: true` renders paper + tooth only.
+- **`poster`:** One huge halftone disc entering from left, right, or bottom edge (whichever leaves most room), stopping 36 px clear of the scene ink box (120–340 px visible); seeds divisible by 4 are `quiet`.
+- **Dense instrument knockout:** Scenes with dense precision detail over a `poster` disc may set `bg: 'knockout'` (via `Ink.micro.knockout`) for a borderless, soft-edged paper region behind the subject (never a bordered card or text pill).
 
-A look = fonts + ornament + background recipe + component styling. Scenes do not change between looks.
+## 6. The two looks & typography
 
-| look | from | display / number | label | ornament | background recipe | palettes (light / dark) |
-|---|---|---|---|---|---|---|
-| `plate` | Optical Density print (the favourite) | Space Mono 700 caps, tracked 0.08em; hero numbers Big Shoulders Display 900 | Space Mono 700 caps | thick hand frame inset 36 px with a thin second line, corner hatch ticks, registration targets outside frame | even fine dot screen in c1 at tone1 over the whole plate (the old tone lozenge behind the hero is retired) | rose / night |
-| `poster` | "Why clean metals quench" | Big Shoulders Display 900 | Space Grotesk 600 | none | one huge halftone disc coming in from the left, right or bottom edge, most of it off stage, 36 px clear of the scene's ink box; flat otherwise | rose / night |
+Scenes never branch on which look is active. Parked looks (`medallion`, `sheet`, `board`) live in `engine/parked.js`.
 
-Default look `plate`. Three more looks (`medallion`, `sheet`, `board`) are parked in `engine/parked.js`.
+| look | display / number | label / tabular | ornament | background | palettes |
+|---|---|---|---|---|---|
+| `plate` (default) | Space Mono 700 caps (`0.08em`) / Big Shoulders Display 900 | Space Mono 700 caps (`labelVideo` sentence-case Space Mono 700; `tabular` JetBrains Mono 600) | original plate frame redrawn in **`pen: 'crayon'`** (outer inset 36 `w 6.5`; inner inset 50 `mute w 2.6 a 0.65`; double corner hatch ticks `w 3.8`; 2 registration targets) | oil-pastel `pi = 0.42`, `figs: []` | `rose` / `night` |
+| `poster` | Big Shoulders Display 900 | Space Grotesk 600 (`labelVideo` Space Mono 700; `tabular` JetBrains Mono 600) | none | edge halftone disc (`usesInkBox: true`) | `rose` / `night` |
 
-Math is always KaTeX, coloured by token: a symbol keeps one colour everywhere it appears
-(in the equation, on its arrow, on its bar, on its number).
+- **Writing & symbols — `S1` (v3 locked):**
+  - Every non-hand SVG text item (labels, ticks, numbers, titles) carries `#crayon-c1-0` wax tooth (auto `#crayon-c1-sm` for `<= 30 px` or muted `<= 36 px`).
+  - Greek & math symbols in labels (`μ, σ, x̄, s, t* …`, plus Greek in `S.note`) route via `Ink.splitSymbolIslands` into bold math-italic KaTeX islands (`KaTeX_Math-BoldItalic` `700 italic`, `k = 1.12`, `+0.027 em` stem, NBSP at prose run edges so SVG/HTML spaces never collapse). Never render Greek in fallback glyphs (`greekFallback: 0`).
+- **Math — `1B + C1-0` (`engine/type.css`, locked):**
+  - Default `mathInk` (`#3A2766` rose / `#F5EAD3` night); a symbol keeps one token color everywhere (equation, arrow, bar, number).
+  - Digits, operators, brackets, `\mathrm`: `Shantell Sans 600` (`font-style: normal`); `.mathnormal` variables: italic `KaTeX_Math 400`; `.boldsymbol`: `KaTeX_Math 700 italic`; metric-bound pieces (`.sqrt > .root`, `.sqrt .hide-tail`, `.accent-body`, `.delimcenter`, `.delimsizing.size1..4`, `.delimsizing.mult`, `.op-symbol.large-op`, `.stretchy`, `svg`) stay on KaTeX fonts; `#crayon-c1-0` tooth, zero blur/drop-shadow (`--ink-glow` on Night).
+  - Stacked fractions (`\frac` / `\dfrac`) only (`inlineSlashFraction: 0`).
+- **Qualified labels & tabular numerals — `2B`:** `labelVideo` keeps `s`/`S`, `n`/`N` case exact; structural chips stay CAPS; table/worked values use `JetBrains Mono 600` (`tabular-nums`). `qual: true` (max 7 words) counts as 1 semantic word unit.
+- **Hand notes:** `Shantell Sans 600` only (no 700 faux-bold), 36–38 px outside tables, 2–3 short stacked lines in `>= 160 px` gutter, converted via `RisoPens.pencilizeHandText` in `window.__ink.ready` (`unpenciledHand: 0`).
 
-## 7. Layouts
+## 7. Layouts, proportions & placement
 
-- `solo` — hero in the centre box (x 330-1590, y 130-950). One readout may dock to a corner of the hero.
-  A form may widen it for one variant (`form.soloW`): `plot` / `bar` gets a centred 1400 px hero (x 260-1660).
-- `split` — cause on the left half, effect on the right half, and something visibly travels between them.
-- `hero+read` — hero centred in the left 62 %, one live readout (big number) in the right 38 %.
+- **Slots & margins:** `solo` (x 330–1590, y 130–950; `form.soloW` widens `plot`/`bar` to 1400 px x 260–1660), `split` (cause left, effect right, visible link), `hero+read` (62% hero / 38% readout). Safe margin: 70 px (`plate`: 110 px).
+- **Solo-hero & anti-collage:** One bold hero or single card is first-class; never show `>= 3` boxed cards at once or leave dimmed full-size panels lingering across beats.
+- **Optical placement & sub-windows:** Optically center columns between adjacent boundaries; clear 12 px shadows; bulge braces away from figures (`+48 px` label); stop arrows short of text; dodge live curves/dots; spread close ticks; auto-fit long hero numbers (`maxW`). Sub-windows compute metrics via `Ink.boxScale` / `Ink.boxMetrics` / `Ink.fitBox` / `Ink.layoutBoxes` / `spec.fit`.
+- **Locked W5 plot & comp proportions (sized by width; cards hug content):**
+  - `blocks`: solo tile (1–2 cols) up to 460 px (else 330), fonts `<= 52 px`, 2-block link 150–200 px; RAW `bh = max(24, 0.11 T)`, card pad 24 px X / `max(14, 0.06 T)` Y; SHARE bar `max(64, 0.20 T)` wide, pad `max(18, 0.10 T)` X / `max(pad, 0.16 T)` Y, `Σ = 1.00` centered below card.
+  - `whole` / `bar`: bar `<= min(130, 0.24 × free H)`; card hugs labels + leaders + bar with 46 px air above/below.
+  - `plot` / `bar`: 1400 px solo hero; col width `min(0.66 × slot, 200)`, tallest col `<= 2.6 × width`, card hugs columns (~2:1).
+  - `plot` / `projections`: rug ruler 14–30 px above card edge with 6–14 px gap above; angle chip clears pips by 20 px, feet 12 px, search gap 16 px.
+  - `dist` / `curve` & `dist` / `hist`: bell / tallest bin `<= 0.46 × axis span`.
+  - `attentionScores` (L): row `<= 144 px`, scaled bar `<= 48 px`, raw wash `<= 76 px`, weight gauge `<= 52 px`, gauges `max(400u, numSlot + 200)`, softmax gap `max(170u, texW + 30)`.
+  - `rocLinked` (L): 64 px gutter, both cards hug ROC square (top 104, foot +44), bell `<= 0.40 × span`, class names/ticks/`score` `fixed: true`, names one line above bell tops.
 
-Safe margin 70 px (inside the frame for `plate`: 110 px).
+## 8. Motion & cinematography
 
-## 8. Motion
-
-- **Story-first 5-year-old pacing (`STORY_PLAN` / `Ink.stage` + `Ink.cue`):** Declare beats before drawing —
-  one focal question (`<= 8` words) and at most ONE driver change or camera move per beat (never move a data
-  driver during a camera zoom/pan). Use `Ink.cue` `camera` (`1.2–1.5 s` `io`, `1.0–3.2x` with screen-space stroke
-  compensation), `focus` / `glow` (Hybrid glow on the target, rest fades to 0.38 rose / 0.42 night) /
-  `spotlight` (rest fades to 0.45), never a ring,
-  and `fx` (anchor-bound `Ink.fx` effects).
-  Maintain exact `A -> B -> A` wide framing parity between opening and closing beats.
-- **Exclusive opening title (`hold: 'solo'`):** Optional centered title (`<= 4` words) plays alone for `1.85 s`
-  followed by a `0.15 s` clean paper breath (`2.0 s` total) before scene-local `t = 0` begins.
-- Moves 0.6-0.9 s `io` (cubic in-out). Entrances 0.4 s `out`. Arrivals of a result may overshoot once.
-- Lines draw on along their length. Fills arrive 0.15 s after their outline. Tags pop (0.85 -> 1.03 -> 1).
-- Opening wide overview hold `>= 2.0 s`; post-change read hold `>= 1.2 s` (`>= 1.5 s` in `teach`); end every
-  scene with a `>= 2.0 s` closing hold.
-- Numbers roll because their driver moves. A value that jumps is shown jumping (flash, travel), never faded.
-- **In-situ mechanisms & anchor-bound effects (`Ink.fx`):** Never animate a tiny `< 64 px` dot/ball across
-  `> 300 px` of crowded stage to represent physical transfer. Dim distractors and show the physical mechanism in
-  place (e.g. incident light attenuating directly through a zoomed specimen) or use anchor-bound `Ink.fx` effects
-  (`residualSquare`, `dualSync`/`link`, `pulseCascade`, `sweep`, `basisShear`, `condCrop`) and large (`>= 44 px`)
-  readable value carries.
+- **Story-first beats (`STORY_PLAN` / `Ink.stage` + `Ink.cue`):** Declare beats before drawing—one focal question (`<= 8` words), at most ONE driver change or camera move per beat (never move a driver during camera zoom/pan), exact `A -> B -> A` framing parity.
+- **Exclusive opening title (`hold: 'solo'`):** `<= 4` words centered alone for `1.85 s` + `0.15 s` clean paper breath (`2.0 s` total) before `t = 0`.
+- **Timings:** Moves `0.6–0.9 s io`, entrances `0.4 s out`, single settle overshoot (`Ink.motion.E.spring`), lines draw on, fills +0.15 s, tags pop (`0.85 -> 1.03 -> 1`), opening wide hold `>= 2.0 s`, post-change read hold `>= 1.2 s` (`>= 1.5 s` in `teach`), closing hold `>= 2.0 s`. Numbers roll from driver or jump (never fade).
+- **Steady-hand camera (`5A+`):** `3–5` pushes/episode (`1.18–1.45×`; `detail`/`tail` `1.35–1.65×` clamped to `sMaxFit`), up to 2 macro cuts (`1.6–2.2×` with `c3` corner brackets), optical centering in `[68..1852, 68..1012]`, stationary crayon plate frame (`clipToPlate: true`), icons `>= 48 px`.
+- **Sequential & active cinematography (`Ink.video`):** Transition panels via `retire` (`0.6 s io` + `40 px` drift), `replace` (`0.6 s` + `0.3 s` breath + `0.9 s` entry), `solo`, `dockChip` (`<= 12%` safe area), `cutaway`, `contrast`, `split`, and `zoom` with continuous interpolation. Lesson cuts use `Ink.lessonCutFrame`.
+- **In-situ mechanisms & `Ink.fx`:** Never fly a `< 64 px` dot `> 300 px` across crowded stage; show mechanisms in place, `>= 44 px` readable value carries, and anchor-bound `Ink.fx` (`trace`, `sweep`, `travel`, `pulse`, `pop`, `gridWarp`, `residualSquare`, `dualSync`/`link`, `pulseCascade`, `basisShear`, `condCrop`).
+- **Pre-`assets.js` Shot-Craft / Art Direction pass:** Mandatory on `/ink-video` episodes to guarantee distinct scene silhouettes, zero wireframe boxes, authentic Riso metaphors, and cross-scene callbacks.
 
 ## 9. Components for explaining
 
-- **Live parameter**: a dial or slider in c4 that visibly turns while the hero responds.
-- **Hero number** (and hero word, the display title), three layers back to front, as in
-  `ref/hero-number-target.jpg`: (a) a pale hero patch: a plain rectangle with a slightly rough edge,
-  0.25 em wider than the ink on each side, its top about 25 % of the digit height below the digit tops (the
-  top of the number stands clear) and its bottom a quarter of the digit height below the baseline; the hue at 8 % flat plus
-  a regular dot grid at 20 % (dark: 10 % and 26 %); rotation under 1 deg, no outline, no spill; it
-  never competes with the digits. (b) A copy of the digits in a light tint of the SAME hue (mixed
-  50 % toward paper), shifted 0.06 em right and down: a second, misregistered print pass. (c) The
-  digits in the full hue, crisp. Patch and copy use the number's own colour token; on dark palettes
-  a live number glows on the front digits only. A unit sign (%) is the digits' size and font; a unit
-  word (eV) is smaller, same baseline.
-- **Equation spotlight**: whole equation visible but dim; one term lit at a time and a picture
-  answers "what does this term do" by moving.
-- **Table as chart & numeric cells (`Ink.micro.cell`)**: cells are large (row height 130+ in standalone tables;
-  `>= 56 px` in dense grids) on rounded paper stock with a crayon intensity tint and a corner polarity pip
-  (never halftone `tone1..4` or `hatch` behind digits or countable pips); one
-  operation at a time sweeps rows/columns (`Ink.fx` `sweep`), values travel cleanly with a paper pill backing.
-- **Sticker**: an illustrated subject (animal, instrument) as a 2-layer ink mask recoloured by palette;
-  flat body colour, optional subtle shade.
+- **Hero number → `F4-C` (v3 locked):**
+  - **At rest (`S.num`):** Plain two-pass print with NO `heroPatch`, dots, or box.
+  - **When live (`S.focusNum` / live `S.num`):** Scale `<= 1.08×` anchored at baseline centre (layout room reserved), second print pass offset `(+10, +8) px` at `0.45` (`c4` multiply on `rose` / `c2` cyan screen on `night`), optional crisp 4B pointer arrow (`to: [x, y]`), and one ragged partial-height `fill: 'crayon'` wax band (`#crayon-c1-0`, `mis: 0`): spans `-0.07·H` below baseline to `+0.72·H` above (hard cap `<= 0.80·H`), width = ink bounds `+18 px` L / `+26 px` R, long edges ragged `±3 px`, ends hand-cut `±5 px`, rotated `-1°`; Rose `c1` (`#EE4C8B`) at `0.55` multiply, Night violet group opacity `~0.50` (`>= 3.0:1` WCAG contrast). Unit sign (`%`) matches digits; unit word (`eV`) smaller label font on same baseline; true minus (`U+2212`) with `0.06 em` gap; auto-fits `maxW`.
+- **Open editorial labels → `L3` (v3 locked):** `S.tag` / `S.label` render bare `#crayon-c1-0` hue crayon type + at most one partial 4B underline (`~62%` width, `3.4 -> 1.5 px` taper, default on `S.tag` without leader) or 4B leader (`7/10 px` crayon dot), `28 px` clear zone; live vs rest shown solely by hue, opacity, and underline. Capsules and live-label focus pills are retired.
+- **Rejected / trap styling → `4A`:** Opposer-hue `c2` diagonal crayon strike (`>= 6 px`, `data-role="strike"` Layer 6 / `.ink-math-strike` HTML KaTeX) strictly above readable `70%` digits + `c2` callout tag (`ΔE00(c2, c3) >= 26`).
+- **Invisible `S.plotBox` & real drawn objects:** `S.plotBox` emits zero edges, shadows, or stock fills (stays an invisible layout/lint region for `graphicFill`/`qualifyPlotBox`/`ungroundedPlots`). Real drawn objects stay: cards, tables and row/cell highlights (`DATA_OBJECT_CRAYON_ROLES`: `'data-cell' | 'cell-highlight' | 'row-highlight' | 'col-highlight' | 'swatch'`), blocks, rulers, beam, and thin accent bars (`h <= 30 px`).
+- **Live parameter & Equation spotlight:** `c4` dial/slider turns live; `\lv{..}` in `S.math` dims non-live terms to 34% while a figure responds.
+- **Table as chart & `Ink.micro.cell`:** Row height `>= 130` standalone / `>= 56 px` dense grids, rounded paper stock + crayon tint + corner polarity pip, row/col sweeps (`Ink.fx.sweep`).
+- **Question mark & think stops:** Every `?` is `Ink.fx.qMark` (cloud stamp); think stops use `fx.ponder` (0.86 veil) or `QDRAW.pause` (0.80 deep scrim, rest `0.30`).
+- **Medallion & Sticker:** 2-layer ink mask recoloured by palette (`flat` body, optional far-side shade).
+- **Composable forms & 10 flagship comps:** Public parts switchable via `parts` / `show*`; options control all labels/units/symbols (no topic text/hex inside forms, comps, micro, fx, or cues). `matrix` rows/cols carry `{role, names}`, heat requires opt-in `data.readout: 'det'`; `flow` arrows carry `steps[i].via`; `tile('table')` `hl: 'plate'|'band'|'ledger'`; `blocks`/`flow` stay L0 overviews. 10 comps (`attentionScores`, `attentionMap`, `attentionGeometry`, `convWindow`, `tissueSpecimen`, `phasePortrait`, `toggleSwitch`, `bayesPopulation`, `rocLinked`, `basisWarp`) each expose S/M/L LOD (S no text, M `<= 3` texts).
+- **Lesson chrome → `6A+`:** (1) `InkClassShell` (`engine/class-shell.*`): 9-section tactile cream/night Riso notebook, `layout` variants (`standard | compact | spacious | callout | comparison | solo-hero`), pinned left column (figure + boxless 3-col sliders + `Back/dots/Next`) beside 19 px reading column with 20 px 70/30 drag divider, active step driven by reading line, think stops mask `?`, `formulaStep`, "Keep this", strict `16:9` aspect preservation, per-move Kokoro Listen synced to `cues.json`, mobile `⤢ Expand figure` (`>= 820 CSS px`). (2) Step-player `lesson.html`: responsive scaling, `#say`/`#bar`, `t`/`h`/`n` toggles.
 
-## 10. Review, cheaply & information-density checklist
+## 10. Review, checklist & linter gates
 
-One still or filmstrip contact sheet (6 frames at even times) is the whole visual review.
-`tools/lint` gives numbers for: min font size, words on screen, text overlap, safe area, hero centring,
-motion coverage. Fix what lint reports; in `standard` mode look once at the still or sheet, fix at most
-one thing, and rebuild once (never loop on screenshots; `eco` mode skips image inspection).
+One still or 6-frame filmstrip is the visual review. Fix lint findings; `standard` mode inspects once, fixes at most one thing, and rebuilds once (`eco` skips image inspection); finish with a 2x zoom eye check on smallest shapes.
 
 ### Information-Density Checklist (16 items — every hero must pass)
 
@@ -244,163 +161,20 @@ one thing, and rebuild once (never loop on screenshots; `eco` mode skips image i
 - [ ] **D5** Small multiples only when the comparison is the lesson: shared axes, aligned baselines, and the change between panels marked (delta brace, ghost of previous state).
 - [ ] **D6** Not the same layout skeleton as the previous two scenes in the lesson.
 
-**Linter checks (`tools/lint.mjs`):** `toneBehindText` (halftone/hatch pattern behind non-hero text -> error),
-`glowLeak` (`glowCount > 12` or `glowAreaFrac > 0.12` on dark palettes -> error), `titleExclusive` (solo title
-visible alongside foreground items -> error), `titleWords` (title > 4 words -> error), `regViolation`
-(instrument-register mark with offset or illegal wobble -> error), `domTextCut` (UI `#say`/`.btn`/`.dot`/`.knob`
-horizontal overflow -> error), plus `rawColour` (including inline HTML `<script>` and `String.fromCharCode(35)`).
-V4 checks, enforced whenever the probe (or a `__annCheck()` result passed as `annCheck`) reports them, must all
-be 0: `flatBodies`, `flatAreas` (`flatArea` warning in `tools/lint.mjs` on colored solid areas/wedges `>= 48x32` with area `>= 2400` and `fillOp >= 0.18`), `flatCards`, `wireframeTextBoxes` (`wireframeTextBox` check on thin-bordered rounded-rectangle text/equation boxes), `unpenciledHand`, `ungroundedPlots`, `inlineSlashFraction` (also derived from
-every math item's LaTeX). `outOfSafe` is measured in stage space (1920x1080), never raw viewport pixels. Honest `graphicFill` never credits a giant nearly-empty `S.plotBox` (`qualifyPlotBox`).
+### Linter gates (`tools/lint.mjs`, `cli/video-lint.mjs`)
+- **Stage & core:** `minFont` (`>= 34`), `maxWords` (`<= 12`), `textOverlap` (`0`), `layout` (`0`), `textOnLine` (`0`), `labelFloat` (`0`), `nameGap` (`0`), `outOfSafe` (`0` in 1920x1080 stage space), `textCut` (`0`), `hero` (cx `0.40–0.60`, cy `0.36–0.64`, w `>= 0.50`), `motion` (`>= 0.70`, no static `>= 2 s`), `boxedText` (`0`), `rawColour` (`0`, checks inline HTML `<script>` + `fromCharCode(35)`), `consoleErrors` (`0`).
+- **V3/V4/V5 craft:** `toneBehindText`, `glowLeak` (`> 12` or `> 12%`), `titleExclusive`, `titleWords` (`<= 4`), `regViolation`, `domTextCut`, `flatBodies`, `flatAreas` (`flatArea` warning `>= 48x32`, area `>= 2400`, `fillOp >= 0.18`), `flatCards`, `unpenciledHand`, `ungroundedPlots`, `inlineSlashFraction`.
+- **P2 semantic & video:** `graphicFill` (`32×18` non-text grid over `[84..1836, 84..996]`: `< 45%` fail, `< 55%` warn; `qualifyPlotBox` ensures empty `S.plotBox` cannot game fill), `quadrantWaste`, `ghostChips`, `zOcclusion`, `paletteCollision` (CIEDE2000 `ΔE00 >= 18`), `lightFilter` (`#crayon-c1-0` & `#crayon-c1-sm` allowlist), `antiCollage` (`> 2` simultaneous boxed panels), `wireframeTextBox` (`wireframeTextBoxes`), `--sample keyframes`, bound `shows[]`, clean `captions.vtt`, Gate 6 (`audit-gate6.json`).
+- **V6 v3 visual-lock:** `textBackdrop` (bans fills/patches/pills/tapes behind text; exempts F4-C wax band `<= 0.80·H`, thin accent bars `h <= 30 px`, and `DATA_OBJECT_CRAYON_ROLES`), `greekFallback` (`greekOutsideKatex`), `nightFillStrength` (large non-wash Night crayon fills `<= 0.55×` & `<= 0.78` op), `focusNoContainer` (scale `<= 1.08×`, zero focus pills), `focusNoBlur`, `waxBandHeight` (`<= 0.80·H`; `>= 0.90·H` fails `boxedText`/`wireframeTextBox`), `labelContainer` (no `S.tag` capsules), `nightBandContrast` (`>= 3.0:1`).
 
-## 11. V4 riso craft (locked)
+## 11. Locked visual summary (v3 / V6 quick contract)
 
-The V4 style lock replaces older V2/V3 visual notes wherever they disagree. Every rule is checked by
-`ann-check.js` / `tools/lint.mjs` where it can be measured; the rest is the eye check.
-
-- **Direct on the plate.** An oil-pastel background (`bg=pastel`, intensity 0.6, seeded, thinning near the
-  figures) with **no page-wide dot screen** (`dotPatch` is for the hero only). At most 3 groups sit straight on
-  the plate. **No** collage sheets, taped notes or cards.
-- **Cream band behind boxes only.** A soft `PAL.paper` wash (blur 22 px, opacity 0.7) sits behind figure, plot
-  and specimen boxes only. Bare text, equations and numbers sit on the normal oil-pastel background.
-- **Soft Pastel plot ground.** Every plot, matrix, table or specimen box is `shadowBox(x, y, w, h)` +
-  `RisoPens.plotFill(x, y, w, h, PAL, defs)` + drawn `edges()` (seg overshoot 8). **Never** a flat `PAL.paper`
-  card (`flatCards: 0`); **never** bare open axes straight on the oil pastel (`ungroundedPlots: 0`).
-- **Pens, shadow, fills (light palettes).** **4B soft sketch pencil (`pen: '4b'`, `RisoPens.draw('sketch', 'soft', ...)`) is the default pen** whenever `engine/riso.js` is loaded across all geometry primitives (including `reg: true` with `exact: true` and dashed strokes): closed shapes wobble in print register, `reg: true` data curves and ticks stay exact. One uniform 12 px down-right plate shadow (`c4` at 0.30 + grain, cut at the casting
-  outline). **`fill: 'crayon'`** (crayon tint + clipped -24 deg wax strokes + flecks; `mis: 3` in print register, `mis: 0` in `reg: true`, `1.5` wash) is the default area/body fill across both registers; hatch = negative or absent.
-- **Night crayon `C1` · Velvet Cross-Grain Oil-Pastel (V5 W5, locked).** On dark palettes a crayon body is the pure
-  hue tint + two clipped wax passes (-24 deg main, +12 deg cross-weave) + `paper2` pin-tooth flecks + a few `litInk`
-  sheen strokes; zero `DEEP` flecks. A `wash` is the pure hue tint + one -24 deg pass + a soft 4B edge, no flecks.
-- **Tags by palette (V5 W5, locked).** Light (`rose`) keeps the CURRENT Soft Pastel pill: fill
-  `mix(hue, paper, 0.66)`, 4B edge, 6 px plate shadow. Dark (`night`) uses **Tag O · Wax Underswoosh**: fill
-  `mix(hue, paper2, 0.84)`, zero outline, nothing behind the text, and a pressure-tapered wax swoosh along the
-  pill's bottom edge. Only real pills get the swoosh (some padding, w >= 28, h >= 24); thin accent bars and padless
-  coins keep the Soft Pastel body (the non-pill guard).
-- **Small bodies.** Cells, nuclei, pips, dots and particles use `RisoPens.cell()` + `RisoPens.blobPts()`, never a
-  flat fill + hairline stroke (`flatBodies: 0`). Below scale 1, use a thinner coloured pencil (w about 0.95) and a
-  stronger fill.
-- **Layer-value separation & foreground-over-wash contrast.** Whenever foreground points (`S.pip`), ticks, bars, or
-  marks sit over a same-hue or colored background band/wash (`S.crayon`), dim the background wash with `{ wash: true }`
-  (tinting strongly toward `PAL.paper` on light palettes, low-alpha translucent on dark palettes, with a soft crisp
-  perimeter) — never put heavy `fa >= 0.3 / op >= 0.4` crayon fills behind foreground data marks. Filled pips carry
-  a rich pigment fill plus a contrasting dark 4B rim (`ink`-mixed on light, `DEEP` on dark; never same-hue low-contrast
-  outlines). Always verify figure-ground separation in both `rose` and `night`.
-- **Responsive small-window scaling.** Whenever mounting a form or component inside a smaller sub-window (multi-panel
-  grids, `one-driver` small multiples, inset readouts), compute box-aware metrics via `Ink.boxScale` / `Ink.boxMetrics`
-  and honor `Ink.fitBox` / `Ink.layoutBoxes` / `spec.fit` so pip radii, stroke weights, pill padding, and plot margins
-  adapt gracefully without cramming or overlapping.
-- **Companion type scale.** Hero 140-240 px (Big Shoulders Display 900, dual-plate on a `c1` `dotPatch`).
-  Primary headers >= 40 px. Secondary mono labels outside a table 34-36 px (floor 34, Space Mono 700 caps,
-  <= 12 words). KaTeX standalone 80-100 px; KaTeX beside a table or plot 60-72 px (never oversized next to it).
-- **Stacked fractions only.** Never write a fraction with an inline slash (`a / b`, `e^z / \sum e^z`) in an
-  equation, label or value row. Stack it with KaTeX `\frac` / `\dfrac` (or the word `OVER` in a mono title).
-  `tools/lint.mjs` (`inlineSlashFraction`) and `ink lesson lint` (every `tex`/`sym`/`rowTex` field) fail it.
-- **Hand notes.** Shantell Sans **600** only (`700` faux-bolds: the font ships 600), 36-38 px outside a table,
-  2-3 short stacked lines in a >= 160 px gutter, converted with `RisoPens.pencilizeHandText(fg, PAL)` inside
-  `window.__ink.ready` after `document.fonts.ready` (`unpenciledHand: 0`).
-- **Golden centering and alignment.** An element or column that sits between two boundaries (an equation column
-  between a table edge and the plate border, a hero, a caption) is optically centred between them, and stacked
-  companions share one vertical axis with balanced left and right breathing room.
-- **Placement.** Labels clear the 12 px box shadows; braces bulge away from the figure (+48 px label); arrows stop
-  short of text. Under live sliders, curve value labels move clear of the curve and dots, close axis ticks spread
-  apart, and long hero numbers auto-fit inside their `dotPatch`.
-- **Tokens Night (dark, locked, V5 W5 R1 AA-lifted).** `#15122B / #1F1A3D / #F5EAD3 / #9D94BC / c1 #6880F1 /
-  c2 #4CC9F0 / c3 #F8348D / c4 #B95AF7` (the `night` tokens; `cat1..4 = [c3, c1, c2, c4]`). Plot stock is deep and dark (never milky), the plate shadow is deep indigo-black
-  (`#070512`), and the background, crayon and hand-note pencil are dark-aware.
-- **V4 motion FX.** `Ink.fx` `trace`, `sweep`, `travel`, `pulse`, `pop` and `gridWarp` (a whole plot grid carried
-  by a 2x2 matrix, for linear maps) plus the `focus` cue; a Beat 0 opening title plays alone. Every keyframe passes the same checks.
-- **Lesson chrome, two modes.** Both use cream paper (`PAL.paper` / `PAL.paper2`, never bright white), V4 ink
-  borders and riso shadows. **(1) Class Shell** (`engine/class-shell.js` + `class-shell.css`): a pinned left
-  column (V4 figure, boxless 3-column slider rows [symbol, aligned filled track, mono value], a `Back / dots /
-  Next` bar) beside one 19 px reading column, split by a 20 px 70/30 drag divider; the reading line alone sets
-  the active step (no hover jumps); think stops mask totals as `?` in figure and prose until answered; notes live
-  in a final "Keep this"; keyed symbol colours; padded cream equation cards with stacked fractions; the figure
-  hides its formula until the formula step. **(2) Step-player** (`lesson.html`): responsive scaling, `#say` /
-  `#bar`, `t` / `h` / `n` toggles.
-- **Gate.** Every page reports all zeros before review: `errors, warnings, pageErrors, flatBodies, flatCards,
-  unpenciledHand, ungroundedPlots, inlineSlashFraction`, then one 2x zoom eye check of the smallest shapes.
-
-## 12. V5 composable engine (Waves 1-5, locked)
-
-Full signatures: `ENGINE.md` "V5 engine contracts". These rules sit on top of section 11.
-
-- **Composable, never hard-coded.** Every big visual is a preset over public parts that also work alone; switch
-  sub-parts with `parts: [...]` / `show*` flags and rename every word, unit and symbol with options (`labels`,
-  `genes`, `unit`, `rows` / `cols`, `columnLabels`, ...). No topic text, units or hex inside forms, comps, micro,
-  fx or cues; `S.data('#rrggbb')` / `Ink.TRUE.*` only for true-colour specimens.
-- **Focus = Hybrid glow + fade (W5).** Per-class glow (section 4): Rose Hybrid with `dim 0.38`, Night Hybrid with
-  `dim 0.42` (`S.focus({ style, dim })`, `S.g({ live, dim })`, `S.focusGlow`, `S.plotBox({ live })`); the cue
-  `spotlight` keeps `0.45`. Zero felt circling, zero CSS/SVG filters.
-- **Pills and wax.** `S.tag`, `S.tagBody`, the highlight block and `S.label({ hero: true })` share one pill
-  (`padX 24`, `padY 10`, `rot 0`): the Soft Pastel pill on `rose`, Tag O · Wax Underswoosh on `night` (section 11);
-  `S.bar` wax bars and `S.table` tab-row tables; `S.num` keeps its hero patch. Retired: ragged dot-spill tag
-  blocks, `brush.bold`, `brush.dry`.
-- **Plot proportions (W5, locked).** Marks are sized by their own width, not by the slot height, and cards hug
-  the content instead of stretching to the slot:
-  - `blocks`: alone on the stage (1-2 columns) the tile may grow to 460 px (else 330) and fonts to 52 px; two blocks
-    keep a 150-200 px link; RAW bars `bh = max(24, 0.11 T)` in a card padded 24 px across and `max(14, 0.06 T)`
-    vertically; the SHARE stacked bar is `max(64, 0.20 T)` wide with `max(18, 0.10 T)` padding across and
-    `max(pad, 0.16 T)` above / below; `Σ = 1.00` centres under the whole SHARE card.
-  - `whole` / `bar`: the bar is at most `min(130, 0.24 x free height)`; the card hugs labels + leaders + bar with
-    46 px of air above and below, centred in the slot.
-  - `plot` / `bar`: 1400 px solo hero; column width `min(0.66 x slot, 200)`, tallest column <= 2.6 x its width,
-    card hugs the columns (about 2:1). `plot` / `projections`: the rug ruler sits `14-30` px above the card edge
-    with a `6-14` px gap above it; the angle chip clears pips by 20 px, feet by 12 px, search gap 16.
-  - `dist` / `curve`: bell height <= 0.46 x the axis span (spare height split above and below); `dist` / `hist`:
-    tallest bin <= 0.46 x the axis span.
-  - `attentionScores` (L): row <= 144 px, scaled bar <= 48 px, raw wash <= 76 px, weight gauge <= 52 px; gauges
-    `max(400u, numSlot + 200)`, softmax gap `max(170u, texW + 30)`.
-  - `rocLinked` (L): 64 px gutter, both cards hug the ROC square (top margin 104, foot +44), bell <= 0.40 x span,
-    class names, ticks and `score` pinned (`fixed: true`), names one line above the bell tops.
-- **Dark objects.** Tyres and other dark bodies use the derived `'rubber'` / `'deep'` tokens, never `ink`.
-- **Instruments.** `Ink.micro.cell`, `knockout`, `label`, bounded `leader` (`within`, never crossing),
-  `marker` (`box`, `underline`, `focus`, `highlight`, `tick`), `dimLine` (`noCut`, witness lines), `scaleBar`
-  (`{ value, unit }`) and `bluntArrow`; call `Ink.micro.beginFrame(S)` each frame before labels/leaders.
-- **One question mark.** Every `?` is `Ink.fx.qMark` (cloud stamp); think stops use `fx.ponder` (0.86 veil) or
-  `QDRAW.pause` (deep 0.80 scrim) with the rest of the stage at `0.30` so KaTeX dims too.
-- **Contrast and sub-windows.** Foreground over wash: `S.crayon(..., { wash: true })` under dark-rimmed `S.pip`.
-  Small windows: `Ink.boxMetrics` / `Ink.boxScale` / `Ink.fitBox` / `Ink.layoutBoxes`, never large-stage margins.
-- **Forms.** `matrix` rows/cols carry meaning (`{ role, names }`), heat has no readout unless
-  `data.readout: 'det'`; `flow` arrows carry the verb (`steps[i].via`); `tile('table')` `hl: 'plate'|'band'|'ledger'`;
-  `blocks` / `flow` stay L0 overview forms — deep step-by-step teaching belongs in `ink-lesson` / `ink-motion`.
-- **Flagship comps (10).** `attentionScores` + `attentionMap` (standalone) and their thin preset
-  `attentionGeometry`; `convWindow`, `tissueSpecimen`, `phasePortrait`, `toggleSwitch`, `bayesPopulation`,
-  `rocLinked`, `basisWarp`. Each has S / M / L LOD picked from the box (S no text, M <= 3 texts).
-- **Lesson frames.** Cuts use the viewfinder `Ink.lessonCutFrame`; motion uses `Ink.motion.E.spring` for a
-  single settle overshoot.
-
-## 13. V5.5 storytelling video & L3+ notebook craft (locked)
-
-Built for `/ink-video` (`Ink.video`) and L3+ `InkClassShell` across `rose` and `night`:
-
-- **1B + C1-0 wax-crayon warm KaTeX (`engine/type.css`):** Digits, operators, brackets, and `\mathrm` text use `Shantell Sans 600` (`font-style: normal`); `.mathnormal` Latin & Greek variables keep italic `KaTeX_Math 400`; metric-bound pieces (`.sqrt > .root`, `.sqrt .hide-tail`, `.accent-body`, `.delimcenter`, `.delimsizing.size1..4`, `.delimsizing.mult`, `.op-symbol.large-op`, `.stretchy`, `svg`) stay on KaTeX fonts; `#crayon-c1-0` adds fine wax-crayon tooth (`lightFilter`-allowlisted; zero blur/drop-shadow) in `mathInk` (`#3A2766` rose / `#F5EAD3` night). Night focus glow passes via `--ink-glow`.
-- **2B qualified plate labels & tabular numerals (`engine/looks.js`):** Qualified plate labels use sentence-case `Space Mono 700` (`labelVideo`, keeping `s` vs `S`, `n` vs `N` exact); structural chips (`× SE`, `bpm`) keep Space Mono 700 CAPS; table cells and worked values use `JetBrains Mono 600` (`tabular`, `tabular-nums`). Qualified labels (`qual: true`, max 7 words) count as 1 semantic unit against the 12-word stage cap.
-- **3A Rose sunlit pill + soft hue rim (`engine/riso.js`):** `textBacking` paints `mix(#FBF7EE, hue, 0.10)` with a 3-rung low-alpha hue rim (`0.08/0.15/0.25` stroke spread, `10/6/3 px`), zero halo on glyphs, guarded against double-stacking inside tag pills.
-- **4A rejected / trap styling:** Opposer-hue `c2` diagonal strike (`>= 6 px`, `data-role="strike"` in SVG `Layer 6` and inline `.ink-math-strike` in HTML KaTeX) drawn strictly **above** readable `70%` digits + `c2` callout tag (`ΔE00(c2, c3) >= 26`).
-- **5A+ steady-hand camera & prop resizing (`engine/cue.js`):** `3–5` pushes/ep (`1.18–1.45×`; `detail`/`tail` pushes reach `1.35–1.65×` clamped to safe-fit `sMaxFit`), up to `2` macro cuts (`1.6–2.2×` with `c3` corner brackets), `A -> B -> A` spatial memory, optical centering inside `[68..1852, 68..1012]`, stationary Riso plate frame (`clipToPlate: true`), and icons `>= 48 px`.
-- **Solo-hero freedom & sequential progression (anti-collage):** One bold hero figure or single card is first-class. Never display `>= 3` simultaneous boxed cards or let dimmed full-size panels linger across consecutive beats — sequence figures via `retire` (`0.6 s io` + `40 px` edge drift), `replace` (`0.6 s` retire + `0.3 s` paper breath + `0.9 s` entry), `solo`, or `dockChip` (`<= 12%` safe area).
-- **6A+ notebook L3+ `InkClassShell` (`engine/class-shell.*`):** 9-section tactile cream/night Riso notebook with layout variability (`standard | compact | spacious | callout | comparison | solo-hero`), even spacing, strict zero aspect-ratio stretching (`16:9` figures & KaTeX), unified per-move Kokoro Listen synced to `cues.json`, and mobile `⤢ Expand figure` (`>= 820 CSS px`).
-- **P2 semantic linter gates (`tools/lint.mjs`, `cli/video-lint.mjs`):** `graphicFill` (`32×18` non-text grid over `[84..1836, 84..996]`: `< 45%` fail, `< 55%` warn; `qualifyPlotBox` ensures empty/sparse `S.plotBox` rects cannot game fill), `quadrantWaste`, `ghostChips`, `zOcclusion`, `paletteCollision` (CIEDE2000 `ΔE00 >= 18` on contrasting pairs), `lightFilter` (`#crayon-c1-0` allowlist), `antiCollage` (`> 2` simultaneous boxed panels), `flatAreas` (`flatArea` warning on colored solid areas/wedges), `wireframeTextBoxes` (`wireframeTextBox`), `--sample keyframes`, bound `shows[]`, clean `captions.vtt`, and Gate 6 audit (`audit-gate6.json`).
-- **Default 4B sketch/crayon pen & Visual Art Direction pass (§§3–4, locked):** `Ink.video.register` and `engine/ink.js` default to `pen: '4b'` across all primitives (including `reg: true` `exact: true` and dashed strokes) and `fill: 'crayon'` across both registers (retiring flat `solid` / dot `shade` on colored data areas). Every `/ink-video` episode requires a pre-`assets.js` **Shot-Craft / Art Direction pass** (owned by `Opus 5.5` in multi-agent runs) enforcing distinct scene silhouettes (no identical full-bleed `S.plotBox` monotony), zero wireframe rounded-rect text/equation boxes, authentic V4/V5 Riso craft primitives + physical metaphors, and cross-scene visual callbacks.
-
-## 14. V6 user-locked visuals (v3 approved): Nothing Behind Text, F4-C, L3, S1, Night Fills
-
-Supersedes `heroPatch`, capsule `S.tag`, live-label focus pills, visible `S.plotBox` frames/calm bands, equation/text tape patches, Rose sunlit pills, wide blurry wire ladders, and Night math `drop-shadow` filters wherever earlier sections conflict:
-
-- **Core rule — Nothing behind text:** Text, numbers, and equations sit directly on the textured paper. Focus is shown by the type itself (scale, hue, second print pass, crayon underline or partial wax band), never by a container, capsule, halftone patch, calm band, or tape strip. Thin accent bars / underline swooshes (`h <= ~30 px`) and real drawn objects (cards, tables and row/cell highlights, blocks, rulers, beam) stay.
-- **Page & background (`engine/looks.js`):**
-  - Oil-pastel background (`paintPastelBg`) runs at **`pi = 0.42`** (Rose and Night) with **no calm band** (`figs: []`).
-  - **Original plate frame redrawn in `pen: 'crayon'`** (outer inset 36 `w 6.5`, inner inset 50 mute `w 2.6 a 0.65`, double corner hatch ticks `w 3.8`, 2 registration targets).
-  - **No `plotBox` frames:** `S.plotBox` draws zero edges, shadows, or stock fills; it stays as an invisible layout/lint region so `graphicFill` / `qualifyPlotBox` and `ungroundedPlots` keep working.
-- **Focus / hero number → `F4-C` (`S.focusNum`, `S.num`, `Ink.riso.focusHeroTxt`, `Ink.riso.waxBand`):**
-  - **At rest:** plain two-pass print with **no** `heroPatch`, dots, or box (`heroPatch` retired).
-  - **When live:** `<= 1.08×` baseline-centered scale (reserved layout box), second print pass `(+10, +8) px @ 0.45` (`c4` multiply on `rose` / `c2` cyan screen on `night`), ragged partial-height wax band (`-0.07·H..+0.72·H`, cap `<= 0.80·H`, `+18/+26 px`, `±3/±5 px`, `-1°`, `#crayon-c1-0`, `mis: 0`; `rose` `c1` op `0.55` multiply, `night` violet group op `~0.50` contrast-checked `>= 3.0:1`), siblings fade to `0.38` (`rose`) / `0.42` (`night`).
-- **Labels → `L3` (`S.tag`, `S.label`):**
-  - Bare hue crayon type + at most one partial 4B underline (`~62%` width, `3.4 -> 1.5 px` taper, default on `S.tag` when no leader is attached) or 4B leader (`7/10 px` crayon dot), `28 px` clear zone. Both `S.tag` capsules and live-label focus pills are retired.
-- **Writing & symbols → `S1` (`engine/ink.js`, `engine/type.css`):**
-  - Space Mono 700 + `#crayon-c1-0` (auto `#crayon-c1-sm` for `<= 30 px` or muted `<= 36 px`) on **all** SVG text items (labels, ticks, numbers, titles).
-  - Greek & math symbols in labels (`μ, σ, x̄, s, t* …`, including Greek in `S.note`) route through bold math-italic KaTeX islands (`KaTeX_Math-BoldItalic` weight `700 italic`, `k = 1.12`, `+0.027 em` stem, NBSP at prose run edges so spaces never collapse). Equations keep locked Math `1B + C1-0` (with `.boldsymbol` preserved in `KaTeX_Math` `700 italic`).
-- **Night palette fill rule (`engine/riso.js` `crayonDark`):**
-  - Large non-wash solid Night crayon fills (bars, blocks, slabs) use **`0.5×` Rose fill strength at `0.72` opacity**; card plate shadows go lower (`0.43`).
-- **Active cinematography (`Ink.video`):** `cutaway`, `contrast`, `split`, `zoom`, `retire`, `replace`, `solo` cues with continuous opacity/camera interpolation.
-- **V6 v3 linter gates (`tools/lint.mjs`):** `textBackdrop` (any fill/patch/pill behind text; hero wax band `<= 0.80·H` and thin accent bars `<= 30 px` exempt), `greekFallback` (Greek outside KaTeX), `nightFillStrength` (large non-wash Night crayon fills `<= 0.55×` / `<= 0.78` op), plus `focusNoContainer`, `focusNoBlur`, `waxBandHeight`, `labelContainer`, `nightBandContrast`, and `#crayon-c1-sm` in `lightFilter`.
+| Rule | Locked behavior | Section |
+|---|---|---|
+| Nothing behind text | Text, numbers, equations straight on textured paper; `textBackdrop: 0` | §1.5, §2 |
+| Page & frame (`plate`) | `paintPastelBg` at `pi = 0.42`, `figs: []` (no calm band); original frame in `pen: 'crayon'` | §5, §6 |
+| Invisible `S.plotBox` | Zero edges/shadows/fills drawn; invisible layout/lint region only | §2, §9 |
+| `F4-C` Hero number | Rest: plain 2-pass print (`heroPatch` retired). Live: `<= 1.08×`, `(+10,+8) @ 0.45`, partial wax band (`-0.07·H..+0.72·H`, `<= 0.80·H`), zero blur | §9 |
+| `L3` Open labels | Bare `#crayon-c1-0` hue type + optional partial 4B underline (`~62%`) or leader, `28 px` clear zone; capsules retired | §9 |
+| `S1` & `1B + C1-0` | `#crayon-c1-0` / `#crayon-c1-sm` on all SVG text; Greek/macrons -> `KaTeX_Math-BoldItalic` (`k=1.12`, `+0.027 em`, NBSP); `1B+C1-0` equations | §6 |
+| Pens & Night fills | Default `pen: '4b'` + `fill: 'crayon'`; Night large non-wash fills `0.5× @ 0.72 op` (`0.43` shadow); `DATA_OBJECT_CRAYON_ROLES` preserved | §3, §4, §9 |

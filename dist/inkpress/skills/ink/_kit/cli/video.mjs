@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { withBrowser } from '../tools/chrome.mjs';
+import { defaultMaxBrowsers, withBrowser } from '../tools/chrome.mjs';
 import { runLint } from '../tools/lint.mjs';
 import { buildEpisodeNarration } from './audio.mjs';
 import { wavSamplesToMp3DataUri } from './audio-engines.mjs';
@@ -908,7 +908,7 @@ export async function buildVideoStills(epInput, opts = {}) {
   }
 }
 
-function runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath, outPath, durSec, cap }) {
+function runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath, outPath, durSec, cap, isSilent = false }) {
   const tmpOut = `${outPath}.enc.${process.pid}.${cap.crf}.mp4`;
   const args = [
     '-y', '-loglevel', 'error',
@@ -922,7 +922,7 @@ function runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath, outPath, durSec, c
     '-preset', 'fast',
     '-pix_fmt', 'yuv420p',
   ];
-  if (durSec >= 0.6) {
+  if (durSec >= 0.6 && !isSilent) {
     args.push('-af', 'loudnorm=I=-16:TP=-1.5:LRA=11');
   }
   args.push(
@@ -943,7 +943,151 @@ function runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath, outPath, durSec, c
   return fs.statSync(outPath).size;
 }
 
-async function renderFramesAndMux({ episode, assetsSrc, cues, numbers, sceneId = null, look, pal, fps, audioWavPath, outPath }) {
+const RENDER_RAM_FLOOR_MB = 2048;
+const RENDER_BURST_RAM_THRESHOLD_MB = 4608;
+const RENDER_PER_WORKER_RAM_MB = 450;
+const RENDER_RUNTIME_SHED_HEADROOM_MB = 128;
+const RENDER_DEFAULT_WORKERS = 3;
+const RENDER_BURST_WORKERS = 4;
+const RENDER_SMALL_CLIP_MIN_FRAMES = 24;
+const RENDER_MAX_BUFFERED_FRAMES_MIN = 64;
+const RENDER_MAX_BUFFERED_BYTES = 48 * 1024 * 1024;
+const RENDER_EXTRA_LOCK_TIMEOUT_MS = 2500;
+
+/** Read Linux MemAvailable in MiB from /proc/meminfo (falling back to os.freemem elsewhere). */
+export function readLinuxMemAvailableMb({ platform = process.platform, meminfoText = null } = {}) {
+  let text = meminfoText;
+  if (text == null) {
+    if (platform !== 'linux') {
+      return Math.floor(os.freemem() / (1024 * 1024));
+    }
+    try {
+      text = fs.readFileSync('/proc/meminfo', 'utf8');
+    } catch {
+      return Math.floor(os.freemem() / (1024 * 1024));
+    }
+  }
+  const match = /^MemAvailable:\s*(\d+)\s*kB/mi.exec(text) || /^MemFree:\s*(\d+)\s*kB/mi.exec(text);
+  return match ? Math.floor(Number(match[1]) / 1024) : null;
+}
+
+/** Plan safe headless Chrome worker count, batch size, and browser lock limit while enforcing >= 2 GiB free RAM. */
+export function planRenderWorkers({
+  totalFrames,
+  requestedWorkers = null,
+  env = process.env,
+  memAvailableMb = undefined,
+  burstMemAvailableMb = undefined,
+  cpus = undefined,
+  platform = process.platform,
+  alreadyRunningWorkers = 0,
+} = {}) {
+  const frames = Math.max(1, Math.floor(Number(totalFrames) || 1));
+  const cpuRaw = cpus ?? (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length);
+  const cpuCount = Math.max(1, Math.floor(Number(cpuRaw) || 1));
+  const availMb = memAvailableMb !== undefined
+    ? (memAvailableMb == null ? null : Number(memAvailableMb))
+    : readLinuxMemAvailableMb({ platform });
+  const burstAvailMb = burstMemAvailableMb !== undefined
+    ? (burstMemAvailableMb == null ? null : Number(burstMemAvailableMb))
+    : availMb;
+
+  const hasRequested = requestedWorkers != null && String(requestedWorkers).trim() !== '';
+  const envWorkers = env && env.INKPRESS_RENDER_WORKERS != null && String(env.INKPRESS_RENDER_WORKERS).trim() !== ''
+    ? env.INKPRESS_RENDER_WORKERS
+    : null;
+  const explicitRaw = hasRequested ? requestedWorkers : envWorkers;
+  let explicit = null;
+  if (explicitRaw != null) {
+    const parsed = Number(explicitRaw);
+    if (!Number.isFinite(parsed) || parsed < 1 || !Number.isInteger(parsed)) {
+      throw new Error(`Invalid --workers / INKPRESS_RENDER_WORKERS value: ${JSON.stringify(explicitRaw)}`);
+    }
+    explicit = parsed;
+  }
+
+  const envMaxRaw = env && env.INKPRESS_MAX_BROWSERS != null && String(env.INKPRESS_MAX_BROWSERS).trim() !== ''
+    ? Number(env.INKPRESS_MAX_BROWSERS)
+    : NaN;
+  const envMaxBrowsers = Number.isFinite(envMaxRaw) && envMaxRaw >= 1 ? Math.floor(envMaxRaw) : null;
+  const baseDefaultMax = defaultMaxBrowsers({ platform, env });
+
+  const running = Math.max(0, Math.floor(Number(alreadyRunningWorkers) || 0));
+  let ramMaxWorkers;
+  if (availMb == null || !Number.isFinite(availMb)) {
+    ramMaxWorkers = Math.max(1, RENDER_DEFAULT_WORKERS);
+  } else if (running > 0) {
+    const extraByRam = Math.floor(Math.max(0, availMb - RENDER_RAM_FLOOR_MB) / RENDER_PER_WORKER_RAM_MB);
+    ramMaxWorkers = Math.max(1, running + extraByRam);
+  } else {
+    ramMaxWorkers = Math.max(1, Math.floor(Math.max(0, availMb - RENDER_RAM_FLOOR_MB) / RENDER_PER_WORKER_RAM_MB));
+  }
+
+  let workers;
+  let reason;
+  if (explicit === 1) {
+    workers = 1;
+    reason = 'explicit-1';
+  } else if (explicit != null) {
+    let w = explicit;
+    if (envMaxBrowsers != null) w = Math.min(w, envMaxBrowsers);
+    w = Math.min(w, ramMaxWorkers, frames);
+    workers = Math.max(1, w);
+    reason = 'explicit';
+  } else if (frames < RENDER_SMALL_CLIP_MIN_FRAMES) {
+    workers = 1;
+    reason = 'small-clip';
+  } else {
+    const burstEligible = envMaxBrowsers != null
+      && envMaxBrowsers >= RENDER_BURST_WORKERS
+      && burstAvailMb != null
+      && Number.isFinite(burstAvailMb)
+      && burstAvailMb >= RENDER_BURST_RAM_THRESHOLD_MB
+      && cpuCount >= RENDER_BURST_WORKERS;
+    let autoTarget = burstEligible ? RENDER_BURST_WORKERS : Math.min(RENDER_DEFAULT_WORKERS, cpuCount);
+    if (envMaxBrowsers != null) autoTarget = Math.min(autoTarget, envMaxBrowsers);
+    autoTarget = Math.min(autoTarget, ramMaxWorkers, Math.max(1, Math.floor(frames / 8)));
+    workers = Math.max(1, autoTarget);
+    reason = burstEligible && workers === RENDER_BURST_WORKERS ? 'auto-burst' : 'auto';
+  }
+
+  const lockMaxBrowsers = envMaxBrowsers != null
+    ? envMaxBrowsers
+    : Math.max(baseDefaultMax, workers);
+
+  let batchSize;
+  if (workers <= 1) {
+    batchSize = frames;
+  } else if (frames < workers * 8) {
+    batchSize = Math.max(1, Math.ceil(frames / (workers * 2)));
+  } else {
+    batchSize = Math.max(12, Math.min(30, Math.ceil(frames / (workers * 4))));
+  }
+
+  return {
+    workers,
+    batchSize,
+    lockMaxBrowsers,
+    memAvailableMb: availMb,
+    envMaxBrowsers,
+    ramMaxWorkers,
+    reason,
+  };
+}
+
+export async function renderFramesAndMux({
+  episode,
+  assetsSrc,
+  cues,
+  numbers,
+  sceneId = null,
+  look,
+  pal,
+  fps,
+  audioWavPath,
+  outPath,
+  workers = null,
+}) {
   resolveFfmpegOrThrow();
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-render-'));
@@ -961,14 +1105,36 @@ async function renderFramesAndMux({ episode, assetsSrc, cues, numbers, sceneId =
       pal,
     }), 'utf8');
 
+    const preMemAvailableMb = readLinuxMemAvailableMb();
+    const prePlan = planRenderWorkers({
+      totalFrames: 1000,
+      requestedWorkers: workers,
+      memAvailableMb: preMemAvailableMb,
+      alreadyRunningWorkers: 0,
+    });
+    const initialLockMax = prePlan.lockMaxBrowsers;
+
     let dur = 0;
     let totalFrames = 0;
+    let workersUsed = 1;
 
     await withBrowser(async (browser) => {
       const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
       try {
         dur = await page.eval('(window.__inkVideo && window.__inkVideo.dur) || (window.__ink && window.__ink.dur) || 1');
         totalFrames = Math.max(1, Math.round(dur * fps));
+
+        const postMemAvailableMb = readLinuxMemAvailableMb();
+        const plan = planRenderWorkers({
+          totalFrames,
+          requestedWorkers: workers,
+          memAvailableMb: postMemAvailableMb,
+          burstMemAvailableMb: preMemAvailableMb,
+          alreadyRunningWorkers: 1,
+        });
+        const effectiveLockMax = plan.envMaxBrowsers != null
+          ? plan.envMaxBrowsers
+          : Math.max(initialLockMax, plan.lockMaxBrowsers);
 
         const ff = cp.spawn('ffmpeg', [
           '-y', '-loglevel', 'error',
@@ -979,6 +1145,7 @@ async function renderFramesAndMux({ episode, assetsSrc, cues, numbers, sceneId =
           '-c:v', 'libx264',
           '-crf', '14',
           '-preset', 'ultrafast',
+          '-threads', '1',
           '-pix_fmt', 'yuv420p',
           rawVideoPath,
         ], { stdio: ['pipe', 'ignore', 'pipe'] });
@@ -987,54 +1154,364 @@ async function renderFramesAndMux({ episode, assetsSrc, cues, numbers, sceneId =
         ff.stderr.on('data', (d) => { ffErr += d.toString(); });
         const ffDone = new Promise((res, rej) => {
           ff.once('error', rej);
-          ff.once('exit', (code) => (code === 0 ? res() : rej(new Error(`ffmpeg pipe exited ${code}: ${ffErr.trim()}`))));
+          ff.once('exit', (code, signal) => {
+            if (code === 0) res();
+            else rej(new Error(`ffmpeg pipe exited ${code != null ? code : signal}: ${ffErr.trim()}`));
+          });
         });
 
         let ffEnded = false;
-        const finishFf = async () => {
-          if (ffEnded) return;
+        const finishFf = async ({ kill = false } = {}) => {
+          if (ffEnded) {
+            await ffDone.catch(() => {});
+            return;
+          }
           ffEnded = true;
-          try { ff.stdin.end(); } catch {}
+          try {
+            if (kill) ff.stdin.destroy();
+            else ff.stdin.end();
+          } catch {}
+          if (kill && ff.exitCode === null && ff.signalCode === null) {
+            let killer = null;
+            try {
+              ff.kill('SIGTERM');
+              killer = setTimeout(() => {
+                try { ff.kill('SIGKILL'); } catch {}
+              }, 1000);
+              killer.unref?.();
+            } catch {}
+            await ffDone.catch(() => {});
+            if (killer) clearTimeout(killer);
+            return;
+          }
           await ffDone.catch(() => {});
         };
 
-        try {
-          for (let f = 0; f < totalFrames; f++) {
-            const tt = f / fps;
-            await page.seek(tt);
-            const jpg = await page.jpeg({ skipRaf: true, quality: 92, timeoutMs: 120000 });
-            if (!ff.stdin.write(jpg)) {
-              await new Promise((r) => ff.stdin.once('drain', r));
+        const captureFrameOnPage = async (workerPage, tt, cacheState) => {
+          const hasLast = cacheState.lastJpg != null;
+          const needsCapture = await workerPage.eval(`(async () => {
+            if (window.Ink && Ink._activeCtrl && typeof Ink._activeCtrl.pause === "function") Ink._activeCtrl.pause();
+            window.__ink.seek(${Number(tt)});
+            const root = document.getElementById('stage-root');
+            const vp = root && root.querySelector('.ink-layer-content');
+            const panes = root ? root.querySelectorAll('.ink-layer-pane') : [];
+            const canDedup = Boolean(${hasLast} && root && panes.length > 0 && root.querySelectorAll('canvas').length <= 1 && !(window.__ink && window.__ink.pendingAssets > 0));
+            const parts = [vp ? vp.style.clipPath : ''];
+            for (let i = 0; i < panes.length; i++) {
+              const pe = panes[i];
+              const fg = pe.querySelector('.ink-fg');
+              const ml = pe.querySelector('.ink-layer-math');
+              const defs = pe.querySelector('defs');
+              parts.push(
+                pe.style.display,
+                pe.style.opacity,
+                pe.style.transform,
+                defs ? defs.childElementCount : 0,
+                fg ? fg.innerHTML : '',
+                ml ? ml.innerHTML : '',
+              );
             }
+            const prev = window.__inkRenderPrevParts;
+            let unchanged = Boolean(canDedup && prev && prev.length === parts.length);
+            if (unchanged) {
+              for (let i = 0; i < parts.length; i++) {
+                if (parts[i] !== prev[i]) { unchanged = false; break; }
+              }
+            }
+            if (unchanged) return false;
+            window.__inkRenderPrevParts = parts;
+            if (window.__ink && window.__ink.frameReady) await window.__ink.frameReady;
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
+            return true;
+          })()`, { timeoutMs: 120000 });
+          if (!needsCapture && cacheState.lastJpg != null) {
+            return cacheState.lastJpg;
           }
-          if (page.errors.length > 0) {
-            await finishFf();
-            throw new Error(`Console/page errors during video render: ${page.errors.join('; ')}`);
+          const jpg = await workerPage.jpeg({ skipRaf: true, quality: 92, timeoutMs: 120000 });
+          cacheState.lastJpg = jpg;
+          return jpg;
+        };
+
+        if (plan.workers <= 1) {
+          ff.stdin.on('error', () => {});
+          const cacheState = { lastJpg: null };
+          try {
+            for (let f = 0; f < totalFrames; f++) {
+              const tt = f / fps;
+              const jpg = await captureFrameOnPage(page, tt, cacheState);
+              if (!ff.stdin.write(jpg)) {
+                await new Promise((r) => {
+                  const onDone = () => {
+                    ff.stdin.off('drain', onDone);
+                    ff.stdin.off('close', onDone);
+                    ff.stdin.off('error', onDone);
+                    r();
+                  };
+                  ff.stdin.on('drain', onDone);
+                  ff.stdin.on('close', onDone);
+                  ff.stdin.on('error', onDone);
+                });
+              }
+            }
+            if (page.errors.length > 0) {
+              await finishFf({ kill: true });
+              throw new Error(`Console/page errors during video render: ${page.errors.join('; ')}`);
+            }
+            ffEnded = true;
+            ff.stdin.end();
+            await ffDone;
+            workersUsed = 1;
+          } catch (err) {
+            await finishFf({ kill: true });
+            throw err;
           }
+        } else {
+          let nextBatchStart = 0;
+          let nextWriteFrame = 0;
+          let bufferedBytes = 0;
+          const pendingFrames = new Map();
+          const maxBufferedFrames = Math.max(RENDER_MAX_BUFFERED_FRAMES_MIN, plan.workers * plan.batchSize * 2);
+          const maxBufferedBytes = RENDER_MAX_BUFFERED_BYTES;
+          let aborted = false;
+          let abortError = null;
+          let lastShedAtMs = 0;
+          let writerWake = null;
+          const producerWaiters = new Set();
+
+          const wakeWriter = () => {
+            if (writerWake) {
+              const w = writerWake;
+              writerWake = null;
+              w();
+            }
+          };
+
+          const wakeProducers = () => {
+            for (const w of Array.from(producerWaiters)) {
+              producerWaiters.delete(w);
+              w();
+            }
+          };
+
+          const abortAll = (err) => {
+            if (!abortError && err) abortError = err;
+            if (aborted) return;
+            aborted = true;
+            wakeWriter();
+            wakeProducers();
+            try { ff.stdin.destroy(); } catch {}
+            try {
+              if (ff.exitCode === null && ff.signalCode === null) ff.kill('SIGTERM');
+            } catch {}
+          };
+
+          ff.stdin.on('error', (err) => {
+            if (!aborted && !ffEnded) abortAll(new Error(`ffmpeg stdin error: ${err.message}`));
+          });
+          ffDone.catch((err) => {
+            if (!aborted) abortAll(err);
+          });
+
+          const writeToFfmpeg = (chunk) => new Promise((resolve, reject) => {
+            if (aborted) {
+              reject(abortError || new Error('Render aborted'));
+              return;
+            }
+            let ok;
+            try {
+              ok = ff.stdin.write(chunk);
+            } catch (err) {
+              reject(err);
+              return;
+            }
+            if (ok) {
+              resolve();
+              return;
+            }
+            const cleanup = () => {
+              ff.stdin.off('drain', onDrain);
+              ff.stdin.off('close', onClose);
+              ff.stdin.off('error', onErr);
+            };
+            const onDrain = () => { cleanup(); resolve(); };
+            const onClose = () => { cleanup(); reject(abortError || new Error('ffmpeg stdin closed unexpectedly')); };
+            const onErr = (err) => { cleanup(); reject(err); };
+            ff.stdin.on('drain', onDrain);
+            ff.stdin.on('close', onClose);
+            ff.stdin.on('error', onErr);
+          });
+
+          const writerLoop = (async () => {
+            try {
+              while (nextWriteFrame < totalFrames && !aborted) {
+                if (!pendingFrames.has(nextWriteFrame)) {
+                  await new Promise((resolve) => {
+                    if (pendingFrames.has(nextWriteFrame) || aborted) {
+                      resolve();
+                      return;
+                    }
+                    writerWake = resolve;
+                  });
+                  continue;
+                }
+                const jpg = pendingFrames.get(nextWriteFrame);
+                pendingFrames.delete(nextWriteFrame);
+                bufferedBytes = Math.max(0, bufferedBytes - jpg.length);
+                nextWriteFrame++;
+                wakeProducers();
+                await writeToFfmpeg(jpg);
+              }
+            } catch (err) {
+              abortAll(err);
+              throw err;
+            }
+          })();
+
+          const waitForBufferSpace = async (frameIndex) => {
+            while (
+              !aborted
+              && frameIndex > nextWriteFrame
+              && (pendingFrames.size >= maxBufferedFrames || bufferedBytes >= maxBufferedBytes)
+            ) {
+              await new Promise((resolve) => {
+                if (
+                  aborted
+                  || frameIndex <= nextWriteFrame
+                  || (pendingFrames.size < maxBufferedFrames && bufferedBytes < maxBufferedBytes)
+                ) {
+                  resolve();
+                  return;
+                }
+                producerWaiters.add(resolve);
+              });
+            }
+          };
+
+          const claimNextBatch = (workerId) => {
+            if (aborted || nextBatchStart >= totalFrames) return null;
+            if (workerId > 0) {
+              const liveMb = readLinuxMemAvailableMb();
+              const now = Date.now();
+              if (
+                liveMb != null
+                && liveMb < RENDER_RAM_FLOOR_MB + RENDER_RUNTIME_SHED_HEADROOM_MB
+                && (now - lastShedAtMs) >= 2000
+              ) {
+                lastShedAtMs = now;
+                return null;
+              }
+            }
+            const start = nextBatchStart;
+            const end = Math.min(totalFrames, start + plan.batchSize);
+            nextBatchStart = end;
+            return { start, end };
+          };
+
+          const runWorkerOnPage = async (workerId, workerPage) => {
+            let renderedCount = 0;
+            const cacheState = { lastJpg: null };
+            while (!aborted) {
+              const batch = claimNextBatch(workerId);
+              if (!batch) break;
+              for (let f = batch.start; f < batch.end; f++) {
+                if (aborted) break;
+                await waitForBufferSpace(f);
+                if (aborted) break;
+                const tt = f / fps;
+                const jpg = await captureFrameOnPage(workerPage, tt, cacheState);
+                if (workerPage.errors.length > 0) {
+                  const err = new Error(`Console/page errors during video render (worker ${workerId}): ${workerPage.errors.join('; ')}`);
+                  abortAll(err);
+                  throw err;
+                }
+                if (aborted) break;
+                pendingFrames.set(f, jpg);
+                bufferedBytes += jpg.length;
+                renderedCount++;
+                wakeWriter();
+              }
+            }
+            if (workerPage.errors.length > 0) {
+              const err = new Error(`Console/page errors during video render (worker ${workerId}): ${workerPage.errors.join('; ')}`);
+              abortAll(err);
+              throw err;
+            }
+            return renderedCount > 0;
+          };
+
+          const runExtraWorker = async (workerId) => {
+            if (aborted || nextBatchStart >= totalFrames) return false;
+            const liveMb = readLinuxMemAvailableMb();
+            if (liveMb != null && liveMb < RENDER_RAM_FLOOR_MB + workerId * RENDER_PER_WORKER_RAM_MB) {
+              return false;
+            }
+            try {
+              return await withBrowser(async (extraBrowser) => {
+                if (aborted || nextBatchStart >= totalFrames) return false;
+                const extraPage = await extraBrowser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
+                try {
+                  return await runWorkerOnPage(workerId, extraPage);
+                } finally {
+                  await extraPage.close();
+                }
+              }, {
+                cdpTimeoutMs: 120000,
+                maxBrowsers: effectiveLockMax,
+                lockTimeoutMs: RENDER_EXTRA_LOCK_TIMEOUT_MS,
+              });
+            } catch (err) {
+              if (!aborted && /Timed out waiting for Chrome browser lock slot/i.test(String(err?.message || ''))) {
+                return false;
+              }
+              abortAll(err);
+              throw err;
+            }
+          };
+
+          const workerPromises = [
+            runWorkerOnPage(0, page).catch((err) => {
+              abortAll(err);
+              throw err;
+            }),
+          ];
+          for (let w = 1; w < plan.workers; w++) {
+            workerPromises.push(runExtraWorker(w));
+          }
+
+          const settled = await Promise.allSettled([...workerPromises, writerLoop]);
+          const workerSettled = settled.slice(0, workerPromises.length);
+          const firstRejected = settled.find((s) => s.status === 'rejected');
+          if (aborted || firstRejected) {
+            await finishFf({ kill: true });
+            throw abortError || firstRejected?.reason || new Error('Parallel video render failed');
+          }
+          if (nextWriteFrame !== totalFrames) {
+            await finishFf({ kill: true });
+            throw new Error(`Parallel video render frame mismatch: wrote ${nextWriteFrame} of ${totalFrames} frames`);
+          }
+          workersUsed = Math.max(1, workerSettled.filter((s) => s.status === 'fulfilled' && s.value === true).length);
           ffEnded = true;
           ff.stdin.end();
           await ffDone;
-        } catch (err) {
-          await finishFf();
-          throw err;
         }
       } finally {
         await page.close();
       }
-    }, { cdpTimeoutMs: 120000 });
+    }, { cdpTimeoutMs: 120000, maxBrowsers: initialLockMax });
 
     let wavToMux = audioWavPath;
-    if (!wavToMux || !fs.existsSync(wavToMux)) {
+    const isSilent = !wavToMux || !fs.existsSync(wavToMux);
+    if (isSilent) {
       wavToMux = path.join(tmpDir, 'silent.wav');
       const silence = createSilenceSamples(Math.max(0.5, dur), 48000);
       fs.writeFileSync(wavToMux, encodeWav(silence, 48000));
     }
 
     let cap = computeVideoBitrateCap(dur);
-    let bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap });
+    let bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap, isSilent });
     for (let attempt = 1; bytes > VIDEO_MAX_BYTES && attempt <= 3; attempt++) {
       cap = tightenBitrateCap(dur, attempt);
-      bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap });
+      bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap, isSilent });
     }
     if (bytes > VIDEO_MAX_BYTES) {
       throw new Error(`Encoded MP4 (${bytes} bytes) still exceeds 19.8 MB cap (${VIDEO_MAX_BYTES} bytes)`);
@@ -1047,6 +1524,7 @@ async function renderFramesAndMux({ episode, assetsSrc, cues, numbers, sceneId =
       fps,
       bytes,
       cap,
+      workersUsed,
     };
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
@@ -1109,6 +1587,7 @@ export async function buildVideoClip(epInput, opts = {}) {
       fps,
       audioWavPath,
       outPath,
+      workers: opts.workers,
     });
 
     return { epDir: bundle.epDir, ...res };
@@ -1154,6 +1633,7 @@ export async function buildVideoMp4(epInput, opts = {}) {
     fps,
     audioWavPath: opts.draft ? null : epWav,
     outPath,
+    workers: opts.workers,
   });
 
   // Ensure clean captions.vtt exists alongside out/episode.mp4
@@ -1565,7 +2045,7 @@ const VIDEO_USAGE = [
   '  ink video init <slug> [--part 1] [--shape build-by-hand|follow-the-data|ground-up] [--style side-by-side|trace-one|break-first|zoom|build-and-break] [--out DIR] [--force]',
   '  ink video lint <ep-dir> [--draft] [--json] [--check-gate6]',
   '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.92] [--adaptive-wpm] [--offline]',
-  '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
+  '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--workers N] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
   '  ink video audit <ep-dir> [--check-gate6] [--json]',
 ].join('\n');
 
@@ -1694,7 +2174,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
       const epDir = rest[0];
       const format = String(flags.format || '').toLowerCase();
       if (!epDir || !VIDEO_FORMATS.includes(format)) {
-        console.log(`usage: ink video build <ep-dir> --format ${VIDEO_FORMATS.join('|')} [--scene s01] [--first 1] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]`);
+        console.log(`usage: ink video build <ep-dir> --format ${VIDEO_FORMATS.join('|')} [--scene s01] [--first 1] [--workers N] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]`);
         return 1;
       }
 
@@ -1723,6 +2203,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         scene: flags.scene,
         first: flags.first,
         fps: flags.fps,
+        workers: flags.workers,
         draft,
         skipAudit,
         out: flags.out,

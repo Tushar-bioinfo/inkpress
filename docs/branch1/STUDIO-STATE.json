@@ -61,7 +61,14 @@
       "title": "Inkpress /ink-video Delegator (Neon High)"
     },
     "legacyInFlight": [],
-    "workshops": []
+    "workshops": [
+      {
+        "team": "integration",
+        "kind": "gate-a-b-signoff",
+        "threadId": "thread:mcp:d80f328d-c65b-4574-bc4d-1e6c229ea27e:integ-gate-a-user-review-v1:0",
+        "link": "[Gate A & Gate B Sign-Off Review — t-basics Proof Clip + Cold Hydrogen Reprodu...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:d80f328d-c65b-4574-bc4d-1e6c229ea27e:integ-gate-a-user-review-v1:0)"
+      }
+    ]
   },
   "orchestratorPolicy": {
     "selfEditAllowedPattern": "docs/branch1/state/<team>.md",

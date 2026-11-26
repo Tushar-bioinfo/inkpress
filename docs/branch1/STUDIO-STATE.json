@@ -9,7 +9,9 @@
       "providerInstanceId": "antigravity",
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
-      "title": "Inkpress Studio Delegator v2"
+      "title": "Inkpress Studio Delegator v2",
+      "rotatedAtItemCount": 44,
+      "rotatedAtRunCount": 8
     },
     "team1": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:0",

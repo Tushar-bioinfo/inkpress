@@ -1,0 +1,2182 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { countSpokenWords, parsePauseSegments, stripPauseTags } from './audio-text.mjs';
+import { TEX_FIELD_KEYS, findInlineSlashFractions } from './lesson-lint.mjs';
+import {
+  MAX_NEW_IDEAS_PER_PART,
+  validateEpisodeReachBack,
+  validateSeriesPlan,
+  validateVisualsRepetition,
+} from './series.mjs';
+
+export const GATE6_PILLARS = Object.freeze([
+  'sayItShowIt',
+  'firstPrinciples',
+  'qualifiedNaming',
+  'calmPacing',
+  'fullPlateCraft',
+  'l3ClassFidelity',
+]);
+
+export const GATE6_STORY_CHECKS = Object.freeze([
+  'zeroImagination',
+  'fourAngleIntuition',
+]);
+
+export const GATE6_RUBRICS = Object.freeze({
+  sayItShowIt: 'Every spoken claim binds to a drawing/spotlight/reveal within +/-0.25s; zero spoilers; zero ghost chips; rejections struck cleanly above 70% digits in c2.',
+  zeroImagination: 'Zero-Imagination watch audit: no causal, geometric, or area sentence leaves the viewer on a static table/card picturing geometry in their head; includes >= 1 micro-mechanism cutaway.',
+  firstPrinciples: 'Concrete study/toy first; Formula-First Named Recipe -> Operand-by-Operand Provenance (waived only if prereqKnows >= 2); <= 3 new ideas; explicit break beat; reachBack in scenes 1-3 for part >= 2.',
+  fourAngleIntuition: 'All 4 transfer intuition angles (Logical, Mathematical, Visual, Geometrical) organically proven and mapped via meta.angles or beat angles[].',
+  qualifiedNaming: 'Keep real technical terms and unpack generously; exact "of what" qualifiers across speech, bare L3 plate labels (S1), and Symbol Ledger.',
+  calmPacing: 'Warm friend-over-coffee voice, divided breathing beats (30-65 words), [pause 0.7] (0.60-0.80s) inline pauses, 0.30/1.20/1.60s holds, [120, 162] spoken WPM (rate 0.92), clean captions.vtt.',
+  fullPlateCraft: 'paintPastelBg oil-pastel ground, F4-C dual-pass spotlight + partial wax band (<=0.8H), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera.',
+  l3ClassFidelity: 'All 9 L3+ sections complete in offline class.html, live toy.compute sliders, per-move Kokoro Listen .mk sync, mobile Expand >= 820px, zero stretching.',
+});
+
+export const REQUIRED_ANGLES = Object.freeze([
+  'logical',
+  'mathematical',
+  'visual',
+  'geometrical',
+]);
+
+export const CALM_PACING_BOUNDS = Object.freeze({
+  passMin: 120,
+  passMax: 162,
+  failMin: 110,
+  failMax: 175,
+  rate: 0.92,
+  leadSec: 0.30,
+  holdSec: 1.20,
+  resultHoldSec: 1.60,
+});
+
+const VIDEO_TEX_FIELDS = new Set([...TEX_FIELD_KEYS, 'formulaTex', 'pluggedTex']);
+
+const PANEL_KINDS = new Set(['panel', 'card', 'figure', 'plot', 'table', 'box']);
+const NON_PANEL_KINDS = new Set([
+  'label', 'marker', 'annotation', 'axis', 'callout', 'tag', 'chip',
+  'dot', 'dots', 'line', 'bracket', 'mark', 'arrow', 'strike', 'legend', 'badge', 'title',
+]);
+
+const STATIC_PLATE_KINDS = new Set([
+  'table', 'text', 'card', 'equation', 'formula', 'plate', 'prose',
+  'title', 'badge', 'chip', 'label', 'callout', 'note', 'summary', 'worked',
+]);
+export const GEOMETRY_PART_KINDS = new Set([
+  'plot', 'curve', 'figure', 'graph', 'chart', 'dist', 'distribution',
+  'histogram', 'scatter', 'density', 'ramp', 'function', 'axes', 'axis',
+  'bars', 'bar', 'dots', 'dot', 'pip', 'pips', 'wedge', 'tail', 'numberline',
+  'roc', 'auc',
+  'vector', 'vectors', 'matrix-space', 'subspace', 'projection', 'plane',
+  'field', 'wave', 'waves', 'signal', 'spectrum',
+  'diagram', 'schematic', 'anatomy', 'molecule', 'enzyme', 'pocket',
+  'cell', 'tissue', 'membrane', 'network', 'circuit', 'tree', 'flow', 'pipeline',
+  'fence', 'threshold', 'slider', 'dial', 'gauge', 'map', 'geometry',
+  'mechanism', 'cutaway', 'morph', 'visual',
+]);
+
+const GEOMETRY_ID_RE = /(?:curve|plot|tail|ramp|roc|auc|dist|density|hist|bell|scatter|axis|axes|graph|chart|bar|fence|threshold|slider|dial|gauge|wedge|overlap|dot|pip|line|vector|subspace|proj(?:ection)?|plane|field|wave|signal|spectrum|diagram|schematic|anatomy|molecule|enzyme|pocket|(?<!table)cell|tissue|membrane|network|circuit|tree|flow|pipeline|map|geom(?:etry)?|mech(?:anism)?|cutaway|morph)/i;
+
+const CAUSAL_GEOMETRIC_PATTERNS = [
+  // Existing t-table / softmax / ROC causal & geometric claims
+  'mirror(?:s|ed|ing)?',
+  'split(?:s|ting)?',
+  'shrink(?:s|ing)?|shrank|shrunk',
+  'squeez(?:e|es|ed|ing)',
+  'stretch(?:es|ed|ing)?',
+  'explod(?:e|es|ed|ing)?',
+  'rocket(?:s|ed|ing)?',
+  'push(?:es|ed|ing)?\\s+(?:outward|inward|farther|further|away|up(?:ward)?|down(?:ward)?|left(?:ward)?|right(?:ward)?|apart|together)',
+  'slid(?:e|es|ing)|slid',
+  'spill(?:s|ed|ing)?',
+  'leav(?:e|es|ing)\\s+(?:only\\s+)?(?:\\d+(?:\\.\\d+)?%|[a-z-]+(?:\\s+[a-z-]+)?\\s+percent)\\s+(?:in\\s+the\\s+middle|between|inside)',
+  'overlap(?:s|ped|ping)?',
+  'one-sided|two-sided|one-tailed|two-tailed',
+  'flatten(?:s|ed|ing)?',
+  'sharpen(?:s|ed|ing)?',
+  'wider\\s+than|narrower\\s+than|thinner\\s+tail|heavier\\s+tail',
+  // Linear algebra / spatial / geometric transformations
+  'project(?:s|ed|ing|ion|ions)?',
+  'rotat(?:e|es|ed|ing|ion|ions)',
+  'shear(?:s|ed|ing)?',
+  'scal(?:e|es|ed|ing)',
+  'collaps(?:e|es|ed|ing)',
+  'expand(?:s|ed|ing)?|expansion',
+  'compress(?:es|ed|ing|ion)?',
+  'shift(?:s|ed|ing)?',
+  'tilt(?:s|ed|ing)?',
+  'bend(?:s|ing)?|bent',
+  'curv(?:e|es|ed|ing)',
+  'narrow(?:s|ed|ing)?',
+  'widen(?:s|ed|ing)?',
+  'invert(?:s|ed|ing)?|inversion',
+  'flip(?:s|ped|ping)?',
+  'slic(?:e|es|ed|ing)',
+  'partition(?:s|ed|ing)?',
+  'carv(?:e|es|ed|ing)',
+  // Biology / physics / dynamics / gradients
+  'fold(?:s|ed|ing)?|unfold(?:s|ed|ing)?',
+  'bind(?:s|ing)?|bound(?=\\s+(?:to|into|in|at|with|by))',
+  'dock(?:s|ed|ing)?',
+  'cancel(?:s|ed|led|ing|ling|lation)?(?:\\s+out)?',
+  'interfer(?:e|es|ed|ing|ence)',
+  'converg(?:e|es|ed|ing|ence)',
+  'diverg(?:e|es|ed|ing|ence)',
+  'grow(?:s|ing|th)?|grew',
+  'decay(?:s|ed|ing)?',
+  'dominat(?:e|es|ed|ing)',
+  'outweigh(?:s|ed|ing)?',
+  'flow(?:s|ed|ing)?',
+  'diffus(?:e|es|ed|ing|ion)',
+  'gradient(?:s)?|slope(?:s|d|ing)?|descend(?:s|ed|ing)?|climb(?:s|ed|ing)?',
+  // Area / volume / distance / angle / boundary / region changes
+  '(?:area|volume|distance|angle|boundary|boundaries|region|regions|radius|diameter|length|height|width|perimeter|amplitude|curvature|spread|variance|gap|margin|barrier)\\s+(?:chang(?:e|es|ed|ing)|grow(?:s|ing)?|shrink(?:s|ing)?|increas(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|doubl(?:e|es|ed|ing)|halv(?:e|es|ed|ing)|drop(?:s|ped|ping)?|ris(?:e|es|ing)|fall(?:s|ing)?|shift(?:s|ed|ing)?|widen(?:s)?|narrow(?:s)?|expand(?:s)?|contract(?:s)?|collaps(?:e|es)|vanish(?:es)?|flatten(?:s|ed)?|steepen(?:s)?|tilt(?:s)?|rotat(?:e|es)|mov(?:e|es))',
+  '(?:chang(?:e|es|ed|ing)|alter(?:s|ed|ing)?|increas(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|doubl(?:e|es|ed|ing)|halv(?:e|es|ed|ing)|clos(?:e|es|ed|ing)|open(?:s|ed|ing)?|lower(?:s|ed|ing)?|rais(?:e|es|ed|ing))\\s+(?:the\\s+|its\\s+|their\\s+|this\\s+|that\\s+)?(?:[a-z0-9-]+\\s+){0,2}(?:area|volume|distance|angle|boundary|boundaries|region|regions|gap|barrier|amplitude|width|height|shape|conformation|pocket|subspace|plane|trajectory|energy)',
+];
+export const CAUSAL_GEOMETRIC_CLAIM_RE = new RegExp(`\\b(?:${CAUSAL_GEOMETRIC_PATTERNS.join('|')})\\b`, 'i');
+
+const LOOKUP_TRAP_RE = /\b(?:t-table|z-table|lookup|trap|cross\s+out|reject(?:ed|ing)?|decision\s+threshold)\b/i;
+
+const MATH_TRANSFORM_PATTERNS = [
+  // Existing softmax / ROC / AUC / transform terms
+  'softmax',
+  'exponential',
+  'e\\^',
+  'sigmoid',
+  'logits?',
+  'temperature',
+  'normaliz(?:e|es|ed|ing|ation)',
+  'roc\\b',
+  'auc\\b',
+  'transform(?:s|ed|ing|ation)?',
+  'converter',
+  'sharpen(?:s|ed|ing)?',
+  'flatten(?:s|ed|ing)?',
+  'tail\\s+area',
+  'one-sided|two-sided|one-tailed|two-tailed',
+  'overlap(?:s|ped|ping)?',
+  'convolu(?:tion|tional)',
+  'attention\\s+weights?',
+  'gradient',
+  'bayesian',
+  'posterior',
+  // Matrix multiplication, projection, eigendecomposition / PCA
+  'matrix\\s+(?:multipl(?:y|ies|ied|ying|ication)|product|transform(?:ation)?|projection|factorization|inversion|decompos(?:e|ition))',
+  '(?:linear|orthogonal|vector)\\s+(?:transform(?:ation)?|projection|map(?:ping)?)',
+  '(?:dot|inner|cross|outer)\\s+product',
+  'project(?:s|ed|ing|ion|ions)?\\s+(?:onto|into|along|down)',
+  'principal\\s+component(?:s)?',
+  'pca',
+  'eigendecomposition',
+  'eigenvalue(?:s)?',
+  'eigenvector(?:s)?',
+  'singular\\s+value(?:s)?',
+  'svd',
+  'covariance\\s+matrix',
+  'dimensionality\\s+reduction',
+  // Bayes posterior / likelihood update
+  "bayes(?:'s|\\s+rule|\\s+theorem|\\s+update|\\s+factor)?",
+  'likelihood(?:s)?',
+  'prior\\s+(?:distribution|probability|odds|belief|density|times|multiplied|update|to\\s+posterior)',
+  'posterior(?:\\s+(?:update|distribution|probability|odds))?',
+  'conditional\\s+probability',
+  // Derivative / gradient / integral
+  'derivative(?:s)?',
+  'differentiat(?:e|es|ed|ing|ion)',
+  'chain\\s+rule',
+  'jacobian',
+  'hessian',
+  'integral(?:s)?',
+  'integrat(?:e|es|ed|ing|ion)',
+  'antiderivative',
+  'riemann\\s+sum',
+  'differential\\s+equation(?:s)?',
+  // Log / exp / power / sigmoid / activation
+  'logarithm(?:s|ic)?',
+  'log(?:2|10|(?=\\s*\\()|\\s+(?:scale|transform|odds|ratio|likelihood))',
+  'ln(?=\\s*\\()',
+  'exp(?=\\s*\\()',
+  'exponentiat(?:e|es|ed|ing|ion)',
+  'power\\s+(?:law|transform|rule|function|scaling)',
+  'logistic(?:\\s+function|\\s+curve|\\s+regression)?',
+  'activation(?:\\s+function)?',
+  'relu',
+  'gelu',
+  'tanh',
+  'softplus',
+  // Fourier / convolution / wave superposition
+  'fourier(?:\\s+transform|\\s+series)?',
+  'fft',
+  'dft',
+  'frequency\\s+(?:domain|spectrum)',
+  'spectral\\s+(?:density|decomposition)',
+  'superposition',
+  'wave\\s+(?:interference|cancellation|addition|sum)',
+  '(?:constructive|destructive)\\s+interference',
+  'phase\\s+shift',
+  'impulse\\s+response',
+  'laplace\\s+transform',
+  // Michaelis-Menten / Hill kinetics / reaction rate
+  'michaelis[\\s-]menten',
+  'hill\\s+(?:kinetics|equation|coefficient|curve)',
+  'enzyme\\s+(?:kinetics|catalysis|binding|saturation)',
+  'binding\\s+(?:kinetics|pocket|affinity|curve|isotherm)',
+  'reaction\\s+(?:rate|velocity|kinetics|pathway)',
+  'activation\\s+energy',
+  'catalytic\\s+(?:rate|efficiency|cycle)',
+  'substrate\\s+(?:concentration|binding|saturation)',
+  'dissociation\\s+constant',
+  'rate\\s+(?:law|constant|equation)',
+  'vmax',
+  'kcat',
+  'k_?m',
+  // Normalization / standardization
+  'standardiz(?:e|es|ed|ing|ation)',
+  'z-score(?:s)?',
+  '(?:batch|layer)\\s+norm(?:alization)?',
+  'min-max\\s+scal(?:e|ing)',
+  'rescal(?:e|es|ed|ing)',
+  'whitening',
+  'unit\\s+(?:length|norm|vector)',
+  // Lookup / table / cutoff / quantile / threshold
+  'lookup(?:\\s+table)?',
+  'critical\\s+(?:value|cutoff|threshold|region)',
+  'quantile(?:s)?',
+  'percentile(?:s)?',
+  'threshold(?:s|ing)?',
+  'cutoff(?:s)?',
+  'decision\\s+boundary',
+  'p-value(?:s)?',
+  'cdf',
+  'pdf',
+  'inverse\\s+cdf',
+  '(?:z|t|f|chi-square)-table',
+];
+export const MATH_TRANSFORM_RE = new RegExp(`\\b(?:${MATH_TRANSFORM_PATTERNS.join('|')})(?:\\b|(?<=\\^))`, 'i');
+
+const BUILTIN_PHONETIC_LEAKS = [
+  'rel-loo',
+  't-snee',
+  'u-map',
+  'single cell r n a seek',
+  'single nucleus r n a seek',
+  'r n a seek',
+];
+
+function isPlainObject(v) {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function toList(val) {
+  if (val == null) return [];
+  if (Array.isArray(val)) return val.filter((x) => x != null && x !== '').map(String);
+  return [String(val)];
+}
+
+export function resolveEpisodePaths(epInput) {
+  const abs = path.resolve(String(epInput || '.'));
+  if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+    return {
+      epDir: path.dirname(abs),
+      episodePath: abs,
+    };
+  }
+  return {
+    epDir: abs,
+    episodePath: path.join(abs, 'episode.json'),
+  };
+}
+
+function makeStubStage(numbers) {
+  const noopBox = { x: 100, y: 100, w: 400, h: 300, anchors: {} };
+  const handler = {
+    get(_t, prop) {
+      if (prop === 'W') return 1920;
+      if (prop === 'H') return 1080;
+      if (prop === 'pal') {
+        return {
+          id: 'rose',
+          dark: false,
+          paper: '#F4ECDD',
+          paper2: '#EADFCB',
+          ink: '#2B1A4F',
+          mathInk: '#3A2766',
+          mute: '#7A6A93',
+          c1: '#EE4C8B',
+          c2: '#6A4BA8',
+          c3: '#D4276F',
+          c4: '#4E3A9E',
+        };
+      }
+      if (prop === 'dark') return false;
+      if (prop === 'numbers') return numbers || {};
+      if (prop === 'g' || prop === 'dim' || prop === 'clip') {
+        return (...args) => {
+          const fn = [...args].reverse().find((a) => typeof a === 'function');
+          if (fn) return fn();
+          return noopBox;
+        };
+      }
+      return () => noopBox;
+    },
+  };
+  return new Proxy({}, handler);
+}
+
+function transformEsmForSandbox(src) {
+  let code = String(src || '');
+  code = code.replace(/^#![^\r\n]*(?:\r?\n|$)/, '');
+  // Strip pure relative/node imports if any exist while preserving runtime bindings safely
+  code = code.replace(/^\s*import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];?\s*$/gm, '');
+  code = code.replace(/^\s*import\s+['"][^'"]+['"];?\s*$/gm, '');
+  code = code.replace(/\bimport\.meta\.url\b/g, '"file:///assets.js"');
+  code = code.replace(/\bexport\s+default\s+/g, 'module.exports = ');
+  code = code.replace(/\bexport\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/g, 'function $1');
+  code = code.replace(/\bexport\s+(const|let|var)\s+/g, '$1 ');
+  code = code.replace(/\bexport\s*\{[^}]*\}\s*;?/g, '');
+  return code;
+}
+
+function normalizeAssetChunk(raw, ctx) {
+  let resolved = raw;
+  if (typeof resolved === 'function') resolved = resolved(ctx);
+  else if (resolved && typeof resolved.build === 'function') resolved = resolved.build(ctx);
+  else if (resolved && typeof resolved.createAssets === 'function') resolved = resolved.createAssets(ctx);
+  if (!isPlainObject(resolved)) return { parts: {}, anchors: {}, order: [], targets: new Set() };
+
+  const parts = isPlainObject(resolved.parts) ? resolved.parts : {};
+  const anchors = { ...(isPlainObject(resolved.anchors) ? resolved.anchors : {}) };
+  for (const [id, def] of Object.entries(parts)) {
+    if (isPlainObject(def)) {
+      const box = def.box || (def.x != null && def.y != null && def.w != null && def.h != null
+        ? { x: def.x, y: def.y, w: def.w, h: def.h }
+        : null);
+      if (box && !anchors[id]) anchors[id] = box;
+      if (!box && def.anchor && anchors[def.anchor] && !anchors[id]) anchors[id] = anchors[def.anchor];
+    }
+  }
+  const order = Array.isArray(resolved.order) && resolved.order.length
+    ? resolved.order.map(String)
+    : Object.keys(parts);
+  const targets = new Set([...Object.keys(parts), ...Object.keys(anchors)]);
+  return { parts, anchors, order, targets };
+}
+
+/**
+ * Safely inspect `assets.js` in a restricted Node VM and extract declared parts, anchors,
+ * panel metadata, and math fields (supporting global, function-builder, and per-scene maps).
+ */
+export function inspectEpisodeAssets(epDir, numbers = {}, episode = null) {
+  const relAsset = typeof episode?.assets === 'string' ? episode.assets : 'assets.js';
+  const assetsPath = path.isAbsolute(relAsset) ? relAsset : path.join(epDir, relAsset);
+  if (!fs.existsSync(assetsPath)) {
+    return {
+      ok: false,
+      assetsPath,
+      rawSrc: null,
+      error: `assets.js not found at ${assetsPath}`,
+      global: { parts: {}, anchors: {}, order: [], targets: new Set() },
+      byScene: {},
+      allParts: {},
+      allAnchors: {},
+      allTargets: new Set(),
+      mathFields: [],
+    };
+  }
+
+  const rawSrc = fs.readFileSync(assetsPath, 'utf8');
+  const transformed = transformEsmForSandbox(rawSrc);
+  const moduleObj = { exports: {} };
+  const inkObj = {
+    videoAssets: null,
+    palette: () => makeStubStage(numbers).pal,
+    look: () => ({ id: 'plate', fonts: {} }),
+  };
+  const windowObj = { Ink: inkObj, __INK_VIDEO_ASSETS: null };
+  const sandbox = {
+    module: moduleObj,
+    exports: moduleObj.exports,
+    window: windowObj,
+    globalThis: null,
+    Ink: inkObj,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    Boolean,
+    JSON,
+    Set,
+    Map,
+    RegExp,
+    Error,
+    console: { log() {}, warn() {}, error() {} },
+  };
+  sandbox.globalThis = sandbox;
+
+  // Capture named function declarations (e.g. createAssets) if ESM stripped export keyword
+  const fnMatch = /\bfunction\s+(createAssets|buildAssets|build)\b/.exec(transformed);
+  const tailExpose = fnMatch
+    ? `\nif (module.exports && typeof module.exports === 'object' && Object.keys(module.exports).length === 0 && typeof ${fnMatch[1]} === 'function') { module.exports.${fnMatch[1]} = ${fnMatch[1]}; }`
+    : '';
+
+  try {
+    vm.runInNewContext(`${transformed}\n${tailExpose}`, sandbox, { filename: assetsPath, timeout: 500 });
+  } catch (err) {
+    return {
+      ok: false,
+      assetsPath,
+      rawSrc,
+      error: `error evaluating ${path.basename(assetsPath)}: ${err.message}`,
+      global: { parts: {}, anchors: {}, order: [], targets: new Set() },
+      byScene: {},
+      allParts: {},
+      allAnchors: {},
+      allTargets: new Set(),
+      mathFields: [],
+    };
+  }
+
+  let exported = null;
+  if (windowObj.__INK_VIDEO_ASSETS != null) exported = windowObj.__INK_VIDEO_ASSETS;
+  else if (sandbox.__INK_VIDEO_ASSETS != null) exported = sandbox.__INK_VIDEO_ASSETS;
+  else if (inkObj.videoAssets != null) exported = inkObj.videoAssets;
+  else if (typeof moduleObj.exports === 'function') exported = moduleObj.exports;
+  else if (isPlainObject(moduleObj.exports) && Object.keys(moduleObj.exports).length > 0) exported = moduleObj.exports;
+  else if (isPlainObject(moduleObj.exports?.default) || typeof moduleObj.exports?.default === 'function') exported = moduleObj.exports.default;
+
+  if (!exported) {
+    return {
+      ok: false,
+      assetsPath,
+      rawSrc,
+      error: `${path.basename(assetsPath)} did not export parts/anchors or a builder function`,
+      global: { parts: {}, anchors: {}, order: [], targets: new Set() },
+      byScene: {},
+      allParts: {},
+      allAnchors: {},
+      allTargets: new Set(),
+      mathFields: [],
+    };
+  }
+
+  const ctx = {
+    S: makeStubStage(numbers),
+    t: 0,
+    pal: makeStubStage(numbers).pal,
+    dark: false,
+    numbers: numbers || {},
+    knobs: {},
+  };
+
+  const isGlobalAssetModule = typeof exported === 'function'
+    || typeof exported.build === 'function'
+    || typeof exported.createAssets === 'function'
+    || isPlainObject(exported.parts)
+    || isPlainObject(exported.anchors);
+
+  const globalAssets = isGlobalAssetModule
+    ? normalizeAssetChunk(exported, ctx)
+    : { parts: {}, anchors: {}, order: [], targets: new Set() };
+
+  const byScene = {};
+  const sceneIds = Array.isArray(episode?.scenes)
+    ? episode.scenes.map((sc) => sc?.id).filter(Boolean)
+    : [];
+
+  if (isPlainObject(exported)) {
+    for (const [k, v] of Object.entries(exported)) {
+      if (['parts', 'anchors', 'order', 'build', 'createAssets', 'default'].includes(k)) continue;
+      if (isPlainObject(v) || typeof v === 'function') {
+        byScene[k] = normalizeAssetChunk(v, { ...ctx, sceneId: k });
+      }
+    }
+  }
+  for (const sid of sceneIds) {
+    if (!byScene[sid]) {
+      byScene[sid] = normalizeAssetChunk(exported, { ...ctx, sceneId: sid });
+    }
+  }
+
+  const allParts = { ...globalAssets.parts };
+  const allAnchors = { ...globalAssets.anchors };
+  const allTargets = new Set(globalAssets.targets);
+  for (const chunk of Object.values(byScene)) {
+    Object.assign(allParts, chunk.parts);
+    Object.assign(allAnchors, chunk.anchors);
+    for (const t of chunk.targets) allTargets.add(t);
+  }
+
+  const mathFields = [];
+  for (const [id, def] of Object.entries(allParts)) {
+    if (!isPlainObject(def)) continue;
+    if (def.math != null) {
+      const tex = typeof def.math === 'string' ? def.math : (def.math.tex ?? def.math.latex ?? '');
+      if (typeof tex === 'string' && tex.trim()) {
+        mathFields.push({ path: `assets.parts.${id}.math`, tex });
+      }
+    }
+    for (const k of ['formulaTex', 'pluggedTex']) {
+      if (typeof def[k] === 'string' && def[k].trim()) {
+        mathFields.push({ path: `assets.parts.${id}.${k}`, tex: def[k] });
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    assetsPath,
+    rawSrc,
+    error: null,
+    global: globalAssets,
+    byScene,
+    allParts,
+    allAnchors,
+    allTargets,
+    mathFields,
+  };
+}
+
+function getBeatSpeechAndPauseCounts(beat) {
+  const raw = Array.isArray(beat?.narration)
+    ? beat.narration.join(' ')
+    : String(beat?.narration ?? beat?.say ?? '');
+  const segs = parsePauseSegments(raw);
+  return {
+    raw,
+    clauseCount: segs.filter((s) => s.kind === 'speech').length,
+    pauseCount: segs.filter((s) => s.kind === 'pause').length,
+  };
+}
+
+export function estimateBeatMaxSec(beat, beatCue) {
+  if (beatCue && Number.isFinite(Number(beatCue.durSec)) && Number(beatCue.durSec) > 0) {
+    return Number(beatCue.durSec) + 0.5;
+  }
+  if (beat && Number.isFinite(Number(beat.dur)) && Number(beat.dur) > 0) {
+    return Number(beat.dur) + 0.5;
+  }
+  const text = typeof beat?.narration === 'string' && beat.narration.trim() ? beat.narration : String(beat?.say || '');
+  const segs = parsePauseSegments(text);
+  const words = countSpokenWords(text);
+  const pauseSum = segs.reduce((s, x) => s + (x.kind === 'pause' ? x.sec : 0), 0);
+  const lead = Number(beat?.holds?.leadSec ?? CALM_PACING_BOUNDS.leadSec);
+  const post = Number(beat?.holds?.postSec ?? (beat?.think || beat?.predict ? 5.5 : CALM_PACING_BOUNDS.resultHoldSec));
+  // Generous ceiling for draft beats (down to ~85 WPM spoken + pauses + holds), while rejecting absurd offsets like 999s
+  return Math.max(12, Math.ceil((words / 1.4) + pauseSum + lead + post + 4));
+}
+
+function validateCueAt(atSpec, beat, fieldPath, fails, beatCue = null) {
+  if (atSpec == null || atSpec === '') {
+    fails.push({
+      field: fieldPath,
+      msg: 'missing timing `at` value',
+      fix: `set ${fieldPath} to "clause:0", "pause:0", "start", "end", or a numeric offset in seconds`,
+    });
+    return;
+  }
+  if (typeof atSpec === 'number') {
+    if (!Number.isFinite(atSpec) || atSpec < 0) {
+      fails.push({ field: fieldPath, msg: `invalid numeric timing ${atSpec}`, fix: `use a finite number >= 0 at ${fieldPath}` });
+      return;
+    }
+    const maxSec = estimateBeatMaxSec(beat, beatCue);
+    if (atSpec > maxSec) {
+      fails.push({
+        field: fieldPath,
+        msg: `numeric timing ${atSpec}s exceeds beat duration ceiling (${maxSec.toFixed(1)}s)`,
+        fix: `use a timing within [0, ${maxSec.toFixed(1)}]s or bind to "clause:i" / "pause:i" at ${fieldPath}`,
+      });
+    }
+    return;
+  }
+  const raw = String(atSpec).trim();
+  if (['start', 'end', 'settled', 'beatStart', 'beatEnd', 'voiceStart', 'voiceEnd', 'post', 'hold'].includes(raw)) {
+    return;
+  }
+  const { clauseCount, pauseCount } = getBeatSpeechAndPauseCounts(beat);
+  const mClause = /^clause:(\d+)(?::(start|mid|end))?(?:\s*[+-]\s*[\d.]+)?$/i.exec(raw);
+  if (mClause) {
+    const idx = Number(mClause[1]);
+    if (clauseCount > 0 && idx >= clauseCount) {
+      fails.push({
+        field: fieldPath,
+        msg: `${raw} references clause ${idx}, but beat has only ${clauseCount} speech clause(s)`,
+        fix: `use clause:0..${Math.max(0, clauseCount - 1)} or add narration text for clause ${idx}`,
+      });
+    }
+    return;
+  }
+  const mPause = /^pause:(\d+)(?::(start|mid|end))?(?:\s*[+-]\s*[\d.]+)?$/i.exec(raw);
+  if (mPause) {
+    const idx = Number(mPause[1]);
+    if (idx >= pauseCount) {
+      fails.push({
+        field: fieldPath,
+        msg: `${raw} references pause ${idx}, but beat has only ${pauseCount} [pause X] tag(s)`,
+        fix: `add [pause X] tag(s) in narration or adjust ${fieldPath}`,
+      });
+    }
+    return;
+  }
+  const num = Number(raw);
+  if (Number.isFinite(num) && num >= 0) return;
+  fails.push({
+    field: fieldPath,
+    msg: `invalid timing expression ${JSON.stringify(atSpec)}`,
+    fix: `set ${fieldPath} to "clause:0", "pause:0", "start", "end", or a non-negative number`,
+  });
+}
+
+function collectTexViolations(node, at, out, depth = 0) {
+  if (depth > 14 || node == null || typeof node !== 'object') return;
+  const entries = Array.isArray(node) ? node.map((v, i) => [i, v]) : Object.entries(node);
+  for (const [k, v] of entries) {
+    const p = Array.isArray(node) ? `${at}[${k}]` : (at ? `${at}.${k}` : String(k));
+    if (typeof v === 'string' && !Array.isArray(node) && VIDEO_TEX_FIELDS.has(k)) {
+      const slashHits = findInlineSlashFractions(v);
+      if (slashHits.length) {
+        out.push({
+          field: p,
+          msg: `inline slash fraction "${slashHits[0]}" in TeX (stacked \\dfrac only)`,
+          fix: `rewrite ${p} using \\dfrac{num}{den} instead of inline "/"`,
+        });
+      }
+      if (/\\frac(?![a-zA-Z])\s*\{/.test(v)) {
+        out.push({
+          field: p,
+          msg: `cramped \\frac{...}{...} in ${p} (use stacked \\dfrac{...}{...})`,
+          fix: `replace \\frac with \\dfrac in ${p}`,
+        });
+      }
+    } else if (v && typeof v === 'object') {
+      collectTexViolations(v, p, out, depth + 1);
+    }
+  }
+}
+
+function resolveNumberPath(numbers, keyPath) {
+  let cur = numbers;
+  for (const seg of String(keyPath).split('.')) {
+    if (cur == null || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, seg)) {
+      return { found: false, value: undefined };
+    }
+    cur = cur[seg];
+  }
+  return { found: true, value: cur };
+}
+
+function collectPlaceholderViolations(node, numbers, at, out, depth = 0) {
+  if (depth > 14 || node == null) return;
+  if (typeof node === 'string') {
+    const isTexField = VIDEO_TEX_FIELDS.has(at.split('.').pop().replace(/\[\d+\]$/, ''));
+    const phRe = /\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*\}\}|\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g;
+    for (const m of node.matchAll(phRe)) {
+      const isDouble = Boolean(m[1]);
+      const keyPath = m[1] || m[2];
+      if (!isDouble) {
+        const before = node.slice(0, m.index);
+        if (/(?:\\[A-Za-z]+|[_^]|})$/.test(before)) continue;
+        // In TeX fields, only enforce single-brace placeholders if dotted ({a.b}) or matching numbers key exists at top
+        if (isTexField && !keyPath.includes('.')) continue;
+      }
+      const res = resolveNumberPath(numbers, keyPath);
+      if (!res.found) {
+        out.push({
+          field: at,
+          msg: `unresolved numbers placeholder {${keyPath}}`,
+          fix: `define ${keyPath} in numbers.json or fix the placeholder in ${at}`,
+        });
+      }
+    }
+    return;
+  }
+  if (typeof node !== 'object') return;
+  const entries = Array.isArray(node) ? node.map((v, i) => [i, v]) : Object.entries(node);
+  for (const [k, v] of entries) {
+    const p = Array.isArray(node) ? `${at}[${k}]` : (at ? `${at}.${k}` : String(k));
+    collectPlaceholderViolations(v, numbers, p, out, depth + 1);
+  }
+}
+
+function boxOfPart(id, parts, anchors) {
+  const def = isPlainObject(parts[id]) ? parts[id] : null;
+  if (def && isPlainObject(def.box)) return def.box;
+  if (def && def.x != null && def.y != null && def.w != null && def.h != null) {
+    return { x: def.x, y: def.y, w: def.w, h: def.h };
+  }
+  if (isPlainObject(anchors[id])) return anchors[id];
+  if (def && isPlainObject(def.plotBox)) return def.plotBox;
+  return null;
+}
+
+function boxesOverlapFraction(a, b) {
+  if (!a || !b) return 0;
+  const ix0 = Math.max(a.x, b.x);
+  const iy0 = Math.max(a.y, b.y);
+  const ix1 = Math.min(a.x + a.w, b.x + b.w);
+  const iy1 = Math.min(a.y + a.h, b.y + b.h);
+  if (ix1 <= ix0 || iy1 <= iy0) return 0;
+  const inter = (ix1 - ix0) * (iy1 - iy0);
+  const minArea = Math.max(1, Math.min(a.w * a.h, b.w * b.h));
+  return inter / minArea;
+}
+
+function classifyPanelPart(id, parts, anchors, landmarksSet) {
+  if (!id || landmarksSet.has(id)) return { isPanel: false, explicitPanel: false, box: null };
+  const dotIdx = id.indexOf('.');
+  if (dotIdx > 0 && parts[id.slice(0, dotIdx)]) return { isPanel: false, explicitPanel: false, box: null };
+  const def = isPlainObject(parts[id]) ? parts[id] : {};
+  if (def.landmark === true) return { isPanel: false, explicitPanel: false, box: null };
+  const kind = String(def.kind || '').toLowerCase();
+  const role = String(def.role || '').toLowerCase();
+  if (NON_PANEL_KINDS.has(kind)) return { isPanel: false, explicitPanel: false, box: null };
+
+  const box = boxOfPart(id, parts, anchors);
+  const explicitPanel = def.isPanel === true
+    || def.panel === true
+    || PANEL_KINDS.has(kind)
+    || role === 'panel'
+    || role === 'card'
+    || isPlainObject(def.plotBox);
+
+  const largeBoxPanel = !explicitPanel
+    && Boolean(box && box.w >= 260 && box.h >= 200)
+    && !(def.label && !def.draw && !def.layers)
+    && !(def.math && !def.draw && !def.layers);
+
+  return {
+    isPanel: explicitPanel || largeBoxPanel,
+    explicitPanel,
+    box,
+  };
+}
+
+function countDistinctActivePanels(activeSet, parts, anchors, landmarksSet, isSoloLayout) {
+  const explicitIds = [];
+  const implicitIds = [];
+  for (const id of activeSet) {
+    const info = classifyPanelPart(id, parts, anchors, landmarksSet);
+    if (!info.isPanel) continue;
+    if (info.explicitPanel) explicitIds.push({ id, box: info.box });
+    else implicitIds.push({ id, box: info.box });
+  }
+
+  // When a scene/beat uses explicit solo layout, overlapping implicit sub-layers of one hero figure merge into 1 hero cluster.
+  const distinctImplicit = [];
+  for (const cand of implicitIds) {
+    const merged = distinctImplicit.some((existing) => (
+      cand.box && existing.box && boxesOverlapFraction(cand.box, existing.box) >= (isSoloLayout ? 0.12 : 0.35)
+    ));
+    if (!merged) distinctImplicit.push(cand);
+  }
+
+  // Merge implicit shapes that overlap explicit panels
+  const extraImplicit = distinctImplicit.filter((cand) => !explicitIds.some((ep) => (
+    cand.box && ep.box && boxesOverlapFraction(cand.box, ep.box) >= 0.35
+  )));
+
+  return {
+    panelIds: [...explicitIds.map((x) => x.id), ...extraImplicit.map((x) => x.id)],
+    explicitCount: explicitIds.length,
+    totalCount: explicitIds.length + extraImplicit.length,
+  };
+}
+
+function isFocusedTarget(partId, focusTargets) {
+  if (!focusTargets || focusTargets.size === 0) return false;
+  if (focusTargets.has(partId)) return true;
+  for (const f of focusTargets) {
+    if (f.startsWith(`${partId}.`) || partId.startsWith(`${f}.`)) return true;
+  }
+  return false;
+}
+
+function runAntiCollageCheck(episode, assetsInfo, fails) {
+  const active = new Set();
+  const docked = new Set();
+  const landmarks = new Set();
+  const dimmedStreak = new Map();
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+
+  let activeFocus = new Set();
+  let hasDimmedFocus = false;
+
+  const partsForScene = (sceneId) => {
+    const sc = assetsInfo.byScene?.[sceneId];
+    return {
+      parts: { ...assetsInfo.global.parts, ...(sc?.parts || {}) },
+      anchors: { ...assetsInfo.global.anchors, ...(sc?.anchors || {}) },
+    };
+  };
+
+  const applyEvent = (ev, sceneParts, sceneAnchors) => {
+    if (!ev || typeof ev !== 'object') return;
+    if (Array.isArray(ev.landmarks)) {
+      for (const lm of ev.landmarks) landmarks.add(String(lm));
+    }
+    if (isPlainObject(ev.replace)) {
+      for (const outId of toList(ev.replace.out)) {
+        active.delete(outId);
+        docked.delete(outId);
+        dimmedStreak.delete(outId);
+      }
+      for (const inId of toList(ev.replace.in)) {
+        active.add(inId);
+        docked.delete(inId);
+      }
+    }
+    if (ev.solo) {
+      const soloObj = isPlainObject(ev.solo) ? ev.solo : null;
+      const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : ev.solo);
+      const soloSet = new Set(soloIds);
+      for (const curId of Array.from(active)) {
+        if (!soloSet.has(curId) && !landmarks.has(curId) && !docked.has(curId)) {
+          active.delete(curId);
+          dimmedStreak.delete(curId);
+        }
+      }
+      for (const id of soloIds) {
+        active.add(id);
+        docked.delete(id);
+      }
+    }
+    for (const rId of toList(ev.retire)) {
+      active.delete(rId);
+      docked.delete(rId);
+      dimmedStreak.delete(rId);
+    }
+    if (ev.dockChip) {
+      const list = Array.isArray(ev.dockChip) ? ev.dockChip : [ev.dockChip];
+      for (const item of list) {
+        const id = isPlainObject(item) ? String(item.id || item.part || '') : String(item || '');
+        if (id) {
+          active.add(id);
+          docked.add(id);
+          dimmedStreak.delete(id);
+        }
+      }
+    }
+    for (const id of [...toList(ev.reveal), ...toList(ev.show), ...toList(ev.unknown)]) {
+      active.add(id);
+      docked.delete(id);
+    }
+
+    if (ev.release === true || ev.focus === '*' || (Array.isArray(ev.focus) && ev.focus.length === 0)) {
+      activeFocus = new Set();
+      hasDimmedFocus = false;
+    } else if (ev.focus != null) {
+      activeFocus = new Set(toList(ev.focus));
+      hasDimmedFocus = activeFocus.size > 0;
+    }
+  };
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc)) continue;
+    const { parts: scParts, anchors: scAnchors } = partsForScene(sc.id);
+    for (const id of toList(sc.initialParts)) {
+      active.add(id);
+      docked.delete(id);
+    }
+
+    const beats = Array.isArray(sc.beats) ? sc.beats : [];
+    for (let bi = 0; bi < beats.length; bi++) {
+      const beat = beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const isSoloLayout = String(beat.layout || sc.layout || '').toLowerCase() === 'solo';
+
+      applyEvent({
+        landmarks: beat.landmarks,
+        replace: beat.replace,
+        solo: beat.solo,
+        retire: beat.retire,
+        dockChip: beat.dockChip,
+        reveal: beat.reveal,
+        show: beat.show,
+        unknown: beat.unknown,
+        focus: beat.focus,
+        release: beat.release,
+      }, scParts, scAnchors);
+
+      let beatMaxPanels = countDistinctActivePanels(
+        new Set([...active].filter((id) => !docked.has(id))),
+        scParts,
+        scAnchors,
+        landmarks,
+        isSoloLayout,
+      );
+
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (const sub of subCues) {
+        applyEvent(sub, scParts, scAnchors);
+        const snap = countDistinctActivePanels(
+          new Set([...active].filter((id) => !docked.has(id))),
+          scParts,
+          scAnchors,
+          landmarks,
+          isSoloLayout,
+        );
+        if (snap.totalCount > beatMaxPanels.totalCount) beatMaxPanels = snap;
+      }
+
+      if (beatMaxPanels.totalCount >= 3) {
+        fails.push({
+          field: `${bp}.antiCollage`,
+          msg: `simultaneous collage of ${beatMaxPanels.totalCount} boxed panels (${beatMaxPanels.panelIds.join(', ')}) active in one beat without sequential retire/replace/solo`,
+          fix: 'sequence panels one-by-one using retire, replace: { out, in }, solo, or dockChip instead of displaying >= 3 panels at once',
+        });
+      }
+
+      // Check lingering dimmed full-size panels across >= 2 consecutive beats
+      const settledPanels = countDistinctActivePanels(
+        new Set([...active].filter((id) => !docked.has(id))),
+        scParts,
+        scAnchors,
+        landmarks,
+        isSoloLayout,
+      );
+
+      for (const pid of Array.from(dimmedStreak.keys())) {
+        if (!active.has(pid) || docked.has(pid)) dimmedStreak.delete(pid);
+      }
+
+      for (const pid of settledPanels.panelIds) {
+        if (hasDimmedFocus && !isFocusedTarget(pid, activeFocus)) {
+          const next = (dimmedStreak.get(pid) || 0) + 1;
+          dimmedStreak.set(pid, next);
+          if (next >= 2) {
+            fails.push({
+              field: `${bp}.antiCollage`,
+              msg: `dimmed full-size panel "${pid}" lingers across ${next} consecutive beats without retiring or docking as dockChip`,
+              fix: `retire "${pid}", replace it, solo the new figure, or dock it via dockChip instead of leaving dimmed panels on plate`,
+            });
+          }
+        } else {
+          dimmedStreak.set(pid, 0);
+        }
+      }
+    }
+  }
+}
+
+function classifyStagePartRole(id, parts) {
+  const def = isPlainObject(parts?.[id]) ? parts[id] : {};
+  const kind = String(def.kind || '').toLowerCase();
+  const role = String(def.role || '').toLowerCase();
+  const idStr = String(id || '');
+
+  const isGeometry = def.geometry === true
+    || def.isGeometry === true
+    || def.cutaway === true
+    || GEOMETRY_PART_KINDS.has(kind)
+    || GEOMETRY_PART_KINDS.has(role)
+    || (
+      !STATIC_PLATE_KINDS.has(kind)
+      && !STATIC_PLATE_KINDS.has(role)
+      && GEOMETRY_ID_RE.test(idStr)
+    );
+
+  const isStaticPlate = !isGeometry && (
+    STATIC_PLATE_KINDS.has(kind)
+    || STATIC_PLATE_KINDS.has(role)
+    || Boolean((def.math || def.label) && !def.draw && !def.layers)
+    || /(?:table|card|formula|eq(?:uation)?|text|plate|note|summary|callout|chip|badge)/i.test(idStr)
+  );
+
+  return { isGeometry, isStaticPlate, kind, role };
+}
+
+function collectBeatNarrationText(beat) {
+  const raw = Array.isArray(beat?.narration)
+    ? beat.narration.join(' ')
+    : (beat?.narration ?? beat?.say ?? '');
+  return typeof raw === 'string' ? raw : String(raw || '');
+}
+
+function runStaticTableCausalClaimCheck(episode, assetsInfo, fails) {
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const active = new Set();
+
+  const partsForScene = (sceneId) => {
+    const sc = assetsInfo.byScene?.[sceneId];
+    return { ...assetsInfo.global.parts, ...(sc?.parts || {}) };
+  };
+
+  const applyStageEvent = (ev, beatStageIds) => {
+    if (!isPlainObject(ev)) return;
+    if (isPlainObject(ev.replace)) {
+      for (const outId of toList(ev.replace.out)) active.delete(outId);
+      for (const inId of toList(ev.replace.in)) {
+        active.add(inId);
+        beatStageIds.add(inId);
+      }
+    }
+    if (ev.solo != null) {
+      const soloObj = isPlainObject(ev.solo) ? ev.solo : null;
+      const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : ev.solo);
+      active.clear();
+      for (const id of soloIds) {
+        active.add(id);
+        beatStageIds.add(id);
+      }
+    }
+    for (const rId of toList(ev.retire)) active.delete(rId);
+    for (const id of [...toList(ev.reveal), ...toList(ev.show), ...toList(ev.unknown)]) {
+      active.add(id);
+      beatStageIds.add(id);
+    }
+  };
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc)) continue;
+    const scParts = partsForScene(sc.id);
+    for (const id of toList(sc.initialParts)) active.add(id);
+
+    const beats = Array.isArray(sc.beats) ? sc.beats : [];
+    for (let bi = 0; bi < beats.length; bi++) {
+      const beat = beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+
+      const beatStageIds = new Set(active);
+      applyStageEvent(beat, beatStageIds);
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (const sub of subCues) applyStageEvent(sub, beatStageIds);
+
+      const plainNarr = stripPauseTags(collectBeatNarrationText(beat));
+      const claimMatch = CAUSAL_GEOMETRIC_CLAIM_RE.exec(plainNarr);
+      if (!claimMatch) continue;
+
+      const showsList = Array.isArray(beat.shows) ? beat.shows : [];
+      const hasVisualProofCue = showsList.some((sh) => {
+        if (!isPlainObject(sh)) return false;
+        const shKind = String(sh.kind || '').toLowerCase();
+        const isProofKind = shKind === 'contrast' || shKind === 'cutaway' || sh.cutaway === true;
+        if (!isProofKind) return false;
+        const targets = [...toList(sh.target), ...toList(sh.targets)];
+        return targets.some((tid) => classifyStagePartRole(tid, scParts).isGeometry);
+      });
+      if (hasVisualProofCue) continue;
+
+      const stageRoles = [...beatStageIds].map((id) => ({ id, ...classifyStagePartRole(id, scParts) }));
+      const showTargets = showsList.flatMap((sh) => (
+        isPlainObject(sh) ? [...toList(sh.target), ...toList(sh.targets)] : []
+      ));
+      const showRoles = showTargets.map((id) => ({ id, ...classifyStagePartRole(id, scParts) }));
+
+      const stageHasGeometry = stageRoles.some((r) => r.isGeometry);
+      const stageHasStaticPlate = stageRoles.some((r) => r.isStaticPlate);
+      const showsHaveGeometry = showRoles.some((r) => r.isGeometry);
+      const showsOnlyStatic = showRoles.length > 0 && !showsHaveGeometry && showRoles.some((r) => r.isStaticPlate);
+
+      if ((!stageHasGeometry && (stageHasStaticPlate || showsOnlyStatic)) || (stageHasStaticPlate && showsOnlyStatic)) {
+        fails.push({
+          rule: 'static-table-causal-claim',
+          field: `${bp}.static-table-causal-claim`,
+          msg: `beat "${beat.id || bp}" makes causal/geometric/area claim (${JSON.stringify(claimMatch[0])}) while stage holds only a static table/text plate without a contrast/cutaway visual proof cue targeting geometry/plot parts`,
+          fix: `cut or zoom to a geometry/plot part and add shows[]: { ..., kind: "contrast" | "cutaway", target: "<geometryPart>" } on ${bp}`,
+        });
+      }
+    }
+  }
+}
+
+const ASSETS_WORKED_MATH_RE = /\b(?:S\.(?:eq|focusNum)\s*\(|formulaTex\b|pluggedTex\b|workedCalc\b|(?:dotUnroll|addBias)\s*\(|Math\.(?:exp|expm1|log|log10|log2|log1p|pow|tanh|sinh|cosh|atan2)\s*\()/;
+const ASSETS_TRANSFORM_HELPER_RE = /\b(?:softmax|sigmoid|relu|gelu|softplus|matMul|matmul|dotProduct|crossProduct|project(?:Vec|Vector|Point|Points|Onto|ion)?|eigen(?:val|vec|decomp|Solve|pair)?|pcaTransform|svd|bayesUpdate|posterior|likelihood|michaelisMenten|hillKinetics|reactionRate|fourier|fft|dft|convolve|superpose|superposition|waveSum|waveSuperposition|standardize|zScore|normalize|normalCdf|normalPdf|tCdf|tPdf|quantile|invNorm|derivative|gradientStep|gradientDescent|integrate|riemannSum)\s*(?:\(|[:=]\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>))/;
+
+function scanAssetsForMathTransforms(assetsInfo) {
+  if (!assetsInfo) return null;
+  for (const [id, def] of Object.entries(assetsInfo.allParts || {})) {
+    if (!isPlainObject(def)) continue;
+    if (typeof def.formulaTex === 'string' && def.formulaTex.trim()) {
+      return { matched: true, label: `${id}.formulaTex`, reason: `worked math/transform in assets.js ("${id}.formulaTex")` };
+    }
+    if (typeof def.pluggedTex === 'string' && def.pluggedTex.trim()) {
+      return { matched: true, label: `${id}.pluggedTex`, reason: `worked math/transform in assets.js ("${id}.pluggedTex")` };
+    }
+    if (def.focusNum || def.workedCalc || def.transform) {
+      const key = def.focusNum ? 'focusNum' : (def.workedCalc ? 'workedCalc' : 'transform');
+      return { matched: true, label: `${id}.${key}`, reason: `worked math/transform in assets.js ("${id}.${key}")` };
+    }
+  }
+
+  const srcRaw = typeof assetsInfo.rawSrc === 'string'
+    ? assetsInfo.rawSrc
+    : (assetsInfo.assetsPath && fs.existsSync(assetsInfo.assetsPath) ? fs.readFileSync(assetsInfo.assetsPath, 'utf8') : '');
+  if (!srcRaw) return null;
+
+  const src = srcRaw
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/(^|[^:\\])\/\/[^\r\n]*/g, '$1 ');
+
+  const mWorked = ASSETS_WORKED_MATH_RE.exec(src);
+  if (mWorked) {
+    const label = mWorked[0].replace(/\s*\($/, '').trim();
+    return { matched: true, label, reason: `worked math/transform in assets.js ("${label}")` };
+  }
+  const mHelper = ASSETS_TRANSFORM_HELPER_RE.exec(src);
+  if (mHelper) {
+    const label = mHelper[0].replace(/\s*(?:\(|[:=][\s\S]*)$/, '').trim();
+    return { matched: true, label, reason: `worked math/transform in assets.js ("${label}")` };
+  }
+  return null;
+}
+
+function evaluateMechanismCutaway(episode, assetsInfo) {
+  const scenes = Array.isArray(episode?.scenes) ? episode.scenes : [];
+  const allBeats = [];
+  for (const sc of scenes) {
+    if (isPlainObject(sc) && Array.isArray(sc.beats)) {
+      for (const b of sc.beats) if (isPlainObject(b)) allBeats.push(b);
+    }
+  }
+
+  let reason = null;
+  if (episode?.meta?.hasMathTransform === true) reason = 'meta.hasMathTransform';
+  else if (episode?.meta?.hasLookupTrap === true) reason = 'meta.hasLookupTrap';
+
+  if (!reason && assetsInfo?.ok) {
+    for (const [id, def] of Object.entries(assetsInfo.allParts || {})) {
+      if (!isPlainObject(def)) continue;
+      const kind = String(def.kind || '').toLowerCase();
+      const role = String(def.role || '').toLowerCase();
+      if (kind === 'table' || role === 'table') {
+        reason = `lookup table part "${id}"`;
+        break;
+      }
+    }
+  }
+
+  if (!reason) {
+    for (const b of allBeats) {
+      if (toList(b.rejected).length > 0 || (Array.isArray(b.subCues) && b.subCues.some((sub) => toList(sub?.rejected).length > 0))) {
+        reason = `rejected lookup/trap candidate in beat "${b.id || '?'}"`;
+        break;
+      }
+      const plain = stripPauseTags(collectBeatNarrationText(b));
+      const claimText = (Array.isArray(b.shows) ? b.shows : []).map((sh) => String(sh?.claim || '')).join(' ');
+      const combined = `${plain} ${claimText}`;
+      const mTrap = LOOKUP_TRAP_RE.exec(combined);
+      if (mTrap) {
+        reason = `lookup trap ("${mTrap[0]}")`;
+        break;
+      }
+      const mTx = MATH_TRANSFORM_RE.exec(combined);
+      if (mTx) {
+        reason = `mathematical transformation ("${mTx[0]}")`;
+        break;
+      }
+    }
+  }
+
+  if (!reason) {
+    const assetsTx = scanAssetsForMathTransforms(assetsInfo);
+    if (assetsTx) reason = assetsTx.reason;
+  }
+
+  const hasCutaway = allBeats.some((b) => Array.isArray(b.shows) && b.shows.some((sh) => (
+    isPlainObject(sh) && (sh.cutaway === true || String(sh.kind || '').toLowerCase() === 'cutaway')
+  )));
+
+  return {
+    needed: Boolean(reason),
+    reason,
+    hasCutaway,
+    ok: !reason || hasCutaway,
+  };
+}
+
+const GREEK_TEX_RE = /\\(?:alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|pi|varpi|rho|varrho|sigma|varsigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega)\b/;
+const SYMBOLIC_TEX_IDENT_RE = new RegExp(
+  `(?:(?<!\\\\)\\b[a-zA-Z]\\b|${GREEK_TEX_RE.source}|\\\\(?:mathrm|operatorname|text|mathbf|boldsymbol|mathit|mathsf)\\s*\\{\\s*[A-Za-z][A-Za-z0-9]*\\s*\\}|\\\\(?:bar|hat|tilde|vec|dot)\\s*\\{\\s*(?:[a-zA-Z]|${GREEK_TEX_RE.source})\\s*\\}|t\\^\\*)`,
+);
+
+function inspectTexForWorkedPlugged(tex) {
+  const raw = String(tex || '').trim();
+  if (!raw) {
+    return { hasPluggedNumericCalc: false, hasPluggedPlaceholderCalc: false, hasInlineSymbolicRecipe: false, operandCount: 0 };
+  }
+  const cleaned = raw
+    .replace(/\\(?:color|textcolor)\s*\{[^}]*\}/g, ' ')
+    .replace(/_(?:\{(?:[^{}]|\{[^}]*\})*\}|[A-Za-z0-9])/g, ' ');
+  const hasArithmeticOp = /\\dfrac|\\frac|\\times|\\cdot|\\pm|\\div|\\sqrt|\^|\+|-/.test(cleaned);
+
+  const withoutPlaceholders = cleaned.replace(/\{\s*[A-Za-z_][A-Za-z0-9_.-]*\s*\}/g, ' ');
+  const numMatches = withoutPlaceholders.match(/(?<![A-Za-z_])\d+(?:\.\d+)?(?![A-Za-z_])/g) || [];
+  const placeholderMatches = cleaned.match(/\{\s*[A-Za-z_][A-Za-z0-9_.-]*\.[A-Za-z0-9_.-]*\s*\}/g) || [];
+  const hasExpLiteral = /(?:e\s*\^\s*\{?\s*-?\d+(?:\.\d+)?\s*\}?|\bexp\s*\(\s*-?\d+(?:\.\d+)?\s*\))/i.test(withoutPlaceholders);
+
+  const hasPluggedNumericCalc = hasArithmeticOp && (numMatches.length >= 2 || (hasExpLiteral && numMatches.length >= 1));
+  const hasPluggedPlaceholderCalc = hasArithmeticOp && placeholderMatches.length >= 2;
+
+  const segments = cleaned.split(/=|\\propto|\\approx|\\equiv|\\to|\\mapsto/);
+  const hasInlineSymbolicRecipe = segments.some((seg) => {
+    const s = seg.trim();
+    if (!s || !/\\dfrac|\\frac|\\times|\\cdot|\\pm|\\div|\\sqrt|\^|\+|-/.test(s)) return false;
+    if (/\{\s*[A-Za-z_][A-Za-z0-9_.-]*\.[A-Za-z0-9_.-]*\s*\}/.test(s)) return false;
+    if (/(?<![A-Za-z_])\d+(?:\.\d+)?(?![A-Za-z_])/.test(s)) return false;
+    return SYMBOLIC_TEX_IDENT_RE.test(s);
+  });
+
+  const operandCount = Math.max(
+    hasPluggedNumericCalc ? (numMatches.length >= 2 ? 2 : 1) : 0,
+    hasPluggedPlaceholderCalc ? placeholderMatches.length : 0,
+  );
+
+  return {
+    hasPluggedNumericCalc,
+    hasPluggedPlaceholderCalc,
+    hasInlineSymbolicRecipe,
+    operandCount,
+  };
+}
+
+function extractPartMathTex(def) {
+  if (!isPlainObject(def)) return '';
+  if (typeof def.pluggedTex === 'string' && def.pluggedTex.trim()) return def.pluggedTex;
+  if (def.math != null) {
+    const tex = typeof def.math === 'string' ? def.math : (def.math.tex ?? def.math.latex ?? '');
+    if (typeof tex === 'string' && tex.trim()) return tex;
+  }
+  if (typeof def.formulaTex === 'string' && def.formulaTex.trim()) return def.formulaTex;
+  return '';
+}
+
+function isPrereqWaived(episode, beat, partDef, partId) {
+  const candidates = [beat?.prereqKnows, partDef?.prereqKnows, episode?.meta?.prereqKnows, episode?.prereqKnows];
+  const keys = [beat?.concept, partDef?.concept, partId, beat?.id, '*', 'default'].filter(Boolean);
+  for (const val of candidates) {
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 2) return true;
+    if (isPlainObject(val)) {
+      for (const k of keys) {
+        if (typeof val[k] === 'number' && Number.isFinite(val[k]) && val[k] >= 2) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isSymbolicFormulaPart(partId, partDef) {
+  if (!isPlainObject(partDef)) return /(?:formula|recipe)/i.test(String(partId || ''));
+  const kind = String(partDef.kind || '').toLowerCase();
+  const role = String(partDef.role || '').toLowerCase();
+  if (kind === 'formula' || role === 'formula' || role === 'recipe') return true;
+  if (typeof partDef.formulaTex === 'string' && partDef.formulaTex.trim() && !partDef.pluggedTex) {
+    const fInfo = inspectTexForWorkedPlugged(partDef.formulaTex);
+    if (!fInfo.hasPluggedNumericCalc && !fInfo.hasPluggedPlaceholderCalc && (fInfo.hasInlineSymbolicRecipe || /=|\\propto/.test(partDef.formulaTex))) {
+      return true;
+    }
+  }
+  if (partDef.math != null) {
+    const tex = typeof partDef.math === 'string' ? partDef.math : (partDef.math.tex ?? partDef.math.latex ?? '');
+    const info = inspectTexForWorkedPlugged(tex);
+    if (!info.hasPluggedNumericCalc && !info.hasPluggedPlaceholderCalc && (info.hasInlineSymbolicRecipe || /=|\\propto/.test(tex))) {
+      return true;
+    }
+  }
+  return /(?:formula|recipe)/i.test(String(partId || '')) && !partDef.worked;
+}
+
+function countValidProvenanceCues(beat) {
+  let count = 0;
+  const subCues = Array.isArray(beat?.subCues) ? beat.subCues : [];
+  for (const sub of subCues) {
+    const p = sub?.provenance;
+    if (isPlainObject(p) && typeof p.symbol === 'string' && p.symbol.trim() && (p.meaning || p.color)) {
+      count += 1;
+    }
+  }
+  if (Array.isArray(beat?.provenance)) {
+    for (const p of beat.provenance) {
+      if (isPlainObject(p) && typeof p.symbol === 'string' && p.symbol.trim() && (p.meaning || p.color)) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+function runFormulaProvenanceCheck(episode, assetsInfo, fails) {
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  let seenSymbolicFormula = false;
+
+  const partsForScene = (sceneId) => {
+    const sc = assetsInfo.byScene?.[sceneId];
+    return { ...assetsInfo.global.parts, ...(sc?.parts || {}) };
+  };
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc)) continue;
+    const scParts = partsForScene(sc.id);
+    const beats = Array.isArray(sc.beats) ? sc.beats : [];
+
+    for (let bi = 0; bi < beats.length; bi++) {
+      const beat = beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+
+      const beatPartIds = new Set([
+        ...toList(beat.reveal),
+        ...toList(beat.show),
+        ...toList(beat.solo?.parts ?? beat.solo?.in ?? beat.solo),
+        ...toList(beat.replace?.in),
+        ...(Array.isArray(beat.shows) ? beat.shows.flatMap((sh) => (isPlainObject(sh) ? toList(sh.target) : [])) : []),
+      ]);
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (const sub of subCues) {
+        if (!isPlainObject(sub)) continue;
+        for (const id of [
+          ...toList(sub.reveal),
+          ...toList(sub.show),
+          ...toList(sub.solo?.parts ?? sub.solo?.in ?? sub.solo),
+          ...toList(sub.replace?.in),
+        ]) beatPartIds.add(id);
+      }
+
+      let beatRevealsSymbolic = false;
+      for (const pid of beatPartIds) {
+        if (isSymbolicFormulaPart(pid, scParts[pid])) beatRevealsSymbolic = true;
+      }
+
+      const provenanceCues = countValidProvenanceCues(beat);
+      const checkedParts = new Set();
+
+      for (const pid of beatPartIds) {
+        if (checkedParts.has(pid)) continue;
+        checkedParts.add(pid);
+        const def = scParts[pid];
+        const tex = extractPartMathTex(def);
+        if (!isPlainObject(def) || !tex) continue;
+        const info = inspectTexForWorkedPlugged(tex);
+
+        const isExplicitWorked = def.worked === true
+          || String(def.kind || '').toLowerCase() === 'worked'
+          || String(def.role || '').toLowerCase() === 'worked'
+          || beat.worked === true;
+
+        const triggers = info.hasPluggedNumericCalc
+          || (isExplicitWorked && (info.hasPluggedNumericCalc || info.hasPluggedPlaceholderCalc))
+          || (info.hasPluggedPlaceholderCalc && !info.hasInlineSymbolicRecipe);
+
+        if (!triggers) continue;
+        if (isPrereqWaived(episode, beat, def, pid)) continue;
+
+        const declaredFormulaPart = beat.formulaPart || def.formulaPart || null;
+        const hasPartFormulaTex = typeof def.formulaTex === 'string' && def.formulaTex.trim().length > 0;
+        const hasSymbolic = Boolean(
+          (declaredFormulaPart && assetsInfo.allTargets.has(String(declaredFormulaPart)))
+          || seenSymbolicFormula
+          || beatRevealsSymbolic
+          || hasPartFormulaTex
+          || info.hasInlineSymbolicRecipe,
+        );
+        const neededCues = info.operandCount >= 2 ? 2 : 1;
+        const missing = [];
+        if (!hasSymbolic) missing.push('symbolic formula recipe (formulaPart or prior/paired symbolic equation)');
+        if (provenanceCues < neededCues) {
+          missing.push(`at least ${neededCues} operand provenance subCue(s) (found ${provenanceCues})`);
+        }
+        if (missing.length > 0) {
+          fails.push({
+            rule: 'formula-provenance-missing',
+            field: `${bp}.formula-provenance-missing`,
+            msg: `worked plugged math part "${pid}" in beat "${beat.id || bp}" is missing ${missing.join(' and ')}`,
+            fix: `reveal the symbolic formula first (formulaPart) and bind operand subCues with provenance: { symbol, meaning, color }, or waive via prereqKnows >= 2`,
+          });
+        }
+      }
+
+      if (beatRevealsSymbolic || beat.formulaPart) {
+        seenSymbolicFormula = true;
+      }
+    }
+  }
+}
+
+function normalizeAngleName(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'geometric' || s === 'geometry') return 'geometrical';
+  if (s === 'logic') return 'logical';
+  if (s === 'math') return 'mathematical';
+  return s;
+}
+
+function runFourAngleCoverageCheck(episode, seenBeatIds, draft, fails) {
+  const covered = new Set();
+  let hasAnyDeclaration = false;
+
+  const metaAngles = episode?.meta?.angles ?? episode?.angles;
+  if (metaAngles != null) {
+    hasAnyDeclaration = true;
+    if (!isPlainObject(metaAngles)) {
+      fails.push({
+        rule: 'four-angle-coverage',
+        field: 'meta.angles',
+        msg: 'meta.angles must be an object mapping logical, mathematical, visual, geometrical to beat ID(s)',
+        fix: 'set meta.angles: { logical: [...], mathematical: [...], visual: [...], geometrical: [...] }',
+      });
+    } else {
+      for (const [rawKey, val] of Object.entries(metaAngles)) {
+        const angle = normalizeAngleName(rawKey);
+        const beatIds = toList(val);
+        if (beatIds.length === 0) continue;
+        let hasValidBeat = false;
+        for (const bid of beatIds) {
+          if (!seenBeatIds.has(bid)) {
+            fails.push({
+              rule: 'four-angle-coverage',
+              field: `meta.angles.${rawKey}`,
+              msg: `meta.angles.${rawKey} references unknown beat id "${bid}"`,
+              fix: `map meta.angles.${rawKey} to declared beat id(s) in scenes[*].beats[*]`,
+            });
+          } else {
+            hasValidBeat = true;
+          }
+        }
+        if (hasValidBeat && REQUIRED_ANGLES.includes(angle)) {
+          covered.add(angle);
+        }
+      }
+    }
+  }
+
+  const scenes = Array.isArray(episode?.scenes) ? episode.scenes : [];
+  for (const sc of scenes) {
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    for (const beat of sc.beats) {
+      if (!isPlainObject(beat)) continue;
+      const beatAngles = [...toList(beat.angles), ...toList(beat.angle)];
+      if (beatAngles.length > 0) hasAnyDeclaration = true;
+      for (const rawA of beatAngles) {
+        const norm = normalizeAngleName(rawA);
+        if (REQUIRED_ANGLES.includes(norm)) covered.add(norm);
+      }
+    }
+  }
+
+  if (!draft || hasAnyDeclaration) {
+    const missing = REQUIRED_ANGLES.filter((a) => !covered.has(a));
+    if (missing.length > 0) {
+      fails.push({
+        rule: 'four-angle-coverage',
+        field: 'meta.angles',
+        msg: `missing 4-angle transfer intuition coverage for: ${missing.join(', ')}`,
+        fix: 'cover all four angles (logical, mathematical, visual, geometrical) via meta.angles or beat angles[]',
+      });
+    }
+  }
+}
+
+function isPillarPassing(val) {
+  if (val === true) return true;
+  if (typeof val === 'string') return /^pass$/i.test(val.trim());
+  if (isPlainObject(val)) {
+    if (val.pass === true || val.ok === true) return true;
+    const status = String(val.status || val.verdict || '').trim();
+    return /^pass$/i.test(status);
+  }
+  return false;
+}
+
+/**
+ * Validate `audit-gate6.json` in `epDir`:
+ * requires `verdict === 'PASS'`, reviewer model/role, all 6 pillars passing, zero unresolved high defects,
+ * and enforces the "Zero-Imagination" watch audit & 4-angle transfer intuition checks.
+ */
+export function validateGate6Audit(epDir, opts = {}) {
+  const { epDir: resolvedDir, episodePath } = resolveEpisodePaths(epDir);
+  const auditPath = path.join(resolvedDir, 'audit-gate6.json');
+  const checklist = [];
+  const storyChecks = [];
+  const fails = [];
+
+  if (!fs.existsSync(auditPath)) {
+    return {
+      ok: false,
+      auditPath,
+      verdict: null,
+      fails: [{
+        field: 'audit-gate6.json',
+        msg: `missing Gate 6 fresh-eyes audit file at ${auditPath}`,
+        fix: `create audit-gate6.json with verdict: "PASS", reviewer model/role, all 6 pillars + zeroImagination + fourAngleIntuition passing, and 0 unresolved high defects (or pass --draft / --skip-audit for previews)`,
+      }],
+      checklist: GATE6_PILLARS.map((p) => ({ pillar: p, pass: false })),
+      storyChecks: GATE6_STORY_CHECKS.map((p) => ({ check: p, pass: false })),
+    };
+  }
+
+  let doc;
+  try {
+    doc = JSON.parse(fs.readFileSync(auditPath, 'utf8'));
+  } catch (err) {
+    return {
+      ok: false,
+      auditPath,
+      verdict: null,
+      fails: [{
+        field: 'audit-gate6.json',
+        msg: `invalid JSON in audit-gate6.json: ${err.message}`,
+        fix: 'fix JSON syntax in audit-gate6.json',
+      }],
+      checklist: GATE6_PILLARS.map((p) => ({ pillar: p, pass: false })),
+      storyChecks: GATE6_STORY_CHECKS.map((p) => ({ check: p, pass: false })),
+    };
+  }
+
+  if (!isPlainObject(doc)) {
+    return {
+      ok: false,
+      auditPath,
+      verdict: null,
+      fails: [{ field: 'audit-gate6.json', msg: 'audit-gate6.json must be a JSON object', fix: 'write a JSON object to audit-gate6.json' }],
+      checklist: GATE6_PILLARS.map((p) => ({ pillar: p, pass: false })),
+      storyChecks: GATE6_STORY_CHECKS.map((p) => ({ check: p, pass: false })),
+    };
+  }
+
+  if (doc.verdict !== 'PASS') {
+    fails.push({
+      field: 'audit-gate6.verdict',
+      msg: `Gate 6 verdict is ${JSON.stringify(doc.verdict)} (required "PASS")`,
+      fix: 'resolve all high defects and update verdict to "PASS" in audit-gate6.json',
+    });
+  }
+
+  const hasReviewer = (typeof doc.reviewer === 'string' && doc.reviewer.trim().length > 0)
+    || (isPlainObject(doc.reviewer) && Boolean(doc.reviewer.model || doc.reviewer.role || doc.reviewer.name))
+    || Boolean(doc.reviewerModel && doc.reviewerRole);
+  if (!hasReviewer) {
+    fails.push({
+      field: 'audit-gate6.reviewer',
+      msg: 'missing reviewer model/role metadata in audit-gate6.json',
+      fix: 'record reviewer: { model, role } (fresh-eyes external model/role) in audit-gate6.json',
+    });
+  }
+
+  const pillars = isPlainObject(doc.pillars) ? doc.pillars : {};
+  for (const pillar of GATE6_PILLARS) {
+    const pass = isPillarPassing(pillars[pillar]);
+    checklist.push({ pillar, pass });
+    if (!pass) {
+      fails.push({
+        field: `audit-gate6.pillars.${pillar}`,
+        msg: `Gate 6 pillar "${pillar}" is missing or not marked PASS`,
+        fix: `verify "${pillar}" and mark audit-gate6.json pillars.${pillar} = "PASS" (or true)`,
+      });
+    }
+  }
+
+  // Inspect optional sibling episode.json for v2 story audit enforcement
+  let siblingEpisode = null;
+  if (fs.existsSync(episodePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(episodePath, 'utf8'));
+      if (isPlainObject(parsed)) siblingEpisode = parsed;
+    } catch {
+      siblingEpisode = null;
+    }
+  }
+
+  const episodeUsesV2Story = Boolean(
+    siblingEpisode && (
+      siblingEpisode.meta?.angles != null
+      || siblingEpisode.angles != null
+      || Number(siblingEpisode.meta?.storyVersion ?? 0) >= 2
+      || (Array.isArray(siblingEpisode.scenes) && siblingEpisode.scenes.some((sc) => (
+        Array.isArray(sc?.beats) && sc.beats.some((b) => (
+          b?.angles != null
+          || b?.angle != null
+          || (Array.isArray(b?.shows) && b.shows.some((sh) => sh?.cutaway === true || String(sh?.kind || '').toLowerCase() === 'cutaway'))
+        ))
+      )))
+    ),
+  );
+
+  const strictStory = Boolean(
+    opts.strict
+    || opts.requireStoryChecks
+    || Number(doc.schemaVersion ?? doc.version ?? 0) >= 2
+    || isPlainObject(doc.watchAudit)
+    || episodeUsesV2Story,
+  );
+
+  const rawZeroImagination = pillars.zeroImagination
+    ?? doc.watchAudit?.zeroImagination
+    ?? doc.zeroImagination
+    ?? (isPlainObject(pillars.sayItShowIt) ? pillars.sayItShowIt.zeroImagination : undefined);
+  const rawFourAngle = pillars.fourAngleIntuition
+    ?? doc.watchAudit?.fourAngleIntuition
+    ?? doc.fourAngleIntuition
+    ?? (isPlainObject(pillars.firstPrinciples) ? pillars.firstPrinciples.fourAngleIntuition : undefined);
+
+  const storyEntries = [
+    {
+      key: 'zeroImagination',
+      raw: rawZeroImagination,
+      fix: 'run the Gate 6 Zero-Imagination watch audit and mark pillars.zeroImagination = "PASS"',
+    },
+    {
+      key: 'fourAngleIntuition',
+      raw: rawFourAngle,
+      fix: 'verify Logical, Mathematical, Visual, and Geometrical coverage and mark pillars.fourAngleIntuition = "PASS"',
+    },
+  ];
+
+  for (const entry of storyEntries) {
+    const provided = entry.raw !== undefined;
+    const pass = provided ? isPillarPassing(entry.raw) : !strictStory;
+    storyChecks.push({ check: entry.key, pass, explicit: provided });
+    if ((provided && !isPillarPassing(entry.raw)) || (!provided && strictStory)) {
+      fails.push({
+        rule: entry.key,
+        field: `audit-gate6.pillars.${entry.key}`,
+        msg: provided
+          ? `Gate 6 story check "${entry.key}" is not marked PASS (${JSON.stringify(entry.raw)})`
+          : `Gate 6 story check "${entry.key}" is missing (required for v2/strict Gate 6 audit)`,
+        fix: entry.fix,
+      });
+    }
+  }
+
+  const unresolvedHighCount = Number(doc.unresolvedHigh ?? 0);
+  const defectList = Array.isArray(doc.defects) ? doc.defects : [];
+  const isDefectUnresolved = (d) => {
+    if (d.resolved === false) return true;
+    if (d.resolved === true) return false;
+    return !/^(?:resolved|fixed|closed)$/i.test(String(d.status || '').trim());
+  };
+  const unresolvedHighItems = defectList.filter((d) => (
+    isPlainObject(d) && String(d.severity || '').toLowerCase() === 'high' && isDefectUnresolved(d)
+  ));
+  if (unresolvedHighCount > 0 || unresolvedHighItems.length > 0) {
+    fails.push({
+      field: 'audit-gate6.defects',
+      msg: `Gate 6 audit has ${Math.max(unresolvedHighCount, unresolvedHighItems.length)} unresolved high-severity defect(s)`,
+      fix: 'fix every high-severity defect, re-verify, and mark it resolved in audit-gate6.json',
+    });
+  }
+
+  const unresolvedZeroImaginationDefects = defectList.filter((d) => (
+    isPlainObject(d)
+    && isDefectUnresolved(d)
+    && (
+      String(d.pillar || '').toLowerCase() === 'zeroimagination'
+      || d.zeroImagination === true
+      || String(d.category || '').toLowerCase() === 'unshown-mental-math'
+    )
+  ));
+  if (unresolvedZeroImaginationDefects.length > 0) {
+    fails.push({
+      rule: 'zeroImagination',
+      field: 'audit-gate6.zeroImagination',
+      msg: `Gate 6 Zero-Imagination watch audit has ${unresolvedZeroImaginationDefects.length} unresolved unshown-mental-math defect(s)`,
+      fix: 'replace static-table/card mental math with active back-and-forth visual proof or micro-mechanism cutaway and mark resolved',
+    });
+  }
+
+  // Enforce mechanism-cutaway-present on v2/strict Gate 6 audits when episode.json is present
+  if (siblingEpisode && strictStory) {
+    const assetsInfo = inspectEpisodeAssets(resolvedDir, {}, siblingEpisode);
+    const cut = evaluateMechanismCutaway(siblingEpisode, assetsInfo);
+    if (!cut.ok) {
+      fails.push({
+        rule: 'mechanism-cutaway-present',
+        field: 'episode.mechanism-cutaway-present',
+        msg: `Gate 6 failed: episode contains ${cut.reason} without an explicit micro-mechanism cutaway (shows[].cutaway: true or kind: "cutaway")`,
+        fix: 'add at least one micro-mechanism cutaway beat with shows[]: { ..., kind: "cutaway", cutaway: true }',
+      });
+    }
+  }
+
+  return {
+    ok: fails.length === 0,
+    auditPath,
+    verdict: doc.verdict || null,
+    reviewer: doc.reviewer || (doc.reviewerModel ? { model: doc.reviewerModel, role: doc.reviewerRole } : null),
+    checklist,
+    storyChecks,
+    fails,
+  };
+}
+
+/**
+ * Lint an `/ink-video` episode directory against all structural, asset-binding,
+ * post-narrate VTT/WPM, series, stacked-fraction, and anti-collage contracts.
+ */
+export function lintVideoEpisode(epInput, opts = {}) {
+  const { epDir, episodePath } = resolveEpisodePaths(epInput);
+  const fails = [];
+  const warns = [];
+  const draft = Boolean(opts.draft);
+
+  if (!fs.existsSync(episodePath)) {
+    fails.push({
+      field: 'episode.json',
+      msg: `episode.json not found at ${episodePath}`,
+      fix: 'pass a valid episode directory containing episode.json or run `ink video init <slug>`',
+    });
+    return { ok: false, id: path.basename(epDir), epDir, fails, warns };
+  }
+
+  let episode;
+  try {
+    episode = JSON.parse(fs.readFileSync(episodePath, 'utf8'));
+  } catch (err) {
+    fails.push({
+      field: 'episode.json',
+      msg: `invalid JSON in episode.json: ${err.message}`,
+      fix: 'fix the JSON syntax error in episode.json',
+    });
+    return { ok: false, id: path.basename(epDir), epDir, fails, warns };
+  }
+
+  if (!isPlainObject(episode)) {
+    fails.push({ field: 'episode.json', msg: 'episode.json must be a JSON object', fix: 'wrap episode spec in { ... }' });
+    return { ok: false, id: path.basename(epDir), epDir, fails, warns };
+  }
+
+  const id = String(episode.meta?.id || episode.id || path.basename(epDir) || 'episode');
+
+  // (1) Canonical episode.json schema
+  if (!isPlainObject(episode.meta)) {
+    fails.push({ field: 'meta', msg: 'episode.json requires a meta object', fix: 'add meta: { id, title, part, ... }' });
+  } else {
+    if (!episode.meta.id && !episode.id) {
+      fails.push({ field: 'meta.id', msg: 'meta.id (or episode.id) is required', fix: 'set meta.id to the episode slug' });
+    }
+    if (typeof episode.meta.title !== 'string' || !episode.meta.title.trim()) {
+      fails.push({ field: 'meta.title', msg: 'meta.title must be a non-empty string', fix: 'set meta.title' });
+    }
+  }
+
+  if (!Array.isArray(episode.scenes) || episode.scenes.length === 0) {
+    fails.push({ field: 'scenes', msg: 'episode.json requires a non-empty scenes[] array', fix: 'add at least one scene to scenes[]' });
+  }
+  if (!isPlainObject(episode.class)) {
+    fails.push({ field: 'class', msg: 'episode.json requires a class object for single-source Class compilation', fix: 'add class: { cover, knobs, moves, l3 }' });
+  }
+
+  // Load numbers.json if present
+  const numbersRel = typeof episode.numbersFile === 'string'
+    ? episode.numbersFile
+    : (typeof episode.meta?.numbersFile === 'string' ? episode.meta.numbersFile : 'numbers.json');
+  const numbersPath = path.isAbsolute(numbersRel) ? numbersRel : path.join(epDir, numbersRel);
+  let numbers = null;
+  if (fs.existsSync(numbersPath)) {
+    try {
+      numbers = JSON.parse(fs.readFileSync(numbersPath, 'utf8'));
+    } catch (err) {
+      fails.push({ field: 'numbers.json', msg: `invalid JSON in ${path.basename(numbersPath)}: ${err.message}`, fix: 'regenerate numbers.json via toy.mjs' });
+    }
+  }
+
+  // (2) Inspect assets.js
+  const assetsInfo = inspectEpisodeAssets(epDir, numbers || {}, episode);
+  if (!assetsInfo.ok) {
+    fails.push({
+      field: 'assets.js',
+      msg: assetsInfo.error,
+      fix: 'ensure assets.js exists and exports { parts, anchors } or a builder function',
+    });
+  }
+
+  const seenSceneIds = new Set();
+  const seenBeatIds = new Set();
+
+  if (Array.isArray(episode.scenes)) {
+    episode.scenes.forEach((sc, si) => {
+      const sp = `scenes[${si}]`;
+      if (!isPlainObject(sc)) {
+        fails.push({ field: sp, msg: 'scene entry must be an object', fix: `write ${sp} as { id, beats: [...] }` });
+        return;
+      }
+      if (typeof sc.id !== 'string' || !sc.id.trim()) {
+        fails.push({ field: `${sp}.id`, msg: 'scene must have a string id', fix: `set ${sp}.id (e.g. "s01")` });
+      } else if (seenSceneIds.has(sc.id)) {
+        fails.push({ field: `${sp}.id`, msg: `duplicate scene id "${sc.id}"`, fix: 'make scene ids unique' });
+      } else {
+        seenSceneIds.add(sc.id);
+      }
+
+      const scTargets = new Set([
+        ...assetsInfo.allTargets,
+        ...(assetsInfo.byScene?.[sc.id]?.targets || []),
+      ]);
+
+      const checkTarget = (targetId, fieldPath) => {
+        if (!assetsInfo.ok) return;
+        if (typeof targetId !== 'string' || !targetId.trim()) {
+          fails.push({ field: fieldPath, msg: 'target id must be a non-empty string', fix: `pass a declared part/anchor id at ${fieldPath}` });
+          return;
+        }
+        if (!scTargets.has(targetId)) {
+          fails.push({
+            field: fieldPath,
+            msg: `unresolved target "${targetId}" (not declared in assets.js parts/anchors)`,
+            fix: `declare "${targetId}" in assets.js parts/anchors or fix ${fieldPath}`,
+          });
+        }
+      };
+
+      const checkRefContainer = (obj, basePath, beatObj) => {
+        if (!isPlainObject(obj)) return;
+        for (const key of ['reveal', 'show', 'retire', 'unknown', 'chosen', 'settled', 'landmarks']) {
+          if (obj[key] == null) continue;
+          const items = Array.isArray(obj[key]) ? obj[key] : [obj[key]];
+          items.forEach((entry, idx) => {
+            const targetId = isPlainObject(entry) ? (entry.id || entry.target || entry.part) : entry;
+            checkTarget(targetId, `${basePath}.${key}${Array.isArray(obj[key]) ? `[${idx}]` : ''}`);
+          });
+        }
+        if (obj.rejected != null) {
+          const items = Array.isArray(obj.rejected) ? obj.rejected : [obj.rejected];
+          items.forEach((entry, idx) => {
+            const targetId = isPlainObject(entry) ? (entry.id || entry.target) : entry;
+            checkTarget(targetId, `${basePath}.rejected${Array.isArray(obj.rejected) ? `[${idx}]` : ''}`);
+          });
+        }
+        if (obj.dockChip != null) {
+          const items = Array.isArray(obj.dockChip) ? obj.dockChip : [obj.dockChip];
+          items.forEach((entry, idx) => {
+            const targetId = isPlainObject(entry) ? (entry.id || entry.part) : entry;
+            checkTarget(targetId, `${basePath}.dockChip${Array.isArray(obj.dockChip) ? `[${idx}]` : ''}`);
+          });
+        }
+        if (obj.replace != null) {
+          if (!isPlainObject(obj.replace)) {
+            fails.push({ field: `${basePath}.replace`, msg: 'replace must be { out, in }', fix: `set ${basePath}.replace to { out: [...], in: [...] }` });
+          } else {
+            toList(obj.replace.out).forEach((idRef, idx) => checkTarget(idRef, `${basePath}.replace.out[${idx}]`));
+            toList(obj.replace.in).forEach((idRef, idx) => checkTarget(idRef, `${basePath}.replace.in[${idx}]`));
+          }
+        }
+        if (obj.solo != null) {
+          const soloObj = isPlainObject(obj.solo) ? obj.solo : null;
+          const soloList = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : obj.solo);
+          soloList.forEach((idRef, idx) => checkTarget(idRef, `${basePath}.solo[${idx}]`));
+        }
+        if (obj.focus != null && obj.focus !== '*') {
+          const fList = toList(obj.focus);
+          fList.forEach((idRef, idx) => checkTarget(idRef, `${basePath}.focus${Array.isArray(obj.focus) ? `[${idx}]` : ''}`));
+        }
+        const camSpec = obj.camera !== undefined ? obj.camera : obj.cam;
+        if (camSpec != null && camSpec !== 'wide' && camSpec !== '*') {
+          if (typeof camSpec === 'string') {
+            checkTarget(camSpec, `${basePath}.camera`);
+          } else if (isPlainObject(camSpec) && !camSpec.wide) {
+            const tId = camSpec.target || camSpec.to;
+            if (tId != null) checkTarget(tId, `${basePath}.camera.target`);
+            else if (!isPlainObject(camSpec.box)) {
+              fails.push({ field: `${basePath}.camera`, msg: 'camera move missing target or box', fix: `set ${basePath}.camera.target to a declared part/anchor` });
+            }
+          }
+        }
+        if (isPlainObject(obj.think) && obj.think.target != null) {
+          checkTarget(obj.think.target, `${basePath}.think.target`);
+        }
+        if (isPlainObject(obj.predict) && obj.predict.target != null) {
+          checkTarget(obj.predict.target, `${basePath}.predict.target`);
+        }
+        if (obj.at !== undefined && beatObj) {
+          validateCueAt(obj.at, beatObj, `${basePath}.at`, fails);
+        }
+      };
+
+      for (const ip of toList(sc.initialParts)) {
+        checkTarget(ip, `${sp}.initialParts`);
+      }
+
+      if (!Array.isArray(sc.beats) || sc.beats.length === 0) {
+        fails.push({ field: `${sp}.beats`, msg: 'scene must contain at least one beat', fix: `add beats[] to ${sp}` });
+        return;
+      }
+
+      sc.beats.forEach((beat, bi) => {
+        const bp = `${sp}.beats[${bi}]`;
+        if (!isPlainObject(beat)) {
+          fails.push({ field: bp, msg: 'beat must be an object', fix: `write ${bp} as { id, narration, shows, subCues }` });
+          return;
+        }
+        if (typeof beat.id !== 'string' || !beat.id.trim()) {
+          fails.push({ field: `${bp}.id`, msg: 'beat must have a string id', fix: `set ${bp}.id` });
+        } else if (seenBeatIds.has(beat.id)) {
+          fails.push({ field: `${bp}.id`, msg: `duplicate beat id "${beat.id}"`, fix: 'make beat ids unique' });
+        } else {
+          seenBeatIds.add(beat.id);
+        }
+
+        // (9) Narration word count (30–65 target; warn <20 or >75; fail >90)
+        const rawNarr = Array.isArray(beat.narration)
+          ? beat.narration.join(' ')
+          : (beat.narration ?? beat.say ?? '');
+        const narrStr = typeof rawNarr === 'string' ? rawNarr : String(rawNarr || '');
+        const wc = countSpokenWords(narrStr);
+        if (beat.narration != null && wc > 90) {
+          fails.push({
+            field: `${bp}.narration`,
+            msg: `narration has ${wc} spoken words (max 90; target 30–65)`,
+            fix: `split or trim ${bp}.narration to 30–65 spoken words`,
+          });
+        } else if (beat.narration != null && wc > 75) {
+          warns.push({
+            field: `${bp}.narration`,
+            msg: `narration has ${wc} spoken words (target 30–65; > 75 may drag)`,
+            fix: `tighten ${bp}.narration toward 30–65 spoken words`,
+          });
+        } else if (beat.narration != null && wc > 0 && wc < 20) {
+          warns.push({
+            field: `${bp}.narration`,
+            msg: `narration has ${wc} spoken words (target 30–65; < 20 may feel rushed)`,
+            fix: `expand ${bp}.narration to 30–65 spoken words`,
+          });
+        }
+
+        // (2) Beat shows[] validation
+        if (wc > 0 && (!Array.isArray(beat.shows) || beat.shows.length === 0)) {
+          fails.push({
+            field: `${bp}.shows`,
+            msg: 'narrated beat must declare shows[] binding every claim to an asset target',
+            fix: `add shows: [{ claim, target, at }] on ${bp}`,
+          });
+        } else if (Array.isArray(beat.shows)) {
+          beat.shows.forEach((sh, shi) => {
+            const shp = `${bp}.shows[${shi}]`;
+            if (!isPlainObject(sh)) {
+              fails.push({ field: shp, msg: 'show entry must be { claim, target, at }', fix: `fix ${shp}` });
+              return;
+            }
+            if (typeof sh.claim !== 'string' || !sh.claim.trim()) {
+              fails.push({ field: `${shp}.claim`, msg: 'show entry missing claim text', fix: `add claim string at ${shp}.claim` });
+            }
+            checkTarget(sh.target, `${shp}.target`);
+            validateCueAt(sh.at, beat, `${shp}.at`, fails);
+          });
+        }
+
+        // (3) Beat-level + subCues[*] target resolution
+        checkRefContainer(beat, bp, null);
+        if (Array.isArray(beat.subCues)) {
+          beat.subCues.forEach((sub, sci) => {
+            const scp = `${bp}.subCues[${sci}]`;
+            if (!isPlainObject(sub)) {
+              fails.push({ field: scp, msg: 'subCue must be an object', fix: `write ${scp} as { at, ... }` });
+              return;
+            }
+            checkRefContainer(sub, scp, beat);
+          });
+        }
+      });
+    });
+  }
+
+  // (4) Post-narrate VTT cleanliness (!draft when captions.vtt exists)
+  const vttPath = [path.join(epDir, 'out', 'captions.vtt'), path.join(epDir, 'captions.vtt')].find((p) => fs.existsSync(p));
+  if (!draft && vttPath) {
+    const vttText = fs.readFileSync(vttPath, 'utf8');
+    if (/\[\s*pause\b/i.test(vttText)) {
+      fails.push({
+        field: 'captions.vtt',
+        msg: 'captions.vtt contains raw [pause ...] tag(s)',
+        fix: 'regenerate captions.vtt via `ink video narrate` using stripPauseTags()',
+      });
+    }
+    const lowerVtt = vttText.toLowerCase();
+    for (const [k, v] of Object.entries(episode.pronounce || {})) {
+      const rep = String(v || '').trim();
+      if (!rep || rep.toLowerCase() === String(k).trim().toLowerCase()) continue;
+      if (lowerVtt.includes(rep.toLowerCase())) {
+        fails.push({
+          field: 'captions.vtt',
+          msg: `captions.vtt contains phonetic pronounce replacement ${JSON.stringify(rep)} (for ${JSON.stringify(k)})`,
+          fix: 'keep normalizeForSpeech() strictly on TTS input; write sayPlain to captions.vtt',
+        });
+      }
+    }
+    for (const leak of BUILTIN_PHONETIC_LEAKS) {
+      if (lowerVtt.includes(leak)) {
+        fails.push({
+          field: 'captions.vtt',
+          msg: `captions.vtt contains phonetic TTS artifact ${JSON.stringify(leak)}`,
+          fix: 'regenerate captions.vtt from sayPlain text instead of spoken TTS string',
+        });
+      }
+    }
+  }
+
+  // (5) Post-narrate spokenWpm check (!draft when narration/cues.json exists)
+  const cuesPath = path.join(epDir, 'narration', 'cues.json');
+  if (!draft && fs.existsSync(cuesPath)) {
+    let cues;
+    try {
+      cues = JSON.parse(fs.readFileSync(cuesPath, 'utf8'));
+    } catch (err) {
+      fails.push({ field: 'narration/cues.json', msg: `invalid JSON in narration/cues.json: ${err.message}`, fix: 're-run `ink video narrate`' });
+    }
+    if (cues) {
+      const preset = String(cues.preset || episode.audio?.preset || 'calm-tutor');
+      if (preset === 'calm-tutor') {
+        const beatCues = Array.isArray(cues.beatList)
+          ? cues.beatList
+          : Object.values(isPlainObject(cues.beats) ? cues.beats : {});
+        for (const bc of beatCues) {
+          if (!bc || !(bc.words > 0) || !(bc.spokenWpm > 0)) continue;
+          const wpm = Number(bc.spokenWpm);
+          if (wpm > CALM_PACING_BOUNDS.failMax || wpm < CALM_PACING_BOUNDS.failMin) {
+            fails.push({
+              rule: 'calmPacing',
+              field: `cues.${bc.beatId}.spokenWpm`,
+              msg: `beat "${bc.beatId}" spokenWpm ${wpm} outside calm-tutor required range [${CALM_PACING_BOUNDS.failMin}, ${CALM_PACING_BOUNDS.failMax}]`,
+              fix: 're-narrate with --preset calm-tutor --rate 0.92 --adaptive-wpm',
+            });
+          } else if (wpm > CALM_PACING_BOUNDS.passMax || wpm < CALM_PACING_BOUNDS.passMin) {
+            warns.push({
+              rule: 'calmPacing',
+              field: `cues.${bc.beatId}.spokenWpm`,
+              msg: `beat "${bc.beatId}" spokenWpm ${wpm} outside calm-tutor target [${CALM_PACING_BOUNDS.passMin}, ${CALM_PACING_BOUNDS.passMax}]`,
+              fix: 'adjust narration rate toward --rate 0.92 or enable --adaptive-wpm',
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // (6) Series rules via cli/series.mjs
+  const localSeriesPath = path.join(epDir, 'series.json');
+  let localSeriesDoc = null;
+  if (fs.existsSync(localSeriesPath)) {
+    try {
+      localSeriesDoc = JSON.parse(fs.readFileSync(localSeriesPath, 'utf8'));
+    } catch (err) {
+      fails.push({ field: 'series.json', msg: `invalid JSON in series.json: ${err.message}`, fix: 'fix series.json syntax' });
+    }
+  }
+  const seriesPlan = localSeriesDoc?.plan || episode.series?.plan || episode.plan || null;
+  if (seriesPlan != null) {
+    const planCheck = validateSeriesPlan(seriesPlan);
+    for (const errMsg of planCheck.errors) {
+      fails.push({
+        field: 'series.plan',
+        msg: errMsg,
+        fix: `limit each episode in plan[*] to <= ${MAX_NEW_IDEAS_PER_PART} newIdeas`,
+      });
+    }
+  }
+  const partNum = Number(episode.meta?.part ?? episode.part ?? episode.series?.part ?? 1);
+  if (Number.isInteger(partNum) && partNum >= 2) {
+    const rbEpisode = {
+      ...episode,
+      part: partNum,
+      reachBack: episode.reachBack ?? episode.meta?.reachBack ?? episode.series?.reachBack,
+    };
+    const rbCheck = validateEpisodeReachBack(rbEpisode, { part: partNum });
+    if (!rbCheck.ok) {
+      for (const errMsg of rbCheck.errors) {
+        fails.push({ field: 'series.reachBack', msg: errMsg, fix: 'add reachBack metadata and a reachBack: true think stop in scenes 1–3' });
+      }
+    } else {
+      const hasMeta = Boolean(rbEpisode.reachBack && rbEpisode.reachBack !== false);
+      const earlyScenes = Array.isArray(episode.scenes) ? episode.scenes.slice(0, 3) : [];
+      const hasEarlyThink = earlyScenes.some((sc) => (
+        (sc?.think && sc.think.reachBack === true)
+        || (Array.isArray(sc?.beats) && sc.beats.some((b) => (
+          (b?.think && b.think.reachBack === true)
+          || (Array.isArray(b?.subCues) && b.subCues.some((sub) => sub?.think && sub.think.reachBack === true))
+        )))
+      ));
+      if (!hasMeta || !hasEarlyThink) {
+        fails.push({
+          field: 'series.reachBack',
+          msg: `part ${partNum} (>= 2) requires BOTH reachBack metadata and a reachBack: true think stop in scenes 1–3`,
+          fix: 'include both episode.reachBack (or meta.reachBack) and a think: { reachBack: true, ... } stop in scenes 1–3',
+        });
+      }
+    }
+  }
+  if (localSeriesDoc) {
+    const visCheck = validateVisualsRepetition(localSeriesDoc);
+    for (const w of visCheck.warnings) {
+      warns.push({ field: 'series.visualsUsed', msg: w, fix: 'vary visual analogies and templates across consecutive episodes' });
+    }
+  }
+
+  // (7) Stacked \dfrac only across episode.json + assets.js math fields
+  collectTexViolations(episode, '', fails);
+  for (const mf of assetsInfo.mathFields) {
+    collectTexViolations({ tex: mf.tex }, mf.path.replace(/\.tex$/, ''), fails);
+  }
+
+  // (8) Anti-collage composition check (Decision §2)
+  if (assetsInfo.ok && Array.isArray(episode.scenes)) {
+    runAntiCollageCheck(episode, assetsInfo, fails);
+  }
+
+  // (8b) Story / Visual-Proof & Pedagogy checks (Sprint 2 Voice + Visual-Lock rules)
+  if (assetsInfo.ok && Array.isArray(episode.scenes)) {
+    runStaticTableCausalClaimCheck(episode, assetsInfo, fails);
+    runFormulaProvenanceCheck(episode, assetsInfo, fails);
+  }
+  if (!draft && Array.isArray(episode.scenes)) {
+    const cut = evaluateMechanismCutaway(episode, assetsInfo);
+    if (!cut.ok) {
+      fails.push({
+        rule: 'mechanism-cutaway-present',
+        field: 'episode.mechanism-cutaway-present',
+        msg: `episode contains ${cut.reason} without an explicit micro-mechanism cutaway (shows[].cutaway: true or kind: "cutaway")`,
+        fix: 'add at least one micro-mechanism cutaway beat (e.g. eigenvector projection, enzyme binding pocket, wave cancellation, or function ramp) with shows[]: { ..., kind: "cutaway", cutaway: true }',
+      });
+    }
+  }
+  if (Array.isArray(episode.scenes)) {
+    runFourAngleCoverageCheck(episode, seenBeatIds, draft, fails);
+  }
+
+  // (9b) Placeholder resolution against numbers.json
+  if (isPlainObject(numbers)) {
+    collectPlaceholderViolations(episode, numbers, '', fails);
+  }
+
+  return {
+    ok: fails.length === 0,
+    id,
+    epDir,
+    episodePath,
+    fails,
+    warns,
+  };
+}
+
+export function formatVideoLintLines(res) {
+  const lines = [];
+  for (const w of res.warns || []) lines.push(`WARN ${w.field} | ${w.msg} | fix: ${w.fix}`);
+  for (const f of res.fails || []) lines.push(`FAIL ${f.field} | ${f.msg} | fix: ${f.fix}`);
+  if (res.ok) lines.push(`OK   ${res.id} (${res.warns?.length || 0} warns)`);
+  return lines;
+}
+
+export function runVideoLint(epInput, flags = {}) {
+  if (!epInput || flags.help) {
+    console.log('usage: ink video lint <ep-dir> [--draft] [--json] [--check-gate6]');
+    return flags.help ? 0 : 1;
+  }
+  const res = lintVideoEpisode(epInput, { draft: Boolean(flags.draft) });
+  if (flags['check-gate6'] || flags.checkGate6) {
+    const g6 = validateGate6Audit(res.epDir);
+    if (!g6.ok) res.fails.push(...g6.fails);
+    res.ok = res.fails.length === 0;
+    res.gate6 = g6;
+  }
+  if (flags.json || flags.compact) {
+    console.log(flags.compact ? JSON.stringify(res) : JSON.stringify(res, null, 2));
+  } else {
+    for (const line of formatVideoLintLines(res)) console.log(line);
+  }
+  return res.ok ? 0 : 1;
+}

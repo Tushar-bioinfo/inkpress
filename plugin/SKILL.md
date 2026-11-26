@@ -38,21 +38,22 @@ Write one plan line and follow it:
 ## 3. Rules that save tokens & turns
 
 - Read ONLY what `ink catalog`/`pick` names. Never browse `engine/`, `forms/`, or `patterns/`.
-- For motion, zooms, or step-by-step math (`shots`), use `ink-motion` / `ink-lesson`; for parts of a recipe, extract one part as its own figure.
+- For short kinetic clips (20-60 s) or interactive tensor steppers, use `ink-motion` / `ink-lesson`; for full narrated storytelling teaching videos (3-9 min MP4 + synced L3+ `InkClassShell` HTML), use `ink-video`. For parts of a recipe, extract one part as its own figure.
 - In `eco`, ship on `OK` without opening PNGs. In `standard`/`premium`, inspect the output ONCE, fix at most once, and rebuild once. On `STOP` (failed twice) or `ERR`, report that exact line to the user.
 - Keep `title` `null` or `hold: 'solo'` (<= 4 words); never place halftone dots behind body text or table digits (the engine's hero-number stamp is handled automatically). Put `question`/`answer` in the host; never hand-pick coordinates, sizes, or hex colours.
 - Looks (`--look plate|poster`, `--pal rose|night`) come from `~/.inkpress/profile.json` unless requested (`ink profile --set ...`).
 
 ## 4. V4 look (locked; full rules in `DESIGN.md` section 11)
 
-- **Plate:** oil-pastel background straight on the plate, no page-wide dot screen, <= 3 groups, no collage cards or taped notes. A cream band (`PAL.paper`, blur 22 px, 0.7) sits behind figure/plot boxes only; bare text and equations sit on the normal background.
-- **Boxes:** every plot, matrix, table or specimen box = `shadowBox()` + `RisoPens.plotFill()` Soft Pastel stock + drawn `edges()`; never a flat paper card or bare axes on the pastel.
-- **Small bodies:** cells, nuclei, pips and dots use `RisoPens.cell()` + `RisoPens.blobPts()`, never flat fill + hairline.
+- **Plate & silhouettes:** oil-pastel background straight on the plate, no page-wide dot screen, <= 3 groups, no collage cards or taped notes. A cream band (`PAL.paper`, blur 22 px, 0.7) sits behind figure/plot boxes only; bare text, equations, apparatus, and physical metaphors sit directly on the plate. Never repeat identical full-bleed `S.plotBox` rectangles across scenes or draw wireframe rounded-rectangle text/equation boxes (`wireframeTextBoxes`).
+- **Boxes:** every genuine coordinate plot, matrix, table, or specimen box = `shadowBox()` + `RisoPens.plotFill()` Soft Pastel stock + drawn `edges()`; never a flat paper card or bare axes on the pastel.
+- **Pens & crayon fills (default 4B):** **4B soft sketch pencil (`pen: "4b"`)** is the automatic default pen whenever `engine/riso.js` is loaded across all geometry primitives (`S.line`, `S.path`, `S.arrow`, `S.axes`, `S.rect`, `S.poly`, `S.circle`, `S.wedge`, `S.brace`, `S.arc`, `S.wave`), including dashed strokes and `reg: true` (`exact: true`, zero wobble/offset, `S._cameraScale` screen-space scaling); `pen: "felt"` is explicit opt-out only and `S.ring` stays felt dashed. **`fill: "crayon"`** works in both print register (`mis: 3`) and `reg: true` (`mis: 0`) across Rose and Night (`C1`) and replaces flat `fill: "solid"` / legacy dot `fill: "shade"` on colored data areas, bars, wedges, and bodies (keep `solid` only for `paper`/`paper2` knockouts, tiny grid/pixel cells, and faint `<= 0.14` tracks).
+- **Small bodies:** cells, nuclei, pips and dots use `S.pip()` / `RisoPens.cell()` + `RisoPens.blobPts()`, never flat fill + hairline.
 - **Type:** KaTeX 80-100 px alone, 60-72 px beside a table/plot; mono labels outside a table 34-36 px; hand notes Shantell Sans 600 (never 700), 36-38 px, pencilized with `RisoPens.pencilizeHandText()` inside `window.__ink.ready`.
 - **Math:** stacked fractions only (`\dfrac{a}{b}`), never `a / b`.
 - **Alignment:** optically centre a column between its two boundaries; stacked companions share one vertical axis.
 - **Dark:** `night` = Tokens Night (deep dark plot stock, indigo-black shadow).
-- **Gate:** lint and `__annCheck()` must report 0 for `flatBodies`, `flatCards`, `unpenciledHand`, `ungroundedPlots`, `inlineSlashFraction`, plus no overlaps and nothing outside the frame.
+- **Gate:** lint and `__annCheck()` must report 0 for `flatBodies`, `flatAreas` (`flatArea` warning), `flatCards`, `wireframeTextBoxes` (`wireframeTextBox`), `unpenciledHand`, `ungroundedPlots`, `inlineSlashFraction`, plus no overlaps and nothing outside the frame.
 
 ## 5. V5 options worth knowing (full list: `ENGINE.md` "V5 engine contracts")
 

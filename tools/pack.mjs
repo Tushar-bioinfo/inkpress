@@ -7,6 +7,7 @@
 //         skills/ink-lesson/{SKILL.md, TEACH.md, lesson/README.md, bin/ink} (shares ../ink/_kit)
 //         skills/ink-motion/{SKILL.md, lesson/README.md, bin/ink} (shares ../ink/_kit)
 //         skills/ink-audio/{SKILL.md, AUDIO-GUIDE.md, bin/ink} (shares ../ink/_kit)
+//         skills/ink-video/{SKILL.md, TEACH-VIDEO.md, bin/ink} (shares ../ink/_kit)
 // The target gets a marker file (.packed-by-inkpress). When the target already has it, files this run did not
 // write (left over from an older pack, or state some build put there) are removed. A folder without the marker
 // is never pruned. No out/ folder is ever copied.
@@ -77,7 +78,7 @@ for (const f of ['chrome', 'lint', 'numbers', 'zip', 'pptx', 'index']) copy(path
 if (fs.existsSync(path.join(ROOT, 'tools', 'kokoro_synth.py'))) {
   copy(path.join(ROOT, 'tools', 'kokoro_synth.py'), path.join(KIT, 'tools', 'kokoro_synth.py'));
 }
-for (const f of ['fig.html', 'lesson.html', 'kit.index.js', 'kit.pairs.json', 'VERSION']) copy(path.join(ROOT, f), path.join(KIT, f));
+for (const f of ['fig.html', 'lesson.html', 'video-stage.html', 'kit.index.js', 'kit.pairs.json', 'VERSION']) copy(path.join(ROOT, f), path.join(KIT, f));
 copy(path.join(ROOT, 'lesson', 'shots.mjs'), path.join(KIT, 'lesson', 'shots.mjs'));
 for (const f of ['ENGINE.md', 'DESIGN.md']) copy(path.join(ROOT, f), path.join(KIT, 'docs', f));   // rung 4 (premium) only
 
@@ -127,6 +128,18 @@ if (!audioLauncher.includes("'../../ink/_kit/cli/main.mjs'")) {
 }
 write(path.join(AUDIO_SKILL, 'bin', 'ink'), audioLauncher, 0o755);
 
+// Fifth skill: ink-video shares ../ink/_kit via relative launcher import (zero duplicate engine copy).
+const VIDEO_SKILL = path.join(DIST, 'skills', 'ink-video');
+const videoDir = path.join(ROOT, 'plugin-video');
+for (const f of fs.readdirSync(videoDir)) {
+  if (f.endsWith('.md')) copy(path.join(videoDir, f), path.join(VIDEO_SKILL, f));
+}
+const videoLauncher = fs.readFileSync(path.join(ROOT, 'bin', 'ink'), 'utf8').replace(/'\.\.\/cli\//g, "'../../ink/_kit/cli/");
+if (!videoLauncher.includes("'../../ink/_kit/cli/main.mjs'")) {
+  throw new Error('launcher rewrite failed: ink-video bin/ink no longer imports ../../ink/_kit/cli/main.mjs');
+}
+write(path.join(VIDEO_SKILL, 'bin', 'ink'), videoLauncher, 0o755);
+
 // Manifests.
 write(path.join(DIST, '.claude-plugin', 'plugin.json'), JSON.stringify({
   name: 'inkpress', version, description: DESC, author: { name: 'Tushar Singh' },
@@ -156,6 +169,12 @@ if (!/^name: ink-audio$/m.test(audioSkill) || !audioDesc || audioDesc.length >= 
   throw new Error(`plugin-audio/SKILL.md frontmatter: name must be ink-audio and description under 350 characters (now ${audioDesc.length})`);
 }
 
+const videoSkill = fs.readFileSync(path.join(VIDEO_SKILL, 'SKILL.md'), 'utf8');
+const videoDesc = (videoSkill.match(/^description: (.*)$/m) || [])[1] || '';
+if (!/^name: ink-video$/m.test(videoSkill) || !videoDesc || videoDesc.length >= 350) {
+  throw new Error(`plugin-video/SKILL.md frontmatter: name must be ink-video and description under 350 characters (now ${videoDesc.length})`);
+}
+
 if (!foreign) fs.writeFileSync(MARKER, `packed by tools/pack.mjs, inkpress ${version}. Files here that a pack did not write are removed by the next pack.\n`);
 const removed = canPrune ? prune(DIST) : 0;
 const rel = path.relative(ROOT, DIST);
@@ -165,3 +184,4 @@ console.log(`skill folder (link this): ${SKILL}`);
 console.log(`lesson skill folder (link this): ${LESSON_SKILL}`);
 console.log(`motion skill folder (link this): ${MOTION_SKILL}`);
 console.log(`audio skill folder (link this): ${AUDIO_SKILL}`);
+console.log(`video skill folder (link this): ${VIDEO_SKILL}`);

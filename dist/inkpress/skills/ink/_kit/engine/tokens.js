@@ -10,6 +10,7 @@
         "paper": "#F4ECDD",
         "paper2": "#EADFCB",
         "ink": "#2B1A4F",
+        "mathInk": "#3A2766",
         "mute": "#7A6A93",
         "c1": "#EE4C8B",
         "c2": "#6A4BA8",
@@ -27,6 +28,7 @@
         "paper": "#15122B",
         "paper2": "#1F1A3D",
         "ink": "#F5EAD3",
+        "mathInk": "#F5EAD3",
         "mute": "#9D94BC",
         "c1": "#6880F1",
         "c2": "#4CC9F0",
@@ -94,7 +96,20 @@
       "motion": 0.7,
       "boxedText": 0,
       "rawColour": 0,
-      "consoleErrors": 0
+      "consoleErrors": 0,
+      "labelContainer": 0,
+      "greekOutsideKatex": 0,
+      "greekFallback": 0,
+      "textBackdrop": 0,
+      "nightFillStrength": 0,
+      "nightFillMaxScale": 0.55,
+      "nightFillMaxOp": 0.78,
+      "focusNoContainer": 0,
+      "focusNoBlur": 0,
+      "waxBandMaxFrac": 0.8,
+      "nightBandMinContrast": 3.0,
+      "labelClearZone": 28,
+      "focusMaxScale": 1.08
     },
     "motion": {
       "calm": {

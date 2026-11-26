@@ -18,6 +18,7 @@
       paper: '#F4ECDD',
       paper2: '#EADFCB',
       ink: '#2B1A4F',
+      mathInk: '#3A2766',
       mute: '#7A6A93',
       c1: '#EE4C8B',
       c2: '#6A4BA8',
@@ -35,6 +36,7 @@
       paper: '#15122B',
       paper2: '#1F1A3D',
       ink: '#F5EAD3',
+      mathInk: '#F5EAD3',
       mute: '#9D94BC',
       c1: '#6880F1',
       c2: '#4CC9F0',
@@ -304,6 +306,8 @@
       fonts: {
         display: "'Space Mono', monospace",
         label: "'Space Mono', monospace",
+        labelVideo: "'Space Mono', monospace",
+        tabular: "'JetBrains Mono', monospace",
         // Hero numbers: heavy condensed grotesque (ref/hero-number-target.jpg).
         num: "'Big Shoulders Display', sans-serif",
         hand: "'Shantell Sans', cursive, sans-serif",
@@ -311,9 +315,15 @@
         handWeight: 600, // fonts.css ships Shantell Sans 600 only; 700 would be faux-bold
         displayWeight: 700,
         labelWeight: 700,
+        labelVideoWeight: 700,
+        tabularWeight: 600,
         numWeight: 900,
         displayTracking: '0.08em',
         labelTracking: '0.08em',
+        labelVideoTracking: '0em',
+        tabularTracking: '0em',
+        labelVideoPreserveCase: true,
+        tabularPreserveCase: true,
         numTracking: '0.01em',
       },
       caps: true,
@@ -322,29 +332,31 @@
       safeMargin: 110,
       usesInkBox: false, // plate.bg never reads opts.inkBox (it reads opts.figs, the plot boxes)
       screen: { pitch: 14, angle: 18 },
-      // V4 lock (gemini-v1/v4-pilot/HANDOFF-v4-style.md): oil-pastel ONLY, no page-wide dot screen. The sky
-      // thins near the figure / plot boxes (opts.figs, from S.plotBox) and a cream calm band sits behind them only;
-      // bare text and equations keep the normal pastel behind them. opts.quiet === true: paper and tooth only.
+      // V6 v3 lock (docs/branch1/user-visuals-locked.md): oil-pastel at pi = 0.42 (Rose & Night), NO calm band
+      // behind figures (figs: []), so text and figures sit straight on textured paper. opts.quiet === true: paper + tooth only.
       pastel: true,
+      calmBand: false,
       bg(ctx, pal, rnd, opts) {
         const o = opts || {};
         const R = Ink.riso;
         if (R && typeof R.paintPastelBg === 'function') {
           const seed = o.seed != null ? (o.seed | 0) : 0;
-          R.paintPastelBg(ctx, pal, { figs: o.figs || [], seed, pi: o.pi != null ? o.pi : 0.6, quiet: o.quiet === true });
+          R.paintPastelBg(ctx, pal, { figs: [], seed, pi: o.pi != null ? o.pi : 0.42, quiet: o.quiet === true });
           return;
         }
         // No engine/riso.js (or no canvas, e.g. a Node VM): plain paper and tooth.
         paintPaperAndGrain(ctx, pal, rnd);
       },
       ornament(S) {
+        // Original plate frame geometry, redrawn with the wax crayon pen (V6 v3 lock).
+        const P = { pen: 'crayon' };
         // Thick outer hand-drawn frame inset 36 px
-        S.rect(36, 36, 1848, 1008, { c: 'ink', w: 6.5, r: 4, wobble: 1.25 });
+        S.rect(36, 36, 1848, 1008, { c: 'ink', w: 6.5, r: 4, wobble: 1.25, ...P });
         // Thin second inner line inset 50 px
-        S.rect(50, 50, 1820, 980, { c: 'mute', w: 2.2, r: 2, a: 0.65, wobble: 0.7 });
+        S.rect(50, 50, 1820, 980, { c: 'mute', w: 2.6, r: 2, a: 0.65, wobble: 0.7, ...P });
 
         // Corner hatch ticks inside the frame (double diagonal strokes)
-        const d1 = 22, d2 = 44, off = 14;
+        const d1 = 22, off = 14;
         const corners = [
           [56, 56, 1, 1],
           [1864, 56, -1, 1],
@@ -352,16 +364,16 @@
           [1864, 1024, -1, -1],
         ];
         for (const [cx, cy, sx, sy] of corners) {
-          S.line(cx + sx * d1, cy, cx, cy + sy * d1, { c: 'ink', w: 3.6, wobble: 0.5 });
-          S.line(cx + sx * (d1 + off), cy, cx, cy + sy * (d1 + off), { c: 'ink', w: 3.6, wobble: 0.5 });
+          S.line(cx + sx * d1, cy, cx, cy + sy * d1, { c: 'ink', w: 3.8, wobble: 0.5, ...P });
+          S.line(cx + sx * (d1 + off), cy, cx, cy + sy * (d1 + off), { c: 'ink', w: 3.8, wobble: 0.5, ...P });
         }
 
         // Registration targets outside the frame (top-left & bottom-left)
         const targets = [[18, 22], [18, 1058]];
         for (const [tx, ty] of targets) {
-          S.circle(tx, ty, 9, { c: 'ink', w: 2.2, overshoot: 0, wobble: 0.25 });
-          S.line(tx - 15, ty, tx + 15, ty, { c: 'ink', w: 2, wobble: 0.2 });
-          S.line(tx, ty - 15, tx, ty + 15, { c: 'ink', w: 2, wobble: 0.2 });
+          S.circle(tx, ty, 9, { c: 'ink', w: 2.4, overshoot: 0, wobble: 0.25, ...P });
+          S.line(tx - 15, ty, tx + 15, ty, { c: 'ink', w: 2.2, wobble: 0.2, ...P });
+          S.line(tx, ty - 15, tx, ty + 15, { c: 'ink', w: 2.2, wobble: 0.2, ...P });
         }
       },
       title: defaultTitle,
@@ -375,14 +387,22 @@
       fonts: {
         display: "'Big Shoulders Display', sans-serif",
         label: "'Space Grotesk', sans-serif",
+        labelVideo: "'Space Mono', monospace",
+        tabular: "'JetBrains Mono', monospace",
         num: "'Big Shoulders Display', sans-serif",
         hand: "'Shantell Sans', cursive, sans-serif",
         mono: "'Space Mono', monospace",
         handWeight: 600,
         displayWeight: 900,
         labelWeight: 600,
+        labelVideoWeight: 700,
+        tabularWeight: 600,
         numWeight: 900,
         displayTracking: '0.01em',
+        labelVideoTracking: '0em',
+        tabularTracking: '0em',
+        labelVideoPreserveCase: true,
+        tabularPreserveCase: true,
         numTracking: '0.01em',
       },
       caps: false,

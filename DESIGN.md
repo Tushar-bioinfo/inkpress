@@ -36,7 +36,9 @@ The picture explains. Text only names things. Everything below is a rule, not a 
 
 ## 2. Banned (these are the slop patterns; the linter and the reviewer reject them)
 
-- Bordered text cards, info panels, "label over tiny value" boxes, stat tiles.
+- Bordered text cards, info panels, "label over tiny value" boxes, stat tiles, and thin-bordered wireframe rounded-rectangle text/equation boxes (`wireframeTextBoxes`).
+- Identical full-bleed `S.plotBox` rectangles repeated across non-plot scenes (reserve `S.plotBox` for genuine plots, tables, and tactile cards).
+- Flat `fill: 'solid'` on colored data areas, wedges, bars, or bodies (`flatAreas`; use `fill: 'crayon'` / `S.crayon` / `S.pip` / `S.bar`).
 - A heading on every scene; a sentence under a heading; footers, brand pills, page chrome with words.
 - Text under 34 px; grey-on-cream captions; mono micro-labels.
 - Two charts side by side with nothing in the centre.
@@ -60,6 +62,8 @@ The picture explains. Text only names things. Everything below is a rule, not a 
 |---|---|---|---|---|---|---|---|---|---|
 | rose  | light, 2-ink | #F4ECDD | #EADFCB | #2B1A4F | #7A6A93 | #EE4C8B | #6A4BA8 | #D4276F | #4E3A9E |
 | night | dark | #15122B | #1F1A3D | #F5EAD3 | #9D94BC | #6880F1 | #4CC9F0 | #F8348D | #B95AF7 |
+
+V5.5 adds `mathInk` (`#3A2766` warm plum on `rose`, `#F5EAD3` warm cream on `night`) for KaTeX equations and qualified reading labels.
 
 Category shades `cat1`-`cat4`: only where 3 or 4 things of one kind must be told apart (DNA and RNA bases,
 amino-acid beads, mask instances, table chips, a third vector or series). Rose: #EE4C8B #7E5DBD #AD0255 #433193,
@@ -95,10 +99,11 @@ Every mark belongs to exactly one register:
 
 All geometry is seeded: same scene + seed = same bytes. No `Math.random`, no SVG filters on light palettes.
 
-- **Felt line.** Round caps and joins. Print widths: guide 3, mark 6, hero 9. A slow wobble: displace points
+- **Default 4B sketch/crayon pen (`pen: '4b'`).** Whenever `engine/riso.js` is loaded, **4B soft sketch pencil (`pen: '4b'`) is the default pen** across all geometry primitives (`S.line`, `S.path`, `S.arrow`, `S.axes`, `S.rect`, `S.poly`, `S.circle`, `S.wedge`, `S.brace`, `S.arc`, `S.wave`), including dashed strokes (`splitPolylineByDash` compound paths — never silently reverting to flat felt dashes). In instrument register (`reg: true`), strokes draw with `exact: true` (zero offset, zero wobble distortion) and scale inversely with camera zoom (`S._cameraScale`). `pen: 'felt'` / `false` is explicit opt-out only, `S.ring` stays felt dashed, and `S.strike` uses `pen: 'crayon'` + `data-role="strike"`.
+- **Felt line (legacy opt-out & `S.ring`).** Round caps and joins. Print widths: guide 3, mark 6, hero 9. A slow wobble: displace points
   along the normal by smooth seeded noise, amplitude 1.4 px, wavelength about 90 px. Straight lines
   stay nearly straight; circles close with a 6-10 px overshoot tail like a pen lifting. Not shaky.
-- **Offset fill.** In print register, the fill is a separate shape shifted (+8, +8) under the outline (scaled down on smaller print shapes, zero below 90 px), so the colour sits off its line like a misregistered print. In instrument register (`S.g({ reg: true })`), offset is strictly zero. Fill kinds: `solid`, `shade` (the default for form), `tone1..tone4` (data only), `hatch`.
+- **Offset & crayon fills.** In print register, fills sit offset under the outline (`(+8, +8)` for legacy fills, `mis: 3` or `1.5` wash for `fill: 'crayon'`, zero below 90 px); in instrument register (`S.g({ reg: true })`), offset (`mis`) is strictly `0`. **`fill: 'crayon'`** works in **both** print register and `reg: true` (dark-aware via Night `C1` Velvet Cross-Grain Oil-Pastel) and replaces flat `solid` / dot `shade` on colored data areas, wedges, bars, and bodies. Reserve `solid` for `paper`/`paper2` knockouts, tiny pixel/grid cells, and faint low-alpha tracks (`<= 0.14`); `tone1..4` for pure density data; `hatch` for absent/blocked/negative. Fill kinds: `crayon`, `solid`, `shade` (legacy fallback when `Ink.riso.crayon` is absent), `tone1..tone4`, `hatch`.
 - **Halftone pen = shade.** One light per scene (seeded, default from the top-left). A shaded shape
   gets a flat tint of its hue (light palettes 16 %, dark 22 %); dots of the same hue cover only the
   far side, away from the light: they start about 60 % across the shape with tiny dots and grow to
@@ -245,8 +250,8 @@ visible alongside foreground items -> error), `titleWords` (title > 4 words -> e
 (instrument-register mark with offset or illegal wobble -> error), `domTextCut` (UI `#say`/`.btn`/`.dot`/`.knob`
 horizontal overflow -> error), plus `rawColour` (including inline HTML `<script>` and `String.fromCharCode(35)`).
 V4 checks, enforced whenever the probe (or a `__annCheck()` result passed as `annCheck`) reports them, must all
-be 0: `flatBodies`, `flatCards`, `unpenciledHand`, `ungroundedPlots`, `inlineSlashFraction` (also derived from
-every math item's LaTeX). `outOfSafe` is measured in stage space (1920x1080), never raw viewport pixels.
+be 0: `flatBodies`, `flatAreas` (`flatArea` warning in `tools/lint.mjs` on colored solid areas/wedges `>= 48x32` with area `>= 2400` and `fillOp >= 0.18`), `flatCards`, `wireframeTextBoxes` (`wireframeTextBox` check on thin-bordered rounded-rectangle text/equation boxes), `unpenciledHand`, `ungroundedPlots`, `inlineSlashFraction` (also derived from
+every math item's LaTeX). `outOfSafe` is measured in stage space (1920x1080), never raw viewport pixels. Honest `graphicFill` never credits a giant nearly-empty `S.plotBox` (`qualifyPlotBox`).
 
 ## 11. V4 riso craft (locked)
 
@@ -261,9 +266,8 @@ The V4 style lock replaces older V2/V3 visual notes wherever they disagree. Ever
 - **Soft Pastel plot ground.** Every plot, matrix, table or specimen box is `shadowBox(x, y, w, h)` +
   `RisoPens.plotFill(x, y, w, h, PAL, defs)` + drawn `edges()` (seg overshoot 8). **Never** a flat `PAL.paper`
   card (`flatCards: 0`); **never** bare open axes straight on the oil pastel (`ungroundedPlots: 0`).
-- **Pens, shadow, fills (light palettes).** Soft 4B pencil (`RisoPens.draw('sketch', 'soft', ...)`): closed shapes wobble, open
-  data curves stay exact. One uniform 12 px down-right plate shadow (`c4` at 0.30 + grain, cut at the casting
-  outline). Fills are crayon tint + clipped -24 deg wax strokes + flecks (3 px misregister); hatch = negative or absent.
+- **Pens, shadow, fills (light palettes).** **4B soft sketch pencil (`pen: '4b'`, `RisoPens.draw('sketch', 'soft', ...)`) is the default pen** whenever `engine/riso.js` is loaded across all geometry primitives (including `reg: true` with `exact: true` and dashed strokes): closed shapes wobble in print register, `reg: true` data curves and ticks stay exact. One uniform 12 px down-right plate shadow (`c4` at 0.30 + grain, cut at the casting
+  outline). **`fill: 'crayon'`** (crayon tint + clipped -24 deg wax strokes + flecks; `mis: 3` in print register, `mis: 0` in `reg: true`, `1.5` wash) is the default area/body fill across both registers; hatch = negative or absent.
 - **Night crayon `C1` · Velvet Cross-Grain Oil-Pastel (V5 W5, locked).** On dark palettes a crayon body is the pure
   hue tint + two clipped wax passes (-24 deg main, +12 deg cross-weave) + `paper2` pin-tooth flecks + a few `litInk`
   sheen strokes; zero `DEEP` flecks. A `wash` is the pure hue tint + one -24 deg pass + a soft 4B edge, no flecks.
@@ -364,3 +368,39 @@ Full signatures: `ENGINE.md` "V5 engine contracts". These rules sit on top of se
   `rocLinked`, `basisWarp`. Each has S / M / L LOD picked from the box (S no text, M <= 3 texts).
 - **Lesson frames.** Cuts use the viewfinder `Ink.lessonCutFrame`; motion uses `Ink.motion.E.spring` for a
   single settle overshoot.
+
+## 13. V5.5 storytelling video & L3+ notebook craft (locked)
+
+Built for `/ink-video` (`Ink.video`) and L3+ `InkClassShell` across `rose` and `night`:
+
+- **1B + C1-0 wax-crayon warm KaTeX (`engine/type.css`):** Digits, operators, brackets, and `\mathrm` text use `Shantell Sans 600` (`font-style: normal`); `.mathnormal` Latin & Greek variables keep italic `KaTeX_Math 400`; metric-bound pieces (`.sqrt > .root`, `.sqrt .hide-tail`, `.accent-body`, `.delimcenter`, `.delimsizing.size1..4`, `.delimsizing.mult`, `.op-symbol.large-op`, `.stretchy`, `svg`) stay on KaTeX fonts; `#crayon-c1-0` adds fine wax-crayon tooth (`lightFilter`-allowlisted; zero blur/drop-shadow) in `mathInk` (`#3A2766` rose / `#F5EAD3` night). Night focus glow passes via `--ink-glow`.
+- **2B qualified plate labels & tabular numerals (`engine/looks.js`):** Qualified plate labels use sentence-case `Space Mono 700` (`labelVideo`, keeping `s` vs `S`, `n` vs `N` exact); structural chips (`× SE`, `bpm`) keep Space Mono 700 CAPS; table cells and worked values use `JetBrains Mono 600` (`tabular`, `tabular-nums`). Qualified labels (`qual: true`, max 7 words) count as 1 semantic unit against the 12-word stage cap.
+- **3A Rose sunlit pill + soft hue rim (`engine/riso.js`):** `textBacking` paints `mix(#FBF7EE, hue, 0.10)` with a 3-rung low-alpha hue rim (`0.08/0.15/0.25` stroke spread, `10/6/3 px`), zero halo on glyphs, guarded against double-stacking inside tag pills.
+- **4A rejected / trap styling:** Opposer-hue `c2` diagonal strike (`>= 6 px`, `data-role="strike"` in SVG `Layer 6` and inline `.ink-math-strike` in HTML KaTeX) drawn strictly **above** readable `70%` digits + `c2` callout tag (`ΔE00(c2, c3) >= 26`).
+- **5A+ steady-hand camera & prop resizing (`engine/cue.js`):** `3–5` pushes/ep (`1.18–1.45×`; `detail`/`tail` pushes reach `1.35–1.65×` clamped to safe-fit `sMaxFit`), up to `2` macro cuts (`1.6–2.2×` with `c3` corner brackets), `A -> B -> A` spatial memory, optical centering inside `[68..1852, 68..1012]`, stationary Riso plate frame (`clipToPlate: true`), and icons `>= 48 px`.
+- **Solo-hero freedom & sequential progression (anti-collage):** One bold hero figure or single card is first-class. Never display `>= 3` simultaneous boxed cards or let dimmed full-size panels linger across consecutive beats — sequence figures via `retire` (`0.6 s io` + `40 px` edge drift), `replace` (`0.6 s` retire + `0.3 s` paper breath + `0.9 s` entry), `solo`, or `dockChip` (`<= 12%` safe area).
+- **6A+ notebook L3+ `InkClassShell` (`engine/class-shell.*`):** 9-section tactile cream/night Riso notebook with layout variability (`standard | compact | spacious | callout | comparison | solo-hero`), even spacing, strict zero aspect-ratio stretching (`16:9` figures & KaTeX), unified per-move Kokoro Listen synced to `cues.json`, and mobile `⤢ Expand figure` (`>= 820 CSS px`).
+- **P2 semantic linter gates (`tools/lint.mjs`, `cli/video-lint.mjs`):** `graphicFill` (`32×18` non-text grid over `[84..1836, 84..996]`: `< 45%` fail, `< 55%` warn; `qualifyPlotBox` ensures empty/sparse `S.plotBox` rects cannot game fill), `quadrantWaste`, `ghostChips`, `zOcclusion`, `paletteCollision` (CIEDE2000 `ΔE00 >= 18` on contrasting pairs), `lightFilter` (`#crayon-c1-0` allowlist), `antiCollage` (`> 2` simultaneous boxed panels), `flatAreas` (`flatArea` warning on colored solid areas/wedges), `wireframeTextBoxes` (`wireframeTextBox`), `--sample keyframes`, bound `shows[]`, clean `captions.vtt`, and Gate 6 audit (`audit-gate6.json`).
+- **Default 4B sketch/crayon pen & Visual Art Direction pass (§§3–4, locked):** `Ink.video.register` and `engine/ink.js` default to `pen: '4b'` across all primitives (including `reg: true` `exact: true` and dashed strokes) and `fill: 'crayon'` across both registers (retiring flat `solid` / dot `shade` on colored data areas). Every `/ink-video` episode requires a pre-`assets.js` **Shot-Craft / Art Direction pass** (owned by `Opus 5.5` in multi-agent runs) enforcing distinct scene silhouettes (no identical full-bleed `S.plotBox` monotony), zero wireframe rounded-rect text/equation boxes, authentic V4/V5 Riso craft primitives + physical metaphors, and cross-scene visual callbacks.
+
+## 14. V6 user-locked visuals (v3 approved): Nothing Behind Text, F4-C, L3, S1, Night Fills
+
+Supersedes `heroPatch`, capsule `S.tag`, live-label focus pills, visible `S.plotBox` frames/calm bands, equation/text tape patches, Rose sunlit pills, wide blurry wire ladders, and Night math `drop-shadow` filters wherever earlier sections conflict:
+
+- **Core rule — Nothing behind text:** Text, numbers, and equations sit directly on the textured paper. Focus is shown by the type itself (scale, hue, second print pass, crayon underline or partial wax band), never by a container, capsule, halftone patch, calm band, or tape strip. Thin accent bars / underline swooshes (`h <= ~30 px`) and real drawn objects (cards, tables and row/cell highlights, blocks, rulers, beam) stay.
+- **Page & background (`engine/looks.js`):**
+  - Oil-pastel background (`paintPastelBg`) runs at **`pi = 0.42`** (Rose and Night) with **no calm band** (`figs: []`).
+  - **Original plate frame redrawn in `pen: 'crayon'`** (outer inset 36 `w 6.5`, inner inset 50 mute `w 2.6 a 0.65`, double corner hatch ticks `w 3.8`, 2 registration targets).
+  - **No `plotBox` frames:** `S.plotBox` draws zero edges, shadows, or stock fills; it stays as an invisible layout/lint region so `graphicFill` / `qualifyPlotBox` and `ungroundedPlots` keep working.
+- **Focus / hero number → `F4-C` (`S.focusNum`, `S.num`, `Ink.riso.focusHeroTxt`, `Ink.riso.waxBand`):**
+  - **At rest:** plain two-pass print with **no** `heroPatch`, dots, or box (`heroPatch` retired).
+  - **When live:** `<= 1.08×` baseline-centered scale (reserved layout box), second print pass `(+10, +8) px @ 0.45` (`c4` multiply on `rose` / `c2` cyan screen on `night`), ragged partial-height wax band (`-0.07·H..+0.72·H`, cap `<= 0.80·H`, `+18/+26 px`, `±3/±5 px`, `-1°`, `#crayon-c1-0`, `mis: 0`; `rose` `c1` op `0.55` multiply, `night` violet group op `~0.50` contrast-checked `>= 3.0:1`), siblings fade to `0.38` (`rose`) / `0.42` (`night`).
+- **Labels → `L3` (`S.tag`, `S.label`):**
+  - Bare hue crayon type + at most one partial 4B underline (`~62%` width, `3.4 -> 1.5 px` taper, default on `S.tag` when no leader is attached) or 4B leader (`7/10 px` crayon dot), `28 px` clear zone. Both `S.tag` capsules and live-label focus pills are retired.
+- **Writing & symbols → `S1` (`engine/ink.js`, `engine/type.css`):**
+  - Space Mono 700 + `#crayon-c1-0` (auto `#crayon-c1-sm` for `<= 30 px` or muted `<= 36 px`) on **all** SVG text items (labels, ticks, numbers, titles).
+  - Greek & math symbols in labels (`μ, σ, x̄, s, t* …`, including Greek in `S.note`) route through bold math-italic KaTeX islands (`KaTeX_Math-BoldItalic` weight `700 italic`, `k = 1.12`, `+0.027 em` stem, NBSP at prose run edges so spaces never collapse). Equations keep locked Math `1B + C1-0` (with `.boldsymbol` preserved in `KaTeX_Math` `700 italic`).
+- **Night palette fill rule (`engine/riso.js` `crayonDark`):**
+  - Large non-wash solid Night crayon fills (bars, blocks, slabs) use **`0.5×` Rose fill strength at `0.72` opacity**; card plate shadows go lower (`0.43`).
+- **Active cinematography (`Ink.video`):** `cutaway`, `contrast`, `split`, `zoom`, `retire`, `replace`, `solo` cues with continuous opacity/camera interpolation.
+- **V6 v3 linter gates (`tools/lint.mjs`):** `textBackdrop` (any fill/patch/pill behind text; hero wax band `<= 0.80·H` and thin accent bars `<= 30 px` exempt), `greekFallback` (Greek outside KaTeX), `nightFillStrength` (large non-wash Night crayon fills `<= 0.55×` / `<= 0.78` op), plus `focusNoContainer`, `focusNoBlur`, `waxBandHeight`, `labelContainer`, `nightBandContrast`, and `#crayon-c1-sm` in `lightFilter`.

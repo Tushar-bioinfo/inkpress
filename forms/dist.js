@@ -97,7 +97,7 @@
     g.means.forEach((m, k) => {
       const x = Ln.px(m), y = Ln.ax[k], top = y - rise[k] - riser;
       S.line(x, y, x, k && two ? y2 : top, { c: cols[k], w: bm.w('guide'), dash: true, draw: pm });
-      S.poly([[x, y + 3], [x - fw, y + 3 + fh], [x + fw, y + 3 + fh]], { sharp: true, c: 'ink', fc: cols[k], fill: 'solid', w: 3, a: pm });
+      S.poly([[x, y + 3], [x - fw, y + 3 + fh], [x + fw, y + 3 + fh]], { sharp: true, c: 'ink', fc: cols[k], fill: 'crayon', w: 3, a: pm });
       if (two) {
         const right = m >= g.means[1 - k];
         S.val(k ? 'meanB' : 'mean', x + (right ? Math.round(bm.lerp(10, 16)) : -Math.round(bm.lerp(10, 16))), top + L * 0.1, { size: L, c: cols[k], anchor: right ? 'start' : 'end', a: pm });
@@ -122,7 +122,11 @@
         const q = P(i);
         if (q <= 0) return;
         const x = Ln.px(best.at[i].x), y = Ln.ax[d.g] - r - 5 - (best.at[i].stack - 1) * 2 * r * 0.98;
-        S.g({ live: live(i) }, () => S.circle(x, y, r * (0.5 + 0.5 * q), { c: 'ink', fc: cols[d.g], fill: 'solid', w: 3, a: Math.min(1, q * 1.6) }));
+        S.g({ live: live(i) }, () => {
+          const rr = r * (0.5 + 0.5 * q), aa = Math.min(1, q * 1.6);
+          if (typeof S.pip === 'function') S.pip(x, y, rr, { c: cols[d.g], a: aa, seed: 20 + i });
+          else S.circle(x, y, rr, { c: 'ink', fc: cols[d.g], fill: 'crayon', w: 3, a: aa });
+        });
       });
       means(S, g, Ln, L, cols, P(n - 1), best.tops.map((t) => t * 2 * r * 0.98 + 5), bm);
     },
@@ -134,7 +138,7 @@
         const q = P(i);
         if (q <= 0) return;
         const x0 = Ln.px(b.x0) + hPad, w = Ln.px(b.x1) - Ln.px(b.x0) - 2 * hPad, h = hMax * (b.count / g.top) * (1 - Math.pow(1 - q, 3));
-        if (h > 3) S.g({ live: live(i) }, () => S.rect(x0, Ln.ax[b.g] - h, w, h, { c: 'ink', fc: cols[b.g], fill: 'shade', w: bm.w('mark'), r: 5 }));
+        if (h > 3) S.g({ live: live(i) }, () => S.rect(x0, Ln.ax[b.g] - h, w, h, { c: 'ink', fc: cols[b.g], fill: 'crayon', w: bm.w('mark'), r: 5 }));
       });
       means(S, g, Ln, L, cols, P(n - 1), g.tops.map((t) => hMax * (t / g.top)), bm);
     },
@@ -189,14 +193,14 @@
 
       on('tail', 3, (p) => {
         const c = Math.max(g.cut, lo);
-        if (c < hi) S.poly([...ptsOf(c, hi, 60, g.mu, g.sd), [px(hi), ay], [px(c), ay]], { c: 'c3', fc: 'c3', fill: 'tone3', w: bm.w('guide'), a: p });
+        if (c < hi) S.poly([...ptsOf(c, hi, 60, g.mu, g.sd), [px(hi), ay], [px(c), ay]], { c: 'c3', fc: 'c3', fill: 'crayon', w: bm.w('guide'), a: p });
         trStates.forEach((tr) => {
           if (Math.abs(tr.mu - g.mu) <= 1e-6 && Math.abs(tr.sd - g.sd) <= 1e-6) return;
           S.path(ptsOf(lo, hi, 120, tr.mu, tr.sd), { c: tr.c, w: bm.w('mark'), a: tr.a * p });
         });
       });
       on('curve', 1, (p) => {
-        S.poly([...ptsOf(lo, hi, 120, g.mu, g.sd), [px(hi), ay], [px(lo), ay]], { c: cols[0], fc: cols[0], fill: 'tone1', w: 0, off: false, a: 0.7 * p });
+        S.poly([...ptsOf(lo, hi, 120, g.mu, g.sd), [px(hi), ay], [px(lo), ay]], { c: cols[0], fc: cols[0], fill: 'crayon', wash: true, edge: false, w: 0, off: false, a: 0.7 * p });
         S.path(ptsOf(lo, hi, 120, g.mu, g.sd), { c: cols[0], w: bm.w('hero'), draw: p });
       });
       on('line', 0, (p) => {

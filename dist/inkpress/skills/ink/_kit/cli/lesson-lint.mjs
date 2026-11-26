@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { countSpokenWords, stripPauseTags } from './audio-text.mjs';
 import { ROOT } from './kit.mjs';
 
 const require = createRequire(import.meta.url);
@@ -46,6 +47,9 @@ export const LESSON_KEYS = Object.freeze({
     qWords: 8,
     sayWords: 14,
     sayChars: 78,
+    narrationMinWarn: 20,
+    narrationMaxWarn: 75,
+    narrationMaxFail: 90,
     thinkWords: 12,
     maxKnobsPerBeat: 2,
     stageMinScale: 0.54,
@@ -377,9 +381,9 @@ function computeDerivedValues(spec, fails, opsStructOk = true) {
 
 function collectTypedDerivedNumbers(text, derived) {
   if (typeof text !== 'string' || !text.trim() || !derived.length) return [];
-  const cleaned = text
+  const cleaned = stripPauseTags(text)
     .replace(/\{\{[^}]*\}\}/g, ' ')
-    .replace(/\{[a-zA-Z_]\w*(?:\.\w+)?\}/g, ' ');
+    .replace(/\{[a-zA-Z_][\w-]*(?:\.[\w-]+)*\}/g, ' ');
   const hits = [];
   const numRe = /(?<![a-zA-Z0-9_.])([−-]?\d+(?:\.\d+)?)(?![a-zA-Z0-9_])/g;
   for (const m of cleaned.matchAll(numRe)) {
@@ -926,9 +930,57 @@ export function lintLesson(spec, opts = {}) {
       }
     }
 
-    if (typeof b.narration === 'string') {
-      for (const hit of collectTypedDerivedNumbers(b.narration, derived)) {
-        fails.push({ field: `${bp}.narration`, msg: `typed derived number ${hit.raw} (computed as ${hit.label})`, fix: `replace ${hit.raw} with a {{placeholder}} or remove the computed number` });
+    const narrationText = Array.isArray(b.narration) ? b.narration.join(' ') : b.narration;
+    if (typeof narrationText === 'string') {
+      const nwc = countSpokenWords(narrationText);
+      if (nwc > LESSON_KEYS.limits.narrationMaxFail) {
+        fails.push({
+          field: `${bp}.narration`,
+          msg: `narration has ${nwc} spoken words (max ${LESSON_KEYS.limits.narrationMaxFail}; target 30–65)`,
+          fix: `split or tighten ${bp}.narration to 30–65 spoken words (<= ${LESSON_KEYS.limits.narrationMaxFail})`,
+        });
+      } else if (nwc > LESSON_KEYS.limits.narrationMaxWarn) {
+        warns.push({
+          field: `${bp}.narration`,
+          msg: `narration has ${nwc} spoken words (target 30–65; over ${LESSON_KEYS.limits.narrationMaxWarn} may drag)`,
+          fix: `trim ${bp}.narration toward 30–65 spoken words`,
+        });
+      } else if (nwc > 0 && nwc < LESSON_KEYS.limits.narrationMinWarn) {
+        warns.push({
+          field: `${bp}.narration`,
+          msg: `narration has ${nwc} spoken words (target 30–65; under ${LESSON_KEYS.limits.narrationMinWarn} may feel rushed)`,
+          fix: `expand ${bp}.narration to 30–65 spoken words covering context, what, why, and meaning`,
+        });
+      }
+      for (const hit of collectTypedDerivedNumbers(narrationText, derived)) {
+        fails.push({ field: `${bp}.narration`, msg: `typed derived number ${hit.raw} (computed as ${hit.label})`, fix: `replace ${hit.raw} with a {key.path} placeholder or remove the computed number` });
+      }
+      if (isPlainObject(spec.numbers)) {
+        const cleanNarr = stripPauseTags(narrationText);
+        const phRe = /\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*\}\}|\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g;
+        for (const m of cleanNarr.matchAll(phRe)) {
+          const keyPath = m[1] || m[2];
+          if (!m[1]) {
+            const before = cleanNarr.slice(0, m.index);
+            if (/(?:\\[A-Za-z]+|[_^]|})$/.test(before)) continue;
+          }
+          let cur = spec.numbers;
+          let found = true;
+          for (const seg of keyPath.split('.')) {
+            if (cur == null || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, seg)) {
+              found = false;
+              break;
+            }
+            cur = cur[seg];
+          }
+          if (!found) {
+            fails.push({
+              field: `${bp}.narration`,
+              msg: `unresolved numbers placeholder {${keyPath}}`,
+              fix: `define ${keyPath} in numbers.json or fix the placeholder path`,
+            });
+          }
+        }
       }
     }
 

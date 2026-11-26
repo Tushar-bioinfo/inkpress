@@ -123,7 +123,7 @@
         S.dim(false, () => S.g({ reg: true }, () => {
           if (tail && p > 0.01 && p < 1) lit(1, () => S.path([tail, [x, y]], { c: 'c3', w: 'hero', wobble: 0, id: 'wire' }));
           if (typeof S.pip === 'function') lit(p < 1 && tail ? 1 : 0.6, () => S.pip(x, y, 14, { c: 'c3', seed: 52, id: 'token' }));
-          else S.circle(x, y, 14, { c: 'c3', fc: 'c3', fill: 'solid', w: 3, id: 'token' });
+          else S.circle(x, y, 14, { c: 'c3', fc: 'c3', fill: 'crayon', w: 3, id: 'token' });
           const id = walk[k].num;
           const txt = id ? fmtNum(id) : `${k + 1}/${n}`;
           if (typeof S.tag === 'function' && (tail ? p > 0.05 : true)) {

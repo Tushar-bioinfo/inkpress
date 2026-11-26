@@ -26,6 +26,20 @@ function inkpressHome() {
   return process.env.INKPRESS_HOME ? path.resolve(process.env.INKPRESS_HOME) : path.join(os.homedir(), '.inkpress');
 }
 
+/** Resolve the SHA-256 audio cache dir (`cacheDir` override > `INKPRESS_STATE_DIR` > `INKPRESS_HOME` > `~/.inkpress/state/audio-cache`). */
+export function getAudioCacheDir(cacheDirOverride = '') {
+  if (typeof cacheDirOverride === 'string' && cacheDirOverride.trim()) {
+    return path.resolve(cacheDirOverride);
+  }
+  if (process.env.INKPRESS_STATE_DIR && process.env.INKPRESS_STATE_DIR.trim()) {
+    return path.join(path.resolve(process.env.INKPRESS_STATE_DIR), 'audio-cache');
+  }
+  if (process.env.INKPRESS_HOME && process.env.INKPRESS_HOME.trim()) {
+    return path.join(path.resolve(process.env.INKPRESS_HOME), 'state', 'audio-cache');
+  }
+  return path.join(getStateDir(), 'audio-cache');
+}
+
 function hasCmd(cmd) {
   const res = cp.spawnSync('sh', ['-c', 'command -v "$1"', '_', cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return res.status === 0 ? res.stdout.trim() : null;
@@ -152,8 +166,10 @@ export function resolveEngine({ engine = 'auto', offline = false, profile = null
 
 export function resolveVoice(presetOrVoice, engine) {
   const table = VOICE_PRESETS[engine] || VOICE_PRESETS.espeak;
-  const raw = presetOrVoice || 'tutor';
+  const raw = String(presetOrVoice || 'tutor').trim() || 'tutor';
+  const lower = raw.toLowerCase();
   if (Object.prototype.hasOwnProperty.call(table, raw)) return table[raw];
+  if (Object.prototype.hasOwnProperty.call(table, lower)) return table[lower];
   return raw;
 }
 
@@ -322,24 +338,37 @@ export async function synthesizeBatch(items, opts = {}) {
     rate: defaultRate = 1.0,
     offline = false,
     profile = null,
-    cacheDir = path.join(getStateDir(), 'audio-cache'),
+    cacheDir: cacheDirOpt,
+    sampleRate = AUDIO_SAMPLE_RATE,
+    synth = null,
   } = opts;
 
-  const { engine, detected, fallbackWarn: initialWarn } = resolveEngine({ engine: reqEngine, offline, profile });
-  let fallbackWarn = initialWarn;
+  const cacheDir = getAudioCacheDir(cacheDirOpt);
+  const targetSampleRate = Number(sampleRate) > 0 ? Number(sampleRate) : AUDIO_SAMPLE_RATE;
+  const useCustomSynth = typeof synth === 'function';
+
+  let engine;
+  let detected = null;
+  let fallbackWarn = null;
+  if (useCustomSynth) {
+    engine = reqEngine === 'auto' ? 'mock' : reqEngine;
+  } else {
+    ({ engine, detected, fallbackWarn } = resolveEngine({ engine: reqEngine, offline, profile }));
+  }
   fs.mkdirSync(cacheDir, { recursive: true });
 
   const prepared = items.map((it, idx) => {
     const text = String(it.spoken || it.text || '').trim();
     const rate = Number(it.rate != null ? it.rate : defaultRate) || 1.0;
-    let voiceId = resolveVoice(it.voice || defaultVoice, engine);
-    if (engine === 'piper' && Array.isArray(detected.piper.models) && detected.piper.models.length > 0 && !detected.piper.models.includes(voiceId)) {
+    const rawVoice = it.voice || defaultVoice;
+    let voiceId = VOICE_PRESETS[engine] ? resolveVoice(rawVoice, engine) : resolveVoice(rawVoice, 'kokoro');
+    if (engine === 'piper' && detected && Array.isArray(detected.piper.models) && detected.piper.models.length > 0 && !detected.piper.models.includes(voiceId)) {
       const actual = detected.piper.models[0];
       if (!fallbackWarn) fallbackWarn = `piper voice "${voiceId}" not installed; using "${actual}"`;
       voiceId = actual;
     }
     const hash = crypto.createHash('sha256').update(JSON.stringify({
-      v: 1, engine, voiceId, rate, text, sampleRate: AUDIO_SAMPLE_RATE,
+      v: 1, engine, voiceId, rate, text, sampleRate: targetSampleRate,
     })).digest('hex');
     const cacheWavPath = path.join(cacheDir, `${hash}.wav`);
     return { idx, text, rate, voiceId, hash, cacheWavPath };
@@ -347,80 +376,123 @@ export async function synthesizeBatch(items, opts = {}) {
 
   const results = new Array(prepared.length);
   const uncached = [];
+  const uncachedByHash = new Map();
 
   for (const p of prepared) {
     if (fs.existsSync(p.cacheWavPath)) {
-      const { samples } = readWav(p.cacheWavPath);
+      const wav = readWav(p.cacheWavPath);
+      const sr = wav.sampleRate || targetSampleRate;
       results[p.idx] = {
         wavPath: p.cacheWavPath,
-        samples,
-        sampleRate: AUDIO_SAMPLE_RATE,
-        durationSec: samples.length / AUDIO_SAMPLE_RATE,
+        samples: wav.samples,
+        sampleRate: sr,
+        durationSec: wav.samples.length / sr,
         voice: p.voiceId,
         cached: true,
       };
+    } else if (uncachedByHash.has(p.hash)) {
+      uncachedByHash.get(p.hash).indices.push(p.idx);
     } else {
-      uncached.push(p);
+      const entry = { item: p, indices: [p.idx] };
+      uncachedByHash.set(p.hash, entry);
+      uncached.push(entry);
     }
   }
 
+  const assignUncachedResult = (entry, fin) => {
+    for (let i = 0; i < entry.indices.length; i++) {
+      results[entry.indices[i]] = { ...fin, cached: i > 0 };
+    }
+  };
+
   if (uncached.length > 0) {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-audio-synth-'));
-    try {
-      if (engine === 'kokoro') {
-        const kok = getKokoroPaths();
-        const jobs = uncached.map((p, k) => ({
+    if (useCustomSynth) {
+      for (let k = 0; k < uncached.length; k++) {
+        const entry = uncached[k];
+        const p = entry.item;
+        const synthRes = await synth({
           text: p.text,
           voice: p.voiceId,
-          speed: p.rate,
-          lang: p.voiceId.startsWith('b') ? 'en-gb' : 'en-us',
-          out: path.join(tmpDir, `k_${k}.wav`),
-        }));
-        const res = cp.spawnSync(kok.venvPy, [kok.script], {
-          input: JSON.stringify({ model: kok.model, voices: kok.voices, jobs }),
-          encoding: 'utf8',
-          timeout: 300000,
+          rate: p.rate,
+          engine,
+          sampleRate: targetSampleRate,
+          index: p.idx,
         });
-        if (res.status !== 0) {
-          throw new Error(`kokoro_synth.py failed: ${res.stderr || res.stdout || res.status}`);
-        }
-        for (let k = 0; k < uncached.length; k++) {
-          const p = uncached[k];
-          const fin = finalizeWavAndCache(jobs[k].out, p.cacheWavPath);
-          results[p.idx] = { ...fin, voice: p.voiceId, cached: false };
-        }
-      } else {
-        for (let k = 0; k < uncached.length; k++) {
-          const p = uncached[k];
-          let rawPath;
-          if (engine === 'edge') {
-            rawPath = path.join(tmpDir, `e_${k}.mp3`);
-            runEdgeSync(p.text, p.voiceId, p.rate, rawPath);
-          } else if (engine === 'piper') {
-            rawPath = path.join(tmpDir, `p_${k}.wav`);
-            runPiperSync(p.text, p.voiceId, p.rate, rawPath, detected);
-          } else if (engine === 'espeak') {
-            rawPath = path.join(tmpDir, `s_${k}.wav`);
-            runEspeakSync(p.text, p.voiceId, p.rate, rawPath, detected);
-          } else if (engine === 'say') {
-            rawPath = path.join(tmpDir, `m_${k}.aiff`);
-            runSaySync(p.text, p.voiceId, p.rate, rawPath);
-          } else if (engine === 'gemini') {
-            rawPath = path.join(tmpDir, `g_${k}.wav`);
-            await runGeminiTts(p.text, p.voiceId, rawPath);
-          } else if (engine === 'openai') {
-            rawPath = path.join(tmpDir, `o_${k}.mp3`);
-            await runOpenAiTts(p.text, p.voiceId, p.rate, rawPath);
-          } else if (engine === 'elevenlabs') {
-            rawPath = path.join(tmpDir, `l_${k}.mp3`);
-            await runElevenLabsTts(p.text, p.voiceId, rawPath);
-          }
-          const fin = finalizeWavAndCache(rawPath, p.cacheWavPath);
-          results[p.idx] = { ...fin, voice: p.voiceId, cached: false };
-        }
+        const rawSamples = synthRes instanceof Int16Array
+          ? synthRes
+          : Int16Array.from(synthRes?.samples || []);
+        const itemSr = Number(synthRes?.sampleRate) > 0 ? Number(synthRes.sampleRate) : targetSampleRate;
+        const itemVoice = synthRes?.voice || p.voiceId;
+        const tmpCache = `${p.cacheWavPath}.tmp.${process.pid}.${k}`;
+        fs.writeFileSync(tmpCache, encodeWav(rawSamples, itemSr));
+        fs.renameSync(tmpCache, p.cacheWavPath);
+        assignUncachedResult(entry, {
+          wavPath: p.cacheWavPath,
+          samples: rawSamples,
+          sampleRate: itemSr,
+          durationSec: rawSamples.length / itemSr,
+          voice: itemVoice,
+        });
       }
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } else {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-audio-synth-'));
+      try {
+        if (engine === 'kokoro') {
+          const kok = getKokoroPaths();
+          const jobs = uncached.map((entry, k) => ({
+            text: entry.item.text,
+            voice: entry.item.voiceId,
+            speed: entry.item.rate,
+            lang: entry.item.voiceId.startsWith('b') ? 'en-gb' : 'en-us',
+            out: path.join(tmpDir, `k_${k}.wav`),
+          }));
+          const res = cp.spawnSync(kok.venvPy, [kok.script], {
+            input: JSON.stringify({ model: kok.model, voices: kok.voices, jobs }),
+            encoding: 'utf8',
+            timeout: 300000,
+          });
+          if (res.status !== 0) {
+            throw new Error(`kokoro_synth.py failed: ${res.stderr || res.stdout || res.status}`);
+          }
+          for (let k = 0; k < uncached.length; k++) {
+            const entry = uncached[k];
+            const fin = finalizeWavAndCache(jobs[k].out, entry.item.cacheWavPath);
+            assignUncachedResult(entry, { ...fin, voice: entry.item.voiceId });
+          }
+        } else {
+          for (let k = 0; k < uncached.length; k++) {
+            const entry = uncached[k];
+            const p = entry.item;
+            let rawPath;
+            if (engine === 'edge') {
+              rawPath = path.join(tmpDir, `e_${k}.mp3`);
+              runEdgeSync(p.text, p.voiceId, p.rate, rawPath);
+            } else if (engine === 'piper') {
+              rawPath = path.join(tmpDir, `p_${k}.wav`);
+              runPiperSync(p.text, p.voiceId, p.rate, rawPath, detected);
+            } else if (engine === 'espeak') {
+              rawPath = path.join(tmpDir, `s_${k}.wav`);
+              runEspeakSync(p.text, p.voiceId, p.rate, rawPath, detected);
+            } else if (engine === 'say') {
+              rawPath = path.join(tmpDir, `m_${k}.aiff`);
+              runSaySync(p.text, p.voiceId, p.rate, rawPath);
+            } else if (engine === 'gemini') {
+              rawPath = path.join(tmpDir, `g_${k}.wav`);
+              await runGeminiTts(p.text, p.voiceId, rawPath);
+            } else if (engine === 'openai') {
+              rawPath = path.join(tmpDir, `o_${k}.mp3`);
+              await runOpenAiTts(p.text, p.voiceId, p.rate, rawPath);
+            } else if (engine === 'elevenlabs') {
+              rawPath = path.join(tmpDir, `l_${k}.mp3`);
+              await runElevenLabsTts(p.text, p.voiceId, rawPath);
+            }
+            const fin = finalizeWavAndCache(rawPath, p.cacheWavPath);
+            assignUncachedResult(entry, { ...fin, voice: p.voiceId });
+          }
+        }
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
     }
   }
 

@@ -924,7 +924,9 @@
           const pp = clamp((qin - 0.72) / 0.28, 0, 1);
           scene.ids.forEach((id) => {
             const [pr, pc] = scene.peaks[id];
-            S.dot(x + (pc + 0.5) * cell, y + (pr + 0.5) * cell, Math.max(4, cell * 0.35 * pp), { c: 'ink', fc: 'c3', fill: 'solid', w: 2, off: false });
+            const px = x + (pc + 0.5) * cell, py = y + (pr + 0.5) * cell, prd = Math.max(4, cell * 0.35 * pp);
+            if (typeof S.pip === 'function') S.pip(px, py, prd, { c: 'c3', seed: 240 + pr * 17 + pc });
+            else S.circle(px, py, prd, { c: 'ink', fc: 'c3', fill: 'crayon', w: 2, off: false });
           });
         }
       } else if (b.kind === 'field') {
@@ -933,7 +935,12 @@
             const f = scene.field[r][c];
             if (!f) continue;
             const cx = x + (c + 0.5) * cell, cy = y + (r + 0.5) * cell, [vx, vy] = f.v, mag = Math.hypot(vx, vy);
-            if (mag < 1e-4) { S.dot(cx, cy, Math.max(3, cell * 0.16 * qin), { c: f.col, fc: f.col, fill: 'solid', off: false }); continue; }
+            if (mag < 1e-4) {
+              const fr = Math.max(3, cell * 0.16 * qin);
+              if (typeof S.pip === 'function') S.pip(cx, cy, fr, { c: f.col, seed: 280 + r * 17 + c });
+              else S.circle(cx, cy, fr, { c: f.col, fc: f.col, fill: 'crayon', w: 0, off: false });
+              continue;
+            }
             const len = mag * cell * qin, ux = vx / mag, uy = vy / mag;
             const x0 = cx - ux * len * 0.45, y0 = cy - uy * len * 0.45, x1 = cx + ux * len * 0.55, y1 = cy + uy * len * 0.55;
             const sw = Math.max(2, cell * 0.14), hl = Math.min(len * 0.45, cell * 0.28), hs = hl * 0.65;
@@ -1031,7 +1038,7 @@
           if (bp <= 0.01) return;
           const y0 = s.y1 - (s.y1 - s.y0) * bp, pts = [[bx, y0], [bx + g.barW, y0], [bx + g.barW, s.y1], [bx, s.y1]];
           if (typeof S.crayon === 'function') S.crayon(pts, { c: BAR_CATS[j % BAR_CATS.length], seed: 600 + bi * 11 + j });
-          else S.rect(bx, y0, g.barW, s.y1 - y0, { c: 'ink', fc: BAR_CATS[j % BAR_CATS.length], fill: 'shade', w: 0, off: false });
+          else S.rect(bx, y0, g.barW, s.y1 - y0, { c: 'ink', fc: BAR_CATS[j % BAR_CATS.length], fill: 'crayon', w: 0, off: false });
           if (j > 0 && bp > 0.98) S.line(bx, s.y1, bx + g.barW, s.y1, { c: 'ink', w: 3 });
           const a = clamp((bp - 0.5) / 0.5, 0, 1);
           if (a <= 0.01) return;
@@ -1058,7 +1065,7 @@
         } else {
           const bw = Math.max(8, g.trackW * (b.values[j] / maxV) * bp);
           S.rect(trackX0, ry - bh / 2, g.trackW, bh, { c: 'mute', fc: 'mute', fill: 'solid', fillAlpha: 0.09 * Math.min(1, bp * 1.4), w: 0, off: false, r: 2 });
-          S.rect(trackX0, ry - bh / 2, bw, bh, { c: 'ink', fc: BAR_CATS[j % BAR_CATS.length], fill: 'solid', w: 'mark', r: 2, off: false });
+          S.rect(trackX0, ry - bh / 2, bw, bh, { c: 'ink', fc: BAR_CATS[j % BAR_CATS.length], fill: 'crayon', w: 'mark', r: 2, off: false });
         }
         if (bp > 0.65) {
           S.val(`b${bi}_b${j}`, x + g.w - g.padR, ry, { size: g.bs, c: best ? 'c3' : 'ink', anchor: 'end', a: clamp((bp - 0.65) / 0.35, 0, 1) });
@@ -1093,7 +1100,7 @@
       // In a right-to-left row an encoder is drawn as the decoder's mirror picture (and back), sizes reversed.
       const enc = (b.kind === 'encoder') !== Boolean(m.flip), hL = enc ? T : 0.45 * T, hR = enc ? 0.45 * T : T;
       const pts = [[x, cy - hL / 2], [x + g.w, cy - hR / 2], [x + g.w, cy + hR / 2], [x, cy + hL / 2]];
-      S.g({ live: lp }, () => S.poly(pts, { c: 'ink', fc: main, fill: 'shade', w: 'mark', sharp: true, wobble: 0.9, draw: qb }));
+      S.g({ live: lp }, () => S.poly(pts, { c: 'ink', fc: main, fill: 'crayon', wash: true, w: 'mark', sharp: true, wobble: 0.9, draw: qb }));
       const nb = b.sizes ? b.sizes.length : 3;
       const us = nb === 2 ? (enc ? [0.25, 0.72] : [0.28, 0.75]) : [0.20, 0.50, 0.80];
       const hs = nb === 2 ? (enc ? [0.80, 0.35] : [0.35, 0.80]) : (enc ? [0.80, 0.575, 0.35] : [0.35, 0.575, 0.80]);
@@ -1102,7 +1109,7 @@
         const bp = clamp(qin * nb - j, 0, 1);
         if (bp <= 0.01) return;
         const bx = x + u * g.w - 0.05 * T, bh = hs[j] * T * bp;
-        S.rect(bx, cy - bh / 2, 0.1 * T, bh, { c: 'ink', fc: main, fill: 'shade', w: 'mark' });
+        S.rect(bx, cy - bh / 2, 0.1 * T, bh, { c: 'ink', fc: main, fill: 'crayon', w: 'mark' });
         if (b.sizes) S.val(`b${bi}_s${m.flip ? nb - 1 - j : j}`, bx + 0.05 * T, sizeY, { size: g.vs, c: 'ink', a: bp });
       });
       if (focused) S.dim(false, bars); else bars();
@@ -1135,7 +1142,7 @@
         const bp = j === 0 ? Math.max(qb, clamp(qin * 5, 0, 1)) : clamp(qin * 5 - j, 0, 1);
         if (bp <= 0.01) return;
         const bh = h * T * (j === 0 ? Math.max(0.25 * qb, bp) : bp);
-        S.rect(xs[j] - 0.05 * T, cy - bh / 2, 0.10 * T, bh, { c: 'ink', fc: main, fill: 'shade', w: 'mark' });
+        S.rect(xs[j] - 0.05 * T, cy - bh / 2, 0.10 * T, bh, { c: 'ink', fc: main, fill: 'crayon', w: 'mark' });
       }));
       if (focused) S.dim(false, inner); else inner();
       return;
@@ -1168,7 +1175,7 @@
         const disc = Array.from({ length: 36 }, (_, k) => [cx + g.r * Math.cos((k / 36) * 2 * Math.PI), cy + g.r * Math.sin((k / 36) * 2 * Math.PI)]);
         S.g({ live: lp }, () => S.cell(disc, { c: hue, a: Math.min(1, qb * 1.6), seed: 900 + bi }));
       } else {
-        S.g({ live: lp }, () => S.circle(cx, cy, g.r, { c: 'ink', fc: hue, fill: 'shade', w: 'mark', draw: qb }));
+        S.g({ live: lp }, () => S.circle(cx, cy, g.r, { c: 'ink', fc: hue, fill: 'crayon', w: 'mark', draw: qb }));
       }
       if (b.text && qb > 0.35) {
         const a = clamp((qb - 0.35) / 0.5, 0, 1);
@@ -1220,7 +1227,7 @@
         const rad = clamp(qin * gn - r, 0, 1) * b.values[r][c] * rMax;
         if (rad > 1) {
           if (typeof S.pip === 'function') S.pip(dx0 + (c + 0.5) * cw, dy0 + (r + 0.5) * ch, rad, { c: main, seed: 300 + bi * 41 + r * 7 + c });
-          else S.dot(dx0 + (c + 0.5) * cw, dy0 + (r + 0.5) * ch, rad, { c: main, fc: main, fill: 'solid', off: false });
+          else S.circle(dx0 + (c + 0.5) * cw, dy0 + (r + 0.5) * ch, rad, { c: main, fc: main, fill: 'crayon', w: 0, off: false });
         }
       }
     };

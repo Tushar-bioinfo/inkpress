@@ -123,12 +123,12 @@
       const bw = Math.max(0, w - L * 0.6) * Math.abs(v) / cg.max;
       // V5: a wax bar sized by the value (no track); a negative value is a c2 bar.
       if (bw > 2 && has(S, 'bar')) S.bar(x, y + h * 0.26 - bh / 2, Math.max(8, bw), Math.max(14, Math.min(20, h * 0.14)), 1, { c: v < 0 ? 'c2' : (o.c || 'c1'), ticks: false, a: a * o.p });
-      else if (bw > 2) S.rect(x, y + h * 0.26 - bh / 2, bw, bh, { c: 'ink', fc: o.c || 'c1', fill: v < 0 ? 'hatch' : 'solid', w: 'guide', r: 4, a: a * o.p });
+      else if (bw > 2) S.rect(x, y + h * 0.26 - bh / 2, bw, bh, { c: 'ink', fc: o.c || 'c1', fill: v < 0 ? 'hatch' : 'crayon', w: 'guide', r: 4, a: a * o.p });
     } else if (type === 'category') {
       const k = cg.cat[v], s = o.chipS != null ? o.chipS : Math.min(L * 0.78, h * 0.28);
       // V5: the category chip is a riso pip (hollow ink past the 4 shades), never a flat square.
       if (has(S, 'pip')) S.pip(x + s / 2, y, s * 0.46, { c: k < 4 ? CHIP[k] : 'ink', filled: k < 4, a, seed: 200 + k });
-      else S.rect(x, y - s / 2, s, s, { c: 'ink', fc: k < 4 ? CHIP[k] : 'ink', fill: k < 4 ? 'solid' : 'hatch', w: 3, r: 6, a, id: `chip${k}-${id}` });
+      else S.rect(x, y - s / 2, s, s, { c: 'ink', fc: k < 4 ? CHIP[k] : 'ink', fill: k < 4 ? 'crayon' : 'hatch', w: 3, r: 6, a, id: `chip${k}-${id}` });
       if (o.catName(id, v) && o.fit(v, w - s - 12 - L * 0.4)) S.label(x + s + 12, y, v, { size: L, anchor: 'start', a, live, _kind: 'cell' });
     } else if (type === 'text') {
       // V4 lock: never an inline slash fraction; "3/4" is stacked as \dfrac{3}{4}.
@@ -163,7 +163,7 @@
       S.path(pts, { c: hue, w: 'mark', draw: o.p, a, live });
       const pip = (px, py, r, filled) => (typeof S.pip === 'function'
         ? S.pip(px, py, r, { c: hue, filled, a })
-        : S.circle(px, py, r, { c: 'ink', fc: filled ? hue : 'paper', fill: 'solid', w: 2, a }));
+        : S.circle(px, py, r, { c: 'ink', fc: filled ? hue : 'paper', fill: filled ? 'crayon' : 'solid', w: 2, a }));
       pip(pts[0][0], pts[0][1], r0, false);
       if (o.p > 0.9) {
         pip(e[0], e[1], r0 * 1.2, true);
@@ -241,7 +241,7 @@
         const bx = Lo.xs[hit[1]] - 14, bw = Math.max(12, Lo.w[hit[1]] - (hit[1] < d.cols.length - 1 ? Lo.gapMin * 0.45 : 0)) + 20;
         const by = Lo.top + 4, bh = Lo.headH + Lo.rowH * rowsReach - 4;
         keepLit(() => {
-          if (has(S, 'crayon')) S.crayon(rrPts(bx, by, bw, bh, 16), { c: 'c3', fa: 0.05, op: 0.07, seed: 501, a: head });
+          if (has(S, 'crayon')) S.crayon(rrPts(bx, by, bw, bh, 16), { c: 'c3', fa: 0.05, op: 0.07, seed: 501, a: head, role: 'col-highlight' });
           else S.rect(bx, by, bw, bh, { c: 'c3', w: 1, r: 16, a: head, id: 'band-col' });
         });
       }

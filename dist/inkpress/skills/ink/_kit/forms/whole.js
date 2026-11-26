@@ -35,7 +35,7 @@
   function paint(g, n, role, alt) {
     const hues = role === 'b' ? ['c1', 'c2', 'cat4'] : ['c2', 'c1', 'cat4'];   // c2 first: on rose c1 is close to c3; cat4 (not c4) parts from c2 by lightness
     let k = 0;
-    return Array.from({ length: n }, (_, i) => (i === g.ri ? { c: 'c3', fill: 'solid' } : { c: hues[k % 3], fill: k++ < 3 ? 'solid' : alt }));
+    return Array.from({ length: n }, (_, i) => (i === g.ri ? { c: 'c3', fill: 'crayon' } : { c: hues[k % 3], fill: k++ < 3 ? 'crayon' : alt }));
   }
   const tw = (str, L) => 0.68 * L * String(str).length;   // plate sets labels in capitals
   const pw = (v, L) => 0.56 * L * (String(v).length + 1);  // a whole percent in the num font

@@ -1,5 +1,41 @@
 import fs from 'node:fs';
 
+/** Maximum normalized peak for subtle teaching earcons (~ -17.1 dBFS, safely below -16 dBFS). */
+export const SUBTLE_EARCON_MAX_PEAK = 0.14;
+
+/** Concatenate an array of Int16Array chunks into a single Int16Array. */
+export function concatInt16(arrays) {
+  let total = 0;
+  for (const a of arrays) {
+    if (a && a.length) total += a.length;
+  }
+  const out = new Int16Array(total);
+  let off = 0;
+  for (const a of arrays) {
+    if (!a || !a.length) continue;
+    out.set(a, off);
+    off += a.length;
+  }
+  return out;
+}
+
+/** Create an exact zero-sample PCM Int16Array silence buffer for `sec` seconds at `sampleRate`. */
+export function createSilenceSamples(sec, sampleRate = 48000) {
+  const n = Math.max(0, Math.round(Number(sec || 0) * Number(sampleRate || 48000)));
+  return new Int16Array(n);
+}
+
+/** Measure normalized peak amplitude in [0, 1] across PCM samples. */
+export function measurePeak(samples) {
+  if (!samples || !samples.length) return 0;
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const a = Math.abs(samples[i]) / 32768;
+    if (a > peak) peak = a;
+  }
+  return peak;
+}
+
 /** Parse a PCM 16-bit mono/stereo WAV buffer or file path into Int16Array samples. */
 export function readWav(fileOrBuf) {
   const buf = Buffer.isBuffer(fileOrBuf) ? fileOrBuf : fs.readFileSync(fileOrBuf);
@@ -103,9 +139,11 @@ export function trimSilence(samples, padSamples = 2400, thresholdDb = -50) {
   return arr.slice(start, end);
 }
 
-/** Synthesize subtle procedural Riso earcons (tick, chime, ponder, pop), peak <= -16 dBFS. */
-export function synthEarcon(kind, sampleRate = 48000) {
-  const maxAmp = 32767 * Math.pow(10, -16.5 / 20); // ~0.15 (-16.5 dBFS)
+/** Synthesize subtle procedural Riso earcons (tick, chime, ponder, pop), peak strictly <= 0.14 (-17.1 dBFS). */
+export function synthEarcon(kind, sampleRate = 48000, opts = {}) {
+  const reqPeak = opts && Number.isFinite(Number(opts.maxPeak)) ? Number(opts.maxPeak) : SUBTLE_EARCON_MAX_PEAK;
+  const peakCap = Math.max(0, Math.min(SUBTLE_EARCON_MAX_PEAK, reqPeak));
+  const maxAmp = Math.floor(32767 * peakCap); // <= 4587 at 0.14 (~ -17.1 dBFS)
   let durSec = 0.04;
   if (kind === 'tick') durSec = 0.035;
   else if (kind === 'chime') durSec = 0.28;
@@ -157,7 +195,7 @@ export function synthEarcon(kind, sampleRate = 48000) {
 }
 
 /** Mix clips and earcon SFX onto a single mono 48 kHz Int16Array timeline with soft limiting. */
-export function assembleTimeline({ sampleRate = 48000, totalSamples = 0, clips = [], sfx = [] } = {}) {
+export function assembleTimeline({ sampleRate = 48000, totalSamples = 0, clips = [], sfx = [], maxSfxPeak = SUBTLE_EARCON_MAX_PEAK } = {}) {
   let needed = Math.max(1, Math.round(totalSamples));
   for (const c of clips) {
     if (!c?.samples) continue;
@@ -188,8 +226,13 @@ export function assembleTimeline({ sampleRate = 48000, totalSamples = 0, clips =
       ear = synthEarcon(s.kind, sampleRate);
       earconCache.set(s.kind, ear);
     }
+    const earPeak = measurePeak(ear);
     const start = Math.max(0, Math.round(s.startSample || 0));
-    const gain = s.gain != null ? Number(s.gain) : 0.9;
+    const reqGain = s.gain != null ? Number(s.gain) : 0.9;
+    const peakCap = s.maxPeak != null ? Number(s.maxPeak) : maxSfxPeak;
+    const gain = (earPeak > 0 && Number.isFinite(peakCap) && peakCap > 0)
+      ? Math.min(reqGain, peakCap / earPeak)
+      : reqGain;
     for (let i = 0; i < ear.length && start + i < needed; i++) {
       mix[start + i] += (ear[i] / 32768) * gain;
     }

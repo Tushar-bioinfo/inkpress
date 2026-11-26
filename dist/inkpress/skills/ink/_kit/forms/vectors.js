@@ -191,9 +191,17 @@
         const sq = [[0, 0], [1, 0], [1, 1], [0, 1]].map((q) => P(apply(g.M, q)));
         // det ~ 0: the square has collapsed to a line, so there is no area left to hatch; a hatch fill there only
         // laid its pattern box behind the names and the tick value. Collapsed: the outline alone, in c2.
-        on('square', (p) => S.poly(sq, c.broken
-          ? { c: 'c2', w: wMark, sharp: true, a: Math.min(1, p * 1.5) }
-          : { c: 'c3', fc: 'c3', fill: 'shade', w: wMark, sharp: true, a: Math.min(1, p * 1.5) }));
+        on('square', (p) => {
+          const a = Math.min(1, p * 1.5);
+          if (c.broken) {
+            for (let k = 0; k < 4; k++) {
+              const p0 = sq[k], p1 = sq[(k + 1) % 4];
+              if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 0.5) S.line(p0[0], p0[1], p1[0], p1[1], { c: 'c2', w: wMark, wobble: 0, a });
+            }
+          } else {
+            S.poly(sq, { c: 'c3', fc: 'c3', fill: 'crayon', w: wMark, sharp: true, a });
+          }
+        });
         d.vectors.forEach((o, i) => on('v' + i, (p) => {
           if (Math.hypot(o.v[0] - g.moved[i][0], o.v[1] - g.moved[i][1]) > 0.05) arrow([0, 0], o.v, 'mute', p, { w: wGuide, dash: true, a: 0.7 });
           const [a, b] = arrow([0, 0], g.moved[i], i ? 'c4' : main, p);

@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { getStateDir } from '../../ink/_kit/cli/kit.mjs';
+import { runCli } from '../../ink/_kit/cli/main.mjs';
+
+try {
+  const code = await runCli(process.argv.slice(2));
+  process.exit(Number.isInteger(code) ? code : 0);
+} catch (err) {
+  const stateDir = getStateDir();
+  const logPath = path.join(stateDir, 'crash.log');
+  try {
+    fs.mkdirSync(stateDir, { recursive: true });
+    const entry = `[${new Date().toISOString()}] ${(err && err.stack) || String(err)}\n`;
+    fs.appendFileSync(logPath, entry, 'utf8');
+  } catch {
+    // Ignore log write failure.
+  }
+  const msg = String((err && err.message) || err || 'unexpected error').replace(/[\r\n]+/g, ' ');
+  console.error(`ERR ${msg} (log: ${logPath})`);
+  process.exit(1);
+}

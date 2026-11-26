@@ -6,10 +6,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withBrowser } from '../tools/chrome.mjs';
-import { normalizeForSpeech, parseScriptInput, formatVtt } from '../cli/audio-text.mjs';
+import {
+  PAUSE_DEFAULT_RANGE_SEC,
+  PAUSE_DEFAULT_SEC,
+  formatPauseTag,
+  formatVtt,
+  normalizeForSpeech,
+  parseScriptInput,
+} from '../cli/audio-text.mjs';
 import { readWav, encodeWav, trimSilence, synthEarcon, assembleTimeline } from '../cli/audio-sfx.mjs';
 import { resolveEngine } from '../cli/audio-engines.mjs';
-import { synthesizeLessonAudio, buildLessonTimelineAudio } from '../cli/audio.mjs';
+import { DEFAULT_PROFILE } from '../cli/kit.mjs';
+import {
+  AUDIO_PRESETS,
+  CALM_TUTOR_HOLDS,
+  CALM_TUTOR_WPM_BOUNDS,
+  buildLessonTimelineAudio,
+  synthesizeLessonAudio,
+} from '../cli/audio.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'bin', 'ink');
@@ -258,6 +272,32 @@ await check('resolveEngine auto stays local-only even with ambient API keys', ()
     if (prev === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prev;
   }
+});
+
+await check('locked calm-tutor cadence defaults (0.92x, 0.70s pause, 0.30/1.20/1.60s holds, [120,162] WPM)', async () => {
+  const calm = AUDIO_PRESETS['calm-tutor'];
+  assert(DEFAULT_PROFILE.audioRate === 0.92, `expected DEFAULT_PROFILE.audioRate 0.92, got ${DEFAULT_PROFILE.audioRate}`);
+  assert(DEFAULT_PROFILE.wpmTarget === 145, `expected DEFAULT_PROFILE.wpmTarget 145, got ${DEFAULT_PROFILE.wpmTarget}`);
+  assert(calm.rate === 0.92, `expected calm-tutor rate 0.92, got ${calm.rate}`);
+  assert(calm.leadSec === 0.3 && calm.holdSec === 1.2 && calm.resultHoldSec === 1.6, `unexpected calm-tutor holds: ${JSON.stringify(CALM_TUTOR_HOLDS)}`);
+  assert(calm.predictHoldSec === 5.5 && calm.computeHoldSec === 6.5, `unexpected stop holds: ${JSON.stringify(CALM_TUTOR_HOLDS)}`);
+  assert(CALM_TUTOR_WPM_BOUNDS.min === 120 && CALM_TUTOR_WPM_BOUNDS.max === 162 && CALM_TUTOR_WPM_BOUNDS.target === 145,
+    `unexpected calm-tutor WPM bounds: ${JSON.stringify(CALM_TUTOR_WPM_BOUNDS)}`);
+  assert(PAUSE_DEFAULT_SEC === 0.7 && PAUSE_DEFAULT_RANGE_SEC.min === 0.6 && PAUSE_DEFAULT_RANGE_SEC.max === 0.8,
+    `unexpected pause defaults: ${PAUSE_DEFAULT_SEC} ${JSON.stringify(PAUSE_DEFAULT_RANGE_SEC)}`);
+  assert(formatPauseTag() === '[pause 0.7]', `expected default pause tag [pause 0.7], got ${formatPauseTag()}`);
+
+  const spec = {
+    id: 'calm-tutor-defaults-check',
+    beats: [
+      { name: 'b1', say: 'First beat [pause 0.7] uses default calm lead and hold.' },
+      { name: 'b2', result: true, say: 'Second beat [pause] lands a result hold cleanly.' },
+    ],
+  };
+  const la = await synthesizeLessonAudio(spec, { engine: 'espeak', preset: 'calm-tutor', stateDir: TMP });
+  assert(la.timings[0].lead === 0.3 && la.timings[0].hold === 1.2, `expected 0.3/1.2 on normal beat, got ${JSON.stringify(la.timings[0])}`);
+  assert(la.timings[1].lead === 0.3 && la.timings[1].hold === 1.6, `expected 0.3/1.6 on result beat, got ${JSON.stringify(la.timings[1])}`);
+  assert(la.beatClips[0].pauses[0].sec === 0.7 && la.beatClips[1].pauses[0].sec === 0.7, 'expected 0.70s spliced inline pauses');
 });
 
 await check('audioLead: 0 and audioHold are preserved and extensionless --out writes sidecars in same dir', async () => {

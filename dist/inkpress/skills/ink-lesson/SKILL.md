@@ -5,16 +5,16 @@ description: Interactive and motion lessons built on Inkpress: step-by-step arit
 
 # Inkpress Lesson
 
-Author ONE v8 film spec (`lessons/<slug>.js` calling `Ink.lesson({...})`). Never type derived numbers, coordinates, colours, timings, or raw HTML/SVG: `lmath` and the runtime compute and check them. `ink` = `bin/ink` inside this skill folder. For motion-only clips, use `ink-motion`.
+Author ONE v8 film spec (`lessons/<slug>.js` calling `Ink.lesson({...})`). Never type derived numbers, coordinates, colours, timings, or raw HTML/SVG: `lmath` and the runtime compute and check them. `ink` = `bin/ink` inside this skill folder. For motion-only clips, use `ink-motion`; for full narrated storytelling teaching videos + synced 9-section L3+ `InkClassShell` HTML from one canonical `episode.json`, use `ink-video` (`ink video`).
 
 ## 0. Read profile + series memory
 
 Run in one call before asking anything:
 ```bash
-ink lesson profile --topic "<topic>"
-ink lesson series show <slug>   # when continuing a multi-part topic
+ink learner show --topic "<topic>" --prereqs "p1,p2,p3"
+ink series show <slug>   # when continuing a multi-part topic
 ```
-Reads `learner.yaml` read-only (`$VIZOS_HOME` or `~/.viz-os`); never edit `learner.yaml` directly.
+Reads `~/.viz-os/learner.yaml` safely (`voice` stays `short|full` only; media prefs live in `~/.inkpress/profile.json`); `ink lesson profile` and `ink lesson series` remain backward-compatible aliases. Never hand-edit `learner.yaml`.
 
 ## 1. Probe (once, <= 3 questions, then wait)
 
@@ -51,16 +51,18 @@ Open `out/<slug>/shots/sheet.png` **once** (type legibility, shape chips, partia
 - **Math:** stacked fractions only. Every `tex` / `sym` / `rowTex` field uses `\frac` / `\dfrac`; `ink lesson lint` fails `a / b` (a stage operator item `'/'` is fine).
 - **V5 engine (automatic, `ENGINE.md` "V5 engine contracts"):** cuts render in the `Ink.lessonCutFrame` viewfinder; think stops use the cloud `?` (`Ink.fx.qMark`) on a stock card (`bubble`) or a deep 0.80 scrim (`pause`, rest dims to 0.30); focus is the Hybrid glow + fade (0.38 `rose`, 0.42 `night`), never a ring. For a richer figure inside a lesson, the comps (`attentionScores`, `attentionMap`, `convWindow`, `bayesPopulation`, `rocLinked`, ...) take `parts` and custom labels.
 
-## 5. Record to series memory
+## 5. Record to series & learner memory
 
 ```bash
-ink lesson series add <slug> --part <N> --question "<opening question>" --path lessons/<slug>.js --concepts "<c1,c2>" --toy "<toy>" --block "<concept>=<beat>"
-ink lesson series loop <slug> "<next question>"   # add --close to close a resolved loop
+ink series plan <slug> --part <N> --phase What|How|Why --question "<Q>" --new-ideas "<i1,i2>"
+ink series add <slug> --part <N> --phase What|How|Why --question "<opening question>" --path lessons/<slug>.js --concepts "<c1,c2>" --toy "<toy>" --block "<concept>=<beat>"
+ink series loop <slug> "<next question>"   # add --close to close a resolved loop
+ink learner record --topic "<slug>" --note "<summary>" --skill ink-lesson
 ```
-Never run `memory.py` unless updating shared history; never raise `knows` without learner confirmation.
+Never raise `knows` without learner confirmation (only pass `--confirm-knows concept=level` after confirmation).
 
 ## Token rules
 
 - Max **8 tool calls** per lesson; use `ink catalog --compact` instead of opening `engine/`, `forms/`, `patterns/`, or single-figure cards.
-- Add `--audio` to `ink lesson build` (see `ink-audio`) for beat-synced narration in `video`, `page`, `play`, or `class` outputs.
+- Add `--audio` to `ink lesson build` (supports `--preset calm-tutor|standard-clip`, `beats[*].narration`, and inline `[pause Xs]`; `InkClassShell` plays per-move Listen clips natively with no duplicate floating voice bar).
 - Reply in `<= 5` lines: output path, toy + depth, check status, and next question.

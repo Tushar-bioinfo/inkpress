@@ -91,10 +91,10 @@
       S.val(t.id, a.x - ytGap, py(t.v), { size: L, c: 'mute', anchor: 'end', a: p });
     }
     const tipA = Math.max(0, Math.min(1, (p - 0.90) / 0.10));
-    if (xl) S.label(a.x + a.w, a.y + a.h + L * 2.1, xl, { size: L, anchor: 'end', a: tipA });
+    if (xl) S.label(a.x + a.w - 14, a.y + a.h + L * 1.92, xl, { size: L, anchor: 'end', a: tipA });
     if (yl) S.label(a.x - tkLen, a.y - L * 1.1, yl, { size: L, anchor: 'start', a: tipA });
   }
-  const dot = (S, x, y, r, col, q) => S.circle(x, y, r * (0.5 + 0.5 * q), { c: 'ink', fc: col, fill: 'solid', w: 3, a: Math.min(1, q * 1.6) });
+  const dot = (S, x, y, r, col, q) => S.circle(x, y, r * (0.5 + 0.5 * q), { c: 'ink', fc: col, fill: 'crayon', w: 3, a: Math.min(1, q * 1.6) });
   // V5: data points are riso pips (crayon body + 4B outline), never a flat disc; stand-in S without pip keeps dot().
   const has = (S, k) => S && typeof S[k] === 'function';
   const pip = (S, x, y, r, col, q, seed) => {
@@ -111,7 +111,7 @@
 
   const DRAW = {
     scatter(S, box, d, g, on, mark, L, main, mf, liveOf, bm) {
-      const pad = { l: L * 2.4, b: L * 1.5 + (d.xl ? L * 1.3 : 0), t: d.yl ? L * 1.9 : bm.pad(24), r: bm.pad(24) };
+      const pad = { l: L * 2.4, b: L * 1.5 + (d.xl ? L * 1.55 : 0), t: d.yl ? L * 1.9 : bm.pad(24), r: bm.pad(24) };
       const a = { x: box.x + pad.l, y: box.y + pad.t, w: box.w - pad.l - pad.r, h: box.h - pad.t - pad.b };
       const k = 0.86 * Math.min(a.w / (g.xr[1] - g.xr[0] || 1), a.h / (g.yr[1] - g.yr[0] || 1)); // one scale for x and y
       const px = (v) => a.x + a.w / 2 + (v - (g.xr[0] + g.xr[1]) / 2) * k;
@@ -206,7 +206,7 @@
           const w = a.w * (b.value / g.max) * (1 - Math.pow(1 - p, 3));
           if (w > 3) {
             if (has(S, 'bar')) S.bar(a.x + 4, cy - bh / 2, w, bh, 1, { c: main, ticks: false });
-            else S.rect(a.x, cy - bh / 2, w, bh, { c: 'ink', fc: main, fill: 'shade', w: bm.w('mark'), r: 6 });
+            else S.rect(a.x, cy - bh / 2, w, bh, { c: 'ink', fc: main, fill: 'crayon', w: bm.w('mark'), r: 6 });
           }
           if (p > 0.6) S.val('v' + i, a.x + w + valGap, cy, { size: VL, anchor: 'start', a: (p - 0.6) / 0.4 });
         });
@@ -281,8 +281,7 @@
           );
           spot = corners.reduce((best, c) => (score(c) > score(best) ? c : best), corners[0]);
         }
-        if (has(S, 'tagBody')) S.tagBody({ x: spot[0] - textW / 2, y: spot[1] - textH / 2, w: textW, h: textH }, { c: 'c4', padX: tagPadX, padY: tagPadY, a: p, live: 0 });
-        S.val('angle', spot[0], spot[1], { size: L, c: has(S, 'tagBody') ? 'ink' : 'c4', a: p });
+        S.val('angle', spot[0], spot[1], { size: L, c: 'c4', a: p });
         mark('axis', ...marks.axis);
       });
       on('spread', (p) => {

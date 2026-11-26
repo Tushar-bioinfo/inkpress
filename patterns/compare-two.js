@@ -104,8 +104,8 @@
         // The fraction sits between the bar values (right end ~1080) and the hero ratio (left end ~1470); a long
         // readout name (e.g. \mathrm{pct:water}) shrinks it to fit that ~390 px span instead of running into both.
         const rlN = String(rl).replace(/\\[a-zA-Z]+/g, 'x').replace(/[{}\\]/g, '').length;
-        const fSize = Math.max(44, Math.min(76, Math.floor(380 / (0.55 * rlN + 1.6))));
-        if (aF > 0.01) S.math(1260, 790, `${frac} =`, { size: fSize, a: aF, id: 'link-label' });
+        const fSize = Math.max(44, Math.min(72, Math.floor(340 / (0.58 * rlN + 1.75))));
+        if (aF > 0.01) S.math(1248, 790, `${frac} =`, { size: fSize, a: aF, id: 'link-label' });
         if (aR > 0.01 && cL.nums.ratio) {
           S.g({ x: 1580, y: 790, scale: S.mix(0.82, 1, aR), a: Math.min(1, aR) }, () => {
             S.withNums(cL, () => S.val('ratio', 0, 0, { hero: true, size: 150, c: 'c3', live: liveR > 0.01 ? liveR : undefined }));

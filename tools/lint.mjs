@@ -28,7 +28,41 @@ export const DEFAULT_LIMITS = Object.freeze({
   boxedText: 0,
   rawColour: 0,
   consoleErrors: 0,
+  graphicFillFail: 0.45,
+  graphicFillWarn: 0.55,
+  paletteMinDeltaE: 18,
+  maxActivePanels: 2,
+  labelContainer: 0,
+  greekOutsideKatex: 0,
+  greekFallback: 0,
+  textBackdrop: 0,
+  nightFillStrength: 0,
+  nightFillMaxScale: 0.55,
+  nightFillMaxOp: 0.78,
+  focusNoContainer: 0,
+  focusNoBlur: 0,
+  waxBandMaxFrac: 0.8,
+  nightBandMinContrast: 3.0,
+  focusMaxScale: 1.08,
 });
+
+export const QUALIFIED_SYMBOL_RE = /(?:pop\.|population|sample|true)\s+(?:mean|SD|std|variance|SE|standard error)\s+of\s+/i;
+
+export const SAFE_BOX_TEACHING = Object.freeze({
+  x: 84,
+  y: 84,
+  w: 1752,
+  h: 912,
+  cols: 32,
+  rows: 18,
+});
+
+export const CONTRASTING_PALETTE_PAIRS = Object.freeze([
+  ['ink', 'paper'],
+  ['mathInk', 'paper'],
+  ['c1', 'c2'],
+  ['c2', 'c3'],
+]);
 
 function loadTokens() {
   const tokensPath = path.join(ROOT, 'engine', 'tokens.json');
@@ -72,6 +106,22 @@ function applyLimitPatch(out, patch) {
   if (patch.boxedText != null) out.boxedText = Number(patch.boxedText);
   if (patch.rawColour != null) out.rawColour = Number(patch.rawColour);
   if (patch.consoleErrors != null) out.consoleErrors = Number(patch.consoleErrors);
+  if (patch.graphicFillFail != null) out.graphicFillFail = Number(patch.graphicFillFail);
+  if (patch.graphicFillWarn != null) out.graphicFillWarn = Number(patch.graphicFillWarn);
+  if (patch.paletteMinDeltaE != null) out.paletteMinDeltaE = Number(patch.paletteMinDeltaE);
+  if (patch.maxActivePanels != null) out.maxActivePanels = Number(patch.maxActivePanels);
+  if (patch.labelContainer != null) out.labelContainer = Number(patch.labelContainer);
+  if (patch.greekOutsideKatex != null) out.greekOutsideKatex = Number(patch.greekOutsideKatex);
+  if (patch.greekFallback != null) out.greekFallback = Number(patch.greekFallback);
+  if (patch.textBackdrop != null) out.textBackdrop = Number(patch.textBackdrop);
+  if (patch.nightFillStrength != null) out.nightFillStrength = Number(patch.nightFillStrength);
+  if (patch.nightFillMaxScale != null) out.nightFillMaxScale = Number(patch.nightFillMaxScale);
+  if (patch.nightFillMaxOp != null) out.nightFillMaxOp = Number(patch.nightFillMaxOp);
+  if (patch.focusNoContainer != null) out.focusNoContainer = Number(patch.focusNoContainer);
+  if (patch.focusNoBlur != null) out.focusNoBlur = Number(patch.focusNoBlur);
+  if (patch.waxBandMaxFrac != null) out.waxBandMaxFrac = Number(patch.waxBandMaxFrac);
+  if (patch.nightBandMinContrast != null) out.nightBandMinContrast = Number(patch.nightBandMinContrast);
+  if (patch.focusMaxScale != null) out.focusMaxScale = Number(patch.focusMaxScale);
 }
 
 function resolveConfig({ target, limits, minFont, motion }) {
@@ -152,18 +202,51 @@ function isStructItem(it) {
   return Boolean(it && (it.struct === true || it.kind === 'struct'));
 }
 
+function isWordCountableKind(kind) {
+  const k = kind || 'label';
+  return k === 'label' || k === 'tag' || k === 'note' || k === 'title';
+}
+
+function countActualWords(str) {
+  const tokens = String(str ?? '').trim().split(/\s+/).filter(Boolean);
+  let count = 0;
+  for (const tok of tokens) {
+    if (/[A-Za-z]/.test(tok)) count += 1;
+  }
+  return count;
+}
+
+export function isQualifiedSymbolItem(it) {
+  if (!it || isStructItem(it) || !isWordCountableKind(it.kind)) return false;
+  const str = String(it.str ?? '');
+  if (!(it.qual === true || QUALIFIED_SYMBOL_RE.test(str))) return false;
+  const actualWords = countActualWords(str);
+  return actualWords > 0 && actualWords <= 7;
+}
+
 function countStructLabelWords(items) {
   if (!Array.isArray(items)) return 0;
   let words = 0;
   for (const it of items) {
     if (it?.struct !== true) continue;
-    const kind = it.kind || 'label';
-    if (kind === 'label' || kind === 'tag' || kind === 'note' || kind === 'title') {
+    if (isWordCountableKind(it.kind)) {
       const m = String(it?.str ?? '').match(/[A-Za-z]{2,}/g);
       if (m) words += m.length;
     }
   }
   return words;
+}
+
+function countQualifiedWordReduction(items) {
+  if (!Array.isArray(items)) return 0;
+  let reduction = 0;
+  for (const it of items) {
+    if (!isQualifiedSymbolItem(it)) continue;
+    const m = String(it?.str ?? '').match(/[A-Za-z]{2,}/g);
+    const rawCount = m ? m.length : 0;
+    if (rawCount > 1) reduction += rawCount - 1;
+  }
+  return reduction;
 }
 
 function countWordsInItems(items, distinctOnly = false) {
@@ -172,10 +255,14 @@ function countWordsInItems(items, distinctOnly = false) {
   const seen = new Set();
   for (const it of items) {
     if (isStructItem(it)) continue;
-    const kind = it?.kind || 'label';
-    if (kind === 'label' || kind === 'tag' || kind === 'note' || kind === 'title') {
-      const m = String(it?.str ?? '').match(/[A-Za-z]{2,}/g);
-      if (m) { words += m.length; for (const w of m) seen.add(w.toLowerCase()); }
+    if (isWordCountableKind(it?.kind)) {
+      if (isQualifiedSymbolItem(it)) {
+        words += 1;
+        seen.add(`qual:${String(it?.str ?? '').trim().toLowerCase()}`);
+      } else {
+        const m = String(it?.str ?? '').match(/[A-Za-z]{2,}/g);
+        if (m) { words += m.length; for (const w of m) seen.add(w.toLowerCase()); }
+      }
     }
   }
   return distinctOnly ? seen.size : words;
@@ -193,9 +280,711 @@ function normalizeHolds(holds) {
   return out;
 }
 
+function mergeHoldRanges(ranges) {
+  if (!ranges.length) return [];
+  const sorted = ranges.slice().sort((a, b) => a[0] - b[0]);
+  const merged = [sorted[0].slice()];
+  for (let i = 1; i < sorted.length; i++) {
+    const cur = sorted[i];
+    const last = merged[merged.length - 1];
+    if (cur[0] <= last[1] + 0.02) last[1] = Math.max(last[1], cur[1]);
+    else merged.push(cur.slice());
+  }
+  return merged;
+}
+
+function nonHoldSpan(a, b, holdRanges) {
+  if (b <= a) return 0;
+  let covered = 0;
+  for (const [ha, hb] of mergeHoldRanges(holdRanges)) {
+    const lo = Math.max(a, ha - 0.05);
+    const hi = Math.min(b, hb + 0.05);
+    if (hi > lo) covered += hi - lo;
+  }
+  return Math.max(0, (b - a) - covered);
+}
+
 function stepInHold(tPrev, tCur, probeCur, holdRanges) {
   if (probeCur?.hold === true) return true;
-  return holdRanges.some(([a, b]) => tPrev >= a - 0.05 && tCur <= b + 0.05);
+  if (holdRanges.some(([a, b]) => tPrev >= a - 0.05 && tCur <= b + 0.05)) return true;
+  return holdRanges.length > 0 && nonHoldSpan(tPrev, tCur, holdRanges) <= 0.02;
+}
+
+function segIntersectsRect(x0, y0, x1, y1, rx, ry, rw, rh) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const checks = [
+    [-dx, x0 - rx],
+    [dx, (rx + rw) - x0],
+    [-dy, y0 - ry],
+    [dy, (ry + rh) - y0],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const p = checks[i][0];
+    const q = checks[i][1];
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t1 >= t0;
+}
+
+/**
+ * Partition the teaching safe box [84..1836, 84..996] into a 32x18 occupancy grid (576 tiles)
+ * and compute graphicFill and 2x2 quadrant coverage from drawn non-text graphic primitives.
+ */
+export function computeGraphicGrid(graphicBoxes, opts = {}) {
+  const safe = opts.safeBox || SAFE_BOX_TEACHING;
+  const cols = Number(opts.cols ?? safe.cols ?? 32);
+  const rows = Number(opts.rows ?? safe.rows ?? 18);
+  const totalTiles = cols * rows;
+  const tileW = safe.w / cols;
+  const tileH = safe.h / rows;
+  const list = Array.isArray(graphicBoxes) ? graphicBoxes : [];
+
+  const boxes = [];
+  for (const g of list) {
+    if (!g || typeof g !== 'object') continue;
+    const x = Number(g.x);
+    const y = Number(g.y);
+    const w = Number(g.w);
+    const h = Number(g.h);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const pts = Array.isArray(g.pts) && g.pts.length >= 2 ? g.pts : null;
+    const pad = pts ? Math.max(0, Number(g.sw || 2) * 0.5) : 0;
+    const effW = Math.max(Number.isFinite(w) ? w : 0, 1e-3);
+    const effH = Math.max(Number.isFinite(h) ? h : 0, 1e-3);
+    boxes.push({ x, y, w: effW, h: effH, pts, pad });
+  }
+
+  let occupiedTiles = 0;
+  const quadrants = [0, 0, 0, 0];
+  const halfCols = cols / 2;
+  const halfRows = rows / 2;
+
+  for (let r = 0; r < rows; r++) {
+    const ry = safe.y + r * tileH;
+    for (let c = 0; c < cols; c++) {
+      const rx = safe.x + c * tileW;
+      let hit = false;
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        if (b.pts) {
+          const px = rx - b.pad;
+          const py = ry - b.pad;
+          const pw = tileW + b.pad * 2;
+          const ph = tileH + b.pad * 2;
+          if (b.x + b.w < px || b.x > px + pw || b.y + b.h < py || b.y > py + ph) continue;
+          for (let k = 1; k < b.pts.length; k++) {
+            const p0 = b.pts[k - 1];
+            const p1 = b.pts[k];
+            if (segIntersectsRect(p0[0], p0[1], p1[0], p1[1], px, py, pw, ph)) {
+              hit = true;
+              break;
+            }
+          }
+          if (hit) break;
+        } else if (b.x < rx + tileW && b.x + b.w > rx && b.y < ry + tileH && b.y + b.h > ry) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) {
+        occupiedTiles += 1;
+        const qi = (r >= halfRows ? 2 : 0) + (c >= halfCols ? 1 : 0);
+        quadrants[qi] += 1;
+      }
+    }
+  }
+
+  const graphicFill = totalTiles > 0 ? Number((occupiedTiles / totalTiles).toFixed(4)) : 0;
+  let maxQuadrantTiles = 0;
+  let maxQuadrantIndex = 0;
+  for (let qi = 0; qi < 4; qi++) {
+    if (quadrants[qi] > maxQuadrantTiles) {
+      maxQuadrantTiles = quadrants[qi];
+      maxQuadrantIndex = qi;
+    }
+  }
+  const maxQuadrantShare = occupiedTiles > 0 ? Number((maxQuadrantTiles / occupiedTiles).toFixed(4)) : 0;
+  const quadrantWaste = Boolean(occupiedTiles > 0 && (maxQuadrantTiles / occupiedTiles) > 0.70 && (occupiedTiles / totalTiles) < 0.35);
+
+  return {
+    cols,
+    rows,
+    totalTiles,
+    occupiedTiles,
+    graphicFill,
+    quadrants,
+    maxQuadrantTiles,
+    maxQuadrantIndex,
+    maxQuadrantShare,
+    quadrantWaste,
+  };
+}
+
+function parseHexRgb(hex) {
+  if (typeof hex !== 'string') return null;
+  let h = hex.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(h)) {
+    h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  } else if (/^[0-9a-fA-F]{8}$/.test(h)) {
+    h = h.slice(0, 6);
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToLab(rgb) {
+  const lin = (v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const r = lin(rgb[0]);
+  const g = lin(rgb[1]);
+  const b = lin(rgb[2]);
+  const X = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
+  const Y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * b) / 1.00000;
+  const Z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883;
+  const eps = 216 / 24389;
+  const kap = 24389 / 27;
+  const f = (t) => (t > eps ? Math.cbrt(t) : (kap * t + 16) / 116);
+  const fx = f(X);
+  const fy = f(Y);
+  const fz = f(Z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+
+/**
+ * Exact standard CIEDE2000 (Delta E 00) perceptual color difference between two hex colors.
+ */
+export function ciede2000(hexA, hexB) {
+  const rgbA = parseHexRgb(hexA);
+  const rgbB = parseHexRgb(hexB);
+  if (!rgbA || !rgbB) return NaN;
+  const [L1, a1, b1] = rgbToLab(rgbA);
+  const [L2, a2, b2] = rgbToLab(rgbB);
+  const rad = Math.PI / 180;
+  const C1 = Math.hypot(a1, b1);
+  const C2 = Math.hypot(a2, b2);
+  const Cbar = (C1 + C2) * 0.5;
+  const Cbar7 = Math.pow(Cbar, 7);
+  const G = 0.5 * (1 - Math.sqrt(Cbar7 / (Cbar7 + Math.pow(25, 7))));
+  const a1p = (1 + G) * a1;
+  const a2p = (1 + G) * a2;
+  const C1p = Math.hypot(a1p, b1);
+  const C2p = Math.hypot(a2p, b2);
+  const h1p = C1p === 0 ? 0 : ((Math.atan2(b1, a1p) / rad) + 360) % 360;
+  const h2p = C2p === 0 ? 0 : ((Math.atan2(b2, a2p) / rad) + 360) % 360;
+
+  const dLp = L2 - L1;
+  const dCp = C2p - C1p;
+  let dhp = 0;
+  if (C1p * C2p !== 0) {
+    const dh = h2p - h1p;
+    if (Math.abs(dh) <= 180) dhp = dh;
+    else dhp = dh > 180 ? dh - 360 : dh + 360;
+  }
+  const dHp = 2 * Math.sqrt(C1p * C2p) * Math.sin((dhp * 0.5) * rad);
+
+  const Lbarp = (L1 + L2) * 0.5;
+  const Cbarp = (C1p + C2p) * 0.5;
+  let Hbarp;
+  if (C1p * C2p === 0) Hbarp = h1p + h2p;
+  else if (Math.abs(h1p - h2p) <= 180) Hbarp = (h1p + h2p) * 0.5;
+  else Hbarp = (h1p + h2p < 360) ? (h1p + h2p + 360) * 0.5 : (h1p + h2p - 360) * 0.5;
+
+  const T = 1
+    - 0.17 * Math.cos((Hbarp - 30) * rad)
+    + 0.24 * Math.cos((2 * Hbarp) * rad)
+    + 0.32 * Math.cos((3 * Hbarp + 6) * rad)
+    - 0.20 * Math.cos((4 * Hbarp - 63) * rad);
+  const dTheta = 30 * Math.exp(-Math.pow((Hbarp - 275) / 25, 2));
+  const Cbarp7 = Math.pow(Cbarp, 7);
+  const RC = 2 * Math.sqrt(Cbarp7 / (Cbarp7 + Math.pow(25, 7)));
+  const L50sq = Math.pow(Lbarp - 50, 2);
+  const SL = 1 + (0.015 * L50sq) / Math.sqrt(20 + L50sq);
+  const SC = 1 + 0.045 * Cbarp;
+  const SH = 1 + 0.015 * Cbarp * T;
+  const RT = -Math.sin(2 * dTheta * rad) * RC;
+
+  return Math.sqrt(
+    Math.pow(dLp / SL, 2)
+    + Math.pow(dCp / SC, 2)
+    + Math.pow(dHp / SH, 2)
+    + RT * (dCp / SC) * (dHp / SH),
+  );
+}
+
+function resolvePaletteColorHex(val, palette) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  if (parseHexRgb(trimmed)) return trimmed.toLowerCase();
+  if (palette && typeof palette[trimmed] === 'string' && parseHexRgb(palette[trimmed])) {
+    return palette[trimmed].toLowerCase();
+  }
+  return null;
+}
+
+function normalizeSemanticPairs(semanticPairs) {
+  if (!semanticPairs) return [];
+  const rawList = Array.isArray(semanticPairs) ? semanticPairs : [semanticPairs];
+  const out = [];
+  for (const entry of rawList) {
+    if (!entry) continue;
+    if (Array.isArray(entry) && entry.length >= 2) {
+      out.push({ aName: String(entry[0]), aVal: entry[0], bName: String(entry[1]), bVal: entry[1], name: `${entry[0]}-${entry[1]}` });
+    } else if (typeof entry === 'object') {
+      if (Array.isArray(entry.pair) && entry.pair.length >= 2) {
+        out.push({
+          aName: String(entry.pair[0]),
+          aVal: entry.pair[0],
+          bName: String(entry.pair[1]),
+          bVal: entry.pair[1],
+          name: entry.name || `${entry.pair[0]}-${entry.pair[1]}`,
+        });
+      } else if (entry.a != null && entry.b != null) {
+        out.push({
+          aName: String(entry.aName || entry.a),
+          aVal: entry.a,
+          bName: String(entry.bName || entry.b),
+          bVal: entry.b,
+          name: entry.name || `${entry.aName || entry.a}-${entry.bName || entry.b}`,
+        });
+      } else {
+        const keys = Object.keys(entry).filter((k) => entry[k] != null && typeof entry[k] === 'string');
+        if (keys.length >= 2) {
+          out.push({
+            aName: keys[0],
+            aVal: entry[keys[0]],
+            bName: keys[1],
+            bVal: entry[keys[1]],
+            name: `${keys[0]}-${keys[1]}`,
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Check perceptual separation (CIEDE2000 >= minDeltaE) on contrasting semantic palette pairs ONLY
+ * (ink/paper, mathInk/paper, c1/c2, c2/c3, plus any scene-declared custom semanticPairs).
+ * Never fails intentional same-family rose c1-c3 (9.4), c2-c4 (6.7), or night ink === mathInk.
+ */
+export function checkPaletteCollision(palette, semanticPairs = [], opts = {}) {
+  const minDeltaE = opts.minDeltaE != null ? Number(opts.minDeltaE) : DEFAULT_LIMITS.paletteMinDeltaE;
+  const pal = palette && typeof palette === 'object' ? palette : {};
+  const checked = [];
+  const collisions = [];
+
+  const testPair = (pairName, aRef, bRef) => {
+    const hexA = resolvePaletteColorHex(aRef, pal);
+    const hexB = resolvePaletteColorHex(bRef, pal);
+    if (!hexA || !hexB) return;
+    const sameHex = hexA === hexB;
+    const deltaE = sameHex ? 0 : ciede2000(hexA, hexB);
+    const rec = { pair: pairName, hexA, hexB, deltaE: Number(deltaE.toFixed(2)), sameHex };
+    checked.push(rec);
+    if (sameHex || !(deltaE >= minDeltaE)) {
+      collisions.push(rec);
+    }
+  };
+
+  for (const [kA, kB] of CONTRASTING_PALETTE_PAIRS) {
+    if (pal[kA] != null && pal[kB] != null) {
+      testPair(`${kA}-${kB}`, pal[kA], pal[kB]);
+    }
+  }
+  for (const sp of normalizeSemanticPairs(semanticPairs)) {
+    testPair(sp.name, sp.aVal, sp.bVal);
+  }
+
+  return {
+    pass: collisions.length === 0,
+    minDeltaE,
+    checked,
+    collisions,
+  };
+}
+
+export function isAllowedLightFilter(entry) {
+  if (!entry) return true;
+  if (typeof entry === 'string') {
+    const s = entry.trim();
+    if (!s || s.toLowerCase() === 'none') return true;
+    return /^url\(\s*['"]?(?:[^'")#]*)?#crayon-c1-(?:0|sm)['"]?\s*\)$/i.test(s);
+  }
+  const kind = String(entry.kind || '');
+  const id = String(entry.id || '').trim();
+  const val = String(entry.value || '').trim();
+  if (kind === 'svg-filter') {
+    if ((id !== 'crayon-c1-0' && id !== 'crayon-c1-sm') || entry.hasBlur) return false;
+    return !/feGaussianBlur|feDropShadow/i.test(val);
+  }
+  if (!val || val.toLowerCase() === 'none') return true;
+  return /^url\(\s*['"]?(?:[^'")#]*)?#crayon-c1-(?:0|sm)['"]?\s*\)$/i.test(val);
+}
+
+export function checkLightPaletteFilters(filters, opts = {}) {
+  if (opts.dark === true) {
+    return { pass: true, disallowed: [], allowed: Array.isArray(filters) ? filters.slice() : [] };
+  }
+  const list = Array.isArray(filters) ? filters : [];
+  const disallowed = [];
+  const allowed = [];
+  for (const entry of list) {
+    if (isAllowedLightFilter(entry)) allowed.push(entry);
+    else disallowed.push(entry);
+  }
+  return { pass: disallowed.length === 0, disallowed, allowed };
+}
+
+// ---------- V6 Visual-Lock Gates (F4-C, L3, S1, Night Band Contrast) ----------
+
+const GREEK_OUTSIDE_KATEX_RE = /[\u00b5\u0370-\u03FF\u1F00-\u1FFF\u0304]/;
+const BLUR_FILTER_RE = /blur\s*\(|drop-shadow\s*\(|feGaussianBlur|feDropShadow/i;
+
+function relLumHex(hex) {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return NaN;
+  const lin = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
+function mixHexLinear(hexA, hexB, t) {
+  const a = parseHexRgb(hexA);
+  const b = parseHexRgb(hexB);
+  if (!a || !b) return null;
+  const p = Math.max(0, Math.min(1, Number(t) || 0));
+  return '#' + [0, 1, 2].map((i) => Math.round(a[i] * (1 - p) + b[i] * p).toString(16).padStart(2, '0')).join('');
+}
+
+export function wcagContrast(hexA, hexB) {
+  const la = relLumHex(hexA);
+  const lb = relLumHex(hexB);
+  if (!Number.isFinite(la) || !Number.isFinite(lb)) return NaN;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * V6 F4-C: Focus must never use blur/drop-shadow filters or a closed/rounded container behind text,
+ * and scale must stay <= focusMaxScale (1.08x).
+ */
+export function checkFocusRules(probe, opts = {}) {
+  const maxScale = opts.focusMaxScale != null ? Number(opts.focusMaxScale) : DEFAULT_LIMITS.focusMaxScale;
+  const containers = [];
+  const blurs = [];
+  const scaleViolations = [];
+  if (!probe || typeof probe !== 'object') {
+    return { pass: true, containers, blurs, scaleViolations };
+  }
+  if (Array.isArray(probe.focusContainers)) {
+    for (const fc of probe.focusContainers) if (fc) containers.push(fc);
+  }
+  if (Array.isArray(probe.focusBlurs)) {
+    for (const fb of probe.focusBlurs) if (fb) blurs.push(fb);
+  }
+  if (Array.isArray(probe.filters)) {
+    for (const fl of probe.filters) {
+      if (!fl) continue;
+      const val = typeof fl === 'string' ? fl : String(fl.value || '');
+      if ((typeof fl === 'object' && fl.hasBlur) || BLUR_FILTER_RE.test(val)) {
+        blurs.push(typeof fl === 'string' ? { kind: 'filter', value: fl } : fl);
+      }
+    }
+  }
+  if (Array.isArray(probe.focusItems)) {
+    for (const fi of probe.focusItems) {
+      if (!fi) continue;
+      const sc = Number(fi.scale);
+      if (Number.isFinite(sc) && sc > maxScale + 1e-3) {
+        scaleViolations.push({ ...fi, maxScale });
+      }
+    }
+  }
+  return {
+    pass: containers.length === 0 && blurs.length === 0 && scaleViolations.length === 0,
+    containers,
+    blurs,
+    scaleViolations,
+  };
+}
+
+/**
+ * V6 F4-C: Wax band behind text must cover <= 0.80*H above baseline.
+ * Full-height bands (>= 0.90*H) also count as boxedText / wireframeTextBox.
+ */
+export function checkWaxBandHeight(waxBands, opts = {}) {
+  const maxFrac = opts.waxBandMaxFrac != null ? Number(opts.waxBandMaxFrac) : DEFAULT_LIMITS.waxBandMaxFrac;
+  const list = Array.isArray(waxBands) ? waxBands : [];
+  const violations = [];
+  const fullHeightBoxes = [];
+  for (const wb of list) {
+    if (!wb || typeof wb !== 'object') continue;
+    let frac = wb.heightFrac != null ? Number(wb.heightFrac) : NaN;
+    if (!Number.isFinite(frac) && wb.aboveBaselineH != null && wb.digitH > 0) {
+      frac = Number(wb.aboveBaselineH) / Number(wb.digitH);
+    }
+    if (!Number.isFinite(frac)) continue;
+    if (frac > maxFrac + 1e-6) {
+      const rec = { ...wb, heightFrac: Number(frac.toFixed(3)), maxFrac };
+      violations.push(rec);
+      if (frac >= 0.9 - 1e-6) fullHeightBoxes.push(rec);
+    }
+  }
+  return {
+    pass: violations.length === 0,
+    violations,
+    fullHeightBoxes,
+  };
+}
+
+/**
+ * V6 L3: Retire capsule S.tag — flag any stroked or filled shape enclosing label/tag text.
+ */
+export function checkLabelContainers(probe) {
+  const violations = [];
+  if (!probe || typeof probe !== 'object') return { pass: true, violations };
+  if (Array.isArray(probe.labelContainers)) {
+    for (const lc of probe.labelContainers) if (lc) violations.push(lc);
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+/**
+ * V6 S1: Flag raw Greek Unicode (U+0370..03FF, U+1F00..1FFF, U+00B5) or combining macron (U+0304)
+ * rendered outside KaTeX islands.
+ */
+export function findGreekOutsideKatex(probe) {
+  const violations = [];
+  if (!probe || typeof probe !== 'object') return { pass: true, violations };
+  const seen = new Set();
+  const pushHit = (rec) => {
+    const key = `${rec.kind || ''}:${rec.str || ''}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    violations.push(rec);
+  };
+  if (Array.isArray(probe.greekOutsideKatex)) {
+    for (const g of probe.greekOutsideKatex) if (g) pushHit(g);
+  }
+  if (Array.isArray(probe.items)) {
+    for (const it of probe.items) {
+      if (!it || it.kind === 'math' || it.hasKatexIslands === true) continue;
+      const str = String(it.str ?? '');
+      if (GREEK_OUTSIDE_KATEX_RE.test(str)) {
+        pushHit({ kind: it.kind || 'label', str: str.slice(0, 60), box: it.box });
+      }
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+/**
+ * V6 F4-C Night Band Contrast: when a wax band sits under digits on a dark (Night) palette,
+ * especially under same-family hue digits (Delta E00 < 45, e.g. magenta on violet), verify
+ * composited digit/band WCAG contrast >= nightBandMinContrast (3.0 for large hero digits).
+ */
+export function checkNightBandContrast(waxBands, palette, opts = {}) {
+  const minContrast = opts.nightBandMinContrast != null ? Number(opts.nightBandMinContrast) : DEFAULT_LIMITS.nightBandMinContrast;
+  const list = Array.isArray(waxBands) ? waxBands : [];
+  const pal = palette && typeof palette === 'object' ? palette : {};
+  const violations = [];
+  const checked = [];
+  for (const wb of list) {
+    if (!wb || typeof wb !== 'object') continue;
+    const isDarkBand = wb.dark != null ? Boolean(wb.dark) : Boolean(pal.dark);
+    if (!isDarkBand) continue;
+    const fgHex = resolvePaletteColorHex(wb.fgHex || pal.c3, pal);
+    const bandHex = resolvePaletteColorHex(wb.bandHex || pal.c4, pal);
+    const paperHex = resolvePaletteColorHex(wb.paperHex || pal.paper, pal);
+    if (!fgHex || !bandHex || !paperHex) continue;
+    const bandOp = wb.bandOp != null ? Number(wb.bandOp) : 1.0;
+    const coverage = wb.coverage != null ? Number(wb.coverage) : 0.68;
+    const blended = mixHexLinear(paperHex, bandHex, bandOp * coverage);
+    const contrast = wcagContrast(fgHex, blended);
+    const hueDeltaE = ciede2000(fgHex, bandHex);
+    const sameFamily = Number.isFinite(hueDeltaE) && hueDeltaE < 45;
+    const rec = {
+      fgHex,
+      bandHex,
+      paperHex,
+      bandOp: Number(bandOp.toFixed(3)),
+      blended,
+      contrast: Number(contrast.toFixed(2)),
+      hueDeltaE: Number.isFinite(hueDeltaE) ? Number(hueDeltaE.toFixed(2)) : null,
+      sameFamily,
+      minContrast,
+      str: wb.str || '',
+      box: wb.box || null,
+    };
+    checked.push(rec);
+    if (Number.isFinite(contrast) && contrast < minContrast) {
+      violations.push(rec);
+    }
+  }
+  return { pass: violations.length === 0, checked, violations };
+}
+
+/**
+ * V6 v3: "Nothing behind text" gate — flag any fill, patch, pill, tape, or container behind text/numbers/equations.
+ * Exempt: F4-C hero wax bands <= 0.80*H above baseline, thin accent bars / underline swooshes (h <= 30 px),
+ * and real drawn data objects (data-cell, cell-highlight, row-highlight, col-highlight, swatch, tables/cells/bars/outlined blocks;
+ * docs/branch1/user-visuals-locked.md §5).
+ */
+export function checkTextBackdrop(probe, opts = {}) {
+  const maxFrac = opts.waxBandMaxFrac != null ? Number(opts.waxBandMaxFrac) : DEFAULT_LIMITS.waxBandMaxFrac;
+  const maxAccentH = opts.maxAccentH != null ? Number(opts.maxAccentH) : 30;
+  const violations = [];
+  if (!probe || typeof probe !== 'object') return { pass: true, violations };
+  const seen = new Set();
+  const pushHit = (rec) => {
+    if (!rec) return;
+    if (rec.box && Number.isFinite(Number(rec.box.h)) && Number(rec.box.h) <= maxAccentH && rec.kind !== 'heroPatch' && rec.kind !== 'waxBand-tall') {
+      return;
+    }
+    const key = `${rec.kind || ''}:${rec.str || ''}:${rec.box ? `${Math.round(rec.box.x)},${Math.round(rec.box.y)},${Math.round(rec.box.w)},${Math.round(rec.box.h)}` : ''}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    violations.push(rec);
+  };
+  if (Array.isArray(probe.textBackdrops)) {
+    for (const tb of probe.textBackdrops) pushHit(tb);
+  }
+  if (Array.isArray(probe.labelContainers)) {
+    for (const lc of probe.labelContainers) {
+      if (lc && (!lc.box || Number(lc.box.h) > maxAccentH)) {
+        pushHit({ kind: lc.kind || 'labelContainer', str: lc.str || '', box: lc.box || null });
+      }
+    }
+  }
+  if (Array.isArray(probe.focusContainers)) {
+    for (const fc of probe.focusContainers) {
+      if (fc) pushHit({ kind: fc.kind || 'focusContainer', str: fc.str || fc.what || '', box: fc.box || null });
+    }
+  }
+  if (Array.isArray(probe.waxBands)) {
+    for (const wb of probe.waxBands) {
+      if (!wb || typeof wb !== 'object') continue;
+      let frac = wb.heightFrac != null ? Number(wb.heightFrac) : NaN;
+      if (!Number.isFinite(frac) && wb.aboveBaselineH != null && wb.digitH > 0) {
+        frac = Number(wb.aboveBaselineH) / Number(wb.digitH);
+      }
+      if (Number.isFinite(frac) && frac > maxFrac + 1e-6) {
+        pushHit({ kind: 'waxBand-tall', str: wb.str || '', heightFrac: Number(frac.toFixed(3)), box: wb.box || null });
+      }
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+/**
+ * V6 v3: Named alias for Greek-outside-KaTeX fallback detection.
+ */
+export function checkGreekFallback(probe) {
+  return findGreekOutsideKatex(probe);
+}
+
+/**
+ * V6 v3: Night palette fill rule — large non-wash solid Night crayon fills (bars, blocks, slabs, card shadows)
+ * must use <= 0.55x Rose fill strength and <= 0.78 opacity (default engine: 0.5x at 0.72, shadows ~0.43).
+ */
+export function checkNightFillStrength(probe, opts = {}) {
+  const maxScale = opts.nightFillMaxScale != null ? Number(opts.nightFillMaxScale) : DEFAULT_LIMITS.nightFillMaxScale;
+  const maxOp = opts.nightFillMaxOp != null ? Number(opts.nightFillMaxOp) : DEFAULT_LIMITS.nightFillMaxOp;
+  const violations = [];
+  const checked = [];
+  if (!probe || typeof probe !== 'object') return { pass: true, checked, violations };
+  const palDark = Boolean(probe.palette && probe.palette.dark);
+  const list = Array.isArray(probe.nightCrayonFills) ? probe.nightCrayonFills : [];
+  for (const nf of list) {
+    if (!nf || typeof nf !== 'object') continue;
+    const isDark = nf.dark != null ? Boolean(nf.dark) : palDark;
+    if (!isDark) continue;
+    const w = nf.box ? Number(nf.box.w) : 0;
+    const h = nf.box ? Number(nf.box.h) : 0;
+    const area = nf.area != null ? Number(nf.area) : w * h;
+    if (area < 2400 || (w > 0 && h > 0 && Math.min(w, h) <= 30)) continue;
+    const scale = nf.fillStrengthScale != null ? Number(nf.fillStrengthScale) : 1.0;
+    const op = nf.groupOp != null ? Number(nf.groupOp) : 1.0;
+    const effAlpha = nf.effFillAlpha != null ? Number(nf.effFillAlpha) : null;
+    const rec = {
+      c: nf.c || 'c1',
+      box: nf.box || null,
+      area: Math.round(area),
+      fillStrengthScale: Number(scale.toFixed(3)),
+      groupOp: Number(op.toFixed(3)),
+      effFillAlpha: effAlpha != null ? Number(effAlpha.toFixed(3)) : null,
+      maxScale,
+      maxOp,
+    };
+    checked.push(rec);
+    const badScale = scale > maxScale + 1e-6;
+    const badOp = op > maxOp + 1e-6;
+    const badRaw = Boolean(nf.rawA) && effAlpha != null && effAlpha > 0.45;
+    if (badScale || badOp || badRaw) {
+      violations.push(rec);
+    }
+  }
+  return { pass: violations.length === 0, checked, violations };
+}
+
+export function resolveKeyframes(rawKeyframes, dur) {
+  const maxDur = Math.max(0, Number(dur) || 0);
+  if (Array.isArray(rawKeyframes) && rawKeyframes.length > 0) {
+    const parsed = [];
+    for (const kf of rawKeyframes) {
+      if (typeof kf === 'number' && Number.isFinite(kf)) {
+        parsed.push({ t: Math.min(maxDur, Math.max(0, Math.round(kf * 1000) / 1000)), kind: null, beatId: null, settled: false });
+      } else if (kf && typeof kf === 'object' && kf.t != null && Number.isFinite(Number(kf.t))) {
+        const t = Math.min(maxDur, Math.max(0, Math.round(Number(kf.t) * 1000) / 1000));
+        const kind = kf.kind || null;
+        const settled = Boolean(kf.settled === true || kind === 'beat-end' || kind === 'settled');
+        parsed.push({ t, kind, beatId: kf.beatId || null, settled });
+      }
+    }
+    if (parsed.length > 0) {
+      parsed.sort((a, b) => a.t - b.t);
+      const dedup = [];
+      for (const cur of parsed) {
+        const prev = dedup[dedup.length - 1];
+        if (prev && Math.abs(prev.t - cur.t) < 0.02) {
+          if (cur.settled && !prev.settled) {
+            prev.settled = true;
+            prev.kind = cur.kind;
+          }
+          continue;
+        }
+        dedup.push(cur);
+      }
+      return dedup;
+    }
+  }
+  const fallback = [];
+  for (let t = 0; t <= maxDur + 1e-6; t += 0.5) {
+    const tt = Math.min(maxDur, Math.round(t * 100) / 100);
+    fallback.push({ t: tt, kind: null, beatId: null, settled: false });
+  }
+  if (fallback.length === 0) fallback.push({ t: 0, kind: null, beatId: null, settled: false });
+  return fallback;
 }
 
 function analyzeRawColours(rawSrc) {
@@ -224,7 +1013,13 @@ function normalizeSamples(samples) {
     .map((entry, idx) => {
       const probe = entry.probe && typeof entry.probe === 'object' ? entry.probe : entry;
       const t = entry.t != null ? Number(entry.t) : (probe.t != null ? Number(probe.t) : idx * 0.5);
-      return { t, probe };
+      return {
+        t,
+        probe,
+        kind: entry.kind ?? probe.keyframeKind ?? null,
+        beatId: entry.beatId ?? probe.beatId ?? null,
+        settled: Boolean(entry.settled === true || entry.kind === 'beat-end' || entry.kind === 'settled' || probe.settled === true),
+      };
     });
 }
 
@@ -274,17 +1069,36 @@ function addFail(fails, check, at, body, fix) {
   fails.push({ check, at, msg, fix: cleanFix });
 }
 
+function addWarn(warns, check, at, body, fix) {
+  const cleanBody = singleLine(body);
+  const cleanFix = singleLine(fix);
+  const msg = `${cleanBody} | fix: ${cleanFix}`;
+  warns.push({ check, at, msg, fix: cleanFix });
+}
+
+function isSoloTitleFrame(probe) {
+  if (!probe || typeof probe !== 'object') return false;
+  if (probe.hasSoloTitle === true || probe.titleExclusive === false || probe.soloTitle === true) return true;
+  if (probe.titleConflict === false && probe.titleWords > 0) {
+    const items = Array.isArray(probe.items) ? probe.items : [];
+    const gBoxes = Array.isArray(probe.graphicBoxes) ? probe.graphicBoxes : [];
+    if (items.length > 0 && items.every((it) => it?.kind === 'title') && gBoxes.length === 0) return true;
+  }
+  return false;
+}
+
 /**
  * Pure lint evaluator over sampled frames [{t, probe}].
  * @param {Array<object>} samples
  * @param {{comp?: string, target?: string, limits?: object, minFont?: number, rawSrc?: string, dur?: number, errors?: string[], consoleErrors?: number}} [opts]
- * @returns {{pass: boolean, checks: object, fails: Array<{check: string, at: number|null, msg: string, fix: string}>}}
+ * @returns {{pass: boolean, checks: object, fails: Array<{check: string, at: number|null, msg: string, fix: string}>, warns: Array<{check: string, at: number|null, msg: string, fix: string}>}}
  */
 export function evaluate(samples, opts = {}) {
   const comp = opts.comp || 'timed';
   const { lim, minFontFloor } = resolveConfig(opts);
   const norm = normalizeSamples(samples);
   const fails = [];
+  const warns = [];
 
   // 1. minFont
   let minFontObserved = Infinity;
@@ -333,14 +1147,15 @@ export function evaluate(samples, opts = {}) {
   }
   const minFontResult = minFontObserved === Infinity ? null : minFontObserved;
 
-  // 2. maxWords (words + mathWords)
+  // 2. maxWords (words + mathWords; qualified symbols count as 1 semantic unit)
   let maxWordsObserved = 0;
   let peakWordsSample = null;
   for (const sample of norm) {
     const { probe } = sample;
     // A name repeated in another panel (three states of one form) is read once, so it counts once.
     const structSub = Array.isArray(probe.items) ? countStructLabelWords(probe.items) : 0;
-    const counted = probe.words != null ? Math.max(0, Number(probe.words) - structSub) : countWordsInItems(probe.items);
+    const qualSub = Array.isArray(probe.items) ? countQualifiedWordReduction(probe.items) : 0;
+    const counted = probe.words != null ? Math.max(0, Number(probe.words) - structSub - qualSub) : countWordsInItems(probe.items);
     const repeats = Array.isArray(probe.items) ? countWordsInItems(probe.items) - countWordsInItems(probe.items, true) : 0;
     const baseWords = Math.max(0, counted - repeats);
     const mathWords = probe.mathWords != null ? Number(probe.mathWords) : 0;
@@ -715,7 +1530,12 @@ export function evaluate(samples, opts = {}) {
     const maxSampleT = norm.length > 0 ? norm[norm.length - 1].t : 0;
     const effDur = opts.dur != null ? Number(opts.dur) : maxSampleT;
     const cutoff = Math.max(0.5, effDur - lim.motionHoldTail);
-    const holdRanges = normalizeHolds(opts.holds);
+    const combinedHolds = [];
+    if (Array.isArray(opts.holds)) combinedHolds.push(...opts.holds);
+    for (const { probe } of norm) {
+      if (Array.isArray(probe.holds)) combinedHolds.push(...probe.holds);
+    }
+    const holdRanges = normalizeHolds(combinedHolds);
     let motionSteps = 0;
     let changedSteps = 0;
     let firstStaticAt = null;
@@ -735,7 +1555,7 @@ export function evaluate(samples, opts = {}) {
       } else {
         if (firstStaticAt == null) firstStaticAt = norm[i].t;
         if (staticRunStart == null) staticRunStart = norm[i - 1].t;
-        const runDur = norm[i].t - staticRunStart;
+        const runDur = nonHoldSpan(staticRunStart, norm[i].t, holdRanges);
         if (runDur > maxStaticRun) {
           maxStaticRun = runDur;
           maxStaticRunAt = staticRunStart;
@@ -1000,6 +1820,27 @@ export function evaluate(samples, opts = {}) {
     }
   }
 
+  let flatAreaPeak = null;
+  let firstFlatArea = null;
+  for (const { t, probe } of v4Samples) {
+    if (probe.flatAreas == null) continue;
+    const n = v4Count(probe.flatAreas);
+    if (flatAreaPeak == null || n > flatAreaPeak) flatAreaPeak = n;
+    if (n > 0 && !firstFlatArea) firstFlatArea = { t, n, v: probe.flatAreas };
+  }
+  if (flatAreaPeak != null) v4Totals.flatAreas = flatAreaPeak;
+  if (firstFlatArea) {
+    const at = firstFlatArea.t == null ? null : fmtT(firstFlatArea.t);
+    const eg = v4Examples(firstFlatArea.v);
+    addWarn(
+      warns,
+      'flatArea',
+      at,
+      `flatArea${at == null ? '' : ` at t=${at}`}: ${firstFlatArea.n} flat solid colored area(s)/wedge(s)${eg ? ` (e.g. ${eg})` : ''}`,
+      'use fill: "crayon" (or S.crayon / S.pip / S.bar) instead of flat fill: "solid" on colored data areas/wedges',
+    );
+  }
+
   const domTextCutList = Array.isArray(opts.domTextCut) ? opts.domTextCut : [];
   const seenDomCut = new Set();
   for (const d of domTextCutList) {
@@ -1015,6 +1856,471 @@ export function evaluate(samples, opts = {}) {
       `domTextCut: ${sel} overflows horizontally by ${over} px`,
       'allow text wrapping or shorten UI text so scrollWidth <= clientWidth',
     );
+  }
+
+  // 12. P2 graphicFill (32x18 occupancy grid) & quadrantWaste (enforced when graphicBoxes is present)
+  let graphicFillResult = null;
+  let quadrantWasteCount = 0;
+  const nonTitleGraphicSamples = norm.filter(({ probe }) => Array.isArray(probe.graphicBoxes) && !isSoloTitleFrame(probe));
+  if (nonTitleGraphicSamples.length > 0) {
+    const enforceGraphicFill = opts.enforceGraphicFill !== false;
+    const settledSamples = nonTitleGraphicSamples.filter((s) => s.settled);
+    let evalTargets;
+    if (settledSamples.length > 0) {
+      evalTargets = settledSamples;
+    } else if (comp === 'static' || norm.length === 1) {
+      evalTargets = nonTitleGraphicSamples;
+    } else {
+      let bestSample = nonTitleGraphicSamples[0];
+      let bestFill = -1;
+      for (const s of nonTitleGraphicSamples) {
+        const g = computeGraphicGrid(s.probe.graphicBoxes);
+        if (g.graphicFill >= bestFill) {
+          bestFill = g.graphicFill;
+          bestSample = s;
+        }
+      }
+      evalTargets = [bestSample];
+    }
+
+    let minFillObserved = Infinity;
+    let firstFailFill = null;
+    let firstWarnFill = null;
+    let firstQuadWaste = null;
+    for (const s of evalTargets) {
+      const grid = computeGraphicGrid(s.probe.graphicBoxes);
+      if (grid.graphicFill < minFillObserved) minFillObserved = grid.graphicFill;
+      if (grid.graphicFill < lim.graphicFillFail) {
+        if (!firstFailFill) firstFailFill = { t: s.t, grid };
+      } else if (grid.graphicFill < lim.graphicFillWarn) {
+        if (!firstWarnFill) firstWarnFill = { t: s.t, grid };
+      }
+      if (grid.quadrantWaste) {
+        quadrantWasteCount += 1;
+        if (!firstQuadWaste) firstQuadWaste = { t: s.t, grid };
+      }
+    }
+    graphicFillResult = Number.isFinite(minFillObserved) ? minFillObserved : 0;
+
+    if (firstFailFill) {
+      const pct = (firstFailFill.grid.graphicFill * 100).toFixed(1);
+      const reqPct = Math.round(lim.graphicFillFail * 100);
+      const reportFn = enforceGraphicFill ? addFail : addWarn;
+      reportFn(
+        enforceGraphicFill ? fails : warns,
+        'graphicFill',
+        fmtT(firstFailFill.t),
+        `graphicFill at t=${fmtT(firstFailFill.t)}: non-text graphic grid coverage is ${pct}% (${firstFailFill.grid.occupiedTiles}/${firstFailFill.grid.totalTiles} tiles, < ${reqPct}%)`,
+        `enlarge drawn plot/figure elements to occupy >= ${Math.round(lim.graphicFillWarn * 100)}% of the safe 32x18 grid`,
+      );
+    } else if (firstWarnFill) {
+      const pct = (firstWarnFill.grid.graphicFill * 100).toFixed(1);
+      const tgtPct = Math.round(lim.graphicFillWarn * 100);
+      addWarn(
+        warns,
+        'graphicFill',
+        fmtT(firstWarnFill.t),
+        `graphicFill at t=${fmtT(firstWarnFill.t)}: non-text graphic coverage is ${pct}% (below ${tgtPct}% target)`,
+        `grow hero visual elements slightly so graphicFill >= ${tgtPct}%`,
+      );
+    }
+
+    if (firstQuadWaste) {
+      const sharePct = Math.round(firstQuadWaste.grid.maxQuadrantShare * 100);
+      const fillPct = (firstQuadWaste.grid.graphicFill * 100).toFixed(1);
+      const reportFn = enforceGraphicFill ? addFail : addWarn;
+      reportFn(
+        enforceGraphicFill ? fails : warns,
+        'quadrantWaste',
+        fmtT(firstQuadWaste.t),
+        `quadrantWaste at t=${fmtT(firstQuadWaste.t)}: ${sharePct}% of occupied tiles sit in quadrant ${firstQuadWaste.grid.maxQuadrantIndex} while graphicFill is ${fillPct}% (< 35%)`,
+        'expand and balance the figure across the 1920x1080 plate instead of cramping into one quadrant',
+      );
+    }
+  }
+
+  // 13. P2 ghostChips (non-opt-in: visible paper/pastel knockout pills with zero intersecting content)
+  let ghostChipsCount = 0;
+  const seenGhostChips = new Set();
+  for (const { t, probe } of norm) {
+    const rects = Array.isArray(probe.knockoutRects) ? probe.knockoutRects : [];
+    for (const kr of rects) {
+      if (!kr || kr.hasContent !== false) continue;
+      ghostChipsCount += 1;
+      const boxStr = fmtBox(kr);
+      if (seenGhostChips.has(boxStr)) continue;
+      seenGhostChips.add(boxStr);
+      addFail(
+        fails,
+        'ghostChips',
+        fmtT(t),
+        `ghostChips at t=${fmtT(t)}: empty knockout pill ${boxStr} has zero visible text, KaTeX, or glyph content`,
+        'remove the orphan knockout/tagBody chip or synchronize its reveal with its label/icon',
+      );
+    }
+  }
+
+  // 14. P2 zOcclusion (non-opt-in: opaque cover painting AFTER strike and overlapping > 15% of strike area)
+  let zOcclusionCount = 0;
+  const seenOcclusion = new Set();
+  for (const { t, probe } of norm) {
+    const strikes = Array.isArray(probe.strikes) ? probe.strikes : [];
+    const covers = Array.isArray(probe.coverRects) ? probe.coverRects : [];
+    if (!strikes.length || !covers.length) continue;
+    for (let si = 0; si < strikes.length; si++) {
+      const st = strikes[si];
+      if (!st || !(st.w > 0 && st.h > 0)) continue;
+      const stLayer = st.layer || 'svg';
+      const stArea = Math.max(1e-6, st.w * st.h);
+      for (let ci = 0; ci < covers.length; ci++) {
+        const cv = covers[ci];
+        if (!cv || !(cv.w > 0 && cv.h > 0)) continue;
+        const cvLayer = cv.layer || 'svg';
+        const paintsAfter = (cvLayer === stLayer && Number(cv.ord) > Number(st.ord))
+          || (cvLayer === 'math' && stLayer === 'svg');
+        if (!paintsAfter) continue;
+        const ix0 = Math.max(st.x, cv.x);
+        const iy0 = Math.max(st.y, cv.y);
+        const ix1 = Math.min(st.x + st.w, cv.x + cv.w);
+        const iy1 = Math.min(st.y + st.h, cv.y + cv.h);
+        if (ix1 <= ix0 || iy1 <= iy0) continue;
+        const overlapFrac = ((ix1 - ix0) * (iy1 - iy0)) / stArea;
+        if (overlapFrac > 0.15) {
+          zOcclusionCount += 1;
+          const key = `${fmtBox(st)}|${fmtBox(cv)}`;
+          if (seenOcclusion.has(key)) continue;
+          seenOcclusion.add(key);
+          addFail(
+            fails,
+            'zOcclusion',
+            fmtT(t),
+            `zOcclusion at t=${fmtT(t)}: cover ${fmtBox(cv)} (${cvLayer}, ord=${cv.ord}) paints after and occludes ${Math.round(overlapFrac * 100)}% of strike ${fmtBox(st)} (${stLayer}, ord=${st.ord})`,
+            'paint rejection strikes in the top reject layer strictly after knockout rects and digits',
+          );
+        }
+      }
+    }
+  }
+
+  // 15. P2 paletteCollision (exact CIEDE2000 on contrasting semantic pairs ONLY)
+  let paletteCollisionCount = 0;
+  const seenPalCollisions = new Set();
+  const palCandidates = [];
+  if (opts.palette && typeof opts.palette === 'object') {
+    palCandidates.push({ t: null, palette: opts.palette, semanticPairs: opts.semanticPairs });
+  }
+  for (const { t, probe } of norm) {
+    const pObj = probe.palette && typeof probe.palette === 'object' ? probe.palette : null;
+    const sp = probe.semanticPairs ?? opts.semanticPairs;
+    if (pObj || sp) {
+      palCandidates.push({ t, palette: pObj || opts.palette || {}, semanticPairs: sp });
+    }
+  }
+  if (!palCandidates.length && opts.semanticPairs) {
+    palCandidates.push({ t: null, palette: {}, semanticPairs: opts.semanticPairs });
+  }
+  for (const cand of palCandidates) {
+    const res = checkPaletteCollision(cand.palette, cand.semanticPairs, { minDeltaE: lim.paletteMinDeltaE });
+    for (const col of res.collisions) {
+      paletteCollisionCount += 1;
+      const key = `${col.pair}:${col.hexA}:${col.hexB}`;
+      if (seenPalCollisions.has(key)) continue;
+      seenPalCollisions.add(key);
+      const at = cand.t == null ? null : fmtT(cand.t);
+      addFail(
+        fails,
+        'paletteCollision',
+        at,
+        `paletteCollision${at == null ? '' : ` at t=${at}`}: contrasting pair ${col.pair} (${col.hexA} vs ${col.hexB}) has CIEDE2000 ΔE00=${col.deltaE} (< ${res.minDeltaE})`,
+        `separate contrasting colors ${col.pair} so CIEDE2000 ΔE00 >= ${res.minDeltaE}`,
+      );
+    }
+  }
+
+  // 16. P2 lightFilter (#crayon-c1-0 allowlist on light palettes; blur/drop-shadow/unknown filters fail)
+  let lightFilterFailCount = 0;
+  const seenDisallowedFilters = new Set();
+  const filterChecks = [];
+  if (Array.isArray(opts.filters)) {
+    filterChecks.push({
+      t: null,
+      filters: opts.filters,
+      dark: Boolean(opts.dark ?? opts.palette?.dark),
+    });
+  }
+  for (const { t, probe } of norm) {
+    if (!Array.isArray(probe.filters)) continue;
+    filterChecks.push({
+      t,
+      filters: probe.filters,
+      dark: Boolean(opts.dark ?? probe.palette?.dark ?? opts.palette?.dark),
+    });
+  }
+  for (const fc of filterChecks) {
+    const res = checkLightPaletteFilters(fc.filters, { dark: fc.dark });
+    for (const bad of res.disallowed) {
+      lightFilterFailCount += 1;
+      const desc = typeof bad === 'string' ? bad : (bad.value || bad.id || bad.kind || 'filter');
+      if (seenDisallowedFilters.has(desc)) continue;
+      seenDisallowedFilters.add(desc);
+      const at = fc.t == null ? null : fmtT(fc.t);
+      addFail(
+        fails,
+        'lightFilter',
+        at,
+        `lightFilter${at == null ? '' : ` at t=${at}`}: disallowed light-palette filter ${JSON.stringify(singleLine(desc))} (only #crayon-c1-0 is allowlisted)`,
+        'remove blur/drop-shadow/unknown filters on light palettes; only #crayon-c1-0 wax tooth is allowed',
+      );
+    }
+  }
+
+  // 17. P2 antiCollage (detect >= 3 simultaneous boxed cards/sub-figures; 1 solo hero or 2 split panels pass)
+  let maxActivePanels = 0;
+  let antiCollageCount = 0;
+  let firstCollage = null;
+  for (const { t, probe } of norm) {
+    const panels = probe.activePanelCount != null
+      ? Number(probe.activePanelCount)
+      : (Array.isArray(probe.boxedCards) ? probe.boxedCards.length : 0);
+    if (!Number.isFinite(panels)) continue;
+    if (panels > maxActivePanels) maxActivePanels = panels;
+    if (panels > lim.maxActivePanels) {
+      antiCollageCount += 1;
+      if (!firstCollage) firstCollage = { t, panels };
+    }
+  }
+  if (firstCollage) {
+    const enforceAntiCollage = opts.enforceAntiCollage !== false;
+    const reportFn = enforceAntiCollage ? addFail : addWarn;
+    reportFn(
+      enforceAntiCollage ? fails : warns,
+      'antiCollage',
+      fmtT(firstCollage.t),
+      `antiCollage at t=${fmtT(firstCollage.t)}: ${firstCollage.panels} simultaneous boxed panels (> ${lim.maxActivePanels}) create a multi-card collage`,
+      'sequence figures across beats with retire/replace transitions instead of showing >= 3 boxed cards at once',
+    );
+  }
+
+  // 18. Taste Lock §4 wireframeTextBox (thin-bordered rounded/rect text boxes with zero interior visual graphics)
+  let maxWireframeTextBox = 0;
+  let firstWireframe = null;
+  for (const { t, probe } of norm) {
+    const wf = probe.wireframeTextBoxes;
+    const count = Array.isArray(wf) ? wf.length : (wf != null ? (Number(wf) || 0) : 0);
+    if (count > maxWireframeTextBox) maxWireframeTextBox = count;
+    if (count > 0 && !firstWireframe) {
+      const box = Array.isArray(wf) && wf[0] ? wf[0] : probe.inkBox;
+      firstWireframe = { t, count, box };
+    }
+  }
+  if (firstWireframe) {
+    addFail(
+      fails,
+      'wireframeTextBox',
+      fmtT(firstWireframe.t),
+      `wireframeTextBox at t=${fmtT(firstWireframe.t)}: ${firstWireframe.count} thin-bordered wireframe text box(es) detected (e.g. ${fmtBox(firstWireframe.box)})`,
+      'replace thin-bordered rounded text box with floating 1B+C1-0 math/text, L3 S.tag, S.plotBox card with plate shadow, or drawn geometric visual',
+    );
+  }
+
+  // 19. V6 F4-C focusNoContainer & focusNoBlur (both Rose & Night: zero blur/drop-shadow, zero pill/box behind focused text, scale <= 1.08x)
+  let focusContainerCount = 0;
+  let focusBlurCount = 0;
+  const seenFocusContainer = new Set();
+  const seenFocusBlur = new Set();
+  for (const { t, probe } of norm) {
+    const fr = checkFocusRules(probe, { focusMaxScale: lim.focusMaxScale });
+    for (const fc of fr.containers) {
+      focusContainerCount += 1;
+      const desc = singleLine(fc.what || fc.str || fc.kind || 'focus container');
+      if (seenFocusContainer.has(desc)) continue;
+      seenFocusContainer.add(desc);
+      addFail(
+        fails,
+        'focusNoContainer',
+        fmtT(t),
+        `focusNoContainer at t=${fmtT(t)}: focused text has container ${JSON.stringify(desc)}`,
+        'use F4-C (1.08x scale + second offset pass + partial-height wax band <= 0.8*H) or L3 hue+opacity fade, never a pill or stroked box',
+      );
+    }
+    for (const sv of fr.scaleViolations) {
+      focusContainerCount += 1;
+      const desc = `scale:${sv.str || sv.kind}:${sv.scale}`;
+      if (seenFocusContainer.has(desc)) continue;
+      seenFocusContainer.add(desc);
+      addFail(
+        fails,
+        'focusNoContainer',
+        fmtT(t),
+        `focusNoContainer at t=${fmtT(t)}: focused ${sv.kind || 'item'} ${JSON.stringify(sv.str || '')} scaled to ${sv.scale}x (> ${sv.maxScale}x)`,
+        `cap focus scale at <= ${sv.maxScale}x anchored at baseline center`,
+      );
+    }
+    for (const fb of fr.blurs) {
+      focusBlurCount += 1;
+      const desc = singleLine(fb.value || fb.kind || 'blur');
+      if (seenFocusBlur.has(desc)) continue;
+      seenFocusBlur.add(desc);
+      addFail(
+        fails,
+        'focusNoBlur',
+        fmtT(t),
+        `focusNoBlur at t=${fmtT(t)}: blur/drop-shadow filter ${JSON.stringify(desc)} is banned on focus`,
+        'remove blur(), drop-shadow(), feGaussianBlur, and feDropShadow; use crisp F4-C dual print pass + wax band',
+      );
+    }
+  }
+
+  // 20. V6 F4-C waxBandHeight (<= 0.8*H above baseline; full-height >= 0.9*H also fails boxedText/wireframeTextBox)
+  let waxBandHeightFailCount = 0;
+  const seenWaxBandFail = new Set();
+  for (const { t, probe } of norm) {
+    if (!Array.isArray(probe.waxBands) || !probe.waxBands.length) continue;
+    const wbRes = checkWaxBandHeight(probe.waxBands, { waxBandMaxFrac: lim.waxBandMaxFrac });
+    for (const v of wbRes.violations) {
+      waxBandHeightFailCount += 1;
+      const key = `${v.str || ''}:${v.heightFrac}`;
+      if (!seenWaxBandFail.has(key)) {
+        seenWaxBandFail.add(key);
+        addFail(
+          fails,
+          'waxBandHeight',
+          fmtT(t),
+          `waxBandHeight at t=${fmtT(t)}: wax band behind ${JSON.stringify(v.str || 'text')} covers ${(v.heightFrac * 100).toFixed(0)}% of digit height (> ${Math.round(v.maxFrac * 100)}% cap)`,
+          `cap ragged wax band height to <= ${Math.round(v.maxFrac * 100)}% of H above baseline (F4-C default 0.72*H)`,
+        );
+      }
+    }
+    if (wbRes.fullHeightBoxes.length > 0) {
+      const fh = wbRes.fullHeightBoxes[0];
+      maxBoxedText = Math.max(maxBoxedText, wbRes.fullHeightBoxes.length);
+      maxWireframeTextBox = Math.max(maxWireframeTextBox, wbRes.fullHeightBoxes.length);
+      if (!firstBoxedFail) {
+        firstBoxedFail = { t, count: wbRes.fullHeightBoxes.length, desc: JSON.stringify(fh.str || 'full-height wax band'), box: fh.box || probe.inkBox };
+        addFail(
+          fails,
+          'boxedText',
+          fmtT(t),
+          `boxedText at t=${fmtT(t)}: full-height wax fill (${(fh.heightFrac * 100).toFixed(0)}%*H) behind ${JSON.stringify(fh.str || 'text')} reads as a box`,
+          'keep wax band partial-height (<= 0.8*H above baseline, F4-C default 0.72*H)',
+        );
+      }
+      if (!firstWireframe) {
+        firstWireframe = { t, count: wbRes.fullHeightBoxes.length, box: fh.box || probe.inkBox };
+        addFail(
+          fails,
+          'wireframeTextBox',
+          fmtT(t),
+          `wireframeTextBox at t=${fmtT(t)}: full-height wax fill (${(fh.heightFrac * 100).toFixed(0)}%*H) behind text counts as a text box`,
+          'keep wax band partial-height (<= 0.8*H above baseline, F4-C default 0.72*H)',
+        );
+      }
+    }
+  }
+
+  // 21. V6 L3 labelContainer (capsule S.tag retirement gate: zero filled/stroked shape enclosing label text)
+  let labelContainerCount = 0;
+  const seenLabelContainer = new Set();
+  for (const { t, probe } of norm) {
+    const lcRes = checkLabelContainers(probe);
+    for (const lc of lcRes.violations) {
+      labelContainerCount += 1;
+      const key = `${lc.str || ''}:${fmtBox(lc.box)}`;
+      if (seenLabelContainer.has(key)) continue;
+      seenLabelContainer.add(key);
+      addFail(
+        fails,
+        'labelContainer',
+        fmtT(t),
+        `labelContainer at t=${fmtT(t)}: label ${JSON.stringify(singleLine(lc.str || 'label'))} ${fmtBox(lc.box)} is enclosed in a capsule/container (${lc.kind || 'shape'})`,
+        'use L3 open editorial label: bare #crayon-c1-0 type in its hue + optional partial 4B underline or leader, 28 px clear zone, zero box/capsule',
+      );
+    }
+  }
+
+  // 22. V6 v3 S1 greekFallback / greekOutsideKatex (zero raw Greek Unicode or combining macron outside KaTeX islands)
+  let greekFallbackCount = 0;
+  const seenGreekOutside = new Set();
+  for (const { t, probe } of norm) {
+    const gkRes = checkGreekFallback(probe);
+    for (const g of gkRes.violations) {
+      greekFallbackCount += 1;
+      const key = `${g.kind || ''}:${g.str || ''}`;
+      if (seenGreekOutside.has(key)) continue;
+      seenGreekOutside.add(key);
+      addFail(
+        fails,
+        'greekFallback',
+        fmtT(t),
+        `greekFallback at t=${fmtT(t)}: raw Greek/macron symbol in ${g.kind || 'text'} ${JSON.stringify(singleLine(g.str || ''))} rendered outside KaTeX`,
+        'route Greek/math symbols through S.label/S.tag/S.text bold math-italic KaTeX islands (KaTeX_Math-BoldItalic, k=1.12) or S.math',
+      );
+    }
+  }
+
+  // 23. V6 F4-C nightBandContrast (contrast check when a Night wax band sits under digits, esp. same-family hue)
+  let nightBandContrastFailCount = 0;
+  const seenNightBandFail = new Set();
+  for (const { t, probe } of norm) {
+    if (!Array.isArray(probe.waxBands) || !probe.waxBands.length) continue;
+    const palRef = probe.palette || opts.palette || {};
+    const nbRes = checkNightBandContrast(probe.waxBands, palRef, { nightBandMinContrast: lim.nightBandMinContrast });
+    for (const v of nbRes.violations) {
+      nightBandContrastFailCount += 1;
+      const key = `${v.fgHex}:${v.bandHex}:${v.bandOp}`;
+      if (seenNightBandFail.has(key)) continue;
+      seenNightBandFail.add(key);
+      addFail(
+        fails,
+        'nightBandContrast',
+        fmtT(t),
+        `nightBandContrast at t=${fmtT(t)}: Night band (${v.bandHex} op=${v.bandOp}) under ${v.sameFamily ? 'same-family ' : ''}digits (${v.fgHex}) has contrast ${v.contrast}:1 (< ${v.minContrast}:1)`,
+        'lower Night wax band group opacity to <= 0.50 (default F4-C Night violet op=0.50) so digit/band contrast >= 3.0:1',
+      );
+    }
+  }
+
+  // 24. V6 v3 textBackdrop ("Nothing behind text": hero wax band <= 0.8*H and thin accent bar <= 30 px exempt)
+  let textBackdropCount = 0;
+  const seenTextBackdrop = new Set();
+  for (const { t, probe } of norm) {
+    const tbRes = checkTextBackdrop(probe, { waxBandMaxFrac: lim.waxBandMaxFrac });
+    for (const v of tbRes.violations) {
+      textBackdropCount += 1;
+      const key = `${v.kind || ''}:${v.str || ''}:${fmtBox(v.box)}`;
+      if (seenTextBackdrop.has(key)) continue;
+      seenTextBackdrop.add(key);
+      addFail(
+        fails,
+        'textBackdrop',
+        fmtT(t),
+        `textBackdrop at t=${fmtT(t)}: ${v.kind || 'backdrop'} behind ${JSON.stringify(singleLine(v.str || 'text'))} ${fmtBox(v.box)} violates the "nothing behind text" rule`,
+        'remove fills, patches, pills, and tape strips behind text/numbers/equations; only F4-C hero wax bands (<= 0.8*H) and thin accent bars (h <= 30 px) are allowed',
+      );
+    }
+  }
+
+  // 25. V6 v3 nightFillStrength (large non-wash Night crayon fills <= 0.55x Rose strength & <= 0.78 opacity)
+  let nightFillStrengthCount = 0;
+  const seenNightFill = new Set();
+  for (const { t, probe } of norm) {
+    const nfRes = checkNightFillStrength(probe, {
+      nightFillMaxScale: lim.nightFillMaxScale,
+      nightFillMaxOp: lim.nightFillMaxOp,
+    });
+    for (const v of nfRes.violations) {
+      nightFillStrengthCount += 1;
+      const key = `${v.c}:${fmtBox(v.box)}:${v.fillStrengthScale}:${v.groupOp}`;
+      if (seenNightFill.has(key)) continue;
+      seenNightFill.add(key);
+      addFail(
+        fails,
+        'nightFillStrength',
+        fmtT(t),
+        `nightFillStrength at t=${fmtT(t)}: large non-wash Night crayon fill (${v.c}, ${fmtBox(v.box)}) exceeds Night dimming rule (scale=${v.fillStrengthScale}x > ${v.maxScale}x or op=${v.groupOp} > ${v.maxOp})`,
+        'let engine/riso.js crayonDark apply 0.5x Rose fill strength at ~0.72 opacity (card plate shadows ~0.43) without bypassing via rawA/noNightDim',
+      );
+    }
   }
 
   return {
@@ -1041,17 +2347,38 @@ export function evaluate(samples, opts = {}) {
       titleWords: maxTitleWords,
       regViolation: totalRegViolations,
       domTextCut: domTextCutList.length,
+      graphicFill: graphicFillResult,
+      quadrantWaste: quadrantWasteCount,
+      ghostChips: ghostChipsCount,
+      zOcclusion: zOcclusionCount,
+      paletteCollision: paletteCollisionCount,
+      lightFilter: lightFilterFailCount,
+      antiCollage: antiCollageCount,
+      activePanelCount: maxActivePanels,
+      wireframeTextBox: maxWireframeTextBox,
+      focusNoContainer: focusContainerCount,
+      focusNoBlur: focusBlurCount,
+      waxBandHeight: waxBandHeightFailCount,
+      labelContainer: labelContainerCount,
+      greekOutsideKatex: greekFallbackCount,
+      greekFallback: greekFallbackCount,
+      nightBandContrast: nightBandContrastFailCount,
+      textBackdrop: textBackdropCount,
+      nightFillStrength: nightFillStrengthCount,
       ...v4Totals,
     },
     fails,
+    warns,
   };
 }
+
+export const lintSamples = evaluate;
 
 /**
  * Sample an open Inkpress page in Chrome and run all lint checks.
  * @param {object} page
- * @param {{comp?: string, target?: string, limits?: object, minFont?: number, rawSrc?: string}} [opts]
- * @returns {Promise<{pass: boolean, checks: object, fails: Array<{check: string, at: number|null, msg: string, fix: string}>}>}
+ * @param {{comp?: string, target?: string, limits?: object, minFont?: number, rawSrc?: string, sample?: string}} [opts]
+ * @returns {Promise<{pass: boolean, checks: object, fails: Array<{check: string, at: number|null, msg: string, fix: string}>, warns: Array<{check: string, at: number|null, msg: string, fix: string}>}>}
  */
 export async function runLint(page, opts = {}) {
   const meta = typeof page.meta === 'function' ? await page.meta() : null;
@@ -1059,13 +2386,26 @@ export async function runLint(page, opts = {}) {
   const comp = opts.comp || meta?.comp || (isStatic ? 'static' : 'timed');
   const target = opts.target || meta?.target || null;
   const dur = Number(await page.eval('(window.__ink && window.__ink.dur) || 0')) || 0;
-  const holds = opts.holds ?? meta?.holds ?? await page.eval('(window.Ink && Ink._holds && window.__ink && window.__ink.meta && Ink._holds[window.__ink.meta.id]) || (window.__ink && window.__ink.holds) || null');
+  const holds = opts.holds ?? meta?.holds ?? await page.eval('(window.__ink && window.__ink.holds) || (window.Ink && Ink._holds && window.__ink && window.__ink.meta && Ink._holds[window.__ink.meta.id]) || null');
+  const keyframes = opts.keyframes ?? meta?.keyframes ?? await page.eval('(window.__ink && window.__ink.keyframes) || (window.Ink && Ink._keyframes && window.__ink && window.__ink.meta && Ink._keyframes[window.__ink.meta.id]) || null');
   const motion = opts.motion ?? meta?.motion ?? null;
 
   const samples = [];
   if (comp === 'static') {
     const probe = await page.probe(0);
     samples.push({ t: probe?.t ?? 0, probe });
+  } else if (opts.sample === 'keyframes') {
+    const kfs = resolveKeyframes(keyframes, dur);
+    for (const kf of kfs) {
+      const probe = await page.probe(kf.t);
+      samples.push({
+        t: probe?.t ?? kf.t,
+        probe,
+        kind: kf.kind,
+        beatId: kf.beatId,
+        settled: kf.settled,
+      });
+    }
   } else {
     for (let t = 0; t <= dur + 1e-6; t += 0.5) {
       const tt = Math.min(dur, Math.round(t * 100) / 100);
@@ -1101,6 +2441,13 @@ export async function runLint(page, opts = {}) {
     }
   }
 
+  const isVideoPage = Boolean(
+    opts.kind === 'video'
+    || meta?.kind === 'video'
+    || opts.sample === 'keyframes'
+    || (Array.isArray(keyframes) && keyframes.length > 0),
+  );
+
   return evaluate(samples, {
     ...opts,
     comp,
@@ -1109,6 +2456,8 @@ export async function runLint(page, opts = {}) {
     holds,
     motion,
     domTextCut,
+    enforceGraphicFill: opts.enforceGraphicFill ?? isVideoPage,
+    enforceAntiCollage: opts.enforceAntiCollage ?? isVideoPage,
     errors: page.errors || [],
   });
 }
@@ -1120,6 +2469,7 @@ function parseCliArgs(argv) {
   let pal = null;
   let comp = null;
   let target = null;
+  let sample = null;
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -1128,16 +2478,17 @@ function parseCliArgs(argv) {
     else if (a === '--pal') { pal = argv[++i]; }
     else if (a === '--comp') { comp = argv[++i]; }
     else if (a === '--target') { target = argv[++i]; }
+    else if (a === '--sample') { sample = argv[++i]; }
     else if (!a.startsWith('-') && !pagePath) { pagePath = a; }
     else throw new Error(`Unknown or unexpected argument: ${a}`);
   }
-  return { pagePath, scene, look, pal, comp, target };
+  return { pagePath, scene, look, pal, comp, target, sample };
 }
 
 async function runCli() {
   const args = parseCliArgs(process.argv.slice(2));
   if (!args.pagePath) {
-    console.error('Usage: node tools/lint.mjs <page.html> --scene <id> [--look plate] [--pal rose] [--comp timed|static] [--target slide]');
+    console.error('Usage: node tools/lint.mjs <page.html> --scene <id> [--look plate] [--pal rose] [--comp timed|static] [--target slide] [--sample uniform|keyframes]');
     process.exit(1);
   }
 
@@ -1173,6 +2524,7 @@ async function runCli() {
       return await runLint(page, {
         comp: args.comp || undefined,
         target: args.target || undefined,
+        sample: args.sample || undefined,
         rawSrc,
       });
     } finally {

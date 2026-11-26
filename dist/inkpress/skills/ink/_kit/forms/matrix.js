@@ -310,8 +310,11 @@
   // Crayon wash (borderless tint + wax tooth); stand-in S without crayon gets an outline rect with the same id.
   function wash(S, x, y, w, h, o) {
     if (!(o.a > 0.002) || w <= 1 || h <= 1) return;
-    if (has(S, 'crayon')) S.crayon(rrPts(x, y, w, h, o.r != null ? o.r : 12), { c: o.c, fa: o.fa, op: o.op, mis: o.mis != null ? o.mis : 2, seed: o.seed, a: o.a });
-    else S.rect(x, y, w, h, { c: o.c, w: 1, r: o.r != null ? o.r : 12, a: o.a, id: o.id });
+    if (has(S, 'crayon')) {
+      const crOpts = { c: o.c, fa: o.fa, op: o.op, mis: o.mis != null ? o.mis : 2, seed: o.seed, a: o.a };
+      if (o.role) crOpts.role = o.role;
+      S.crayon(rrPts(x, y, w, h, o.r != null ? o.r : 12), crOpts);
+    } else S.rect(x, y, w, h, { c: o.c, w: 1, r: o.r != null ? o.r : 12, a: o.a, id: o.id });
   }
   // Paper-stock tile (Ink.micro.cell, no digits: the value is drawn by S.val so it is recorded as a shown number).
   function tile(S, box, o) {
@@ -337,15 +340,10 @@
   }
   const boxOr = (lb, est) => (lb && Number.isFinite(lb.x) && Number.isFinite(lb.w) && lb.w > 0 ? lb : est);
 
-  // Shape chip: the S.tagBody Soft Pastel pill behind the "m x n" label (no flat solid rect).
+  // V6 L3 open shape label: bare hue crayon type with optional partial underline (capsule pill retired).
   function drawShapeChip(S, cx, cy, rows, cols, cTok, capS, a) {
     const label = `${rows}×${cols}`;
-    const tw = Math.max(40, approxTextW(label, capS) * 0.82), th = capS * 0.92;
-    if (a > 0.002) {
-      if (has(S, 'tagBody')) S.tagBody({ x: cx - tw / 2, y: cy - th / 2, w: tw, h: th }, { c: cTok, padX: 16, padY: 5, a, live: 0 });
-      else S.rect(cx - tw / 2 - 16, cy - th / 2 - 5, tw + 32, th + 10, { c: cTok, w: 1, r: 8, a: a * 0.6 });
-    }
-    S.label(cx, cy, label, { size: capS, font: 'num', c: 'ink', a, preserveCase: true, _kind: 'struct', struct: true });
+    S.label(cx, cy, label, { size: capS, font: 'num', c: cTok, a, preserveCase: true, _kind: 'struct', struct: true });
   }
 
   // Row / column labels (V5 pick): names in plain mute beside the brackets (the focused one in the hue), and the role
@@ -420,8 +418,8 @@
       const mf = fig.ctx.minFont, main = state.role === 'b' ? 'c2' : 'c1';
       const head = Math.min(1, state.reveal * 1.15);
       // V5: emphasis is a crayon wash kept out of the focus dim (never a flat 0.16 band).
-      const band = (x, y, w, h, id, c, fa, op) => {
-        const run = () => wash(S, x, y, w, h, { c, fa, op, r: 14, a: head, id, seed: 31 + id.length });
+      const band = (x, y, w, h, id, c, fa, op, role) => {
+        const run = () => wash(S, x, y, w, h, { c, fa, op, r: 14, a: head, id, seed: 31 + id.length, role });
         has(S, 'dim') ? S.dim(false, run) : run();
       };
       // V4 lock: the matrix box stands on Soft Pastel stock (plate shadow + stock + soft 4B edges).
@@ -574,16 +572,16 @@
         // mark; the output cell is a lit paper tile (C1 glow while it is the live focus).
         const hitBox = k >= 0 ? { x: xC + fj * sw + sw * 0.08, y: yC + fi * sh + sh * 0.08, w: sw * 0.84, h: sh * 0.84 } : null;
         if (k >= 0) {
-          band(xA - sPad * 0.06, yA + fi * sh + sh * 0.06, wA + sPad * 0.12, sh * 0.88, 'band-a', main, 0.16, 0.24);
+          band(xA - sPad * 0.06, yA + fi * sh + sh * 0.06, wA + sPad * 0.12, sh * 0.88, 'band-a', main, 0.16, 0.24, 'row-highlight');
           if (termK != null && termK >= 0 && termK < g.n) {
-            band(xA + termK * sw + sw * 0.08, yA + fi * sh + sh * 0.1, sw * 0.84, sh * 0.8, 'band-ak', 'c3', 0.16 + 0.16 * lp, 0.22 + 0.2 * lp);
+            band(xA + termK * sw + sw * 0.08, yA + fi * sh + sh * 0.1, sw * 0.84, sh * 0.8, 'band-ak', 'c3', 0.16 + 0.16 * lp, 0.22 + 0.2 * lp, 'cell-highlight');
           }
-          band(xB + fj * sw + sw * 0.06, yB - sPad * 0.06, sw * 0.88, g.bm * sh + sPad * 0.12, 'band-b', 'c4', 0.16, 0.24);
+          band(xB + fj * sw + sw * 0.06, yB - sPad * 0.06, sw * 0.88, g.bm * sh + sPad * 0.12, 'band-b', 'c4', 0.16, 0.24, 'col-highlight');
           if (termK != null && termK >= 0 && termK < g.bm) {
-            band(xB + fj * sw + sw * 0.1, yB + termK * sh + sh * 0.08, sw * 0.8, sh * 0.84, 'band-bk', 'c3', 0.16 + 0.16 * lp, 0.22 + 0.2 * lp);
+            band(xB + fj * sw + sw * 0.1, yB + termK * sh + sh * 0.08, sw * 0.8, sh * 0.84, 'band-bk', 'c3', 0.16 + 0.16 * lp, 0.22 + 0.2 * lp, 'cell-highlight');
           }
           if (g.hasBias && biasActive) {
-            band(xBias + sw * 0.08, yBias + fi * sh + sh * 0.08, sw * 0.84, sh * 0.84, 'band-bias', 'c2', 0.16 + 0.16 * lp, 0.22 + 0.2 * lp);
+            band(xBias + sw * 0.08, yBias + fi * sh + sh * 0.08, sw * 0.84, sh * 0.84, 'band-bias', 'c2', 0.16 + 0.16 * lp, 0.22 + 0.2 * lp, 'cell-highlight');
           }
         }
 
@@ -694,7 +692,7 @@
           const q = Math.max(0, Math.min(1, signed ? Math.abs(val) / g.amax : (val - g.lo) / (g.hi - g.lo || 1)));
           const hue = signed ? (val >= 0 ? 'c1' : 'c2') : main;
           const cb = { x: cx - sw / 2 + e, y: cy - s / 2 + e, w: sw - 2 * e, h: s - 2 * e };
-          wash(S, cb.x, cb.y, cb.w, cb.h, { c: hue, fa: 0.06 + 0.26 * q, op: 0.10 + 0.40 * q, r: 12, a, seed: 100 + idx * 7, id: 'heat-' + id });
+          wash(S, cb.x, cb.y, cb.w, cb.h, { c: hue, fa: 0.06 + 0.26 * q, op: 0.10 + 0.40 * q, r: 12, a, seed: 100 + idx * 7, id: 'heat-' + id, role: 'data-cell' });
           if (signed && Math.abs(val) > 1e-9 && Math.min(cb.w, cb.h) >= 48 && has(S, 'pip')) {
             S.pip(cb.x + 16, cb.y + 16, rPol, { c: hue, filled: val > 0, a });
           }
@@ -710,7 +708,7 @@
           const kx = x + w + s * 0.11 + Math.round(bm.lerp(28, 48)), kw = keyS * 2.3, kh = keyS * 1.7;
           [[1, -1], [-1, 1]].forEach(([sg, dy]) => {
             const hue = sg > 0 ? 'c1' : 'c2', ky = y + h / 2 + dy * (kh * 0.5 + 10) - kh / 2;
-            wash(S, kx, ky, kw, kh, { c: hue, fa: 0.3, op: 0.5, r: 12, a: head, seed: 7 + sg });
+            wash(S, kx, ky, kw, kh, { c: hue, fa: 0.3, op: 0.5, r: 12, a: head, seed: 7 + sg, role: 'swatch' });
             if (has(S, 'pip')) S.pip(kx + 16, ky + 16, rPol, { c: hue, filled: sg > 0, a: head });
             S.label(kx + kw / 2 + 6, ky + kh / 2, sg > 0 ? '+' : '−', { size: keyS, font: 'num', c: 'ink', a: head, preserveCase: true, _kind: 'struct', struct: true });
           });
@@ -733,12 +731,9 @@
           const on = hit[0] === i || hit[1] === j, both = hit[0] === i && hit[1] === j;
           const lp = focusOf(idx, id), a = Math.min(1, p * 1.6);
           if (both) {
-            const tw = Math.max(size * 1.2, approxTextW(c.nums[id].value.toFixed(c.nums[id].dec), size) * 0.8);
-            const pb = { x: cx - tw / 2, y: cy - size * 0.55, w: tw, h: size * 1.1 };
-            if (has(S, 'tagBody')) S.tagBody(pb, { c: 'c3', padX: bm.tagPadX, padY: bm.tagPadY, a, live: lp > 0 ? lp : 0 });
-            else tile(S, { x: cx - sw / 2 + ins, y: cy - s / 2 + ins, w: sw - 2 * ins, h: s - 2 * ins }, { active: true, a });
-            glow(S, { x: pb.x - bm.tagPadX, y: pb.y - bm.tagPadY, w: pb.w + 2 * bm.tagPadX, h: pb.h + 2 * bm.tagPadY }, lp);
-            S.val(id, cx, cy, { size, a, c: 'ink', live: lp > 0 ? lp : undefined });
+            tile(S, { x: cx - sw / 2 + ins, y: cy - s / 2 + ins, w: sw - 2 * ins, h: s - 2 * ins }, { active: true, a });
+            glow(S, { x: cx - sw / 2 + ins, y: cy - s / 2 + ins, w: sw - 2 * ins, h: s - 2 * ins }, lp);
+            S.val(id, cx, cy, { size, a, c: 'c3', live: lp > 0 ? lp : undefined });
             continue;
           }
           const ta = a * (on ? 1 : 0.45);

@@ -1,6 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export const PAUSE_MIN_SEC = 0.1;
+export const PAUSE_MAX_SEC = 8.0;
+export const PAUSE_DEFAULT_SEC = 0.7;
+export const PAUSE_DEFAULT_RANGE_SEC = Object.freeze({ min: 0.6, max: 0.8 });
+
+const PAUSE_TAG_SOURCE = '\\[\\s*pause(?:\\s+([+-]?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:secs?|s)?)?\\s*\\]';
+
+function makePauseRe() {
+  return new RegExp(PAUSE_TAG_SOURCE, 'gi');
+}
+
+/** Format an inline `[pause Xs]` tag, defaulting to `0.7s` (`0.60–0.80 s` calm-tutor range). */
+export function formatPauseTag(sec = PAUSE_DEFAULT_SEC) {
+  const raw = Number(sec);
+  const clamped = Number.isFinite(raw)
+    ? Number(Math.min(PAUSE_MAX_SEC, Math.max(PAUSE_MIN_SEC, raw)).toFixed(4))
+    : PAUSE_DEFAULT_SEC;
+  return `[pause ${clamped}]`;
+}
+
 const DEFAULT_PRONOUNCE = Object.freeze([
   [/\bscRNA-seq\b/gi, 'single cell R N A seek'],
   [/\bRNA-seq\b/gi, 'R N A seek'],
@@ -37,6 +57,66 @@ const GREEK_WORDS = {
   omega: 'omega',
   pi: 'pi',
 };
+
+const UNICODE_GREEK_WORDS = {
+  'α': 'alpha',
+  'β': 'beta',
+  'γ': 'gamma',
+  'δ': 'delta',
+  'ε': 'epsilon',
+  'θ': 'theta',
+  'λ': 'lambda',
+  'μ': 'mu',
+  'σ': 'sigma',
+  'τ': 'tau',
+  'φ': 'phi',
+  'ω': 'omega',
+  'π': 'pi',
+};
+
+const UNICODE_GREEK_RE = /([αβγδεθλμστφωπ])/g;
+
+/** Parse inline `[pause Xs]` tags into ordered `{ kind: 'speech', text }` and `{ kind: 'pause', sec }` segments. */
+export function parsePauseSegments(text) {
+  const src = String(text ?? '');
+  if (!src.trim()) return [];
+  const re = makePauseRe();
+  const segs = [];
+  let last = 0;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    const speech = src.slice(last, m.index).replace(/\s+/g, ' ').trim();
+    if (speech) segs.push({ kind: 'speech', text: speech });
+    const rawSec = m[1] !== undefined ? Number(m[1]) : PAUSE_DEFAULT_SEC;
+    if (Number.isFinite(rawSec)) {
+      const sec = Number(Math.min(PAUSE_MAX_SEC, Math.max(PAUSE_MIN_SEC, rawSec)).toFixed(4));
+      segs.push({ kind: 'pause', sec });
+    }
+    last = m.index + m[0].length;
+  }
+  const tail = src.slice(last).replace(/\s+/g, ' ').trim();
+  if (tail) segs.push({ kind: 'speech', text: tail });
+  return segs;
+}
+
+/** Remove `[pause ...]` tags and normalize whitespace for clean captions and transcripts (`sayPlain`). */
+export function stripPauseTags(text) {
+  return String(text ?? '')
+    .replace(makePauseRe(), ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/[ \t\r\n]+/g, ' ')
+    .trim();
+}
+
+/** Count spoken words in display-clean text (ignoring `[pause ...]` tags and standalone punctuation). */
+export function countSpokenWords(text) {
+  const plain = stripPauseTags(text);
+  if (!plain) return 0;
+  return plain
+    .split(/[\s\u2014\u2013]+/)
+    .filter((tok) => /[\p{L}\p{N}]/u.test(tok))
+    .length;
+}
 
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -76,8 +156,12 @@ function expandLatex(s) {
 }
 
 /** Normalize prose, markdown, math/LaTeX, and bio terms for natural TTS reading. */
-export function normalizeForSpeech(text, pronounceMap = {}) {
-  let out = String(text ?? '');
+export function normalizeForSpeech(clauseText, pronounceMap = {}) {
+  let out = String(clauseText ?? '');
+  if (!out.trim()) return '';
+
+  // Strip any inline [pause ...] tags so TTS never speaks pause syntax aloud.
+  out = out.replace(makePauseRe(), ' ');
   if (!out.trim()) return '';
 
   // Strip markdown formatting while keeping spoken labels and preserving math asterisks (e.g. a * b * c).
@@ -95,7 +179,7 @@ export function normalizeForSpeech(text, pronounceMap = {}) {
   // Remove leftover {{placeholder}} tokens gracefully if unrendered.
   out = out.replace(/\{\{([^}]+)\}\}/g, '$1');
 
-  // Custom user/lesson pronunciation map BEFORE LaTeX expansion so tokens like z_i or e^z match cleanly.
+  // Custom user/lesson pronunciation map BEFORE LaTeX/Unicode expansion so tokens like z_i or e^z match cleanly.
   if (pronounceMap && typeof pronounceMap === 'object') {
     const entries = Object.entries(pronounceMap)
       .filter(([k, v]) => typeof k === 'string' && k.trim() && typeof v === 'string')
@@ -109,8 +193,14 @@ export function normalizeForSpeech(text, pronounceMap = {}) {
     }
   }
 
-  // Math & arrow operators (convert numeric fractions a/b only; preserve prose slashes like on/off, TCP/IP).
+  // Expand bare Unicode math symbols alongside LaTeX and operators (strictly TTS-only).
   out = expandLatex(out)
+    .replace(/([A-Za-z])\u0304/g, '$1 bar')
+    .replace(/([A-Za-z])\u0302/g, '$1 hat')
+    .replace(/±/g, ' plus or minus ')
+    .replace(/√(\d+(?:\.\d+)?|[A-Za-z]+)/g, ' square root of $1 ')
+    .replace(/√/g, ' square root of ')
+    .replace(UNICODE_GREEK_RE, (_, ch) => ` ${UNICODE_GREEK_WORDS[ch] || ch} `)
     .replace(/→|->|⇒/g, ' to ')
     .replace(/≤|<=/g, ' at most ')
     .replace(/≥|>=/g, ' at least ')
@@ -177,7 +267,8 @@ export function parseScriptInput({ text = '', file = '', dialogue = false, prono
             id: String(seg.id || `seg-${String(i + 1).padStart(2, '0')}`),
             speaker,
             voice,
-            text: segText,
+            rawText: segText,
+            text: stripPauseTags(segText),
             spoken: normalizeForSpeech(segText, mergedPronounce),
             pauseMs: Number.isFinite(Number(seg.pauseMs)) ? Math.max(0, Number(seg.pauseMs)) : 220,
           };
@@ -224,7 +315,8 @@ export function parseScriptInput({ text = '', file = '', dialogue = false, prono
           id: `seg-${String(segments.length + 1).padStart(2, '0')}`,
           speaker,
           voice: rolePresets[idx % rolePresets.length],
-          text: body,
+          rawText: body,
+          text: stripPauseTags(body),
           spoken: normalizeForSpeech(body, mergedPronounce),
           pauseMs: 220,
         });
@@ -233,7 +325,8 @@ export function parseScriptInput({ text = '', file = '', dialogue = false, prono
           id: `seg-${String(segments.length + 1).padStart(2, '0')}`,
           speaker: null,
           voice: null,
-          text: lines[i],
+          rawText: lines[i],
+          text: stripPauseTags(lines[i]),
           spoken: normalizeForSpeech(lines[i], mergedPronounce),
           pauseMs: 220,
         });
@@ -258,7 +351,8 @@ export function parseScriptInput({ text = '', file = '', dialogue = false, prono
     id: `seg-${String(i + 1).padStart(2, '0')}`,
     speaker: null,
     voice: null,
-    text: chunk,
+    rawText: chunk,
+    text: stripPauseTags(chunk),
     spoken: normalizeForSpeech(chunk, mergedPronounce),
     pauseMs: 260,
   }));
@@ -276,7 +370,7 @@ export function parseScriptInput({ text = '', file = '', dialogue = false, prono
 }
 
 export function estimateSpeechSec(text, wpm = 165) {
-  const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  const words = countSpokenWords(text);
   return words === 0 ? 0 : (words * 60) / Math.max(60, wpm);
 }
 
@@ -289,16 +383,18 @@ function fmtVttTime(sec) {
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
 }
 
-/** Generate a WebVTT caption string from [{ startSec, endSec, text, speaker? }]. */
+/** Generate a WebVTT caption string from [{ startSec, endSec, text, sayPlain?, speaker? }]. */
 export function formatVtt(cues = []) {
   const out = ['WEBVTT', ''];
+  let num = 0;
   for (let i = 0; i < cues.length; i++) {
     const c = cues[i];
-    if (!c || !String(c.text || '').trim()) continue;
+    const displayText = stripPauseTags(c?.sayPlain ?? c?.text ?? '');
+    if (!displayText) continue;
     const start = fmtVttTime(c.startSec);
     const end = fmtVttTime(Math.max(c.endSec, Number(c.startSec || 0) + 0.1));
-    const line = c.speaker ? `${c.speaker}: ${c.text.trim()}` : c.text.trim();
-    out.push(String(i + 1));
+    const line = c.speaker ? `${c.speaker}: ${displayText}` : displayText;
+    out.push(String(++num));
     out.push(`${start} --> ${end}`);
     out.push(line);
     out.push('');

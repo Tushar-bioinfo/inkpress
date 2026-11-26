@@ -16,6 +16,7 @@ Generate narration, audio summaries, two-speaker dialogues, Riso audio cards, an
 | 2-speaker dialogue | `ink audio speak --dialogue --in script.txt --out out/dialogue.mp3` | Alternating `host` + `guest` voices in one pass |
 | Narrated motion MP4 | `ink lesson build lessons/<id>.js --format video --audio --captions --out out/<id>.mp4` | Beat-synced 24fps H.264 + AAC + `.vtt` + subtle SFX |
 | Voiced interactive lesson | `ink lesson build lessons/<id>.js --format page --audio --out out/<id>.html` | Step/play/class HTML with embedded MP3 clips |
+| Full teaching video + L3+ Class | `ink video narrate <ep>` -> `ink video build <ep> --format all` | `calm-tutor` (`cues.json`, clean `.vtt`, MP4 + `class.html`) via `ink-video` |
 | Voiceover on existing MP4 | `ink audio mux video.mp4 --text "..." --out voiced.mp4` | Extends last frame (`tpad`) if voice > video |
 
 ## 2. Fast ~30s narrated motion video recipe
@@ -35,12 +36,14 @@ Pass `--voice <preset>` (mapped cleanly per engine):
 - `british`: calm UK narrator (`bm_george` / `Ryan` / `alba` / `Puck`)
 - `host` / `guest`: paired voices for `--dialogue`
 
-## 4. Spoken-prose rules
+## 4. Pacing presets, `[pause Xs]` & spoken-prose rules
 
-- **Target pace:** 155–175 WPM (**45–55 words** for a 15–20s cut; **25–35 words** for a 10s beat).
-- **Clean text:** Write plain clauses with punctuation. Strip markdown bullets/headers.
-- **Auto math & bio normalization:** LaTeX (`\frac`, `e^z`, `x_1`), arrows (`->`), and terms (`ReLU`, `softmax`, `PCA`, `scRNA-seq`, `H&E`) normalize automatically. Add a lesson-level `pronounce: { term: "spoken" }` map for specialized acronyms.
-- **Beat narration override:** Lesson `beats[*].say` stays `<= 14` words for on-stage captions; add optional `beats[*].narration` when spoken voiceover needs a slightly fuller sentence.
+- **Two pacing presets (`--preset`):**
+  - `calm-tutor` *(default for `/ink-video`)*: `kokoro` `af_heart @ 0.88`, adaptive **`105–138` spoken WPM** (target `124`), `lead 0.6s`, `hold 2.4s`, `result 3.2s`, `predict 5.5s`, earcons `<= 0.14` peak (`< -16 dBFS`).
+  - `standard-clip` *(existing 30 s `ink-motion` clips)*: `rate 1.0`, **155–175 WPM** (`45–55` words per 15–20 s cut; `lead 0.35s`, `hold 0.65s`).
+- **Inline `[pause Xs]` & `cues.json`:** Insert `[pause 0.6]`–`[pause 0.8]` after naming new quantities or camera pushes. Synthesis splices exact PCM silence and writes clause/pause timestamps to `narration/cues.json` for `Ink.video` and `InkClassShell` `.mk` highlights.
+- **Clean text & phonetic isolation:** Write plain clauses with punctuation (strip markdown bullets/headers). LaTeX (`\frac`, `e^z`, `x_1`), arrows (`->`), and terms (`ReLU`, `softmax`, `PCA`, `scRNA-seq`, `H&E`) normalize ONLY on TTS input; `sayPlain` strips `[pause Xs]` and omits `pronounce` substitutions so `captions.vtt` never leaks phonetic text.
+- **Beat narration override:** Lesson `beats[*].say` stays `<= 14` words for on-stage captions; use `beats[*].narration` (`30–65` words in `ink-video`) for fuller spoken explanation.
 
 ## 5. Engine tiers (`--engine auto`)
 

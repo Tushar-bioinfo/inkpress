@@ -35,6 +35,16 @@ export const LOCKED_LOOK_FONTS = new Set([
   'Space Grotesk',
   'Shantell Sans',
 ]);
+export const VIDEO_FONT_FAMILIES = new Set([
+  ...LOCKED_LOOK_FONTS,
+  'JetBrains Mono',
+]);
+export const CLASS_FONT_FAMILIES = new Set([
+  ...LOCKED_LOOK_FONTS,
+  'JetBrains Mono',
+  'Bricolage Grotesque',
+  'Inter Tight',
+]);
 const LOCKED_LOOKS = new Set(['plate', 'poster']);
 
 const BUILTIN_FORMS = new Set([
@@ -63,7 +73,7 @@ function inlineCssAssets(cssPath, { allowedFamilies = null } = {}) {
 
   css = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, (full, _q, rawUrl) => {
     const clean = rawUrl.trim();
-    if (/^(data:|https?:|blob:)/i.test(clean)) return full;
+    if (/^(#|data:|https?:|blob:)/i.test(clean) || !clean) return full;
     const rel = clean.split(/[?#]/)[0];
     const abs = path.resolve(dir, rel);
     return `url("${fileToDataUri(abs)}")`;
@@ -264,14 +274,21 @@ export function analyzeBundleAssets(items, kitFiles = []) {
   };
 }
 
-function buildSharedHead({ looks = [] } = {}) {
+export function buildSharedHead({ looks = [], fontFamilies = null, includeTypeCss = true } = {}) {
   const allLockedLooks = looks.every((l) => !l || LOCKED_LOOKS.has(l));
+  const allowedFamilies = fontFamilies
+    ? new Set(fontFamilies)
+    : (allLockedLooks ? LOCKED_LOOK_FONTS : null);
   const fontsCss = inlineCssAssets(
     path.join(ROOT, 'engine', 'vendor', 'fonts.css'),
-    { allowedFamilies: allLockedLooks ? LOCKED_LOOK_FONTS : null },
+    { allowedFamilies },
   );
   const katexCss = inlineCssAssets(path.join(ROOT, 'engine', 'vendor', 'katex', 'katex.min.css'));
-  return { fontsCss, katexCss };
+  const typeCssPath = path.join(ROOT, 'engine', 'type.css');
+  const typeCss = includeTypeCss !== false && fs.existsSync(typeCssPath)
+    ? inlineCssAssets(typeCssPath)
+    : '';
+  return { fontsCss, katexCss, typeCss };
 }
 
 function buildCoreScripts(items, kitFiles) {
@@ -345,8 +362,8 @@ function buildCoreScripts(items, kitFiles) {
   return core;
 }
 
-export function buildHtmlBundle({ id, look, pal, fig = null, slotSrc = null, sceneSrc = null, tourPayload = null, tourSlotSrcs = null, kitFiles = [] }) {
-  const { fontsCss, katexCss } = buildSharedHead({ looks: [look] });
+export function buildHtmlBundle({ id, look, pal, fig = null, slotSrc = null, sceneSrc = null, tourPayload = null, tourSlotSrcs = null, kitFiles = [], fontFamilies = null, includeTypeCss = true }) {
+  const { fontsCss, katexCss, typeCss } = buildSharedHead({ looks: [look], fontFamilies, includeTypeCss });
   const scripts = buildCoreScripts([{ id, fig, slotSrc, sceneSrc, tourPayload, tourSlotSrcs }], kitFiles);
 
   const bootScript = `
@@ -397,7 +414,7 @@ ${fontsCss}
   </style>
   <style>
 ${katexCss}
-  </style>
+  </style>${typeCss ? `\n  <style>\n${typeCss}\n  </style>` : ''}
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0B0C0E; }
     #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
@@ -448,9 +465,9 @@ function resolveItemAnswer(item) {
   )).trim();
 }
 
-export function buildPageBundle({ items, look, pal, tokens, kitFiles = [] }) {
+export function buildPageBundle({ items, look, pal, tokens, kitFiles = [], fontFamilies = null, includeTypeCss = true }) {
   const looks = [look, ...(items || []).map((it) => it && it.look)].filter(Boolean);
-  const { fontsCss, katexCss } = buildSharedHead({ looks });
+  const { fontsCss, katexCss, typeCss } = buildSharedHead({ looks, fontFamilies, includeTypeCss });
   const scripts = buildCoreScripts(items, kitFiles);
   const palTok = (tokens && tokens.palettes && tokens.palettes[pal]) || (tokens && tokens.palettes && tokens.palettes.rose) || {};
   const paper = palTok.paper || '#F4ECDD';
@@ -733,7 +750,7 @@ ${fontsCss}
   </style>
   <style>
 ${katexCss}
-  </style>
+  </style>${typeCss ? `\n  <style>\n${typeCss}\n  </style>` : ''}
   <style>
     * { box-sizing: border-box; }
     html, body {

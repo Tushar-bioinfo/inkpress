@@ -22,6 +22,8 @@ export const ALLOWED_MODES = Object.freeze(['eco', 'standard', 'premium']);
 export const ALLOWED_LOOKS = Object.freeze(['plate', 'poster']);
 export const ALLOWED_PALS = Object.freeze(['rose', 'night']);
 export const ALLOWED_MOTIONS = Object.freeze(['calm', 'step', 'teach']);
+export const ALLOWED_VOICE_DEPTHS = Object.freeze(['short', 'full', 'L3+']);
+export const ALLOWED_AUDIO_PRESETS = Object.freeze(['calm-tutor', 'standard-clip']);
 
 export const DEFAULT_LIBRARY = path.join(os.homedir(), '.inkpress', 'library');
 export const DEFAULT_PROFILE = Object.freeze({
@@ -30,6 +32,12 @@ export const DEFAULT_PROFILE = Object.freeze({
   pal: 'rose',
   darkPal: 'night',
   motion: 'calm',
+  voiceDepth: 'L3+',
+  audioPreset: 'calm-tutor',
+  audioRate: 0.92,
+  wpmTarget: 145,
+  inlinePauses: true,
+  mathFont: '1B+C1-0',
 });
 
 export function getProfilePath() {
@@ -53,13 +61,46 @@ export function getStateDir() {
   return stateDirMemo;
 }
 
+export function coerceProfilePatch(patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (k === 'audioRate' || k === 'wpmTarget') {
+      if (typeof v === 'string') {
+        const trimmed = v.trim();
+        if (trimmed !== '' && Number.isFinite(Number(trimmed))) {
+          out[k] = Number(trimmed);
+          continue;
+        }
+      }
+      out[k] = v;
+      continue;
+    }
+    if (k === 'inlinePauses') {
+      if (typeof v === 'string') {
+        const lower = v.trim().toLowerCase();
+        if (lower === 'true') { out[k] = true; continue; }
+        if (lower === 'false') { out[k] = false; continue; }
+      }
+      out[k] = v;
+      continue;
+    }
+    if (typeof v === 'string') {
+      out[k] = v.trim();
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
 export function loadProfile() {
   const p = getProfilePath();
   if (!fs.existsSync(p)) return { ...DEFAULT_PROFILE };
   try {
     const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_PROFILE };
-    return { ...DEFAULT_PROFILE, ...raw };
+    return { ...DEFAULT_PROFILE, ...coerceProfilePatch(raw) };
   } catch {
     return { ...DEFAULT_PROFILE };
   }
@@ -69,6 +110,9 @@ export const ALLOWED_AUDIO_ENGINES = Object.freeze(['auto', 'kokoro', 'edge', 'p
 export const ALLOWED_AUDIO_SFX = Object.freeze(['off', 'subtle']);
 
 export function validateProfilePatch(patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    return 'profile: expected a JSON object';
+  }
   const checks = {
     mode: ALLOWED_MODES,
     look: ALLOWED_LOOKS,
@@ -77,6 +121,8 @@ export function validateProfilePatch(patch) {
     motion: ALLOWED_MOTIONS,
     audioEngine: ALLOWED_AUDIO_ENGINES,
     audioSfx: ALLOWED_AUDIO_SFX,
+    voiceDepth: ALLOWED_VOICE_DEPTHS,
+    audioPreset: ALLOWED_AUDIO_PRESETS,
   };
   for (const [k, v] of Object.entries(patch)) {
     if (k === 'library') {
@@ -88,12 +134,35 @@ export function validateProfilePatch(patch) {
       continue;
     }
     if (k === 'audioRate') {
+      if (typeof v === 'boolean' || v === null || (typeof v === 'string' && !v.trim())) {
+        return 'profile.audioRate: expected a number between 0.5 and 2.0';
+      }
       const r = Number(v);
       if (!Number.isFinite(r) || r < 0.5 || r > 2.0) return 'profile.audioRate: expected a number between 0.5 and 2.0';
       continue;
     }
+    if (k === 'wpmTarget') {
+      if (typeof v === 'boolean' || v === null || (typeof v === 'string' && !v.trim())) {
+        return 'profile.wpmTarget: expected a number between 60 and 220';
+      }
+      const w = Number(v);
+      if (!Number.isFinite(w) || w < 60 || w > 220) return 'profile.wpmTarget: expected a number between 60 and 220';
+      continue;
+    }
+    if (k === 'inlinePauses') {
+      if (typeof v !== 'boolean' && v !== 'true' && v !== 'false') {
+        return 'profile.inlinePauses: expected true or false';
+      }
+      continue;
+    }
+    if (k === 'mathFont') {
+      if (typeof v !== 'string' || !v.trim()) {
+        return 'profile.mathFont: expected a non-empty font preset or family string';
+      }
+      continue;
+    }
     if (!checks[k]) {
-      return `profile.${k}: unknown key; allowed: mode, look, pal, darkPal, motion, library, audioEngine, audioVoice, audioRate, audioSfx`;
+      return `profile.${k}: unknown key; allowed: mode, look, pal, darkPal, motion, library, audioEngine, audioVoice, audioRate, audioSfx, voiceDepth, audioPreset, wpmTarget, inlinePauses, mathFont`;
     }
     if (!checks[k].includes(v)) {
       return `profile.${k}: expected one of ${checks[k].join(', ')}, got ${JSON.stringify(v)}`;
@@ -103,11 +172,20 @@ export function validateProfilePatch(patch) {
 }
 
 export function saveProfile(next) {
-  const err = validateProfilePatch(next);
+  const coerced = coerceProfilePatch(next);
+  const err = validateProfilePatch(coerced);
   if (err) throw new Error(err);
   const p = getProfilePath();
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  const dir = path.dirname(p);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `.profile.json.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(coerced, null, 2) + '\n', 'utf8');
+    fs.renameSync(tmp, p);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch {}
+    throw e;
+  }
   return p;
 }
 

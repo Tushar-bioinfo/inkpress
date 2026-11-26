@@ -24,6 +24,21 @@
     },
   };
 
+  const FOCUS_DIM = Object.freeze({
+    rose: 0.38,
+    night: 0.42,
+    spotlight: 0.45,
+    ponder: 0.30,
+    legacyRose: 0.22,
+    legacyNight: 0.20,
+    rampDur: 0.6,
+    rampEase: 'io',
+  });
+
+  function focusDimFor(dark) {
+    return dark ? FOCUS_DIM.night : FOCUS_DIM.rose;
+  }
+
   const VERB_SPECS = {
     appear:    { dur: 0.4, ease: 'out',   focus: false, moving: true,  overlay: false, kinds: ['draw', 'pop', 'grow', 'wipe'] },
     disappear: { dur: 0.4, ease: 'io',    focus: false, moving: true,  overlay: false, kinds: ['undraw', 'shrink', 'fade'] },
@@ -31,7 +46,7 @@
     scale:     { dur: 0.7, ease: 'io',    focus: false, moving: true,  overlay: false },
     glow:      { dur: 0.4, ease: 'out',   focus: true,  moving: false, overlay: true },
     spotlight: { dur: 0.7, ease: 'io',    focus: true,  moving: true,  overlay: true },
-    focus:     { dur: 0.6, ease: 'io',    focus: true,  moving: false, overlay: false },
+    focus:     { dur: FOCUS_DIM.rampDur, ease: FOCUS_DIM.rampEase, focus: true, moving: false, overlay: false },
     camera:    { dur: 1.3, ease: 'io',    focus: false, moving: true,  overlay: false },
     fx:        { dur: 0.9, ease: 'io',    focus: false, moving: true,  overlay: true },
     mark:      { dur: 0.5, ease: 'out',   focus: true,  moving: true,  overlay: true,  kinds: ['corners', 'circle', 'underline', 'bracket', 'box', 'highlight', 'tick'] },
@@ -332,11 +347,17 @@
 
     const endHold = o.endHold != null ? Number(o.endHold) : 1.5;
     const dur = Math.max(o.dur != null ? Number(o.dur) : 0, maxEnd + endHold);
+    const unifiedDim = Boolean(o.unifiedDim || o.v5 || o.mode === 'video' || o.focusDim === 'theme');
+    const focusDim = o.focusDim != null && typeof o.focusDim === 'number' && Number.isFinite(o.focusDim)
+      ? Number(o.focusDim)
+      : null;
 
     return Object.freeze({
       cues: compiled.map((c) => Object.freeze(c)),
       dur,
       endHold,
+      unifiedDim,
+      focusDim,
     });
   }
 
@@ -416,17 +437,24 @@
       }
     }
 
+    const defaultFocusDim = o.dim != null
+      ? Number(o.dim)
+      : (plan && plan.focusDim != null)
+        ? Number(plan.focusDim)
+        : ((plan && plan.unifiedDim) || o.unifiedDim || o.v5 || o.mode === 'video')
+          ? focusDimFor(dark)
+          : (dark ? FOCUS_DIM.legacyNight : FOCUS_DIM.legacyRose);
     let maxFocus = 0;
     let focusMatched = false;
     let focusAncestor = false;
-    let focusDimTarget = dark ? 0.20 : 0.22;
+    let focusDimTarget = defaultFocusDim;
     for (const c of cues) {
       if (c.verb !== 'focus') continue;
       const p = cueStrength(c, t);
       if (p <= 0.002) continue;
       if (p > maxFocus) {
         maxFocus = p;
-        focusDimTarget = c.opts.dim != null ? Number(c.opts.dim) : (dark ? 0.20 : 0.22);
+        focusDimTarget = c.opts.dim != null ? Number(c.opts.dim) : defaultFocusDim;
       }
       if (c.target === '*' || targetMatches(targetId, c.target)) {
         focusMatched = true;
@@ -542,9 +570,163 @@
     };
   }
 
-  // ---------- Camera Helpers (V3 §2.2) ----------
+  // ---------- Camera Helpers (V3 §2.2 + Decision 5A+ Optical-Centered Safe-Clamped) ----------
   const STAGE_W = 1920;
   const STAGE_H = 1080;
+  const PLATE = Object.freeze({ x0: 56, y0: 56, x1: 1864, y1: 1024 });
+  const SAFE = Object.freeze({ x0: 68, y0: 68, x1: 1852, y1: 1012 });
+
+  const PRESET_MAX_SCALE = Object.freeze({
+    push: 1.30,
+    close: 1.45,
+    detail: 1.65,
+    tail: 1.65,
+    macro: 2.2,
+  });
+
+  function clampCameraCenter(cx, cy, s, box, safeArg) {
+    const sc = Math.max(1.0, Number(s) || 1);
+    const safe = safeArg || SAFE;
+    const plateMinX = (STAGE_W * 0.5) / sc;
+    const plateMaxX = STAGE_W - plateMinX;
+    const plateMinY = (STAGE_H * 0.5) / sc;
+    const plateMaxY = STAGE_H - plateMinY;
+
+    let outCx = clamp(cx, plateMinX, plateMaxX);
+    let outCy = clamp(cy, plateMinY, plateMaxY);
+
+    if (box && box.w > 0 && box.h > 0) {
+      const boxMinX = (box.x + box.w) - (safe.x1 - STAGE_W * 0.5) / sc;
+      const boxMaxX = box.x + (STAGE_W * 0.5 - safe.x0) / sc;
+      const boxMinY = (box.y + box.h) - (safe.y1 - STAGE_H * 0.5) / sc;
+      const boxMaxY = box.y + (STAGE_H * 0.5 - safe.y0) / sc;
+      const loX = Math.max(plateMinX, boxMinX);
+      const hiX = Math.min(plateMaxX, boxMaxX);
+      const loY = Math.max(plateMinY, boxMinY);
+      const hiY = Math.min(plateMaxY, boxMaxY);
+      if (loX <= hiX) outCx = clamp(outCx, loX, hiX);
+      if (loY <= hiY) outCy = clamp(outCy, loY, hiY);
+    }
+
+    return [outCx, outCy];
+  }
+
+  function cameraForBox(box, opts) {
+    const o = opts || {};
+    const tBox = boxOfAnchor(box);
+    if (!tBox || !(tBox.w > 0 && tBox.h > 0)) {
+      return { x: 0, y: 0, scale: 1, cx: STAGE_W * 0.5, cy: STAGE_H * 0.5, sMaxFit: 1, active: false };
+    }
+
+    const safe = o.safe || SAFE;
+    const pad = o.pad != null ? Number(o.pad) : 48;
+    const doClamp = o.clampToPlate !== false && o.clamp !== false;
+    const preset = o.preset ? String(o.preset).toLowerCase() : null;
+    const safeW = Math.max(40, safe.x1 - safe.x0);
+    const safeH = Math.max(40, safe.y1 - safe.y0);
+    const safePad = clamp(pad, 0, Math.min((safeW - 40) * 0.5, (safeH - 40) * 0.5));
+    const sMaxFit = Math.min(
+      (safeW - 2 * safePad) / Math.max(20, tBox.w),
+      (safeH - 2 * safePad) / Math.max(20, tBox.h)
+    );
+
+    const presetMax = (preset && PRESET_MAX_SCALE[preset]) || 3.2;
+    const reqZoom = o.zoom != null ? Number(o.zoom) : (o.scale != null ? Number(o.scale) : null);
+    const maxScale = o.maxScale === 'safe'
+      ? Math.max(1.0, sMaxFit)
+      : o.maxScale != null
+        ? clamp(Number(o.maxScale), 1.0, 5.0)
+        : (reqZoom != null ? Math.max(presetMax, clamp(reqZoom, 1.0, 5.0)) : presetMax);
+
+    let wantS;
+    if (o.upToSafeFit || o.maxScale === 'safe') {
+      wantS = Math.max(1.0, sMaxFit);
+    } else if (reqZoom != null && Number.isFinite(reqZoom)) {
+      wantS = clamp(reqZoom, 1.0, maxScale);
+    } else if (preset === 'detail' || preset === 'tail') {
+      const fit = clamp(o.fit != null ? Number(o.fit) : 0.78, 0.15, 0.95);
+      wantS = clamp(Math.min((safeW * fit) / Math.max(20, tBox.w), (safeH * fit) / Math.max(20, tBox.h)), 1.0, maxScale);
+    } else {
+      const fit = clamp(o.fit != null ? Number(o.fit) : 0.62, 0.15, 0.95);
+      const effW = Math.max(20, tBox.w + pad * 2);
+      const effH = Math.max(20, tBox.h + pad * 2);
+      wantS = clamp(Math.min((STAGE_W * fit) / effW, (STAGE_H * fit) / effH), 1.0, maxScale);
+    }
+
+    const s = doClamp ? Math.max(1.0, Math.min(wantS, sMaxFit)) : wantS;
+    const cx0 = tBox.x + tBox.w * 0.5 + (Number(o.biasX) || 0);
+    const cy0 = tBox.y + tBox.h * 0.5 + (Number(o.biasY) || 0);
+    const [cx, cy] = doClamp ? clampCameraCenter(cx0, cy0, s, tBox, safe) : [cx0, cy0];
+
+    return {
+      x: STAGE_W * 0.5 - cx * s,
+      y: STAGE_H * 0.5 - cy * s,
+      scale: s,
+      cx,
+      cy,
+      sMaxFit,
+      active: s > 1.0001 || Math.abs(cx - STAGE_W * 0.5) > 0.1 || Math.abs(cy - STAGE_H * 0.5) > 0.1,
+    };
+  }
+
+  function lerpCamera(camA, camB, p, opts) {
+    const o = opts || {};
+    const u = clamp(Number(p) || 0, 0, 1);
+    const a = camA || { cx: STAGE_W * 0.5, cy: STAGE_H * 0.5, scale: 1 };
+    const b = camB || { cx: STAGE_W * 0.5, cy: STAGE_H * 0.5, scale: 1 };
+    const sA = Number(a.scale) || 1;
+    const sB = Number(b.scale) || 1;
+    const cxA = a.cx != null ? Number(a.cx) : (STAGE_W * 0.5 - (Number(a.x) || 0)) / sA;
+    const cyA = a.cy != null ? Number(a.cy) : (STAGE_H * 0.5 - (Number(a.y) || 0)) / sA;
+    const cxB = b.cx != null ? Number(b.cx) : (STAGE_W * 0.5 - (Number(b.x) || 0)) / sB;
+    const cyB = b.cy != null ? Number(b.cy) : (STAGE_H * 0.5 - (Number(b.y) || 0)) / sB;
+
+    const sc = mix(sA, sB, u);
+    let cx = mix(cxA, cxB, u);
+    let cy = mix(cyA, cyB, u);
+    const doClamp = o.clampToPlate !== false && o.clamp !== false;
+    if (doClamp) {
+      [cx, cy] = clampCameraCenter(cx, cy, sc, o.box || null, o.safe || SAFE);
+    }
+
+    return {
+      x: STAGE_W * 0.5 - cx * sc,
+      y: STAGE_H * 0.5 - cy * sc,
+      scale: sc,
+      cx,
+      cy,
+      active: sc > 1.0001 || Math.abs(cx - STAGE_W * 0.5) > 0.1 || Math.abs(cy - STAGE_H * 0.5) > 0.1,
+    };
+  }
+
+  function visibleRect(cam) {
+    const c = cam || {};
+    const s = Math.max(1e-4, Number(c.scale) || 1);
+    const tx = Number(c.x) || 0;
+    const ty = Number(c.y) || 0;
+    const x0 = (PLATE.x0 - tx) / s;
+    const y0 = (PLATE.y0 - ty) / s;
+    const x1 = (PLATE.x1 - tx) / s;
+    const y1 = (PLATE.y1 - ty) / s;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, x0, y0, x1, y1 };
+  }
+
+  function offFrameAlpha(box, cam, p, opts) {
+    const o = opts || {};
+    if (o.landmark) return 1;
+    const b = boxOfAnchor(box);
+    if (!b || !(b.w > 0 && b.h > 0)) return 1;
+    const vr = visibleRect(cam);
+    const ix = Math.max(0, Math.min(b.x + b.w, vr.x1) - Math.max(b.x, vr.x0));
+    const iy = Math.max(0, Math.min(b.y + b.h, vr.y1) - Math.max(b.y, vr.y0));
+    const insideFrac = (ix * iy) / Math.max(1e-6, b.w * b.h);
+    const outsideFrac = 1 - insideFrac;
+    const thresh = o.threshold != null ? Number(o.threshold) : 0.20;
+    if (outsideFrac <= thresh) return 1;
+    if (p == null) return 0;
+    const u = clamp((Number(p) - 0.15) / (0.55 - 0.15), 0, 1);
+    return 1 - EASINGS.io(u);
+  }
 
   function camera(plan, t, anchors, opts) {
     const o = opts || {};
@@ -567,24 +749,61 @@
     if (!tBox || !(tBox.w > 0 && tBox.h > 0)) {
       return { x: 0, y: 0, scale: 1, active: false, target: bestCue.target };
     }
-    const fit = clamp(bestCue.opts.fit != null ? Number(bestCue.opts.fit) : (o.fit != null ? Number(o.fit) : 0.62), 0.15, 0.95);
-    const maxScale = clamp(bestCue.opts.maxScale != null ? Number(bestCue.opts.maxScale) : (o.maxScale != null ? Number(o.maxScale) : 3.2), 1.0, 5.0);
-    const pad = bestCue.opts.pad != null ? Number(bestCue.opts.pad) : 48;
-    const effW = Math.max(20, tBox.w + pad * 2);
-    const effH = Math.max(20, tBox.h + pad * 2);
-    const targetScale = clamp(Math.min((STAGE_W * fit) / effW, (STAGE_H * fit) / effH), 1.0, maxScale);
-    const cx = tBox.x + tBox.w * 0.5;
-    const cy = tBox.y + tBox.h * 0.5;
-    const curScale = mix(1, targetScale, bestP);
-    const curCx = mix(STAGE_W * 0.5, cx, bestP);
-    const curCy = mix(STAGE_H * 0.5, cy, bestP);
+    const camOpts = Object.assign({}, o, bestCue.opts);
+    const targetCam = cameraForBox(tBox, camOpts);
+    const doClamp = camOpts.clampToPlate !== false && camOpts.clamp !== false;
+    const interp = lerpCamera(
+      { cx: STAGE_W * 0.5, cy: STAGE_H * 0.5, scale: 1 },
+      targetCam,
+      bestP,
+      { clampToPlate: doClamp, box: tBox, safe: camOpts.safe }
+    );
     return {
-      x: STAGE_W * 0.5 - curCx * curScale,
-      y: STAGE_H * 0.5 - curCy * curScale,
-      scale: curScale,
+      x: interp.x,
+      y: interp.y,
+      scale: interp.scale,
       active: true,
       target: bestCue.target,
     };
+  }
+
+  function drawStrike(S, box, opts) {
+    if (!S || !box || !(box.w > 0 && box.h > 0)) return;
+    const o = opts || {};
+    const cc = o.c || 'c2';
+    const w = Math.max(6, Number(o.w != null ? o.w : 6.5));
+    const kind = o.kind || 'strike';
+    const p = o.p != null ? clamp(Number(o.p), 0, 1) : 1;
+    const a = o.a != null ? clamp(Number(o.a), 0, 1) : p;
+    if (p <= 0.002 || a <= 0.002) return;
+    const overhang = o.overhang != null ? Number(o.overhang) : 8;
+    const run = (fn) => (typeof S.g === 'function' ? S.g({ dim: false, reg: true }, fn) : fn());
+    const emitLine = (x1, y1, x2, y2, drawP) => {
+      const lineOpts = {
+        c: cc,
+        w,
+        strike: true,
+        role: 'strike',
+        'data-role': 'strike',
+        draw: drawP,
+        wobble: 0,
+        reg: true,
+        a,
+      };
+      if (typeof S.strike === 'function') S.strike(x1, y1, x2, y2, lineOpts);
+      else if (typeof S.line === 'function') S.line(x1, y1, x2, y2, lineOpts);
+    };
+
+    run(() => {
+      if (kind === 'x') {
+        const p1 = clamp(p * 2, 0, 1);
+        const p2 = clamp((p - 0.35) / 0.65, 0, 1);
+        if (p1 > 0.01) emitLine(box.x + 4, box.y + 4, box.x + box.w - 4, box.y + box.h - 4, p1);
+        if (p2 > 0.01) emitLine(box.x + box.w - 4, box.y + 4, box.x + 4, box.y + box.h - 4, p2);
+      } else {
+        emitLine(box.x - overhang, box.y + box.h * 0.78, box.x + box.w + overhang, box.y + box.h * 0.22, p);
+      }
+    });
   }
 
   function withCamera(S, cam, drawFn) {
@@ -592,7 +811,14 @@
     const c = cam || { x: 0, y: 0, scale: 1, active: false };
     const sc = Number(c.scale) || 1;
     const prevCamSc = S ? S._cameraScale : undefined;
-    if (S) S._cameraScale = sc;
+    if (S) {
+      S._cameraScale = sc;
+      if (c.active || c.x || c.y || Math.abs(sc - 1) > 1e-4) {
+        S._lastCam = { x: Number(c.x) || 0, y: Number(c.y) || 0, scale: sc, active: true };
+      } else if (!S._lastCam) {
+        S._lastCam = { x: 0, y: 0, scale: 1, active: false };
+      }
+    }
     try {
       if (S && typeof S.g === 'function' && (c.active || c.x || c.y || Math.abs(sc - 1) > 1e-4)) {
         S.g({ x: c.x || 0, y: c.y || 0, scale: sc }, () => drawFn(S));
@@ -899,27 +1125,8 @@
           Ink.micro.rectSharp(S, tBox.x, tBox.y, tBox.w, tBox.h, {
             c: cc, fc: cc, fill: 'hatch', w: 0, a: p * 0.9,
           });
-        } else if (c.kind === 'x') {
-          const p1 = clamp(p * 2, 0, 1);
-          const p2 = clamp((p - 0.35) / 0.65, 0, 1);
-          Ink.micro.withReg(S, () => {
-            if (p1 > 0.01) {
-              S.line(tBox.x + 4, tBox.y + 4, tBox.x + tBox.w - 4, tBox.y + tBox.h - 4, {
-                c: cc, w: Ink.micro.w(S, 'mark'), strike: true, draw: p1, wobble: 0, reg: true, a: p,
-              });
-            }
-            if (p2 > 0.01) {
-              S.line(tBox.x + tBox.w - 4, tBox.y + 4, tBox.x + 4, tBox.y + tBox.h - 4, {
-                c: cc, w: Ink.micro.w(S, 'mark'), strike: true, draw: p2, wobble: 0, reg: true, a: p,
-              });
-            }
-          });
         } else {
-          Ink.micro.withReg(S, () => {
-            S.line(tBox.x - 6, tBox.y + tBox.h * 0.72, tBox.x + tBox.w + 6, tBox.y + tBox.h * 0.28, {
-              c: cc, w: Ink.micro.w(S, 'mark'), strike: true, draw: p, wobble: 0, reg: true, a: p,
-            });
-          });
+          drawStrike(S, tBox, { kind: c.kind, c: cc, w: c.opts.w, p, a: p, overhang: c.opts.overhang });
         }
       } else if (c.verb === 'annotate') {
         if (!tBox) continue;
@@ -1217,11 +1424,20 @@
 
   Ink.cue = {
     EASINGS,
+    SAFE,
+    PLATE,
+    FOCUS_DIM,
+    focusDimFor,
     compile,
     state,
     overlay,
     camera,
+    cameraForBox,
+    lerpCamera,
+    visibleRect,
+    offFrameAlpha,
     withCamera,
+    drawStrike,
     targetMatches,
     isAncestorOf,
     verbs,

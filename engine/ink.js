@@ -8,7 +8,7 @@
   Ink._looks = Ink._looks || {};
 
   const VALID_TOKENS = new Set([
-    'paper', 'paper2', 'ink', 'mute', 'c1', 'c2', 'c3', 'c4',
+    'paper', 'paper2', 'ink', 'mathInk', 'mute', 'c1', 'c2', 'c3', 'c4',
     // Category shades: the c1-c4 hues spread in lightness, only to tell 3-4 things of one kind apart.
     'cat1', 'cat2', 'cat3', 'cat4',
     // V5 derived tokens (computed from the palette, never stored in it): 'deep' = the plate-shadow indigo on
@@ -16,7 +16,16 @@
     'rubber', 'deep',
   ]);
   const HUE_TOKENS = new Set(['c1', 'c2', 'c3', 'c4', 'cat1', 'cat2', 'cat3', 'cat4']);
-  const NON_GLOW_TOKENS = new Set(['ink', 'mute', 'paper', 'paper2', 'rubber', 'deep']);
+  const NON_GLOW_TOKENS = new Set(['ink', 'mathInk', 'mute', 'paper', 'paper2', 'rubber', 'deep']);
+  // V6 §5: Semantic roles for real drawn data objects (heatmap/matrix cells, table/matrix highlights,
+  // and paired polarity swatches) that legitimately carry numbers/symbols inside them.
+  const DATA_OBJECT_CRAYON_ROLES = new Set([
+    'data-cell',
+    'cell-highlight',
+    'row-highlight',
+    'col-highlight',
+    'swatch',
+  ]);
   const STAGE_W = 1920;
   const STAGE_H = 1080;
   const STAGE_AREA = STAGE_W * STAGE_H;
@@ -25,6 +34,7 @@
   const OFF_X = 8;
   const OFF_Y = 8;
   const MIN_FONT = 34;
+  const QUALIFIED_SYMBOL_RE = /(?:pop\.|population|sample|true)\s+(?:mean|SD|std|variance|SE|standard error)\s+of\s+/i;
 
   let stageUid = 0;
 
@@ -143,6 +153,7 @@
     }
     if (key === 'deep') return pal.dark ? ((Ink.riso && Ink.riso.DEEP) || '#070512') : pal.ink;
     if (key === 'rubber') return pal.dark ? mixHex(pal.paper2, (Ink.riso && Ink.riso.DEEP) || '#070512', 0.55) : mixHex(pal.ink, pal.paper2, 0.18);
+    if (key === 'mathInk') return pal.mathInk || pal.ink;
     if (pal[key] == null && key.startsWith('cat')) return pal['c' + key.slice(3)];
     return pal[key];
   };
@@ -282,6 +293,36 @@
 
   function matRotDeg(M) {
     return (Math.atan2(M[1], M[0]) * 180) / Math.PI;
+  }
+
+  function segIntersectsRect(x0, y0, x1, y1, rx, ry, rw, rh) {
+    let t0 = 0;
+    let t1 = 1;
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const checks = [
+      [-dx, x0 - rx],
+      [dx, (rx + rw) - x0],
+      [-dy, y0 - ry],
+      [dy, (ry + rh) - y0],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const p = checks[i][0];
+      const q = checks[i][1];
+      if (Math.abs(p) < 1e-9) {
+        if (q < 0) return false;
+      } else {
+        const r = q / p;
+        if (p < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
+        }
+      }
+    }
+    return t1 >= t0;
   }
 
   function resamplePolyline(pts, step) {
@@ -459,6 +500,140 @@
       .replace(/"/g, '&quot;');
   }
 
+  // V6 S1: Crayon tooth filter selector — lighter #crayon-c1-sm for small/muted text (<= 30 px, or <= 36 px muted)
+  // so thin diagonal strokes (e.g. 'N' in NIGHT) stay crisp without changing Space Mono 700.
+  function crayonFilterId(effSize, effAlpha) {
+    const sz = Number(effSize) || 0;
+    const al = effAlpha != null ? Number(effAlpha) : 1;
+    if (sz > 0 && (sz <= 30 || (sz <= 36 && al <= 0.45))) return 'crayon-c1-sm';
+    return 'crayon-c1-0';
+  }
+  Ink.crayonFilterFor = crayonFilterId;
+
+  // V6 S1: Greek & math symbol -> 1B KaTeX island routing (k = 1.12, +0.027em stem, shared baseline).
+  const GREEK_TO_TEX = {
+    '\u00b5': '\\mu',
+    '\u03b1': '\\alpha', '\u03b2': '\\beta', '\u03b3': '\\gamma', '\u03b4': '\\delta',
+    '\u03b5': '\\varepsilon', '\u03b6': '\\zeta', '\u03b7': '\\eta', '\u03b8': '\\theta',
+    '\u03b9': '\\iota', '\u03ba': '\\kappa', '\u03bb': '\\lambda', '\u03bc': '\\mu',
+    '\u03bd': '\\nu', '\u03be': '\\xi', '\u03bf': 'o', '\u03c0': '\\pi',
+    '\u03c1': '\\rho', '\u03c2': '\\varsigma', '\u03c3': '\\sigma', '\u03c4': '\\tau',
+    '\u03c5': '\\upsilon', '\u03c6': '\\varphi', '\u03c7': '\\chi', '\u03c8': '\\psi', '\u03c9': '\\omega',
+    '\u03d1': '\\vartheta', '\u03d5': '\\phi', '\u03d6': '\\varpi', '\u03f0': '\\varkappa',
+    '\u03f1': '\\varrho', '\u03f5': '\\epsilon',
+    '\u0393': '\\Gamma', '\u0394': '\\Delta', '\u0398': '\\Theta', '\u039b': '\\Lambda',
+    '\u039e': '\\Xi', '\u03a0': '\\Pi', '\u03a3': '\\Sigma', '\u03a5': '\\Upsilon',
+    '\u03a6': '\\Phi', '\u03a8': '\\Psi', '\u03a9': '\\Omega',
+  };
+  const GREEK_CHAR_RE = /[\u00b5\u0370-\u03FF\u1F00-\u1FFF]/;
+  const COMBINING_ACCENT_RE = /[A-Za-z\u00b5\u0370-\u03FF][\u0304\u0302\u0303]/;
+  const ISLAND_TRIGGER_RE = /(?:\$[^$]+\$|[\u00b5\u0370-\u03FF\u1F00-\u1FFF]|[A-Za-z\u00b5\u0370-\u03FF][\u0304\u0302\u0303]|\b[stznpxy]\*(?!\w)|\b[stzn]\s*=\s*(?:[-+\u2212]?\d|\?))/;
+
+  function symbolPieceToTex(piece) {
+    let out = '';
+    for (let i = 0; i < piece.length; i++) {
+      const ch = piece[i];
+      const next = piece[i + 1];
+      if (next === '\u0304' || next === '\u0302' || next === '\u0303') {
+        const base = GREEK_TO_TEX[ch] || ch;
+        const cmd = next === '\u0304' ? '\\bar' : next === '\u0302' ? '\\hat' : '\\tilde';
+        out += `${cmd}{${base}}`;
+        i += 1;
+        continue;
+      }
+      if (GREEK_TO_TEX[ch]) {
+        const needsSp = next && /[A-Za-z]/.test(next);
+        out += GREEK_TO_TEX[ch] + (needsSp ? ' ' : '');
+      } else if (ch === '\u00b2') {
+        out = out.trimEnd() + '^2';
+      } else if (ch === '\u00b3') {
+        out = out.trimEnd() + '^3';
+      } else if (ch === '*') {
+        out = out.trimEnd() + '^*';
+      } else {
+        out += ch;
+      }
+    }
+    return out.trim();
+  }
+
+  function hasSymbolIslands(str) {
+    return ISLAND_TRIGGER_RE.test(String(str || ''));
+  }
+
+  // Split prose + symbol islands: returns [{ kind: 'prose'|'math', text|tex }, ...].
+  // Parenthesized Greek/accent tuples like "(μ, σ)" become one KaTeX island "(\mu, \sigma)" so brackets & commas tighten.
+  function splitSymbolIslands(str) {
+    const raw = String(str || '');
+    if (!hasSymbolIslands(raw)) return [{ kind: 'prose', text: raw }];
+    const re = /\$([^$]+)\$|\((?:[\u00b5\u0370-\u03FF\u1F00-\u1FFF]|[A-Za-z][\u0304\u0302\u0303])[\u00b2\u00b3*]*(?:\s*,\s*(?:[\u00b5\u0370-\u03FF\u1F00-\u1FFF]|[A-Za-z][\u0304\u0302\u0303])[\u00b2\u00b3*]*)+\)|(?:[A-Za-z\u00b5\u0370-\u03FF][\u0304\u0302\u0303]|[\u00b5\u0370-\u03FF\u1F00-\u1FFF])[\u00b2\u00b3*]*|\b([stznpxy])\*|\b([stzn])(?=\s*=\s*(?:[-+\u2212]?\d|\?))/g;
+    const segs = [];
+    let last = 0;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      if (m.index > last) segs.push({ kind: 'prose', text: raw.slice(last, m.index) });
+      if (m[1] != null) {
+        segs.push({ kind: 'math', tex: m[1].trim() });
+      } else if (m[2] != null) {
+        segs.push({ kind: 'math', tex: `${m[2]}^*` });
+      } else if (m[3] != null) {
+        segs.push({ kind: 'math', tex: m[3] });
+      } else {
+        segs.push({ kind: 'math', tex: symbolPieceToTex(m[0]) });
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < raw.length) segs.push({ kind: 'prose', text: raw.slice(last) });
+    return segs;
+  }
+
+  // Uppercase only plain Latin prose when capsLabel is active; preserve Greek, combining-accent variables, and $...$ islands.
+  function uppercaseProseOnly(str) {
+    const raw = String(str || '');
+    if (!hasSymbolIslands(raw)) return raw.toUpperCase();
+    return raw.replace(/\$([^$]+)\$|([A-Za-z\u00b5\u0370-\u03FF][\u0304\u0302\u0303])|([\u00b5\u0370-\u03FF\u1F00-\u1FFF])|(\b[stznpxy]\*)|(\b[stzn](?=\s*=\s*(?:[-+\u2212]?\d|\?)))|([a-z]+)/g, (full, _mDol, _mAcc, _mGrk, _mStar, _mEq, mLat) => (
+      mLat ? mLat.toUpperCase() : full
+    ));
+  }
+
+  Ink.hasSymbolIslands = hasSymbolIslands;
+  Ink.splitSymbolIslands = splitSymbolIslands;
+
+  function formatSvgLabelInner(str, isHand) {
+    const raw = String(str);
+    if (isHand || raw.indexOf('\u0304') === -1) return escapeXml(raw);
+    return escapeXml(raw.replace(/([A-Za-z])\u0304/g, '$1'));
+  }
+
+  function svgMacronLines(it, textAnchor, txtFill, op, tr) {
+    const raw = String(it.str || '');
+    if (it.fontKey === 'hand' || raw.indexOf('\u0304') === -1) return '';
+    const re = /([A-Za-z])\u0304/g;
+    const clean = raw.replace(re, '$1');
+    const fontSpec = `${it.weight} ${it.effSize}px ${it.family}`;
+    const lsPx = it.tracking && it.tracking.endsWith('em') ? parseFloat(it.tracking) * it.effSize : 0;
+    const totalW = measureTextWidth(clean, fontSpec, lsPx);
+    const x0 = textAnchor === 'start' ? it.sx : textAnchor === 'end' ? it.sx - totalW : it.sx - totalW / 2;
+    const sw = Math.max(2.2, it.effSize * 0.085);
+    let out = '';
+    let m;
+    let removed = 0;
+    re.lastIndex = 0;
+    while ((m = re.exec(raw))) {
+      const ch = m[1];
+      const charIdx = m.index - removed;
+      removed += 1;
+      const preW = charIdx > 0 ? measureTextWidth(clean.slice(0, charIdx), fontSpec, lsPx) + (lsPx || 0) : 0;
+      const chW = measureTextWidth(ch, fontSpec, 0);
+      const isUpper = ch >= 'A' && ch <= 'Z';
+      const mx1 = x0 + preW + chW * 0.08;
+      const mx2 = x0 + preW + chW * 0.92;
+      const my = it.sy - it.effSize * (isUpper ? 0.50 : 0.36);
+      out += `<line data-ink-macron="1" x1="${f1(mx1)}" y1="${f1(my)}" x2="${f1(mx2)}" y2="${f1(my)}" stroke="${txtFill}" stroke-width="${f1(sw)}" stroke-linecap="round"${op}${tr}/>`;
+    }
+    return out;
+  }
+
   // ---------- Text Measurement & Contrast Helpers ----------
 
   let measureCtx = null;
@@ -604,11 +779,17 @@
     const fill = cls === 'disc' || cls === 'body' ? shape.fill !== false : false;
     return { behind: ladderPath(p, d, hex, k, shape.w || 0, fill, shape.transform || ''), front: '', reach: GLOW_REACH };
   }
-  // Rose (light) text lift: a warm sunlit paper backing instead of a halo (riso.textBacking).
+  // Rose (light) text lift (Decision 3A): warm sunlit paper backing + soft hue rim (riso.textBacking).
   function textBackingSvg(p, box, hex, k, transform) {
     if (Ink.riso && Ink.riso.textBacking) return Ink.riso.textBacking(box, hex, p, { k, transform });
     const h = box.h + 8;
-    return `<g data-riso="glow" data-glow="text" aria-hidden="true"><rect x="${f1(box.x - 12)}" y="${f1(box.y - 4)}" width="${f1(box.w + 24)}" height="${f1(h)}" rx="${f1(Math.min(14, h / 2))}" fill="${mixHex('#FBF7EE', hex, 0.10)}" fill-opacity="${Math.min(1, 0.95 * k).toFixed(3)}"${transform ? ` transform="${transform}"` : ''}/></g>`;
+    const x = f1(box.x - 12), y = f1(box.y - 4), w = f1(box.w + 24), hh = f1(h), rx = f1(Math.min(14, h / 2));
+    const tr = transform ? ` transform="${transform}"` : '';
+    const rim = `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${rx}" fill="none" stroke="${hex}" stroke-opacity="${(0.08 * k).toFixed(3)}" stroke-width="10"${tr}/>`
+      + `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${rx}" fill="none" stroke="${hex}" stroke-opacity="${(0.15 * k).toFixed(3)}" stroke-width="6"${tr}/>`
+      + `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${rx}" fill="none" stroke="${hex}" stroke-opacity="${(0.25 * k).toFixed(3)}" stroke-width="3"${tr}/>`;
+    const pill = `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${rx}" fill="${mixHex('#FBF7EE', hex, 0.10)}" fill-opacity="${Math.min(1, 0.95 * k).toFixed(3)}"${tr}/>`;
+    return `<g data-riso="glow" data-glow="text" aria-hidden="true">${rim}${pill}</g>`;
   }
   // Glow hue: the item's own hue (riso chalk-lifted on dark palettes).
   function glowHue(p, hex) {
@@ -762,25 +943,75 @@
         line-height: 1.05 !important;
       }
       .ink-math-item.ink-has-lv .ink-math-dimq {
-        opacity: 0.34;
+        opacity: 0.38;
+      }
+      .ink-math-item.ink-dark.ink-has-lv .ink-math-dimq {
+        opacity: 0.42;
       }
       .ink-math-item.ink-dark .ink-math-lv {
-        /* V5 night B: lit glyph + core NB [2 .60, 5 .32, 10 .15] + ambient pool 16..52 px at .005 (blur = w / 2, alpha x 1.6) */
-        color: color-mix(in srgb, currentColor 50%, var(--ink-pal-ink, currentColor));
-        text-shadow: 0 0 1px color-mix(in srgb, currentColor 96%, transparent), 0 0 2.5px color-mix(in srgb, currentColor 51.2%, transparent),
-          0 0 5px color-mix(in srgb, currentColor 24%, transparent), 0 0 8px color-mix(in srgb, currentColor 0.8%, transparent),
-          0 0 10px color-mix(in srgb, currentColor 0.8%, transparent), 0 0 12px color-mix(in srgb, currentColor 0.8%, transparent),
-          0 0 14px color-mix(in srgb, currentColor 0.8%, transparent), 0 0 16px color-mix(in srgb, currentColor 0.8%, transparent),
-          0 0 18px color-mix(in srgb, currentColor 0.8%, transparent), 0 0 20px color-mix(in srgb, currentColor 0.8%, transparent),
-          0 0 22px color-mix(in srgb, currentColor 0.8%, transparent), 0 0 24px color-mix(in srgb, currentColor 0.8%, transparent),
-          0 0 26px color-mix(in srgb, currentColor 0.8%, transparent);
+        /* V6 F4-C: zero blur/drop-shadow on focus; lit glyph + crisp --ink-glow text-shadow only */
+        color: color-mix(in srgb, var(--ink-lv-hue, #F8348D) 52%, var(--ink-pal-ink, #F5EAD3));
+        --ink-glow: 0 0 2px color-mix(in srgb, var(--ink-lv-hue, #F8348D) 90%, transparent),
+          0 0 5px color-mix(in srgb, var(--ink-lv-hue, #F8348D) 55%, transparent);
+        text-shadow: var(--ink-glow);
+        filter: none;
       }
       .ink-math-item.ink-light .ink-math-lv {
-        /* V5 rose B: warm sunlit paper backing mix(CREAM, hue, .10) at .95, no halo (spread, not blur: no layout shift) */
+        /* V6 F4-C / L3: zero pill/rounded box or blur on Rose focus; hue lift + sibling dim only */
+        --ink-glow: none;
         text-shadow: none;
-        background-color: color-mix(in srgb, color-mix(in srgb, #FBF7EE 90%, currentColor) 95%, transparent);
-        box-shadow: 0 0 0 0.12em color-mix(in srgb, color-mix(in srgb, #FBF7EE 90%, currentColor) 95%, transparent);
-        border-radius: 0.18em;
+        color: var(--ink-lv-hue, currentColor);
+        background-color: transparent;
+        box-shadow: none;
+        border-radius: 0;
+      }
+      .ink-math-item .katex .boldsymbol {
+        font-family: KaTeX_Math, serif;
+        font-weight: 700;
+        font-style: italic;
+      }
+      .ink-lab-item {
+        font-family: 'Space Mono', monospace;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: nowrap;
+        filter: var(--ink-crayon-filter, url(#crayon-c1-0));
+      }
+      .ink-lab-item.ink-crayon-sm {
+        filter: var(--ink-crayon-filter-sm, url(#crayon-c1-sm));
+      }
+      .ink-lab-item .katex {
+        font-size: 1.12em !important;
+        margin-inline: -0.04em;
+        filter: none;
+        vertical-align: baseline;
+      }
+      .ink-lab-item .katex :is(.mopen, .mclose, .mpunct) {
+        font-size: calc(1em / 1.12);
+      }
+      .ink-lab-item .katex .mpunct + .mspace {
+        margin-right: 0.34em !important;
+      }
+      .ink-lab-item .katex :is(.mathnormal, .boldsymbol) {
+        font-family: KaTeX_Math, serif;
+        font-weight: 700;
+        font-style: italic;
+        -webkit-text-stroke: 0.027em currentColor;
+      }
+      .ink-math-item.ink-math-rejected .katex {
+        opacity: 0.70;
+        position: relative;
+        z-index: 1;
+      }
+      .ink-math-strike {
+        position: absolute;
+        left: -8px;
+        top: -4px;
+        width: calc(100% + 16px);
+        height: calc(100% + 8px);
+        z-index: 2;
+        pointer-events: none;
+        overflow: visible;
       }
       .ink-ui-bar {
         position: absolute;
@@ -806,6 +1037,52 @@
     `;
     document.head.appendChild(style);
   }
+
+  function ensureCrayonFilter(doc) {
+    const d = doc || (typeof document !== 'undefined' ? document : null);
+    if (!d) return null;
+    if (d.documentElement && d.documentElement.style && typeof d.documentElement.style.setProperty === 'function') {
+      d.documentElement.style.setProperty('--ink-crayon-filter', 'url(#crayon-c1-0)');
+      d.documentElement.style.setProperty('--ink-crayon-filter-sm', 'url(#crayon-c1-sm)');
+    }
+    if (!d.body) return null;
+    if (d.__inkFxDefs) return d.__inkFxDefs;
+    if (typeof d.getElementById === 'function' && d.getElementById('crayon-c1-0')) {
+      return d.getElementById('crayon-c1-0');
+    }
+    if (typeof d.querySelector === 'function') {
+      const existing = d.querySelector('#crayon-c1-0');
+      if (existing) return existing;
+    }
+    if (typeof d.createElementNS !== 'function') return null;
+    const svg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'ink-fx-defs');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;';
+    svg.innerHTML = '<defs>'
+      + '<filter id="crayon-c1-0" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">'
+      + '<feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="3" result="wob"/>'
+      + '<feDisplacementMap in="SourceGraphic" in2="wob" scale="1.25" xChannelSelector="R" yChannelSelector="G" result="d"/>'
+      + '<feTurbulence type="fractalNoise" baseFrequency="1.15 1.6" numOctaves="2" seed="7" result="t"/>'
+      + '<feColorMatrix in="t" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="tA"/>'
+      + '<feComponentTransfer in="tA" result="holes"><feFuncA type="linear" slope="-14" intercept="8.85"/></feComponentTransfer>'
+      + '<feComposite in="d" in2="holes" operator="in"/>'
+      + '</filter>'
+      + '<filter id="crayon-c1-sm" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">'
+      + '<feTurbulence type="fractalNoise" baseFrequency="0.95" numOctaves="2" seed="3" result="wob"/>'
+      + '<feDisplacementMap in="SourceGraphic" in2="wob" scale="0.65" xChannelSelector="R" yChannelSelector="G" result="d"/>'
+      + '<feTurbulence type="fractalNoise" baseFrequency="1.35 1.8" numOctaves="2" seed="7" result="t"/>'
+      + '<feColorMatrix in="t" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="tA"/>'
+      + '<feComponentTransfer in="tA" result="holes"><feFuncA type="linear" slope="-8" intercept="6.1"/></feComponentTransfer>'
+      + '<feComposite in="d" in2="holes" operator="in"/>'
+      + '</filter>'
+      + '</defs>';
+    d.body.appendChild(svg);
+    d.__inkFxDefs = svg;
+    return svg;
+  }
+  Ink.ensureCrayonFilter = ensureCrayonFilter;
 
   // ---------- Static SVG Defs Builder ----------
 
@@ -904,11 +1181,18 @@
     let liveUnit = null; // a live S.part = one focus unit
     // V5 focus + print-pen state. scene.focus / S.focus({ style: 'neon' | 'none', dim }) set the frame's focus;
     // S.g({ pen: '4b' }) / scene.pen switch S.rect / S.poly / S.circle / S.wedge / S.brace to the soft 4B pencil.
+    const PEN_MODES = {
+      '4b': ['sketch', 'soft'],
+      sketch: ['sketch', 'base'],
+      hb: ['sketch', 'hb'],
+      crayon: ['crayon', 'base'],
+      colour: ['colour', 'base'],
+    };
     const sceneFocus = scene && scene.focus && typeof scene.focus === 'object' ? scene.focus : null;
-    const scenePen = scene && typeof scene.pen === 'string' ? scene.pen : null;
+    const defaultPen = Ink.riso && typeof Ink.riso.draw === 'function' ? '4b' : null;
+    const scenePen = scene && (typeof scene.pen === 'string' || scene.pen === false) ? scene.pen : defaultPen;
     let frameFocus = null;
     let groupPen = null;
-    let penPrim = 0;   // > 0 inside one of the five print primitives
     let ringDepth = 0; // > 0 inside S.ring: S.ring keeps its felt dashed stroke, always
     let unitSeq = 0;
     let seq = 0;
@@ -1040,22 +1324,26 @@
       let s = st || {};
       const drawP = s.draw != null ? clamp(s.draw, 0, 1) : 1;
       if (drawP <= 0.002) return;
-      // V5 print primitives: fill 'crayon' = riso wax colouring-in (outside reg mode, with engine/riso.js);
-      // everywhere else it falls back to the 'shade' fill.
+      // V5: fill 'crayon' = riso wax colouring-in (both print register and reg: true instrument register);
+      // falls back to 'shade' when Ink.riso.crayon is absent.
       const reg0 = s.reg != null ? Boolean(s.reg) : groupReg;
       let crayonFill = false;
       if (s.fill === 'crayon') {
-        crayonFill = penPrim > 0 && !reg0 && Boolean(Ink.riso && Ink.riso.crayon);
+        crayonFill = Boolean(Ink.riso && typeof Ink.riso.crayon === 'function');
         s = { ...s, fill: crayonFill ? null : 'shade' };
       }
 
       const cTok = s.c || 'ink';
       const fcTok = s.fc || cTok;
       Ink.resolveColor(pal, cTok);
-      if (s.fill) Ink.resolveColor(pal, fcTok);
+      if (s.fill || crayonFill) Ink.resolveColor(pal, fcTok);
 
       const scale = matScale(M);
-      const sw = s.w === 0 ? 0 : strokeWidthPx(s.w) * scale;
+      const reg = s.reg != null ? Boolean(s.reg) : groupReg;
+      const cs = Number(S._cameraScale);
+      const camSc = Number.isFinite(cs) && cs > 0 ? cs : 1;
+      const camDiv = reg ? camSc : Math.sqrt(camSc);
+      const sw = s.w === 0 ? 0 : (strokeWidthPx(s.w) * scale) / camDiv;
       const baseWobble = s.wobble != null ? s.wobble : (groupWobble != null ? groupWobble : 1.4);
       const amp = baseWobble * scale;
       const seed = nextSeed(s.id);
@@ -1067,7 +1355,6 @@
       let fillD = null;
       let fillOp = 1;
       let shade = null;
-      const reg = s.reg != null ? Boolean(s.reg) : groupReg;
       let offEnabled = false;
       let dx = 0;
       let dy = 0;
@@ -1110,9 +1397,21 @@
       if (!fillD && !strokeD && !crayonFill) return;
 
       let dash = null;
-      if (s.dash === true) dash = `${f1(12 * scale)} ${f1(10 * scale)}`;
-      else if (typeof s.dash === 'string') dash = s.dash;
-      else if (Array.isArray(s.dash)) dash = s.dash.map((v) => f1(v * scale)).join(' ');
+      let dashNums = null;
+      if (s.dash === true) {
+        dashNums = [12 * scale, 10 * scale];
+        dash = dashNums.map(f1).join(' ');
+      } else if (typeof s.dash === 'string') {
+        dash = s.dash;
+        const parsed = s.dash.trim().split(/[\s,]+/).map(Number).filter((v) => Number.isFinite(v) && v > 0);
+        if (parsed.length) dashNums = parsed;
+      } else if (Array.isArray(s.dash)) {
+        const scaled = s.dash.map((v) => Number(v) * scale).filter((v) => Number.isFinite(v) && v > 0);
+        if (scaled.length) {
+          dashNums = scaled;
+          dash = scaled.map(f1).join(' ');
+        }
+      }
 
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const [px, py] of tPts) {
@@ -1127,7 +1426,7 @@
       const explicitWobble = s.wobble != null ? Number(s.wobble) : (groupWobble != null ? Number(groupWobble) : 0);
       if (reg) {
         const hasOffInReg = Boolean(
-          (s.fill && s.off === true)
+          ((s.fill || crayonFill) && s.off === true)
           || (s.offX != null && Number(s.offX) !== 0)
           || (s.offY != null && Number(s.offY) !== 0)
         );
@@ -1140,28 +1439,120 @@
         regViolation = { kind: 'small-offset', what: 'small-shape-offset', box: shapeBox };
       }
 
-      // 4B pencil stroke (V5 print primitives): only for the five primitives, outside reg mode, never dashed,
-      // never inside S.ring. The probe still reads strokeD / linePts, so every text and line check is unchanged.
+      // 4B / sketch / crayon pencil stroke across all geometry (print + reg:true + dashed),
+      // except inside S.ring (ringDepth > 0). The probe still reads strokeD / linePts unchanged.
       let penSvg = null;
-      const penMode = s.pen != null ? s.pen : (groupPen != null ? groupPen : scenePen);
-      if (penMode === '4b' && penPrim > 0 && ringDepth === 0 && !reg && !dash && strokePts && strokePts.length >= 2 && sw > 0 && Ink.riso && Ink.riso.draw) {
-        const pc = Ink.resolveColor(pal, cTok), pw = clamp(sw * 0.7, 2.5, 6);
+      const penMode = (s.pen !== undefined && s.pen !== null) ? s.pen : (groupPen != null ? groupPen : scenePen);
+      const penSpec = typeof penMode === 'string' ? PEN_MODES[penMode] : null;
+      if (penSpec && ringDepth === 0 && strokePts && strokePts.length >= 2 && sw > 0 && Ink.riso && typeof Ink.riso.draw === 'function') {
+        const pc = Ink.resolveColor(pal, cTok);
+        const pw = penMode === 'crayon' ? clamp(sw * 0.9, 1.8, 8.5) : clamp(sw * 0.85, 1.4, 7.5);
         const pPts = strokePts, pClosed = strokeClosed;
-        penSvg = risoUse('pn', strokeD + '|' + pc + '|' + f1(pw), () => ({
-          def: '', body: Ink.riso.draw('sketch', 'soft', pPts, { paper: pal.paper, c: pc, w: pw, closed: pClosed, exact: false, seed: (seed % 99991) + 1 }),
-        }));
+        const penExact = Boolean(reg || sharp);
+        const penOver = (optsGeom && optsGeom.isArrow) ? 0 : (s.overshoot != null ? s.overshoot : undefined);
+        const penSeed = (seed % 99991) + 1;
+        const penOpts = {
+          paper: pal.paper,
+          c: pc,
+          w: pw,
+          closed: pClosed,
+          exact: penExact,
+          seed: penSeed,
+        };
+        if (penOver !== undefined) penOpts.overshoot = penOver;
+        if (dashNums) penOpts.dash = dashNums;
+        if (drawP >= 0.999) {
+          const pnKey = [penMode, strokeD, pc, f1(pw), reg ? 1 : 0, sharp ? 1 : 0, dash || '', penOver !== undefined ? f1(Number(penOver)) : ''].join('|');
+          penSvg = risoUse('pn', pnKey, () => ({
+            def: '',
+            body: Ink.riso.draw(penSpec[0], penSpec[1], pPts, penOpts),
+          }));
+        } else {
+          penSvg = Ink.riso.draw(penSpec[0], penSpec[1], pPts, penOpts);
+        }
       }
+      let crayonEmitted = false;
       if (crayonFill) {
         const crA = (s.a != null ? s.a : 1) * groupAlpha * (drawP < 1 ? clamp((drawP - 0.18) / 0.55, 0, 1) : 1);
         if (crA > 0.002) {
-          const crPts = wobblePoints(tPts, amp * 0.75, seed + 17, closed, pin);
+          const crPts = reg0
+            ? wobblePoints(tPts, amp, seed, closed, pin)
+            : wobblePoints(tPts, amp * 0.75, seed + 17, closed, pin);
           const hex = Ink.resolveColor(pal, fcTok);
           const crSeed = (seed % 99991) + 1;
-          const svg = risoUse('cf', crPts.map((q) => f1(q[0]) + ',' + f1(q[1])).join(' ') + '|' + hex + '|' + crSeed + '|' + (s.op || '') + '|' + (s.fa || ''), (gid) => {
-            const cr = Ink.riso.crayon(crPts, hex, pal, { a: s.fa, op: s.op, seed: crSeed, clipId: gid + '-c', maxFlecks: 200 });
-            return { def: cr.def, body: cr.body };
+          const crMis = s.mis != null ? Number(s.mis) * scale : (reg0 || s.off === false ? 0 : (s.wash ? 1.5 * scale : 3 * scale));
+          const crFa = s.fa != null ? s.fa : s.fillAlpha;
+          const crGap = s.gap != null ? s.gap * scale : undefined;
+          const crWash = Boolean(s.wash);
+          const crEdge = s.edge != null ? s.edge : (sw > 0 ? false : undefined);
+          const buildCrayon = (clipId) => Ink.riso.crayon(crPts, hex, pal, {
+            a: crFa,
+            op: s.op,
+            gap: crGap,
+            mis: crMis,
+            ang: s.ang,
+            wash: crWash,
+            edge: crEdge,
+            rawA: s.rawA,
+            shadow: Boolean(s.shadow),
+            noNightDim: Boolean(s.noNightDim),
+            nightOp: s.nightOp,
+            seed: crSeed,
+            clipId,
+            maxFlecks: 200,
           });
-          items.push({ type: 'riso', kind: 'crayon', a: crA, dimExempt, live: liveValue(s), focusColor: fcTok, box: shapeBox, svg, glowD: pointsToSmoothPath(crPts, true) });
+          let svg;
+          let crMeta = null;
+          if (drawP >= 0.999) {
+            const cfKey = [
+              crPts.map((q) => f1(q[0]) + ',' + f1(q[1])).join(' '),
+              hex,
+              crSeed,
+              s.op != null ? s.op : '',
+              crFa != null ? crFa : '',
+              f1(crMis),
+              crGap != null ? f1(crGap) : '',
+              s.ang != null ? s.ang : '',
+              crWash ? 1 : 0,
+              crEdge === undefined ? '' : (crEdge ? 1 : 0),
+              s.rawA ? 1 : 0,
+              s.shadow ? 1 : 0,
+              s.noNightDim ? 1 : 0,
+              s.nightOp != null ? s.nightOp : '',
+            ].join('|');
+            svg = risoUse('cf', cfKey, (gid) => {
+              const cr = buildCrayon(gid + '-c');
+              crMeta = { nightFillScale: cr.nightFillScale, nightFillOp: cr.nightFillOp, effFillAlpha: cr.effFillAlpha };
+              return { def: cr.def, body: cr.body };
+            });
+          } else {
+            const cr = buildCrayon(`${stagePrefix}-cf${++risoSeq}`);
+            crMeta = { nightFillScale: cr.nightFillScale, nightFillOp: cr.nightFillOp, effFillAlpha: cr.effFillAlpha };
+            svg = (cr.def ? `<defs>${cr.def}</defs>` : '') + cr.body;
+          }
+          const nightApply = Boolean(pal.dark && !crWash && !s.rawA && !s.noNightDim);
+          items.push({
+            type: 'riso',
+            kind: 'crayon',
+            a: crA,
+            dimExempt,
+            live: liveValue(s),
+            focusColor: fcTok,
+            c: fcTok,
+            box: shapeBox,
+            wash: crWash,
+            isShadow: Boolean(s.shadow),
+            hasOutline: Boolean(strokeD),
+            dataRole: (s.role && DATA_OBJECT_CRAYON_ROLES.has(String(s.role))) ? String(s.role) : null,
+            rawA: Boolean(s.rawA),
+            noNightDim: Boolean(s.noNightDim),
+            nightFillScale: crMeta && crMeta.nightFillScale != null ? crMeta.nightFillScale : (nightApply ? 0.5 : 1.0),
+            nightFillOp: crMeta && crMeta.nightFillOp != null ? crMeta.nightFillOp : (nightApply ? (s.nightOp != null ? Number(s.nightOp) : (s.shadow ? 0.43 : 0.72)) : 1.0),
+            effFillAlpha: crMeta && crMeta.effFillAlpha != null ? crMeta.effFillAlpha : null,
+            svg,
+            glowD: sharp ? pointsToSharpPolyPath(crPts, true) : pointsToSmoothPath(crPts, true),
+          });
+          crayonEmitted = true;
         }
         if (!strokeD) return;
       }
@@ -1177,7 +1568,8 @@
         shade,
         strokeD,
         linePts,
-        strike: !!s.strike,   // a deliberate cross-out: allowed to run through the text it cancels
+        strike: Boolean(s.strike || s.role === 'strike' || s['data-role'] === 'strike'),   // a deliberate cross-out: allowed to run through the text it cancels
+        primKind: (optsGeom && optsGeom.primKind) || null,
         sw,
         dash,
         a: s.a,
@@ -1188,6 +1580,10 @@
         isArrow: Boolean(optsGeom && optsGeom.isArrow),
         isOpen: !closed,
         isTitle: Boolean(s._isTitleDecor || s.isTitle),
+        isKnockout: Boolean(s.isKnockout),
+        isTagBody: Boolean(s.isTagBody),
+        hasCrayonFill: crayonEmitted,
+        skipGlow: crayonEmitted,
         regViolation,
         penSvg,
         noCut: Boolean(s.noCut),   // probe hook (W1-B): this line's open ends never count as a "cut" around a label
@@ -1206,7 +1602,8 @@
       const anchor = o.anchor || 'middle';
       const [sx, sy] = applyMat(M, x, y);
       const effSize = size * matScale(M);
-      const w = measureTextWidth(str, `${weight} ${effSize}px ${family}`, trackPx * matScale(M));
+      const measStr = fontKey === 'hand' ? str : String(str).replace(/([A-Za-z])\u0304/g, '$1');
+      const w = measureTextWidth(measStr, `${weight} ${effSize}px ${family}`, trackPx * matScale(M));
       const h = effSize * 0.92;
       const left = anchor === 'middle' ? sx - w / 2 : anchor === 'end' ? sx - w : sx;
       const top = sy - h / 2;
@@ -1231,7 +1628,8 @@
       let html = lruGet(mathHtmlCache, cacheKey);
       if (html !== undefined) return html;
       if (global.katex && typeof global.katex.renderToString === 'function') {
-        html = global.katex.renderToString(latex, {
+        const tex = String(latex).replace(/\\mu(?=\{)/g, '\\inkmute');
+        html = global.katex.renderToString(tex, {
           throwOnError: false,
           displayMode: false,
           strict: false,
@@ -1241,7 +1639,7 @@
             '\\cb': `\\textcolor{${pal.c2.replace('#', '')}}{#1}`,
             '\\cc': `\\textcolor{${pal.c3.replace('#', '')}}{#1}`,
             '\\cd': `\\textcolor{${pal.c4.replace('#', '')}}{#1}`,
-            '\\mu': `\\textcolor{${pal.mute.replace('#', '')}}{#1}`,
+            '\\inkmute': `\\textcolor{${pal.mute.replace('#', '')}}{#1}`,
             '\\lv': '\\htmlClass{ink-math-lv}{#1}',
           },
         });
@@ -1278,7 +1676,7 @@
         const pts = rectEdgePoints(outer.x, outer.y, outer.w, outer.h, Math.min(rr, outer.h / 2));
         pushShape({ c: cTok, fc: cTok, fillKind: 'tint', strokeColor: col, strokeD: null, sw: 0, a: opt.a != null ? opt.a : 1,
           fillAttr: tint, fillOp: 1, fillD: pointsToSmoothPath(pts, true), box: outer, transform: tr || undefined,
-          dimExempt, live, focusColor: cTok, skipFocusRing: true, isTagBody: true, isTitle: Boolean(opt.isTitle) });
+          dimExempt, live, focusColor: cTok, skipFocusRing: true, isTagBody: true, isKnockout: Boolean(opt.isKnockout), isTitle: Boolean(opt.isTitle) });
         return outer;
       }
       const seed = (nextSeed(key) % 9973) + 1;
@@ -1287,7 +1685,7 @@
         const tb = R.tagBody(box, col, pal, { padX, padY, r: rr, shOff: (R.SH_OFF || 12) / 2 * sc, seed, id: gid, edge: opt.edge, swoosh: opt.swoosh });
         return { def: tb.def, body: tb.body };
       });
-      items.push({ type: 'riso', kind: 'tag', a, dimExempt, live, focusColor: cTok, box: outer, glowR: Math.min(rr, outer.h / 2, outer.w / 2), rotTr: tr, isTitle: Boolean(opt.isTitle),
+      items.push({ type: 'riso', kind: 'tag', a, dimExempt, live, focusColor: cTok, box: outer, glowR: Math.min(rr, outer.h / 2, outer.w / 2), rotTr: tr, isTitle: Boolean(opt.isTitle), isKnockout: Boolean(opt.isKnockout),
         svg: tr ? `<g transform="${tr}">${svg}</g>` : svg, glowD, cover: true });
       return outer;
     }
@@ -1484,9 +1882,9 @@
           groupLive = o.live === true ? 1 : o.live === false ? 0 : clamp(Number(o.live) || 0, 0, 1);
         }
         // V5: dim (number 0..1) = how far this group's non-live items fade while something else is live
-        // (dim: false = never dims, as before). pen: '4b' | 'felt' for the five print primitives inside.
+        // (dim: false = never dims, as before). pen: '4b' | 'sketch' | 'hb' | 'crayon' | 'colour' | 'felt' | 'none' | false.
         const prevPen = groupPen;
-        if (o.pen !== undefined) groupPen = o.pen == null ? null : String(o.pen);
+        if (o.pen !== undefined) groupPen = o.pen == null ? null : (o.pen === false ? false : String(o.pen));
         const dimTo = typeof o.dim === 'number' && Number.isFinite(o.dim) ? clamp(o.dim, 0, 1) : null;
         const gi0 = items.length;
         try {
@@ -1520,9 +1918,18 @@
       line(x1, y1, x2, y2, st) {
         const pts = resamplePolyline([[x1, y1], [x2, y2]], 20);
         const i0 = items.length;
-        buildStrokeAndFill(pts, st, { closed: false, pin: true });
+        buildStrokeAndFill(pts, st, { closed: false, pin: true, primKind: 'line' });
         // st.axis: a plot axis; probe().ungroundedPlots pairs axes that no S.plotBox stock sits under.
         if (st && st.axis && items.length > i0) items[i0].isAxis = true;
+      },
+
+      strike(x1, y1, x2, y2, st) {
+        const s = st || {};
+        const cam = Number(S._cameraScale);
+        const camSc = Number.isFinite(cam) && cam > 0 ? cam : 1;
+        const reqW = s.w != null ? strokeWidthPx(s.w) : 7.5;
+        const effW = Math.max(reqW, 7.0 * camSc);
+        S.line(x1, y1, x2, y2, { c: 'c2', wobble: 0, reg: true, pen: 'crayon', ...s, w: effW, strike: true, role: 'strike' });
       },
 
       arrow(x1, y1, x2, y2, st) {
@@ -1546,7 +1953,7 @@
         // wobble is pinned to zero at both ends, so the joint is clean at any angle.
         const shaftEnd = [x2 - ux * sw * 0.5, y2 - uy * sw * 0.5];
         const shaftPts = resamplePolyline([[x1, y1], shaftEnd], 20);
-        buildStrokeAndFill(shaftPts, { ...s, fill: null, draw: shaftDraw }, { closed: false, pin: true, isArrow: true });
+        buildStrokeAndFill(shaftPts, { ...s, fill: null, draw: shaftDraw }, { closed: false, pin: true, isArrow: true, primKind: 'arrow' });
 
         if (headDraw > 0.01) {
           // Seeded, slightly unequal wings: hand-drawn, but the apex sits exactly on the tip.
@@ -1565,12 +1972,12 @@
             // Filled head: one closed triangle, ink-coloured fill, felt outline.
             buildStrokeAndFill([leftWing, [x2, y2], rightWing], {
               ...s, fill: 'solid', fc: s.c || 'ink', off: false, draw: 1, wobble: 0, a: (s.a != null ? s.a : 1) * headDraw,
-            }, { closed: true, sharp: true, pin: false, isArrow: true });
+            }, { closed: true, sharp: true, pin: false, isArrow: true, primKind: 'arrow' });
           } else {
             // Two felt strokes as ONE sharp chevron (wing -> apex -> wing), round join at apex.
             buildStrokeAndFill([leftWing, [x2, y2], rightWing], {
               ...s, fill: null, draw: headDraw, wobble: 0,
-            }, { closed: false, sharp: true, pin: true, isArrow: true });
+            }, { closed: false, sharp: true, pin: true, isArrow: true, primKind: 'arrow' });
           }
         }
       },
@@ -1583,11 +1990,14 @@
           const cTok = s.c || 'ink';
           const fcTok = s.fc || cTok;
           const strokeColor = Ink.resolveColor(pal, cTok);
-          const sw = s.w === 0 ? 0 : strokeWidthPx(s.w) * matScale(M);
+          const reg = s.reg != null ? Boolean(s.reg) : groupReg;
+          const cs = Number(S._cameraScale);
+          const camSc = Number.isFinite(cs) && cs > 0 ? cs : 1;
+          const camDiv = reg ? camSc : Math.sqrt(camSc);
+          const sw = s.w === 0 ? 0 : (strokeWidthPx(s.w) * matScale(M)) / camDiv;
           const tx = M[4], ty = M[5];
           const tr = (tx || ty || M[0] !== 1 || M[1] !== 0)
             ? `matrix(${M.join(',')})` : null;
-          const reg = s.reg != null ? Boolean(s.reg) : groupReg;
           const explicitWobble = s.wobble != null ? Number(s.wobble) : (groupWobble != null ? Number(groupWobble) : 0);
           let regViolation = null;
           if (reg) {
@@ -1612,38 +2022,31 @@
             live: liveValue(s),
             focusColor: s.c && s.c !== 'ink' ? s.c : (s.fc || 'c3'),
             isTitle: Boolean(s._isTitleDecor || s.isTitle),
+            isKnockout: Boolean(s.isKnockout),
+            strike: Boolean(s.strike || s.role === 'strike' || s['data-role'] === 'strike'),
+            primKind: 'path',
             regViolation,
           });
           return;
         }
         const pts = resamplePolyline(pointsOrD, 18);
-        buildStrokeAndFill(pts, st, { closed: Boolean(st && st.closed), pin: !(st && st.closed) });
+        buildStrokeAndFill(pts, st, { closed: Boolean(st && st.closed), pin: !(st && st.closed), primKind: 'path' });
       },
 
       poly(points, st) {
-        penPrim++;
-        try { return S._polyImpl(points, st); } finally { penPrim--; }
-      },
-
-      _polyImpl(points, st) {
         if (!points || points.length < 3) return;
         // st.sharp: straight edges and sharp corners (arrowheads, needles).
         if (st && st.sharp) {
-          buildStrokeAndFill(points, { wobble: 0, ...st }, { closed: true, sharp: true, pin: false });
+          buildStrokeAndFill(points, { wobble: 0, ...st }, { closed: true, sharp: true, pin: false, primKind: 'poly' });
           return;
         }
         const pts = resamplePolyline([...points, points[0]], 20).slice(0, -1);
-        buildStrokeAndFill(pts, st, { closed: true, pin: false });
+        buildStrokeAndFill(pts, st, { closed: true, pin: false, primKind: 'poly' });
       },
 
       // Hand-drawn curly brace spanning x1..x2 at y; the tip points `dir` ('down' default).
       // Returns the tip point [x, y].
       brace(x1, x2, y, st) {
-        penPrim++;
-        try { return S._braceImpl(x1, x2, y, st); } finally { penPrim--; }
-      },
-
-      _braceImpl(x1, x2, y, st) {
         const s = st || {};
         const sgn = s.dir === 'up' ? -1 : 1;
         const span = Math.abs(x2 - x1);
@@ -1667,16 +2070,11 @@
         bez([xa + q, y + sgn * h], [xm - q * 0.6, y + sgn * h], [xm - q * 0.2, y + sgn * h], [xm, y + sgn * d], 10, pts);
         bez([xm, y + sgn * d], [xm + q * 0.2, y + sgn * h], [xm + q * 0.6, y + sgn * h], [xb - q, y + sgn * h], 10, pts);
         bez([xb - q, y + sgn * h], [xb - q * 0.4, y + sgn * h], [xb, y + sgn * h], [xb, y], 8, pts);
-        buildStrokeAndFill(resamplePolyline(pts, 10), { w: 'mark', wobble: groupWobble != null ? groupWobble : (groupReg ? 0 : 0.8), ...s, fill: null }, { closed: false, pin: true });
+        buildStrokeAndFill(resamplePolyline(pts, 10), { w: 'mark', wobble: groupWobble != null ? groupWobble : (groupReg ? 0 : 0.8), ...s, fill: null }, { closed: false, pin: true, primKind: 'brace' });
         return [xm, y + sgn * d];
       },
 
       circle(cx, cy, r, st) {
-        penPrim++;
-        try { return S._circleImpl(cx, cy, r, st); } finally { penPrim--; }
-      },
-
-      _circleImpl(cx, cy, r, st) {
         const s = st || {};
         const closedPts = circlePoints(cx, cy, r, 0, 360, false).slice(0, -1);
         const seed = nextSeed(s.id);
@@ -1689,6 +2087,7 @@
           outlinePts,
           pin: false,
           isRound: true,
+          primKind: 'circle',
         });
       },
 
@@ -1707,26 +2106,19 @@
       },
 
       rect(x, y, w, h, st) {
-        penPrim++;
-        try { return S._rectImpl(x, y, w, h, st); } finally { penPrim--; }
-      },
-
-      _rectImpl(x, y, w, h, st) {
         const s = st || {};
         const pts = rectEdgePoints(x, y, w, h, s.r || 0);
         const i0 = items.length;
-        buildStrokeAndFill(pts, s, { closed: true, pin: false });
+        buildStrokeAndFill(pts, s, { closed: true, pin: false, primKind: 'rect' });
         // A stroked rect with no fill (or a paper fill) can frame text: probe counts boxedText.
         if (items.length > i0 && items[i0].sw > 0 && (!s.fill || s.fc === 'paper' || s.fc === 'paper2')) {
           items[i0].frameRect = true;
         }
       },
 
-      // ---- V4 riso grounds and bodies (engine/riso.js; locked style gemini-v1/v4-pilot/HANDOFF-v4-style.md) ----
-      // S.plotBox(x, y, w, h, opts): the Soft Pastel stock every plot / matrix / table box stands on: one 12 px
-      // plate shadow (dark: deep indigo #070512, never bright c4), the stock ([data-riso="stock"]) and soft 4B
-      // edges. Draw it first, then the plot. The box also feeds the background's cream calm band. Returns the
-      // stage box. opts: { a, seed, edges (false: none) }.
+      // V6 v3 lock (docs/branch1/user-visuals-locked.md §5): No plot-box frames — never draw plotBox edges,
+      // shadows, or stock fills. Keep S.plotBox as an invisible layout/lint region so graphicFill / qualifyPlotBox
+      // and ungroundedPlots continue to work across all looks, forms, and patterns.
       plotBox(x, y, w, h, opts) {
         const o = opts || {};
         const P = transformPts([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
@@ -1734,16 +2126,14 @@
         const box = { x: bx, y: by, w: Math.max(...P.map((q) => q[0])) - bx, h: Math.max(...P.map((q) => q[1])) - by };
         const a = (o.a != null ? o.a : 1) * groupAlpha;
         if (!(a > 0.002) || !(box.w > 4 && box.h > 4)) return box;
-        // V5: opts.live (explicit only) = the C1 ladder along the rim + a crisp 3 px rim in opts.focusTok (c3).
-        // The ground itself never dims and never glows inside.
-        const live = o.live != null && o.live !== false ? liveValue({ live: o.live }) : 0;
-        const rimD = Ink.riso && Ink.riso.rrectD ? Ink.riso.rrectD(box.x, box.y, box.w, box.h, 6) : null;
-        items.push({ type: 'riso', kind: 'plotBox', a, dimExempt: true, live, focusColor: o.focusTok || 'c3', box, svg: risoGroundSvg(box, o), glowD: rimD, rim: true });
+        items.push({ type: 'riso', kind: 'plotBox', a, dimExempt: true, live: 0, focusColor: o.focusTok || 'c3', box, svg: '', glowD: null, rim: false });
         return box;
       },
 
       // S.crayon(pts, opts): crayon colouring-in of a closed outline (tint + clipped -24 deg wax + flecks, 3 px
-      // misregister). opts: { c (token), a, op, gap, mis, ang, seed }. Falls back to a shade fill without riso.
+      // misregister). opts: { c (token), a, op, gap, mis, ang, seed, shadow, noNightDim, nightOp, role }.
+      // role: optional semantic drawn-data-object tag ('data-cell' | 'cell-highlight' | 'row-highlight' |
+      // 'col-highlight' | 'swatch'). Falls back to shade without riso.
       crayon(pts, opts) {
         const o = opts || {};
         const R = Ink.riso;
@@ -1752,12 +2142,36 @@
         const tp = transformPts(pts);
         if (!R) { S.poly(pts, { c: o.c || 'c1', fc: o.c || 'c1', fill: 'shade', w: 0, a: o.a }); return; }
         const sc = matScale(M);
+        const isReg = o.reg != null ? Boolean(o.reg) : groupReg;
+        const crMis = o.mis != null ? o.mis * sc : (isReg ? 0 : undefined);
         const seed = o.seed || (hashStr(tp.map((q) => f1(q[0]) + ',' + f1(q[1])).join(' ')) % 99991) + 1;
+        const crWash = Boolean(o.wash);
         const cr = R.crayon(tp, Ink.resolveColor(pal, o.c || 'c1'), pal, {
-          a: o.fa, op: o.op, gap: o.gap != null ? o.gap * sc : undefined, mis: o.mis != null ? o.mis * sc : undefined, ang: o.ang,
-          wash: Boolean(o.wash), edge: o.edge, seed, clipId: `${stagePrefix}-rpc${++risoSeq}`, maxFlecks: 300, n: o.n,
+          a: o.fa != null ? o.fa : o.fillAlpha, op: o.op, gap: o.gap != null ? o.gap * sc : undefined, mis: crMis, ang: o.ang,
+          wash: crWash, edge: o.edge, rawA: o.rawA, shadow: Boolean(o.shadow), noNightDim: Boolean(o.noNightDim), nightOp: o.nightOp,
+          seed, clipId: `${stagePrefix}-rpc${++risoSeq}`, maxFlecks: 300, n: o.n,
         });
-        items.push({ type: 'riso', kind: 'crayon', a, dimExempt, live: 0, box: bboxOf(tp), svg: `<defs>${cr.def}</defs>${cr.body}` });
+        items.push({
+          type: 'riso',
+          kind: 'crayon',
+          a,
+          dimExempt,
+          live: liveValue(o),
+          focusColor: o.c || 'c1',
+          c: o.c || 'c1',
+          box: bboxOf(tp),
+          wash: crWash,
+          isShadow: Boolean(o.shadow),
+          hasOutline: false,
+          dataRole: (o.role && DATA_OBJECT_CRAYON_ROLES.has(String(o.role))) ? String(o.role) : null,
+          rawA: Boolean(o.rawA),
+          noNightDim: Boolean(o.noNightDim),
+          nightFillScale: cr.nightFillScale != null ? cr.nightFillScale : 1.0,
+          nightFillOp: cr.nightFillOp != null ? cr.nightFillOp : 1.0,
+          effFillAlpha: cr.effFillAlpha != null ? cr.effFillAlpha : null,
+          glowD: pointsToSmoothPath(tp, true),
+          svg: `<defs>${cr.def}</defs>${cr.body}`,
+        });
       },
 
       // S.pip(x, y, r, opts): a small body (data pip, nucleus, particle) as a riso cell: crayon fill + soft 4B
@@ -1785,7 +2199,8 @@
         if (!pts || pts.length < 3 || !(a > 0.002)) return;
         const tp = transformPts(pts);
         if (!R || typeof R.cell !== 'function') {
-          S.poly(pts, { c: o.lc || 'ink', fc: o.c || 'c1', fill: 'solid', fillAlpha: o.fillAlpha != null ? o.fillAlpha : 0.45, w: o.w != null ? o.w : 2, a: o.a, draw: o.draw, off: false, reg: true });
+          const isKnockout = Boolean(o.hollow && o.n !== 'pip' && (o.fillAlpha == null || o.fillAlpha >= 0.85));
+          S.poly(pts, { c: o.lc || 'ink', fc: o.c || 'c1', fill: 'solid', fillAlpha: o.fillAlpha != null ? o.fillAlpha : 0.45, w: o.w != null ? o.w : 2, a: o.a, draw: o.draw, off: false, reg: true, isKnockout });
           return;
         }
         const sc = matScale(M);
@@ -1801,8 +2216,9 @@
           clipId: `${stagePrefix}-rpcl${++risoSeq}`,
           n: o.n || 'cell',
         });
+        const isKnockout = Boolean(o.hollow && o.n !== 'pip' && (o.fillAlpha == null || o.fillAlpha >= 0.85));
         items.push({ type: 'riso', kind: 'cell', a, dimExempt, live: liveValue(o), focusColor: o.c || 'c1', box: bboxOf(tp),
-          hollow: Boolean(o.hollow), fillAlpha: o.fillAlpha, glowD: pointsToSmoothPath(tp, true),
+          hollow: Boolean(o.hollow), fillAlpha: o.fillAlpha, isKnockout, glowD: pointsToSmoothPath(tp, true),
           svg: (cl.def ? `<defs>${cl.def}</defs>` : '') + cl.body });
       },
 
@@ -1860,11 +2276,6 @@
       issue(what, fix) { if (!issuesRec.some((q) => q.what === what)) issuesRec.push({ what: String(what), fix: String(fix || '') }); },
 
       wedge(cx, cy, r, a0, a1, st) {
-        penPrim++;
-        try { return S._wedgeImpl(cx, cy, r, a0, a1, st); } finally { penPrim--; }
-      },
-
-      _wedgeImpl(cx, cy, r, a0, a1, st) {
         const s = st || {};
         const span = Math.abs(a1 - a0);
         if (span < 0.25) return;
@@ -1874,6 +2285,7 @@
           closed: true,
           sharp: true,
           pin: true,
+          primKind: 'wedge',
         });
       },
 
@@ -1881,7 +2293,7 @@
         const s = st || {};
         if (Math.abs(a1 - a0) < 0.25) return;
         const pts = circlePoints(cx, cy, r, a0, a1, true);
-        buildStrokeAndFill(pts, s, { closed: false, pin: true });
+        buildStrokeAndFill(pts, s, { closed: false, pin: true, primKind: 'arc' });
       },
 
       dot(x, y, r, st) {
@@ -1894,10 +2306,13 @@
         const fcTok = s.fc || cTok;
         const col = Ink.resolveColor(pal, cTok);
         const fillCol = s.fill === false ? 'none' : fillAttr(s.fill || 'solid', fcTok);
-        const sw = s.w ? strokeWidthPx(s.w) * matScale(M) : 0;
+        const dotReg = s.reg != null ? Boolean(s.reg) : groupReg;
+        const cs = Number(S._cameraScale);
+        const camSc = Number.isFinite(cs) && cs > 0 ? cs : 1;
+        const camDiv = dotReg ? camSc : Math.sqrt(camSc);
+        const sw = s.w ? (strokeWidthPx(s.w) * matScale(M)) / camDiv : 0;
         const d = `M${f1(sx - sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx + sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx - sr)},${f1(sy)}Z`;
         const dotBox = { x: sx - sr, y: sy - sr, w: sr * 2, h: sr * 2 };
-        const dotReg = s.reg != null ? Boolean(s.reg) : groupReg;
         const dotWobble = s.wobble != null ? Number(s.wobble) : (groupWobble != null ? Number(groupWobble) : 0);
         let dotRegViolation = null;
         if (dotReg) {
@@ -1922,6 +2337,7 @@
           focusColor: cTok !== 'ink' ? cTok : fcTok,
           box: dotBox,
           isRound: true,
+          primKind: 'dot',
           regViolation: dotRegViolation,
         });
       },
@@ -1951,34 +2367,72 @@
         buildStrokeAndFill(pts, { wobble: s.wobble != null ? s.wobble : (groupWobble != null ? groupWobble : 0.4), ...s }, {
           closed: false,
           pin: true,
+          primKind: 'wave',
         });
       },
 
       label(x, y, str, opts) {
         const o = opts || {};
-        const textStr = look.capsLabel && !o.preserveCase ? String(str).toUpperCase() : String(str);
+        const fontKey = o.font || 'label';
+        const preserveCase = o.preserveCase != null
+          ? Boolean(o.preserveCase)
+          : Boolean(fontKey === 'labelVideo' || fontKey === 'tabular' || look.fonts[fontKey + 'PreserveCase']);
+        const textStr = look.capsLabel && !preserveCase ? uppercaseProseOnly(str) : String(str);
         const box = measureLabelBox(x, y, textStr, o);
         noteSize('label', textStr, Number(o.size != null ? o.size : 44), o.a);
         const a = (o.a != null ? o.a : 1) * groupAlpha;
         const cTok = o.c || 'ink';
         const col = Ink.resolveColor(pal, cTok);
-        // hero:true = Soft Pastel pill (V5, matching S.tag) with crisp ink text; S.num keeps heroPatch (tone3) untouched.
-        // shadow:true (without hero) = crisp 2-pass display shadow without heroPatch dots (V3 solo title / V5 pill-accent title).
+        // V6 S1: Automatically route Greek / macron / math symbol islands through bold math-italic KaTeX islands.
+        // Hand notes containing actual Greek Unicode also route through KaTeX islands (never fallback Greek glyphs).
+        // Preserve leading/trailing spaces on prose runs using NBSP so SVG/HTML inline boundaries never collapse spaces.
+        const useIslands = o.islands !== false && (fontKey === 'hand' ? GREEK_CHAR_RE.test(textStr) : hasSymbolIslands(textStr));
+        if (useIslands && a > 0.002) {
+          const segs = splitSymbolIslands(textStr);
+          const html = segs.map((seg) => (
+            seg.kind === 'math'
+              ? `<span class="ink-katex-island">${mathHtml(seg.tex)}</span>`
+              : `<span class="ink-prose-run">${escapeXml(seg.text.replace(/^ +| +$/g, (m) => m.replace(/ /g, '\u00A0')))}</span>`
+          )).join('');
+          items.push({
+            type: 'math',
+            isLab: true,
+            kind: o._kind || 'label',
+            id: o.id || null,
+            latex: textStr,
+            rawStr: textStr,
+            html,
+            hasLv: false,
+            hasKatexIslands: true,
+            size: Number(o.size != null ? o.size : 44),
+            effSize: box.effSize,
+            sx: box.sx,
+            sy: box.sy,
+            anchor: box.anchor,
+            rot: box.rot,
+            family: box.family,
+            weight: box.weight,
+            tracking: box.tracking,
+            c: cTok,
+            color: col,
+            a,
+            dimExempt,
+            live: liveValue(o),
+            focusColor: cTok !== 'ink' ? cTok : 'c3',
+            inTag: Boolean(o._inTag),
+            qual: Boolean(o.qual),
+            box: { x: box.x, y: box.y, w: box.w, h: box.h },
+          });
+          return { x: box.x, y: box.y, w: box.w, h: box.h };
+        }
+        // V6 L3: hero:true and shadow:true use crisp 2-pass display offset without capsule pills.
         let shadowColor = null, shadowOff = 0;
         let labelTok = cTok;
         let labelCol = col;
-        let retBox = { x: box.x, y: box.y, w: box.w, h: box.h };
-        if (o.hero && a > 0.002) {
-          const sc = matScale(M);
-          retBox = highlightBlock(box, cTok, (o.id || textStr) + '-hero', {
-            scale: sc, a: o.a, live: liveValue(o), padX: o.padX, padY: o.padY, rot: box.rot,
-            isTitle: o._kind === 'title',
-          });
-          labelTok = o.textC || 'ink';
-          labelCol = Ink.resolveColor(pal, labelTok);
-        } else if (o.shadow && a > 0.002) {
+        const retBox = { x: box.x, y: box.y, w: box.w, h: box.h };
+        if ((o.hero || o.shadow) && a > 0.002) {
           shadowColor = heroTint(cTok);
-          shadowOff = o.shadowOff != null ? Number(o.shadowOff) : 3;
+          shadowOff = o.shadowOff != null ? Number(o.shadowOff) : (o.hero ? 4 : 3);
         }
         if (a > 0.002) {
           items.push({
@@ -2007,10 +2461,33 @@
             isHeroWord: Boolean(o.hero),
             isSoloTitle: Boolean(o._soloTitle),
             inTag: Boolean(o._inTag || o.hero),
-            fontKey: o.font || 'label',
+            fontKey,
+            qual: Boolean(o.qual),
           });
         }
         return retBox;
+      },
+
+      // V6 S1: S.text(x, y, str, opts) — sentence-case crayon Space Mono 700 with automatic 1B KaTeX symbol islands.
+      text(x, y, str, opts) {
+        const o = opts || {};
+        return S.label(x, y, str, { font: 'labelVideo', preserveCase: true, ...o });
+      },
+
+      // V6 F4-C: S.focusNum(x, y, value, opts) — native F4-C hero number spotlight:
+      // 1.08x baseline-anchored scale (reserved layout box), dual print pass (+10,+8 px @ 0.45: c4 multiply Rose /
+      // c2 cyan screen Night), ragged partial-height wax band (-0.07*H..+0.72*H, <= 0.8*H, +18L/+26R, ±3/±5 px, -1 deg,
+      // #crayon-c1-0, mis:0; Rose #EE4C8B op 0.55 multiply / Night violet op 0.50 contrast-checked), optional crisp 4B arrow.
+      focusNum(x, y, value, opts) {
+        const o = opts || {};
+        return S.num(x, y, value, {
+          size: 180,
+          c: 'c3',
+          ...o,
+          hl: false,
+          focusStyle: 'f4c',
+          live: o.live != null ? o.live : 1,
+        });
       },
 
       num(x, y, value, opts) {
@@ -2106,18 +2583,63 @@
 
         // Digit ink top and baseline (relative to the central baseline at sy).
         const numExt = a > 0.002 ? inkExtentsCentral(fixed, `${weight} ${effSize}px ${family}`) : { top: 0, base: 0 };
+        const isF4C = o.focusStyle === 'f4c' || (live > 0.05 && o.focusStyle !== 'legacy');
+        const baseY = sy + numExt.base;
+        const cxNum = left + totalW * 0.5;
+        const capH = Math.max(12, numExt.base - numExt.top || effSize * 0.81);
+        // Reserve 1.08x layout box anchored at baseline center so siblings never shift when F4-C scales.
+        const reservedBox = isF4C
+          ? {
+              x: cxNum - (totalW * 1.08) * 0.5,
+              y: baseY - capH * 1.08,
+              w: totalW * 1.08,
+              h: capH * 1.08,
+            }
+          : box;
+
         if (a > 0.002) {
-          // Three layers, back to front (ref/hero-number-target.jpg): a pale hero patch,
-          // a copy of the digits in a light tint of the hue shifted 0.08 H (digit height)
-          // right and down, then the digits in the full hue.
-          if (o.hl !== false) {
+          let heroPatchBox = null;
+          let waxBandSvg = '';
+          let waxBandMeta = null;
+          if (isF4C && live > 0.05 && Ink.riso && typeof Ink.riso.waxBand === 'function') {
+            const kF4 = clamp(live, 0, 1);
+            const sF4 = 1 + 0.08 * kF4;
             const fs = `${weight} ${effSize}px ${family}`;
-            const [ix0, ix1] = inkSpanX(left, totalW, str.charAt(0), fs,
+            const [ix0Raw, ix1Raw] = inkSpanX(left, totalW, str.charAt(0), fs,
               unitStr ? unitStr.charAt(unitStr.length - 1) : str.charAt(str.length - 1),
               unitStr ? `${unitWeight} ${unitSize * sc}px ${unitFamily}` : fs);
-            heroPatch(ix0, ix1, sy + numExt.top, sy + numExt.base, cTok,
-              (o.id || 'num') + '-hl', { a: o.a, live, tone: o.hlTone });
+            const scaledL = cxNum - (cxNum - ix0Raw) * sF4;
+            const scaledR = cxNum + (ix1Raw - cxNum) * sF4;
+            const scaledH = capH * sF4;
+            const wbSeed = o.seed || (pal.dark ? 91 : 90);
+            const wb = Ink.riso.waxBand({ left: scaledL, right: scaledR, baseY, H: scaledH }, pal, {
+              k: kF4,
+              fgHex: pal.dark ? mixHex(col, pal.ink, 0.12) : col,
+              bandHex: o.bandC ? Ink.resolveColor(pal, o.bandC) : undefined,
+              bandOp: o.bandOp,
+              heightFrac: o.bandHeightFrac,
+              seed: wbSeed,
+              clipId: `${stagePrefix}-f4wb${++risoSeq}`,
+              uncapped: o.uncappedBand,
+              autoContrast: o.autoContrast,
+            });
+            waxBandSvg = (wb.def ? `<defs>${wb.def}</defs>` : '') + wb.body;
+            waxBandMeta = {
+              heightFrac: wb.heightFrac,
+              aboveBaselineH: wb.aboveBaselineH,
+              digitH: wb.digitH,
+              bandHex: wb.bandHex,
+              fgHex: wb.fgHex,
+              bandOp: wb.bandOp,
+              paperHex: pal.paper,
+              dark: Boolean(pal.dark),
+              contrast: wb.contrast,
+              box: wb.box,
+              str: str + (unitStr ? ' ' + unitStr : ''),
+            };
           }
+          // V6 v3 lock (§1, §2): heroPatch (halftone patch behind digits) is retired.
+          // At rest: plain two-pass print with NO patch, dots, or box.
           const shadowCol = heroTint(cTok);
 
           items.push({
@@ -2142,7 +2664,14 @@
             dimExempt,
             live,
             focusColor: cTok,
-            box,
+            focusStyle: isF4C ? 'f4c' : 'legacy',
+            baseY,
+            cxNum,
+            capH,
+            waxBandSvg,
+            waxBandMeta,
+            box: reservedBox,
+            heroPatchBox,
             sx,
             sy,
             left,
@@ -2156,15 +2685,30 @@
             signGap,
             rot: matRotDeg(M),
           });
+
+          // Optional crisp 4B pointer arrow for F4-C focus numbers (zero wire blur halo).
+          const arrowTo = Array.isArray(o.to) ? o.to : (o.arrow && Array.isArray(o.arrow.to) ? o.arrow.to : null);
+          if (arrowTo && arrowTo.length >= 2) {
+            const [tx, ty] = arrowTo;
+            const ay0 = baseY + (o.arrowGap != null ? Number(o.arrowGap) : 26);
+            const mid1 = [cxNum + (tx - cxNum) * 0.34 - 4, ay0 + (ty - ay0) * 0.34];
+            const mid2 = [cxNum + (tx - cxNum) * 0.67 + 4, ay0 + (ty - ay0) * 0.67];
+            const aColTok = (o.arrow && o.arrow.c) || cTok;
+            const aW = (o.arrow && o.arrow.w) || 5;
+            S.path([[cxNum, ay0], mid1, mid2, [tx, ty]], { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0 });
+            const ang = Math.atan2(ty - mid2[1], tx - mid2[0]);
+            const hl = 24;
+            S.line(tx, ty, tx - hl * Math.cos(ang - 0.55), ty - hl * Math.sin(ang - 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0 });
+            S.line(tx, ty, tx - hl * Math.cos(ang + 0.55), ty - hl * Math.sin(ang + 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0 });
+          }
         }
 
-        return box;
+        return reservedBox;
       },
 
-      // S.tag(x, y, str, opts): a word or a formula on a Soft Pastel pill (V5 2-A). opts: { c (hue token, c1),
-      // textC (ink), math (str is LaTeX), size (44), rot (deg, default 0), live, a, id, padX (24), padY (10),
-      // preserveCase }. Returns the pill box { x, y, w, h } in stage px with anchors { top, bottom, left, right }
-      // ([x, y] points on the pill's edge, rotation applied) for tree and token connectors.
+      // V6 L3 Open Editorial Label: retired capsule/boxed S.tag everywhere.
+      // Bare #crayon-c1-0 type in its hue + at most one optional partial 4B underline or leader, 28 px clear zone,
+      // ZERO fill, box, capsule, tape, or swatch. Live vs at-rest told apart only by hue and sibling opacity fade.
       tag(x, y, str, opts) {
         const o = opts || {};
         if (typeof look.tag === 'function') {
@@ -2173,41 +2717,114 @@
         const size = Number(o.size != null ? o.size : 44);
         if (size < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${size}`);
         noteSize('tag', str, size, o.a);
-        const cTok = o.c || 'c1';
-        const textStr = look.capsLabel && !o.preserveCase ? String(str).toUpperCase() : String(str);
+        const cTok = o.c || 'c2';
+        const labelTok = o.textC && o.textC !== 'ink' ? o.textC : (o.textC === 'ink' && o.forceInk ? 'ink' : cTok);
+        const textStr = look.capsLabel && !o.preserveCase ? uppercaseProseOnly(str) : String(str);
         const rot = o.rot != null ? o.rot : 0;
+        const clearPad = 28;
         let retBox = null;
 
         S.g({ x, y, rot, a: o.a, live: o.live }, () => {
           const sc = matScale(M);
           const [sx, sy] = applyMat(M, 0, 0);
+          const lv = liveValue(o);
           let box;
           if (o.math) {
-            // Math tag: KaTeX on the same pill; the box hugs the measured formula (glyphs + fraction rule).
             const em = measureMathEm(mathHtml(String(str)));
             const bw = em.w * size * sc;
-            const bh = Math.min(em.h, 1.25) * size * sc;
+            const bh = Math.max(em.h, 1.05) * size * sc;
             box = { x: sx - bw / 2, y: sy - bh / 2, w: bw, h: bh };
+            S.math(0, 0, String(str), { size, c: labelTok, live: o.live, id: o.id, qual: Boolean(o.qual), _inTag: true });
           } else {
-            box = measureLabelBox(0, 0, textStr, { size, font: 'label', anchor: 'middle' });
-          }
-          const rotDeg = matRotDeg(M);
-          const outer = highlightBlock(box, cTok, (o.id || textStr) + '-tag', {
-            scale: sc, a: 1, live: liveValue(o), padX: o.padX, padY: o.padY, rot: rotDeg,
-          });
-          if (o.math) {
-            S.math(0, 0, String(str), { size, c: o.textC || 'ink', live: o.live, id: o.id, _inTag: true });
-          } else {
+            const tagFont = o.font || (o.preserveCase ? 'labelVideo' : 'label');
+            const mBox = measureLabelBox(0, 0, textStr, { size, font: tagFont, anchor: o.anchor || 'middle' });
+            box = { x: mBox.x, y: mBox.y, w: mBox.w, h: mBox.h };
             S.label(0, 0, textStr, {
-              size, c: o.textC || 'ink', font: 'label', anchor: 'middle', preserveCase: o.preserveCase, live: o.live, _kind: o._kind || 'tag', _inTag: true,
+              size,
+              c: labelTok,
+              font: tagFont,
+              anchor: o.anchor || 'middle',
+              preserveCase: o.preserveCase,
+              live: o.live,
+              qual: Boolean(o.qual),
+              islands: o.islands,
+              _kind: o._kind || 'tag',
+              _inTag: true,
             });
           }
-          const cx = outer.x + outer.w / 2, cy = outer.y + outer.h / 2;
+
+          // V6 v3 L3 (§3): Bare hue crayon type + at most one partial 4B underline (~62% width, 3.4 px) OR leader.
+          // Default underline on S.tag when no leader is attached (opt out with underline: false).
+          const leadTo = Array.isArray(o.to) ? o.to : (o.leader && Array.isArray(o.leader.to) ? o.leader.to : null);
+          const wantUnderline = o.underline === false ? false : (Boolean(o.underline) || !leadTo);
+          if (wantUnderline) {
+            const ulFrac = typeof o.underline === 'number'
+              ? clamp(o.underline, 0.15, 1)
+              : 0.62;
+            const ulY = box.y + box.h + 5 * sc;
+            const ulX0 = box.x + 2 * sc;
+            const ulX1 = ulX0 + box.w * ulFrac;
+            const ulCol = Ink.resolveColor(pal, labelTok);
+            if (Ink.riso && typeof Ink.riso.taperLine === 'function') {
+              const ulSvg = `<g data-riso="l3-underline" filter="url(#${crayonFilterId(size * sc, groupAlpha)})">`
+                + Ink.riso.taperLine(ulX0, ulX1, ulY, 3.4 * sc, 1.5 * sc, ulCol, pal, { seed: (nextSeed((o.id || textStr) + '-ul') % 9973) + 1 })
+                + '</g>';
+              items.push({
+                type: 'riso',
+                kind: 'l3-underline',
+                a: groupAlpha,
+                dimExempt,
+                live: lv,
+                focusColor: labelTok,
+                box: { x: ulX0, y: ulY - 3, w: Math.max(1, ulX1 - ulX0), h: 6 },
+                svg: ulSvg,
+              });
+            } else {
+              S.line(-box.w / (2 * sc) + 2, box.h / (2 * sc) + 5, -box.w / (2 * sc) + 2 + (box.w / sc) * ulFrac, box.h / (2 * sc) + 5, {
+                c: labelTok, w: 3.4, reg: true, wobble: 0,
+              });
+            }
+          }
+
+          // Optional single 4B editorial leader to a target [tx, ty] (respects 28 px clear zone, ends in 7/10 px crayon dot).
+          if (leadTo && leadTo.length >= 2) {
+            const [tx, ty] = leadTo;
+            const cxL = box.x + box.w * 0.5, cyL = box.y + box.h * 0.5;
+            const dxL = tx - cxL, dyL = ty - cyL, distL = Math.hypot(dxL, dyL) || 1;
+            const uxL = dxL / distL, uyL = dyL / distL;
+            const edgeDist = Math.abs(uxL) * (box.w * 0.5) + Math.abs(uyL) * (box.h * 0.5) + clearPad * sc;
+            const lx0 = cxL + uxL * Math.min(edgeDist, distL * 0.5);
+            const ly0 = cyL + uyL * Math.min(edgeDist, distL * 0.5);
+            const lCol = Ink.resolveColor(pal, labelTok);
+            if (Ink.riso && typeof Ink.riso.draw === 'function') {
+              const dotR = (lv > 0.5 ? 5 : 3.5) * sc;
+              const dotObj = Ink.riso.pip(tx, ty, dotR, lCol, pal, { seed: (nextSeed((o.id || textStr) + '-ld') % 9973) + 1 });
+              const lSvg = (dotObj.def ? `<defs>${dotObj.def}</defs>` : '')
+                + `<g data-riso="l3-leader" filter="url(#${crayonFilterId(size * sc, groupAlpha)})">`
+                + Ink.riso.draw('sketch', 'soft', [[lx0, ly0], [tx, ty]], { paper: pal.paper, c: lCol, w: 3 * sc, op: 0.8, exact: true, seed: 73 })
+                + dotObj.body + '</g>';
+              items.push({
+                type: 'riso',
+                kind: 'l3-leader',
+                a: groupAlpha,
+                dimExempt,
+                live: lv,
+                focusColor: labelTok,
+                box: { x: Math.min(lx0, tx), y: Math.min(ly0, ty), w: Math.max(4, Math.abs(tx - lx0)), h: Math.max(4, Math.abs(ty - ly0)) },
+                svg: lSvg,
+              });
+            }
+          }
+
+          const rotDeg = matRotDeg(M);
+          const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
           const th = (rotDeg * Math.PI) / 180, ct = Math.cos(th), st = Math.sin(th);
           const at = (dx, dy) => [cx + dx * ct - dy * st, cy + dx * st + dy * ct];
           retBox = {
-            ...outer,
-            anchors: { top: at(0, -outer.h / 2), bottom: at(0, outer.h / 2), left: at(-outer.w / 2, 0), right: at(outer.w / 2, 0) },
+            ...box,
+            clearPad: clearPad * sc,
+            clearZone: { x: box.x - clearPad * sc, y: box.y - clearPad * sc, w: box.w + 2 * clearPad * sc, h: box.h + 2 * clearPad * sc },
+            anchors: { top: at(0, -box.h / 2), bottom: at(0, box.h / 2), left: at(-box.w / 2, 0), right: at(box.w / 2, 0) },
           };
         });
         return retBox;
@@ -2223,7 +2840,7 @@
         const sb = { x: bx, y: by, w: Math.max(...P.map((q) => q[0])) - bx, h: Math.max(...P.map((q) => q[1])) - by };
         return highlightBlock(sb, o.c || 'c3', (o.id || 'tagBody') + '-tb', {
           scale: matScale(M), a: o.a, live: liveValue(o), padX: o.padX, padY: o.padY, r: o.r, rot: (o.rot || 0) + matRotDeg(M), edge: o.edge, swoosh: o.swoosh,
-          isTitle: Boolean(o._isTitleDecor),
+          isTitle: Boolean(o._isTitleDecor), isKnockout: !o._isTitleDecor,
         });
       },
 
@@ -2234,12 +2851,15 @@
         noteSize('math', latex, size, o.a);
         const a = (o.a != null ? o.a : 1) * groupAlpha;
         if (a <= 0.002) return;
-        const cTok = o.c || 'ink';
+        const cTok = o.c || 'mathInk';
         const col = Ink.resolveColor(pal, cTok);
         const [sx, sy] = applyMat(M, x, y);
         const effSize = size * matScale(M);
         const anchor = o.anchor || 'middle';
         const html = mathHtml(latex);
+        const rejected = Boolean(o.rejected);
+        const rejectTok = rejected ? (o.rejectTok || 'c2') : null;
+        const rejectColor = rejected ? Ink.resolveColor(pal, rejectTok) : null;
 
         items.push({
           type: 'math',
@@ -2259,8 +2879,12 @@
           a,
           dimExempt,
           live: liveValue(o),
-          focusColor: cTok !== 'ink' ? cTok : 'c3',
+          focusColor: (cTok !== 'ink' && cTok !== 'mathInk') ? cTok : 'c3',
           inTag: Boolean(o._inTag),
+          qual: Boolean(o.qual),
+          rejected,
+          rejectTok,
+          rejectColor,
         });
       },
 
@@ -2448,9 +3072,24 @@
         const box = { x, y, w: W, h: H };
         const accent = (r) => Boolean(tokOf(r));
         const cellBox = (r, c) => ({ x: colX[c], y: y + r * rowH, w: colW[c], h: rowH });
-        if (o.ground !== false) S.plotBox(x, y, W, H, { a: o.a, seed: o.seed, live: o.live });
         const R = Ink.riso;
         const ta = (o.a != null ? o.a : 1) * groupAlpha;
+        if (o.ground !== false) {
+          // Keep invisible S.plotBox region for layout/lint AND draw the table's own physical ground + border
+          // (V6 v3 §5: plotBox frames are retired, while real table objects keep their grid, stock, shadow & border).
+          const tBox = S.plotBox(x, y, W, H, { a: o.a, seed: o.seed });
+          if (ta > 0.002 && tBox && tBox.w > 4 && tBox.h > 4) {
+            items.push({
+              type: 'riso',
+              kind: 'table-ground',
+              a: ta,
+              dimExempt: true,
+              live: 0,
+              box: tBox,
+              svg: risoGroundSvg(tBox, { seed: o.seed, edges: true }),
+            });
+          }
+        }
         if (R && typeof R.tableRules === 'function' && ta > 0.002) {
           const sc = matScale(M);
           const [sx, sy] = applyMat(M, x, y);
@@ -2665,7 +3304,26 @@
       const plotBoxes = [];     // S.plotBox grounds (cream calm band, ungroundedPlots)
       const axisLines = [];     // S.line({axis: true}) strokes (ungroundedPlots)
       const flatBodies = [];    // V4: small solid palette-hue bodies outlined with a hairline (use S.pip / riso cells); counts opaque c1-c4 fills only; ink, mute, true: stains and washes are not flat bodies
+      const flatAreas = [];     // V5: large colored solid areas/wedges (>= 48x32 and area >= 2400, fillOp >= 0.18) -> lint flatArea warning
       const flatCards = [];     // V4: stroked paper / paper2 rect cards >= 60 x 24 (use S.plotBox stock)
+      const graphicPrimitives = [];
+      const plotBoxCandidates = [];
+      const knockoutCandidates = [];
+      const contentGlyphBoxes = [];
+      const frameStrikes = [];
+      const frameCoverRects = [];
+      const cardCandidates = [];
+      const wireframeCandidates = [];
+      const frameTextCenters = [];
+      const waxBands = [];
+      const tagBodyRects = [];
+      const focusItems = [];
+      const crayonBackdrops = [];
+      const heroPatches = [];
+      const nightCrayonFills = [];
+      const objectContainerBoxes = [];
+      const outlinedRectBoxes = [];
+      const boxesOverlap = (a, b) => a && b && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
       let glowCount = 0;
       let glowAreaSum = 0;
       let hasVisibleTitle = false;
@@ -2719,6 +3377,70 @@
 
         if (it.type === 'riso' || it.type === 'glow') {
           const cb = it.box ? clipBoxOf(it.box, it.clip ? clipBoxes[it.clip] : null) : null;
+          if (!ornamentOnly && it.type === 'riso' && cb) {
+            const isFullWipe = cb.w >= 1700 && cb.h >= 900;
+            if (it.kind === 'plotBox') {
+              // V6 v3: S.plotBox is an invisible layout/lint region (no cover rect, no visible card).
+              if (effA > 0.05) plotBoxCandidates.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
+            } else if (it.kind === 'tag' && !it.isTitle) {
+              if (effA > 0.05 && cb.w >= 36 && cb.h >= 20 && !isFullWipe) {
+                knockoutCandidates.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
+                tagBodyRects.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i, kind: 'tagBody' });
+              }
+              if (effA >= 0.7) frameCoverRects.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i, layer: 'svg' });
+            } else if (it.kind === 'cell') {
+              if (effA > 0.05) objectContainerBoxes.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'cell' });
+              const isHollowKo = Boolean(it.isKnockout || (it.hollow && (it.fillAlpha == null || it.fillAlpha >= 0.75)));
+              if (isHollowKo) {
+                if (effA > 0.05 && cb.w >= 36 && cb.h >= 20 && !isFullWipe) {
+                  knockoutCandidates.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
+                }
+                if (effA >= 0.7) frameCoverRects.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i, layer: 'svg' });
+              } else if (!it.hollow && effA > 0.05) {
+                graphicPrimitives.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'cell', ord: i });
+                if (Math.max(cb.w, cb.h) <= 90) contentGlyphBoxes.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
+              }
+            } else if ((it.kind === 'pip' || it.kind === 'bar' || it.kind === 'crayon' || it.kind === 'table') && effA > 0.05) {
+              if (it.kind === 'table' || it.kind === 'bar') {
+                objectContainerBoxes.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: it.kind });
+              } else if (it.kind === 'crayon') {
+                if (it.dataRole) {
+                  objectContainerBoxes.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: it.dataRole });
+                } else if (!it.hasOutline && !it.isShadow && cb.h > 30) {
+                  crayonBackdrops.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i, kind: it.wash ? 'crayon-wash' : 'crayon' });
+                }
+                const crArea = cb.w * cb.h;
+                if (pal.dark && !it.wash && !it.noNightDim && crArea >= 2400 && Math.min(cb.w, cb.h) > 30) {
+                  nightCrayonFills.push({
+                    c: it.c || it.focusColor || 'c1',
+                    box: { x: cb.x, y: cb.y, w: cb.w, h: cb.h },
+                    area: Math.round(crArea),
+                    dark: true,
+                    rawA: Boolean(it.rawA),
+                    isShadow: Boolean(it.isShadow),
+                    fillStrengthScale: it.nightFillScale != null ? it.nightFillScale : 1.0,
+                    groupOp: Number(((it.nightFillOp != null ? it.nightFillOp : 1.0) * effA).toFixed(3)),
+                    effFillAlpha: it.effFillAlpha != null ? Number((it.effFillAlpha * effA).toFixed(3)) : null,
+                  });
+                }
+              }
+              graphicPrimitives.push({
+                x: cb.x,
+                y: cb.y,
+                w: cb.w,
+                h: cb.h,
+                kind: it.kind,
+                ord: i,
+                markWeight: it.kind === 'table' ? Math.max(2, (it.rules || []).length) : 1,
+              });
+              if (it.kind === 'pip') contentGlyphBoxes.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
+            } else if (it.isKnockout) {
+              if (effA > 0.05 && cb.w >= 36 && cb.h >= 20 && !isFullWipe) {
+                knockoutCandidates.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
+              }
+              if (effA >= 0.7) frameCoverRects.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i, layer: 'svg' });
+            }
+          }
           if (!ornamentOnly && it.kind === 'plotBox' && effA > 0.02 && it.box) plotBoxes.push(cb || it.box);
           if (!ornamentOnly && it.rules && effA > 0.02) for (const ru of it.rules) drawnLines.push({ pts: ru.pts, sw: ru.sw, clip: it.clip ? clipBoxes[it.clip] : null });
           // Opaque bodies text may sit on: a tag pill, and (probe hook, W1-B) a hollow riso cell = a paper body.
@@ -2742,7 +3464,7 @@
             else cls = 'body';
             const shape = cls === 'container'
               ? { d: it.glowD, box: it.glowBox || (it.type === 'glow' ? null : it.box), r: it.glowR != null ? it.glowR : 6, tag: it.kind === 'tag', transform: it.rotTr || '' }
-              : { d: it.glowD, fill: cls === 'wire' ? false : (it.type === 'glow' ? Boolean(it.glowFill) : true), transform: it.rotTr || '' };
+              : { d: it.glowD, fill: cls === 'wire' ? false : (it.type === 'glow' ? Boolean(it.glowFill) : it.kind !== 'crayon'), transform: it.rotTr || '' };
             const fm = focusMarkSvg(pal, cls, shape, hex, k);
             if (!ornamentOnly) {
               glowCount += 1;
@@ -2754,17 +3476,19 @@
                   : gb.w * gb.h;
               }
             }
-            const itemSvg = it.svg ? `<g data-riso-item="${it.kind}"${risoBoxAttr(it)}${effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : ''}>${it.svg}</g>` : '';
+            const koAttr = it.isKnockout ? ' data-riso="knockout"' : '';
+            const itemSvg = it.svg ? `<g data-riso-item="${it.kind}"${koAttr}${risoBoxAttr(it)}${effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : ''}>${it.svg}</g>` : '';
             if (it.rim) {
               // The rim sits on top of the ground; everything else glows from behind (tag keyline / hairline: in front).
-              svgParts.push(`<g data-riso-item="${it.kind}"${risoBoxAttr(it)}${effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : ''}>${it.svg || ''}</g>`, `<g data-ink-glow="rim">${fm.behind}${fm.front}</g>`);
+              svgParts.push(`<g data-riso-item="${it.kind}"${koAttr}${risoBoxAttr(it)}${effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : ''}>${it.svg || ''}</g>`, `<g data-ink-glow="rim">${fm.behind}${fm.front}</g>`);
             } else {
               if (fm.behind) svgParts.push(`<g data-ink-glow="${it.kind || 'mark'}">${fm.behind}</g>`);
               if (itemSvg) svgParts.push(itemSvg);
               if (fm.front) svgParts.push(`<g data-ink-glow="${it.kind || 'mark'}" data-ink-glow-front="1">${fm.front}</g>`);
             }
           } else if (it.svg) {
-            svgParts.push(`<g data-riso-item="${it.kind}"${risoBoxAttr(it)}${effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : ''}>${it.svg}</g>`);
+            const koAttr = it.isKnockout ? ' data-riso="knockout"' : '';
+            svgParts.push(`<g data-riso-item="${it.kind}"${koAttr}${risoBoxAttr(it)}${effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : ''}>${it.svg}</g>`);
           }
           wrapStory(it, p0);
           continue;
@@ -2777,6 +3501,17 @@
             const hairline = Boolean(it.strokeD) && it.sw > 0 && it.sw < 1.6;
             if (it.fillKind === 'solid' && !paperFill && /^c[1-4]$/.test(String(it.fc || '')) && (it.fillOp == null || it.fillOp >= 0.9) && it.fillD && Math.max(b.w, b.h) <= 60 && hairline) {
               flatBodies.push(`${it.isRound ? 'circle' : 'shape'}(fill=${it.fc},w=${f1(it.sw)})`);
+            }
+            if (
+              it.fillKind === 'solid'
+              && /^(?:c[1-4]|cat[1-4])$/.test(String(it.fc || ''))
+              && !it.isTitle && !it.isTagBody && !it.isKnockout && !it.isArrow
+              && it.primKind !== 'dot'
+              && it.fillD
+              && b.w >= 48 && b.h >= 32 && (b.w * b.h) >= 2400
+              && (it.fillOp == null || it.fillOp >= 0.18)
+            ) {
+              flatAreas.push(`${it.primKind || (it.isRound ? 'circle' : 'shape')}(${Math.round(b.w)}x${Math.round(b.h)},fill=${it.fc},a=${(it.fillOp == null ? 1 : it.fillOp).toFixed(2)})`);
             }
             if (paperFill && it.frameRect && it.sw > 0 && (it.fillOp == null || it.fillOp >= 0.75) && effA >= 0.75 && b.w >= 60 && b.h >= 24) {
               flatCards.push(`rect(${Math.round(b.w)}x${Math.round(b.h)},fill=${it.fc})`);
@@ -2850,6 +3585,96 @@
 
         if (it.type === 'shape') {
           const cBox = it.clip ? clipBoxes[it.clip] : null;
+          const cbShape = it.box ? clipBoxOf(it.box, cBox) : null;
+          if (!ornamentOnly && it.isHeroPatch && cbShape && effA > 0.05) {
+            heroPatches.push({ x: cbShape.x, y: cbShape.y, w: cbShape.w, h: cbShape.h, ord: i, kind: 'heroPatch' });
+          }
+          if (!ornamentOnly && cbShape && effA > 0.05 && it.strokeD && it.sw > 0 && !it.isOpen && (it.primKind === 'rect' || it.primKind === 'poly')) {
+            outlinedRectBoxes.push({ x: cbShape.x, y: cbShape.y, w: cbShape.w, h: cbShape.h });
+          }
+          const hasFill = Boolean(it.fillD && it.fillAttr && it.fillAttr !== 'none' && (it.fillOp == null || it.fillOp > 0.02));
+          const isPaperSolid = Boolean(hasFill && it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2'));
+          const isOpaqueFill = Boolean(hasFill && (it.fillOp == null || it.fillOp >= 0.75));
+          const isEmptyBorderRect = (it.primKind === 'rect' || it.frameRect) && (!hasFill || isPaperSolid);
+          const isPaperOnly = isPaperSolid && !(it.strokeD && it.sw > 0);
+          let needDomGraphic = false;
+          if (!ornamentOnly && !it.isHeroPatch && !it.isTitle) {
+            if (it.strike && effA > 0.05 && cbShape) {
+              const pad = Math.max(4, it.sw || 6);
+              const sw = Math.max(cbShape.w, pad);
+              const sh = Math.max(cbShape.h, pad);
+              const sx = cbShape.w < pad ? cbShape.x - (pad - cbShape.w) * 0.5 : cbShape.x;
+              const sy = cbShape.h < pad ? cbShape.y - (pad - cbShape.h) * 0.5 : cbShape.y;
+              frameStrikes.push({ x: sx, y: sy, w: sw, h: sh, ord: i, layer: 'svg' });
+            }
+            if (cbShape) {
+              const isFullWipe = cbShape.w >= 1700 && cbShape.h >= 900;
+              if (effA >= 0.7 && (it.isKnockout || it.isTagBody || (isPaperSolid && isOpaqueFill))) {
+                frameCoverRects.push({ x: cbShape.x, y: cbShape.y, w: cbShape.w, h: cbShape.h, ord: i, layer: 'svg' });
+              }
+              if (effA > 0.05 && cbShape.w >= 36 && cbShape.h >= 20 && !isFullWipe
+                && (it.isKnockout || it.isTagBody || (isPaperSolid && isOpaqueFill && !it.isRound && (!it.sw || it.sw <= 2.5)))) {
+                knockoutCandidates.push({ x: cbShape.x, y: cbShape.y, w: cbShape.w, h: cbShape.h, ord: i });
+              }
+              if (effA > 0.10 && it.primKind === 'rect' && !it.isKnockout && !it.isTagBody
+                && cbShape.w >= 180 && cbShape.h >= 140 && !isFullWipe && (it.sw > 0 || isPaperSolid)) {
+                cardCandidates.push({ x: cbShape.x, y: cbShape.y, w: cbShape.w, h: cbShape.h, kind: 'rect' });
+              }
+              const hasStroke = Boolean(it.strokeD && it.sw > 0);
+              const isLowAlphaSolid = Boolean(hasFill && it.fillKind === 'solid' && it.fillOp != null && it.fillOp <= 0.55);
+              const isWireframeFill = !hasFill || isLowAlphaSolid || isPaperSolid;
+              if (
+                effA > 0.05 && hasStroke && !it.isOpen
+                && (it.primKind === 'rect' || it.primKind === 'poly')
+                && !it.isKnockout && !it.isTagBody && !it.strike && !it.isArrow && !it.hasCrayonFill
+                && !it.transform && cbShape.w >= 160 && cbShape.h >= 72 && isWireframeFill
+              ) {
+                wireframeCandidates.push({
+                  x: cbShape.x,
+                  y: cbShape.y,
+                  w: cbShape.w,
+                  h: cbShape.h,
+                  primKind: it.primKind,
+                  fillKind: it.fillKind || null,
+                  ord: i,
+                });
+              }
+            }
+            if (!it.isKnockout && !it.isTagBody && !it.strike && !isEmptyBorderRect && !isPaperOnly && effA > 0.05) {
+              if (cbShape && !it.transform) {
+                if (!hasFill && it.linePts && it.linePts.length >= 2) {
+                  graphicPrimitives.push({
+                    x: cbShape.x,
+                    y: cbShape.y,
+                    w: Math.max(cbShape.w, it.sw || 2),
+                    h: Math.max(cbShape.h, it.sw || 2),
+                    kind: it.isAxis ? 'axis' : (it.primKind || 'path'),
+                    ord: i,
+                    pts: it.linePts,
+                    sw: it.sw || 2,
+                  });
+                } else if (cbShape.w > 0 || cbShape.h > 0) {
+                  graphicPrimitives.push({
+                    x: cbShape.x,
+                    y: cbShape.y,
+                    w: Math.max(cbShape.w, 1),
+                    h: Math.max(cbShape.h, 1),
+                    kind: it.primKind || 'shape',
+                    filled: Boolean(hasFill && !isPaperSolid),
+                    ord: i,
+                  });
+                }
+                if (hasFill && !isPaperSolid && !it.isHeroPatch && (
+                  ((it.primKind === 'dot' || it.isRound) && Math.max(cbShape.w, cbShape.h) <= 90)
+                  || (cbShape.w > 0 && cbShape.h > 0 && Math.max(cbShape.w, cbShape.h) <= 120)
+                )) {
+                  contentGlyphBoxes.push({ x: cbShape.x, y: cbShape.y, w: cbShape.w, h: cbShape.h, ord: i });
+                }
+              } else if (!cbShape || it.transform) {
+                needDomGraphic = true;
+              }
+            }
+          }
           let needDomShape = false;
           let needDomObj = false;
           let pushedObj = false;
@@ -2887,7 +3712,12 @@
             const fm = focusMarkSvg(pal, gCls, { d: solidHue ? it.fillD : (it.strokeD || it.fillD), w: solidHue ? 0 : (it.sw || 0), fill: solidHue, transform: it.transform || '' }, gHex, gK);
             svgParts.push(`<g data-ink-glow="shape">${fm.behind}${fm.front}</g>`);
           }
-          let grp = `<g${needDomShape ? ' data-ink-shape="1"' : ''}${needDomObj ? ' data-ink-obj="1"' : ''}${opAttr}${trAttr}>`;
+          const koAttr = it.isKnockout ? ' data-riso="knockout"' : '';
+          const roleAttr = it.strike ? ' data-role="strike"' : '';
+          const roundAttr = it.isRound ? ' data-ink-round="1"' : '';
+          const checkedAttr = (cbShape && !it.transform) ? ' data-ink-checked="1"' : '';
+          const graphicAttr = needDomGraphic ? ' data-ink-graphic="1"' : '';
+          let grp = `<g${needDomShape ? ' data-ink-shape="1"' : ''}${needDomObj ? ' data-ink-obj="1"' : ''}${graphicAttr}${koAttr}${roleAttr}${roundAttr}${checkedAttr}${opAttr}${trAttr}>`;
           if (it.fillD && it.shade) {
             // Shade: flat tint, then three dot bands (tiny -> full) masked to the far side.
             if (it.shade.flat > 0) {
@@ -2915,7 +3745,7 @@
           if (it.strokeD && it.sw > 0) {
             if (it.linePts && !it.strike && !it.transform && effA >= 0.4) lines.push({ pts: it.linePts, sw: it.sw, ord: i, clip: cBox, noCut: Boolean(it.noCut) });
             if (it.penSvg) {
-              grp += `<g data-riso="pen">${it.penSvg}</g>`;
+              grp += `<g data-riso="pen" stroke="${it.strokeColor}">${it.penSvg}</g>`;
             } else {
               const da = it.dash ? ` stroke-dasharray="${it.dash}"` : '';
               grp += `<path d="${it.strokeD}" fill="none" stroke="${it.strokeColor}" stroke-width="${it.sw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${da}/>`;
@@ -2926,7 +3756,14 @@
 
         } else if (it.type === 'sticker') {
           const cb = clipBoxOf(it.box, it.clip ? clipBoxes[it.clip] : null);
-          if (cb) { drawnBoxes.push(cb); objectBoxes.push(cb); }
+          if (cb) {
+            drawnBoxes.push(cb);
+            objectBoxes.push(cb);
+            if (!ornamentOnly && effA > 0.05) {
+              graphicPrimitives.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'sticker', ord: i });
+              contentGlyphBoxes.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
+            }
+          }
           const opAttr = effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : '';
           const pre = `${stagePrefix}-stk-${it.name}`;
           const to = it.toneOp < 0.999 ? ` fill-opacity="${it.toneOp.toFixed(3)}"` : '';
@@ -2954,26 +3791,30 @@
           const tr = it.rot ? ` transform="rotate(${it.rot.toFixed(2)},${f1(it.sx)},${f1(it.sy)})"` : '';
           const ls = it.tracking && it.tracking !== '0em' ? ` letter-spacing="${it.tracking}"` : '';
           const op = effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : '';
-          const styleAttr = `font-family:${it.family};font-weight:${it.weight};font-size:${it.effSize.toFixed(1)}px;`;
-          const esc = escapeXml(it.str);
+          const tnum = it.fontKey === 'tabular' ? 'font-variant-numeric:tabular-nums;' : '';
+          const styleAttr = `font-family:${it.family};font-weight:${it.weight};font-size:${it.effSize.toFixed(1)}px;${tnum}`;
+          const esc = formatSvgLabelInner(it.str, it.fontKey === 'hand');
+          // V6 S1: apply #crayon-c1-0 (or lighter #crayon-c1-sm for small/muted text <= 30 px) to all non-hand plate text.
+          const filtId = it.fontKey === 'hand' ? null : crayonFilterId(it.effSize, effA);
+          const filtAttr = filtId ? ` filter="url(#${filtId})"` : '';
           if (it.shadowColor) {
             // Hero word: the second print pass in a light tint, 0.06 em right and down.
             const so = it.shadowOff;
             const trS = it.rot ? ` transform="rotate(${it.rot.toFixed(2)},${f1(it.sx + so)},${f1(it.sy + so)})"` : '';
-            svgParts.push(`<text x="${f1(it.sx + so)}" y="${f1(it.sy + so)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${it.shadowColor}" style="${styleAttr}"${ls}${op}${trS}>${esc}</text>`);
+            svgParts.push(`<text x="${f1(it.sx + so)}" y="${f1(it.sy + so)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${it.shadowColor}" style="${styleAttr}"${ls}${op}${trS}${filtAttr}>${esc}</text>`);
           }
-          // C1: the ladder behind the glyphs; on dark palettes the glyph itself turns lit (hue halfway to the ink).
+          // V6 L3 / F4-C: live vs at-rest labels are told apart ONLY by hue and sibling opacity fade (0.38 Rose / 0.42 Night),
+          // NEVER by a pill/rounded box or blurred halo.
           const txtFill = useGlow && pal.dark ? mixHex(it.color, litHex(pal, gHex), clamp(live, 0, 1)) : it.color;
-          if (useGlow) {
-            // V5 hybrid text: night = NB core + ambient pool ladder + lit glyph; rose = a sunlit paper backing (none on a
-            // tag pill, whose keyline already lifts it).
-            if (pal.dark) svgParts.push(ladderText(pal, ` x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" style="${styleAttr}"${ls}${tr}`, esc, gHex, gK));
-            else if (!it.inTag && it.box) svgParts.push(textBackingSvg(pal, it.box, gHex, gK, it.rot ? `rotate(${it.rot.toFixed(2)},${f1(it.sx)},${f1(it.sy)})` : ''));
-          }
           svgParts.push(
-            `<text data-ink-text="1" data-kind="${it.kind}"${it.fontKey === 'hand' ? ' data-font="hand"' : ''} data-size="${it.size}" x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${txtFill}" style="${styleAttr}"${ls}${op}${tr}>${esc}</text>`
+            `<text data-ink-text="1" data-kind="${it.kind}"${it.fontKey === 'hand' ? ' data-font="hand"' : ''}${it.qual ? ' data-qual="1"' : ''} data-size="${it.size}" x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${txtFill}" style="${styleAttr}"${ls}${op}${tr}${filtAttr}>${esc}</text>`
           );
-          probeTexts.push({ kind: it.kind, str: it.rawStr, size: it.size, ord: i, heroWord: Boolean(it.isHeroWord != null ? it.isHeroWord : it.shadowColor) });
+          const macrons = svgMacronLines(it, textAnchor, txtFill, op, tr);
+          if (macrons) svgParts.push(macrons);
+          probeTexts.push({ kind: it.kind, str: it.rawStr, size: it.size, ord: i, heroWord: Boolean(it.isHeroWord != null ? it.isHeroWord : it.shadowColor), qual: Boolean(it.qual) });
+          if (!ornamentOnly && effA > 0.05 && it.box && it.box.w > 0 && it.box.h > 0 && String(it.rawStr || '').trim().length > 0) {
+            frameTextCenters.push({ cx: it.box.x + it.box.w * 0.5, cy: it.box.y + it.box.h * 0.5, kind: it.kind || 'label', ord: i });
+          }
         } else if (it.type === 'num') {
           const tr = it.rot ? ` transform="rotate(${it.rot.toFixed(2)},${f1(it.sx)},${f1(it.sy)})"` : '';
           const op = effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : '';
@@ -2981,8 +3822,6 @@
           const baseStyle = `font-family:${it.family};font-weight:${it.weight};font-size:${it.effSize.toFixed(1)}px;`;
           let inner = '';
           if (it.signChar) {
-            // Optical sizing off on the sign: variable display faces (Fraunces) thin + and \u2212
-            // to hairlines at large opsz; the default instance matches the digits' weight.
             inner += `<tspan style="font-optical-sizing:none">${escapeXml(it.signChar)}</tspan>`;
             inner += `<tspan dx="${it.signGap.toFixed(1)}">${escapeXml(it.intDigits)}</tspan>`;
           } else {
@@ -2996,23 +3835,63 @@
             inner += `<tspan dx="${it.unitGap.toFixed(1)}" font-family="${it.unitFamily.replace(/"/g, "'")}" font-weight="${it.unitWeight}" font-size="${it.unitSize.toFixed(1)}px">${escapeXml(it.unitStr)}</tspan>`;
           }
 
-          const shx = f1(it.left + it.shadowOff);
-          const shy = f1(it.sy + it.shadowOff);
           const mainX = f1(it.left);
           const mainY = f1(it.sy);
+          const numFiltId = crayonFilterId(it.effSize, effA);
+          const numFiltAttr = ` filter="url(#${numFiltId})"`;
 
-          // C1 on a hero number: the ladder sits behind the main digits only (the patch and the offset copy stay
-          // as they are); numbers are not lit.
-          let grp = `<g${op}${tr}>`;
-          grp += `<text x="${shx}" y="${shy}" text-anchor="start" dominant-baseline="central" fill="${it.shadowColor}" fill-opacity="${it.shadowAlpha}" style="${baseStyle}"${ls}>${inner}</text>`;
-          if (useGlow) {
-            if (pal.dark) grp += ladderText(pal, ` x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" style="${baseStyle}"${ls}`, inner, gHex, clamp(live, 0, 1));
-            else if (!it.inTag && it.box) grp += textBackingSvg(pal, it.box, gHex, clamp(live, 0, 1), '');
+          let grp = '';
+          if (it.focusStyle === 'f4c' && live > 0.05) {
+            // V6 F4-C Focus Hero Number: 1.08x baseline-anchored scale + dual print pass (+10,+8 px @ 0.45:
+            // c4 multiply Rose / c2 cyan screen Night) + ragged partial-height wax band behind digits, zero blur/container.
+            const kF4 = clamp(live, 0, 1);
+            const sF4 = 1 + 0.08 * kF4;
+            const dx2 = 6 + 4 * kF4;
+            const dy2 = 5 + 3 * kF4;
+            const secondCol = pal.dark
+              ? (Ink.riso && Ink.riso.chalk ? Ink.riso.chalk(pal, pal.c2, 0.08) : pal.c2)
+              : pal.c4;
+            const secondBlend = pal.dark ? 'screen' : 'multiply';
+            const topCol = pal.dark ? mixHex(it.color, pal.ink, 0.12) : it.color;
+            const scaleTr = `translate(${f1(it.cxNum)},${f1(it.baseY)}) scale(${sF4.toFixed(4)}) translate(${f1(-it.cxNum)},${f1(-it.baseY)})`;
+            grp = `<g data-focus-style="F4-C" data-focus-scale="${sF4.toFixed(3)}"${op}${tr}>`;
+            if (it.waxBandSvg) grp += it.waxBandSvg;
+            grp += `<g transform="${scaleTr}">`;
+            grp += `<g${numFiltAttr} style="mix-blend-mode:${secondBlend}"><text x="${f1(it.left + dx2)}" y="${f1(it.sy + dy2)}" text-anchor="start" dominant-baseline="central" fill="${secondCol}" fill-opacity="0.450" style="${baseStyle}"${ls}>${inner}</text></g>`;
+            grp += `<g${numFiltAttr}><text data-ink-text="1" data-kind="num" data-size="${it.size}" x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${topCol}" style="${baseStyle}"${ls}>${inner}</text></g>`;
+            grp += '</g></g>';
+            if (!ornamentOnly) {
+              if (it.waxBandMeta) waxBands.push(it.waxBandMeta);
+              focusItems.push({ kind: 'num', str: it.rawStr, scale: Number(sF4.toFixed(4)), style: 'F4-C' });
+            }
+          } else {
+            const shx = f1(it.left + it.shadowOff);
+            const shy = f1(it.sy + it.shadowOff);
+            grp = `<g${op}${tr}${numFiltAttr}>`;
+            grp += `<text x="${shx}" y="${shy}" text-anchor="start" dominant-baseline="central" fill="${it.shadowColor}" fill-opacity="${it.shadowAlpha}" style="${baseStyle}"${ls}>${inner}</text>`;
+            grp += `<text data-ink-text="1" data-kind="num" data-size="${it.size}" x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${it.color}" style="${baseStyle}"${ls}>${inner}</text>`;
+            grp += '</g>';
           }
-          grp += `<text data-ink-text="1" data-kind="num" data-size="${it.size}" x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${it.color}" style="${baseStyle}"${ls}>${inner}</text>`;
-          grp += '</g>';
           svgParts.push(grp);
           probeTexts.push({ kind: 'num', str: it.rawStr, size: it.size, ord: i });
+          if (!ornamentOnly && effA > 0.05) {
+            const cBoxNum = it.clip ? clipBoxes[it.clip] : null;
+            let hb = it.box ? clipBoxOf(it.box, cBoxNum) : null;
+            const hpb = it.heroPatchBox ? clipBoxOf(it.heroPatchBox, cBoxNum) : null;
+            if (hpb && hpb.w > 0 && hpb.h > 0) {
+              if (!hb || !(hb.w > 0 && hb.h > 0)) hb = hpb;
+              else {
+                const nx0 = Math.min(hb.x, hpb.x);
+                const ny0 = Math.min(hb.y, hpb.y);
+                const nx1 = Math.max(hb.x + hb.w, hpb.x + hpb.w);
+                const ny1 = Math.max(hb.y + hb.h, hpb.y + hpb.h);
+                hb = { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 };
+              }
+            }
+            if (hb && hb.w > 0 && hb.h > 0) {
+              graphicPrimitives.push({ x: hb.x, y: hb.y, w: hb.w, h: hb.h, kind: 'heroNum', ord: i });
+            }
+          }
         } else if (it.type === 'math') {
           mathItems.push({
             ...it,
@@ -3022,10 +3901,218 @@
             maxLive,
             clipBox: it.clip ? clipBoxes[it.clip] : null,
           });
+          if (!ornamentOnly && effA > 0.05 && String(it.latex || '').trim().length > 0) {
+            const estSz = Number(it.effSize || it.size || 44);
+            const estW = Math.max(estSz, String(it.latex || '').length * estSz * 0.45);
+            const mCx = it.anchor === 'start' ? it.sx + estW * 0.5 : it.anchor === 'end' ? it.sx - estW * 0.5 : it.sx;
+            frameTextCenters.push({ cx: mCx, cy: it.sy, kind: 'math', ord: i });
+          }
         }
         wrapStory(it, p0);
       }
 
+
+      const graphicBoxes = [];
+      const unqualifiedPlotBoxes = [];
+      const boxedCards = [];
+      const wireframeTextBoxes = [];
+      const wireframePendingCandidates = [];
+      if (!ornamentOnly) {
+        const wireframeCandOrds = new Set(wireframeCandidates.map((c) => c.ord));
+        const wireframeOrds = new Set();
+        const NON_WIREFRAME_GRAPHIC_KINDS = new Set([
+          'pip', 'cell', 'bar', 'crayon', 'table', 'sticker', 'axis',
+          'path', 'brace', 'circle', 'wedge', 'arc', 'dot', 'wave',
+        ]);
+        for (let ci = 0; ci < wireframeCandidates.length; ci++) {
+          const cand = wireframeCandidates[ci];
+          const hasInteriorPlotBox = plotBoxCandidates.some((pb) => (
+            pb.x >= cand.x - 10 && pb.y >= cand.y - 10
+            && pb.x + pb.w <= cand.x + cand.w + 10 && pb.y + pb.h <= cand.y + cand.h + 10
+          ));
+          const hasInteriorGraphic = hasInteriorPlotBox || graphicPrimitives.some((gp) => {
+            if (gp.ord === cand.ord || wireframeCandOrds.has(gp.ord)) return false;
+            const isNonWireframe = NON_WIREFRAME_GRAPHIC_KINDS.has(gp.kind)
+              || ((gp.kind === 'poly' || gp.kind === 'rect' || gp.kind === 'shape') && gp.filled);
+            if (!isNonWireframe) return false;
+            const gcx = gp.x + gp.w * 0.5;
+            const gcy = gp.y + gp.h * 0.5;
+            return gcx >= cand.x - 4 && gcx <= cand.x + cand.w + 4
+              && gcy >= cand.y - 4 && gcy <= cand.y + cand.h + 4
+              && gp.w <= cand.w + 24 && gp.h <= cand.h + 24;
+          });
+          if (hasInteriorGraphic) continue;
+          const enclosesText = frameTextCenters.some((tc) => (
+            tc.cx >= cand.x && tc.cx <= cand.x + cand.w
+            && tc.cy >= cand.y && tc.cy <= cand.y + cand.h
+          ));
+          if (enclosesText) {
+            wireframeOrds.add(cand.ord);
+            wireframeTextBoxes.push({
+              x: Number(cand.x.toFixed(1)),
+              y: Number(cand.y.toFixed(1)),
+              w: Number(cand.w.toFixed(1)),
+              h: Number(cand.h.toFixed(1)),
+              primKind: cand.primKind,
+              fillKind: cand.fillKind,
+            });
+          } else {
+            wireframePendingCandidates.push(cand);
+          }
+        }
+        const activeGraphicPrims = wireframeOrds.size > 0
+          ? graphicPrimitives.filter((g) => !wireframeOrds.has(g.ord))
+          : graphicPrimitives;
+        for (let gi = 0; gi < activeGraphicPrims.length; gi++) {
+          const g = activeGraphicPrims[gi];
+          graphicBoxes.push(g.pts
+            ? { x: g.x, y: g.y, w: g.w, h: g.h, kind: g.kind, pts: g.pts, sw: g.sw, ord: g.ord }
+            : { x: g.x, y: g.y, w: g.w, h: g.h, kind: g.kind, ord: g.ord });
+        }
+        const STRONG_DATA_KINDS = new Set([
+          'pip', 'cell', 'bar', 'crayon', 'table', 'sticker', 'heroNum', 'wedge', 'circle', 'dot',
+        ]);
+        const AXIS_PAIRED_DATA_KINDS = new Set([
+          'path', 'wave', 'arc', 'brace', 'poly', 'rect', 'shape',
+        ]);
+        // Anti-gaming plotBox qualification: small/medium physical Riso cards (<= 340,000 px^2)
+        // qualify at their own box when holding >= 1 real visual mark or hero numeral; large plotBoxes
+        // require real visual data (never wireframes or plain divider lines) spanning the frame.
+        const qualifyPlotBox = (pb, prims) => {
+          const cols = 16;
+          const rows = 9;
+          const cw = Math.max(1, pb.w / cols);
+          const ch = Math.max(1, pb.h / rows);
+          const tiles = new Uint8Array(cols * rows);
+          let interiorMarks = 0;
+          let hasStrongData = false;
+          let hasAxis = false;
+          let hasCurveOrGeom = false;
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (let gi = 0; gi < prims.length; gi++) {
+            const gp = prims[gi];
+            const cx = gp.x + gp.w * 0.5;
+            const cy = gp.y + gp.h * 0.5;
+            const centerInside = cx >= pb.x - 8 && cx <= pb.x + pb.w + 8
+              && cy >= pb.y - 8 && cy <= pb.y + pb.h + 8
+              && gp.w <= pb.w + 24 && gp.h <= pb.h + 24;
+            const hits = boxesOverlap(gp, pb) && (gp.w * gp.h <= pb.w * pb.h * 1.1);
+            if (!centerInside && !hits) continue;
+            if (Array.isArray(gp.pts) && gp.pts.length >= 2) {
+              const segPad = Math.max(1, Number(gp.sw || 2) * 0.5);
+              let anySegHit = false;
+              for (let k = 1; k < gp.pts.length; k++) {
+                const p0 = gp.pts[k - 1];
+                const p1 = gp.pts[k];
+                if (!segIntersectsRect(p0[0], p0[1], p1[0], p1[1], pb.x - segPad, pb.y - segPad, pb.w + segPad * 2, pb.h + segPad * 2)) continue;
+                anySegHit = true;
+                const sx0 = clamp(Math.min(p0[0], p1[0]) - segPad, pb.x, pb.x + pb.w);
+                const sy0 = clamp(Math.min(p0[1], p1[1]) - segPad, pb.y, pb.y + pb.h);
+                const sx1 = clamp(Math.max(p0[0], p1[0]) + segPad, pb.x, pb.x + pb.w);
+                const sy1 = clamp(Math.max(p0[1], p1[1]) + segPad, pb.y, pb.y + pb.h);
+                if (sx0 < minX) minX = sx0;
+                if (sy0 < minY) minY = sy0;
+                if (sx1 > maxX) maxX = sx1;
+                if (sy1 > maxY) maxY = sy1;
+                const c0 = Math.max(0, Math.floor((sx0 - pb.x) / cw));
+                const c1 = Math.min(cols - 1, Math.floor((Math.max(sx0, sx1 - 1e-4) - pb.x) / cw));
+                const r0 = Math.max(0, Math.floor((sy0 - pb.y) / ch));
+                const r1 = Math.min(rows - 1, Math.floor((Math.max(sy0, sy1 - 1e-4) - pb.y) / ch));
+                for (let r = r0; r <= r1; r++) {
+                  const ry = pb.y + r * ch;
+                  for (let c = c0; c <= c1; c++) {
+                    if (tiles[r * cols + c]) continue;
+                    const rx = pb.x + c * cw;
+                    if (segIntersectsRect(p0[0], p0[1], p1[0], p1[1], rx - segPad, ry - segPad, cw + segPad * 2, ch + segPad * 2)) {
+                      tiles[r * cols + c] = 1;
+                    }
+                  }
+                }
+              }
+              if (!anySegHit) continue;
+            } else {
+              const ix0 = Math.max(pb.x, gp.x);
+              const iy0 = Math.max(pb.y, gp.y);
+              const ix1 = Math.min(pb.x + pb.w, gp.x + gp.w);
+              const iy1 = Math.min(pb.y + pb.h, gp.y + gp.h);
+              if (!(ix1 > ix0 && iy1 > iy0)) continue;
+              if (ix0 < minX) minX = ix0;
+              if (iy0 < minY) minY = iy0;
+              if (ix1 > maxX) maxX = ix1;
+              if (iy1 > maxY) maxY = iy1;
+              const c0 = Math.max(0, Math.floor((ix0 - pb.x) / cw));
+              const c1 = Math.min(cols - 1, Math.floor((ix1 - pb.x - 1e-4) / cw));
+              const r0 = Math.max(0, Math.floor((iy0 - pb.y) / ch));
+              const r1 = Math.min(rows - 1, Math.floor((iy1 - pb.y - 1e-4) / ch));
+              for (let r = r0; r <= r1; r++) {
+                for (let c = c0; c <= c1; c++) tiles[r * cols + c] = 1;
+              }
+            }
+            interiorMarks += (gp.markWeight || 1);
+            if (STRONG_DATA_KINDS.has(gp.kind) || gp.filled) hasStrongData = true;
+            if (gp.kind === 'axis') hasAxis = true;
+            if (AXIS_PAIRED_DATA_KINDS.has(gp.kind)) hasCurveOrGeom = true;
+          }
+          let occ = 0;
+          for (let k = 0; k < tiles.length; k++) occ += tiles[k];
+          const tileFrac = occ / (cols * rows);
+          const spanW = maxX > minX ? (maxX - minX) / Math.max(1, pb.w) : 0;
+          const spanH = maxY > minY ? (maxY - minY) / Math.max(1, pb.h) : 0;
+          const hasRealData = hasStrongData || (hasAxis && hasCurveOrGeom);
+          if (pb.w * pb.h <= 340000) {
+            if ((hasRealData || hasCurveOrGeom) && interiorMarks >= 1) {
+              return { qualified: true, interiorMarks, hasRealData: true, box: { x: pb.x, y: pb.y, w: pb.w, h: pb.h, kind: 'plotBox' } };
+            }
+            return { qualified: false, interiorMarks, hasRealData, hasAxis, minX, minY, maxX, maxY, tiles: Array.from(tiles) };
+          }
+          const qualified = hasRealData && interiorMarks >= 2 && (
+            (spanW >= 0.55 && spanH >= 0.45 && tileFrac >= 0.14)
+            || (tileFrac >= 0.25 && spanW >= 0.45 && spanH >= 0.35)
+          );
+          if (!qualified) return { qualified: false, interiorMarks, hasRealData, hasAxis, minX, minY, maxX, maxY, tiles: Array.from(tiles) };
+          const pad = 56;
+          const bx0 = Math.max(pb.x, minX - pad);
+          const by0 = Math.max(pb.y, minY - pad);
+          const bx1 = Math.min(pb.x + pb.w, maxX + pad);
+          const by1 = Math.min(pb.y + pb.h, maxY + pad);
+          return { qualified: true, interiorMarks, hasRealData, box: { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0, kind: 'plotBox' } };
+        };
+        for (let pi = 0; pi < plotBoxCandidates.length; pi++) {
+          const pb = plotBoxCandidates[pi];
+          const q = qualifyPlotBox(pb, activeGraphicPrims);
+          if (q.qualified) {
+            graphicBoxes.push(q.box);
+          } else {
+            unqualifiedPlotBoxes.push({
+              x: pb.x,
+              y: pb.y,
+              w: pb.w,
+              h: pb.h,
+              interiorMarks: q.interiorMarks,
+              hasRealData: q.hasRealData,
+              hasAxis: q.hasAxis,
+              minX: q.minX,
+              minY: q.minY,
+              maxX: q.maxX,
+              maxY: q.maxY,
+              tiles: q.tiles,
+            });
+          }
+        }
+        cardCandidates.sort((a, b) => (b.w * b.h) - (a.w * a.h));
+        for (let ci = 0; ci < cardCandidates.length; ci++) {
+          const c = cardCandidates[ci];
+          const area = Math.max(1, c.w * c.h);
+          const nested = boxedCards.some((k) => {
+            const ix0 = Math.max(c.x, k.x);
+            const iy0 = Math.max(c.y, k.y);
+            const ix1 = Math.min(c.x + c.w, k.x + k.w);
+            const iy1 = Math.min(c.y + c.h, k.y + k.h);
+            return ix1 > ix0 && iy1 > iy0 && (((ix1 - ix0) * (iy1 - iy0)) / area >= 0.80);
+          });
+          if (!nested) boxedCards.push(c);
+        }
+      }
 
       return {
         svgHtml: svgParts.join(''),
@@ -3052,18 +4139,40 @@
         plotBoxes,
         axisLines,
         flatBodies,
+        flatAreas,
         flatCards,
+        graphicBoxes,
+        unqualifiedPlotBoxes,
+        wireframeTextBoxes,
+        wireframePendingCandidates,
+        knockoutCandidates,
+        contentGlyphBoxes,
+        strikes: frameStrikes,
+        coverRects: frameCoverRects,
+        cam: S._lastCam || null,
+        boxedCards,
+        waxBands,
+        tagBodyRects,
+        focusItems,
+        crayonBackdrops,
+        heroPatches,
+        nightCrayonFills,
+        objectContainerBoxes,
+        outlinedRectBoxes,
+        itemCount: items.length,
         frameDefsUsed: new Set(frameDefsUsed),
       };
     }
 
-    return { S, flushToSvg, reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; frameFocus = null; groupPen = null; penPrim = 0; ringDepth = 0; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupLive = 0; groupReg = false; groupWobble = null; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; frameDefsUsed = new Set(); risoSeq = 0; } };
+    return { S, flushToSvg, reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; frameFocus = null; groupPen = null; ringDepth = 0; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupLive = 0; groupReg = false; groupWobble = null; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; frameDefsUsed = new Set(); risoSeq = 0; } };
   }
 
   // ---------- Stage Mount & Probe ----------
 
   Ink.mount = function (el, opts) {
     ensureBaseStyles();
+    ensureCrayonFilter(typeof document !== 'undefined' ? document : null);
+    const PLATE_CLIP_PATH = 'inset(56px 56px 56px 56px round 6px)';
     const o = opts || {};
     const stagePrefix = 'ink' + (++stageUid);
     const mathHtmlCache = new Map();
@@ -3130,7 +4239,7 @@
         dataKeys: new Set(),
         stickerKeys: new Set(),
         shadeDefsSeen: new Set(),
-        lastFrameData: { svgHtml: '', mathItems: [], probeTexts: [] },
+        lastFrameData: { svgHtml: '', mathItems: [], probeTexts: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], coverRects: [], boxedCards: [], flatAreas: [], itemCount: 0 },
         cacheKey: null,
       };
     }
@@ -3220,6 +4329,7 @@
     let bgFigs = [];
     let measuringBg = false;
     function measurePlotBoxes() {
+      if (lookObj.calmBand === false) return [];
       if (Array.isArray(sceneDef.figBoxes)) return sceneDef.figBoxes.map((b) => ({ ...b }));
       if (!lookObj.pastel) return [];
       const keepT = curT;
@@ -3345,13 +4455,14 @@
       underPane.shadeDefsSeen.clear();
       underPane.mathLayer.innerHTML = '';
       underPane.mathNodes.clear();
-      underPane.lastFrameData = { svgHtml: '', mathItems: [], probeTexts: [] };
+      underPane.lastFrameData = { svgHtml: '', mathItems: [], probeTexts: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], coverRects: [], boxedCards: [], itemCount: 0 };
       underPane.cacheKey = null;
       underPane.paneEl.style.display = 'none';
       overPane.paneEl.style.display = '';
       overPane.paneEl.style.opacity = '1';
       overPane.paneEl.style.transform = '';
-      contentViewport.style.clipPath = '';
+      const wantPlateClip = () => Boolean(o.clipToPlate || (sceneDef && sceneDef.clipToPlate));
+      contentViewport.style.clipPath = wantPlateClip() ? PLATE_CLIP_PATH : '';
 
       heroBox = null;
       if (lookObj.usesInkBox) {
@@ -3381,40 +4492,94 @@
         } else if (node.dataset.htmlKey !== m.latex) {
           node.innerHTML = m.html;
           node.dataset.htmlKey = m.latex;
+          node._strikeEl = null;
           if (m.hasLv) markMathDim(node);
         }
         node.dataset.size = String(m.size);
         node.dataset.latex = m.latex;
+        if (m.isLab) {
+          node.dataset.kind = m.kind || 'label';
+          node.dataset.rawStr = m.rawStr || m.latex;
+          node.dataset.hasIslands = '1';
+        } else {
+          delete node.dataset.kind;
+          delete node.dataset.rawStr;
+          delete node.dataset.hasIslands;
+        }
+        if (m.qual) {
+          node.dataset.qual = '1';
+          if (typeof node.setAttribute === 'function') node.setAttribute('data-qual', '1');
+        } else {
+          delete node.dataset.qual;
+          if (typeof node.removeAttribute === 'function') node.removeAttribute('data-qual');
+        }
+        const isSmallTooth = crayonFilterId(m.effSize, m.effA) === 'crayon-c1-sm';
+        node.classList.toggle('ink-lab-item', Boolean(m.isLab));
+        node.classList.toggle('lab', Boolean(m.isLab));
+        node.classList.toggle('ink-crayon-sm', Boolean(isSmallTooth));
         node.classList.toggle('ink-has-lv', Boolean(m.hasLv));
         node.classList.toggle('ink-dark', Boolean(palObj.dark));
         node.classList.toggle('ink-light', !palObj.dark);
+        node.classList.toggle('ink-math-rejected', Boolean(m.rejected));
 
         const txPct = m.anchor === 'start' ? '0%' : m.anchor === 'end' ? '-100%' : '-50%';
         const rotPart = m.rot ? ` rotate(${m.rot.toFixed(2)}deg)` : '';
         node.style.display = 'block';
         node.style.fontSize = `${m.effSize.toFixed(1)}px`;
+        node.style.fontFamily = m.isLab ? (m.family || "'Space Mono', monospace") : '';
+        node.style.fontWeight = m.isLab ? String(m.weight || 700) : '';
+        node.style.letterSpacing = m.isLab && m.tracking && m.tracking !== '0em' ? m.tracking : '';
         node.style.color = m.color;
         node.style.opacity = m.effA.toFixed(3);
         node.style.transform = `translate(${m.sx.toFixed(1)}px, ${m.sy.toFixed(1)}px) translate(${txPct}, -50%)${rotPart}`;
-        // C1 on KaTeX: the ladder as text-shadow (+ box-shadow on fraction rules); dark: lit glyphs; light: a soft
-        // radial hue pool under the formula (a gradient, not a tone or dot pattern). No CSS filter.
-        node.style.filter = '';
+        // V6 F4-C / L3: ZERO blur / drop-shadow filters and ZERO rounded pill/box behind focused math or labels.
+        // Night live math keeps crisp --ink-glow text-shadow + litInk color lift; Rose live math/labels rely on hue + sibling fade.
         node.style.borderBottom = '';
         node.style.paddingBottom = '';
-        // V5 hybrid: night = NB core + ambient pool as text-shadow + lit glyphs; rose = a warm sunlit paper backing
-        // (no halo, no radial gradient; none inside a tag pill).
         const gk = m.useGlow ? clamp(m.live, 0, 1) : 0;
-        const shadow = gk > 0 && palObj.dark ? ladderShadowCss(palObj, m.glowHex, gk) : '';
-        node.style.textShadow = shadow;
+        const shadow = gk > 0 && palObj.dark && !m.isLab ? ladderShadowCss(palObj, m.glowHex, gk) : '';
+        node.style.filter = '';
+        node.style.textShadow = '';
+        if (typeof node.style.setProperty === 'function') {
+          if (shadow) node.style.setProperty('--ink-glow', shadow);
+          else if (typeof node.style.removeProperty === 'function') node.style.removeProperty('--ink-glow');
+          else node.style.setProperty('--ink-glow', '');
+        } else {
+          if (shadow) node.style['--ink-glow'] = shadow;
+          else delete node.style['--ink-glow'];
+        }
         if (gk > 0 && palObj.dark) node.style.color = mixHex(m.color, litHex(palObj, m.glowHex), gk);
         node.style.backgroundImage = '';
-        const backing = gk > 0 && !palObj.dark && !m.inTag;
-        node.style.backgroundColor = backing ? hexToRgbaStr(mixHex('#FBF7EE', m.glowHex, 0.10), Math.min(1, 0.95 * gk).toFixed(3)) : '';
-        node.style.borderRadius = backing ? '12px' : '';
-        node.style.padding = backing ? '0.06em 0.30em' : '';
-        if (node.style.setProperty) node.style.setProperty('--ink-pal-ink', palObj.ink);
+        node.style.backgroundColor = '';
+        node.style.boxShadow = '';
+        node.style.borderRadius = '';
+        node.style.padding = '';
+        if (node.style.setProperty) {
+          node.style.setProperty('--ink-pal-ink', palObj.ink);
+          node.style.setProperty('--ink-lv-hue', m.glowHex || palObj.c3);
+        }
         if (node.querySelectorAll) {
           node.querySelectorAll('.frac-line').forEach((fl) => { fl.style.boxShadow = shadow; });
+        }
+        let strikeEl = node._strikeEl || (typeof node.querySelector === 'function' ? node.querySelector('svg.ink-math-strike') : null);
+        if (m.rejected) {
+          if (!strikeEl && typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
+            strikeEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            strikeEl.setAttribute('class', 'ink-math-strike');
+            strikeEl.setAttribute('data-role', 'strike');
+            strikeEl.setAttribute('viewBox', '0 0 100 40');
+            strikeEl.setAttribute('preserveAspectRatio', 'none');
+            strikeEl.setAttribute('aria-hidden', 'true');
+            node.appendChild(strikeEl);
+            node._strikeEl = strikeEl;
+          }
+          if (strikeEl) {
+            const strikeW = Math.max(6, Math.round(m.effSize * 0.105));
+            strikeEl.innerHTML = `<line x1="4" y1="33" x2="96" y2="7" stroke="${m.rejectColor}" stroke-width="${strikeW}" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+          }
+        } else if (strikeEl) {
+          if (strikeEl.parentNode) strikeEl.parentNode.removeChild(strikeEl);
+          node._strikeEl = null;
         }
         // Story hooks: hero flag for probe().heroBox, and S.clip on the math layer (a polygon in
         // the node's own box, from its laid-out size; rotation ignored). Untouched otherwise.
@@ -3479,11 +4644,12 @@
     function seek(t) {
       if (destroyed) return;
       curT = clamp(Number(t) || 0, 0, sceneDef.dur || 12);
+      const wantPlateClip = () => Boolean(o.clipToPlate || (sceneDef && sceneDef.clipToPlate));
       if (typeof sceneDef.layers === 'function') {
         const res = sceneDef.layers(sceneDef.static ? 0 : curT);
         contentViewport.style.clipPath = res && res.clip && lookObj.id === 'plate'
           ? 'inset(52px 52px 52px 52px)'
-          : '';
+          : (wantPlateClip() ? PLATE_CLIP_PATH : '');
         applyPaneLayer(underPane, res && res.under);
         applyPaneLayer(overPane, res && res.over);
         if (uiFill && sceneDef.dur > 0) {
@@ -3495,7 +4661,7 @@
       overPane.paneEl.style.display = '';
       overPane.paneEl.style.opacity = '1';
       overPane.paneEl.style.transform = '';
-      contentViewport.style.clipPath = '';
+      contentViewport.style.clipPath = wantPlateClip() ? PLATE_CLIP_PATH : '';
       overPane.ctxBuilder.reset();
       if (isSoloTitle(sceneDef)) {
         const introDur = soloIntroDur(sceneDef);
@@ -3641,6 +4807,7 @@
           box,
           ord: meta.ord,
           heroWord: Boolean(meta.heroWord),
+          ...(meta.qual || (typeof elNode.getAttribute === 'function' && elNode.getAttribute('data-qual') === '1') || QUALIFIED_SYMBOL_RE.test(rawStr) ? { qual: true } : {}),
           ...(clipBox ? { clipBox } : {}),
         });
       });
@@ -3655,11 +4822,15 @@
           w: r.width * scX,
           h: r.height * scY,
         };
+        const isLabNode = Boolean(node.dataset.hasIslands === '1' || (node.classList && node.classList.contains('ink-lab-item')));
+        const texStr = isLabNode ? (node.dataset.rawStr || node.dataset.latex || '') : (node.dataset.latex || '');
         const item = {
-          kind: 'math',
-          str: node.dataset.latex || '',
+          kind: isLabNode ? (node.dataset.kind || 'label') : 'math',
+          str: texStr,
           size: Number(node.dataset.size || 0),
           box,
+          ...(isLabNode ? { hasKatexIslands: true } : {}),
+          ...(node.dataset.qual === '1' || (typeof node.getAttribute === 'function' && node.getAttribute('data-qual') === '1') || QUALIFIED_SYMBOL_RE.test(texStr) ? { qual: true } : {}),
         };
         textBoxes.push(item);
         mathBoxes.push(box);
@@ -3991,6 +5162,7 @@
 
       // V4 riso craft (gemini-v1/v4-pilot/ann-check.js, engine edition). All must be 0 on a finished frame.
       const flatBodies = (lastFrameData.flatBodies || []).slice();
+      const flatAreas = (lastFrameData.flatAreas || []).slice();
       const flatCards = (lastFrameData.flatCards || []).slice();
       // Hand text the pencil pass did not reach (only meaningful with engine/riso.js loaded; else not reported).
       let unpenciledHand;
@@ -4038,6 +5210,412 @@
         }
       }
 
+      // P2 semantic probe metadata (graphicBoxes, knockoutRects, strikes, coverRects, boxedCards, filters, palette)
+      const boxesTouch = (a, b) => Boolean(
+        a && b && a.w > 0 && a.h > 0 && b.w > 0 && b.h > 0
+        && a.x <= b.x + b.w + 2 && a.x + a.w + 2 >= b.x
+        && a.y <= b.y + b.h + 2 && a.y + a.h + 2 >= b.y
+      );
+      const sameApproxBox = (a, b) => (
+        Math.abs(a.x - b.x) <= 12 && Math.abs(a.y - b.y) <= 12
+        && Math.abs(a.w - b.w) <= 24 && Math.abs(a.h - b.h) <= 24
+      );
+      const boxOverlapMinFrac = (a, b) => {
+        const ix0 = Math.max(a.x, b.x);
+        const iy0 = Math.max(a.y, b.y);
+        const ix1 = Math.min(a.x + a.w, b.x + b.w);
+        const iy1 = Math.min(a.y + a.h, b.y + b.h);
+        if (ix1 <= ix0 || iy1 <= iy0) return 0;
+        return ((ix1 - ix0) * (iy1 - iy0)) / Math.max(1, Math.min(a.w * a.h, b.w * b.h));
+      };
+
+      const wireframeTextBoxes = (lastFrameData.wireframeTextBoxes || []).map((w) => ({ ...w }));
+      const pendingWf = lastFrameData.wireframePendingCandidates || [];
+      const extraWireframeOrds = new Set();
+      if (pendingWf.length > 0 && textBoxes.length > 0) {
+        for (const cand of pendingWf) {
+          const enclosesDomText = textBoxes.some((tb) => {
+            if (!tb || tb.kind === 'num' || !tb.box || !(tb.box.w > 0 && tb.box.h > 0)) return false;
+            if (!String(tb.str || '').trim().length) return false;
+            const tcx = tb.box.x + tb.box.w * 0.5;
+            const tcy = tb.box.y + tb.box.h * 0.5;
+            return tcx >= cand.x && tcx <= cand.x + cand.w && tcy >= cand.y && tcy <= cand.y + cand.h;
+          });
+          if (enclosesDomText) {
+            extraWireframeOrds.add(cand.ord);
+            wireframeTextBoxes.push({
+              x: Number(cand.x.toFixed(1)),
+              y: Number(cand.y.toFixed(1)),
+              w: Number(cand.w.toFixed(1)),
+              h: Number(cand.h.toFixed(1)),
+              primKind: cand.primKind,
+              fillKind: cand.fillKind,
+            });
+          }
+        }
+      }
+      const graphicBoxes = (lastFrameData.graphicBoxes || [])
+        .filter((g) => !extraWireframeOrds.has(g.ord))
+        .map((g) => {
+          const copy = g.pts ? { ...g, pts: g.pts.map((p) => p.slice()) } : { ...g };
+          delete copy.ord;
+          return copy;
+        });
+      const domGraphicBoxes = [];
+      if (typeof fgGroup.querySelectorAll === 'function') {
+        fgGroup.querySelectorAll('[data-ink-graphic="1"]').forEach((elNode) => {
+          if (typeof elNode.getBoundingClientRect !== 'function') return;
+          const b = toStage(elNode.getBoundingClientRect());
+          if (b.w > 0 || b.h > 0) {
+            const gBox = { x: b.x, y: b.y, w: Math.max(b.w, 1), h: Math.max(b.h, 1), kind: 'path' };
+            graphicBoxes.push(gBox);
+            domGraphicBoxes.push(gBox);
+          }
+        });
+      }
+      if (domGraphicBoxes.length > 0 && Array.isArray(lastFrameData.unqualifiedPlotBoxes)) {
+        for (const pb of lastFrameData.unqualifiedPlotBoxes) {
+          let domHits = 0;
+          let minX = pb.minX != null ? pb.minX : Infinity;
+          let minY = pb.minY != null ? pb.minY : Infinity;
+          let maxX = pb.maxX != null ? pb.maxX : -Infinity;
+          let maxY = pb.maxY != null ? pb.maxY : -Infinity;
+          const cols = 16, rows = 9;
+          const cw = Math.max(1, pb.w / cols), ch = Math.max(1, pb.h / rows);
+          const tiles = new Uint8Array(Array.isArray(pb.tiles) && pb.tiles.length === cols * rows ? pb.tiles : cols * rows);
+          for (const gp of domGraphicBoxes) {
+            const cx = gp.x + gp.w * 0.5;
+            const cy = gp.y + gp.h * 0.5;
+            if (cx >= pb.x - 8 && cx <= pb.x + pb.w + 8 && cy >= pb.y - 8 && cy <= pb.y + pb.h + 8 && gp.w <= pb.w + 24 && gp.h <= pb.h + 24) {
+              domHits += 1;
+              const ix0 = Math.max(pb.x, gp.x), iy0 = Math.max(pb.y, gp.y);
+              const ix1 = Math.min(pb.x + pb.w, gp.x + gp.w), iy1 = Math.min(pb.y + pb.h, gp.y + gp.h);
+              if (ix1 > ix0 && iy1 > iy0) {
+                if (ix0 < minX) minX = ix0;
+                if (iy0 < minY) minY = iy0;
+                if (ix1 > maxX) maxX = ix1;
+                if (iy1 > maxY) maxY = iy1;
+                const c0 = Math.max(0, Math.floor((ix0 - pb.x) / cw));
+                const c1 = Math.min(cols - 1, Math.floor((ix1 - pb.x - 1e-4) / cw));
+                const r0 = Math.max(0, Math.floor((iy0 - pb.y) / ch));
+                const r1 = Math.min(rows - 1, Math.floor((iy1 - pb.y - 1e-4) / ch));
+                for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) tiles[r * cols + c] = 1;
+              }
+            }
+          }
+          let occ = 0;
+          for (let k = 0; k < tiles.length; k++) occ += tiles[k];
+          const tileFrac = occ / (cols * rows);
+          const spanW = maxX > minX ? (maxX - minX) / Math.max(1, pb.w) : 0;
+          const spanH = maxY > minY ? (maxY - minY) / Math.max(1, pb.h) : 0;
+          const totalMarks = (pb.interiorMarks || 0) + domHits;
+          const hasRealData = Boolean(pb.hasRealData || (pb.hasAxis && domHits >= 1));
+          if (pb.w * pb.h <= 340000) {
+            if (domHits >= 1 && totalMarks >= 1) {
+              graphicBoxes.push({ x: pb.x, y: pb.y, w: pb.w, h: pb.h, kind: 'plotBox' });
+            }
+          } else if (
+            hasRealData && totalMarks >= 2 && (
+              (spanW >= 0.55 && spanH >= 0.45 && tileFrac >= 0.14)
+              || (tileFrac >= 0.25 && spanW >= 0.45 && spanH >= 0.35)
+            )
+          ) {
+            const pad = 56;
+            const bx0 = Math.max(pb.x, minX - pad), by0 = Math.max(pb.y, minY - pad);
+            const bx1 = Math.min(pb.x + pb.w, maxX + pad), by1 = Math.min(pb.y + pb.h, maxY + pad);
+            graphicBoxes.push({ x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0, kind: 'plotBox' });
+          }
+        }
+      }
+
+      const activePal = currentDrawPal || palObj;
+      const paperHexSet = new Set(['#fbf7ee', String(activePal.paper || '').toLowerCase(), String(activePal.paper2 || '').toLowerCase()].filter(Boolean));
+      const koRaw = (lastFrameData.knockoutCandidates || []).map((k) => ({ ...k }));
+      if (typeof fgGroup.querySelectorAll === 'function') {
+        fgGroup.querySelectorAll('[data-riso="knockout"]').forEach((elNode) => {
+          if (typeof elNode.getBoundingClientRect !== 'function') return;
+          const opVal = elNode.getAttribute && elNode.getAttribute('opacity');
+          const effOp = opVal != null && opVal !== '' ? Number(opVal) : 1;
+          if (!(effOp > 0.05)) return;
+          const b = toStage(elNode.getBoundingClientRect());
+          if (b.w < 36 || b.h < 20 || (b.w >= 1700 && b.h >= 900)) return;
+          if (koRaw.some((k) => sameApproxBox(k, b) || boxOverlapMinFrac(k, b) >= 0.85)) return;
+          koRaw.push({ x: b.x, y: b.y, w: b.w, h: b.h, ord: null });
+        });
+        fgGroup.querySelectorAll('rect, path').forEach((elNode) => {
+          if (typeof elNode.getBoundingClientRect !== 'function' || typeof elNode.getAttribute !== 'function') return;
+          if (typeof elNode.closest === 'function' && elNode.closest('defs, clipPath, mask, pattern, symbol, marker, [data-riso="stock"], [data-riso="plate"], [data-riso="shadow"], [data-riso="edge"], [data-riso="glow"], [data-ink-glow], [data-riso-item], [data-riso="knockout"], [data-ink-round="1"], [data-ink-checked="1"]')) return;
+          const fill = String(elNode.getAttribute('fill') || '').trim().toLowerCase();
+          if (!fill || fill === 'none' || fill.startsWith('url(') || !paperHexSet.has(fill)) return;
+          const op = parseFloat(elNode.getAttribute('opacity') ?? '1');
+          const fop = parseFloat(elNode.getAttribute('fill-opacity') ?? '1');
+          if (!(op > 0.05 && fop >= 0.75)) return;
+          const b = toStage(elNode.getBoundingClientRect());
+          if (b.w < 36 || b.h < 20 || (b.w >= 1700 && b.h >= 900)) return;
+          if (koRaw.some((k) => sameApproxBox(k, b) || boxOverlapMinFrac(k, b) >= 0.85)) return;
+          koRaw.push({ x: b.x, y: b.y, w: b.w, h: b.h, ord: null });
+        });
+      }
+      const glyphContentBoxes = lastFrameData.contentGlyphBoxes || [];
+      const knockoutRects = koRaw.map((kr) => {
+        const hasTextContent = textBoxes.some((tb) => tb.box && tb.box.w > 0 && tb.box.h > 0 && String(tb.str || '').trim().length > 0 && boxesTouch(kr, tb.box));
+        const hasGlyphContent = !hasTextContent && glyphContentBoxes.some((gb) => (kr.ord == null || gb.ord == null || gb.ord > kr.ord) && boxesTouch(kr, gb));
+        return {
+          x: Number(kr.x.toFixed(1)),
+          y: Number(kr.y.toFixed(1)),
+          w: Number(kr.w.toFixed(1)),
+          h: Number(kr.h.toFixed(1)),
+          hasContent: hasTextContent || hasGlyphContent,
+        };
+      });
+
+      const strikes = (lastFrameData.strikes || []).map((s) => ({ ...s }));
+      const coverRects = (lastFrameData.coverRects || []).map((c) => ({ ...c }));
+      if (typeof fgGroup.querySelectorAll === 'function') {
+        fgGroup.querySelectorAll('[data-role="strike"]').forEach((elNode, idx) => {
+          if (typeof elNode.getBoundingClientRect !== 'function') return;
+          const b = toStage(elNode.getBoundingClientRect());
+          if (!(b.w > 0 || b.h > 0)) return;
+          const sb = { x: b.x, y: b.y, w: Math.max(b.w, 6), h: Math.max(b.h, 6) };
+          if (strikes.some((s) => sameApproxBox(s, sb))) return;
+          strikes.push({ ...sb, ord: (lastFrameData.itemCount || 0) + idx, layer: 'svg' });
+        });
+      }
+      const baseMathOrd = (lastFrameData.itemCount || 0) + 1000;
+      let visMathIdx = 0;
+      const visibleMathMeta = (lastFrameData.mathItems || []).filter((mi) => mi && mi.effA > 0.002);
+      mathNodes.forEach((node) => {
+        if (node.style.display === 'none' || Number(node.style.opacity || 1) <= 0.05) return;
+        const mMeta = visibleMathMeta[visMathIdx] || null;
+        const r = node.getBoundingClientRect();
+        let mBox = toStage(r);
+        if ((mBox.w >= STAGE_W - 2 && mBox.h >= STAGE_H - 2 || !(mBox.w > 0 && mBox.h > 0)) && mMeta) {
+          const effSz = Number(mMeta.effSize || mMeta.size || 44);
+          const estW = Math.max(effSz, String(mMeta.latex || '').length * effSz * 0.48);
+          const estH = effSz * 1.15;
+          const estX = mMeta.anchor === 'start' ? mMeta.sx : mMeta.anchor === 'end' ? mMeta.sx - estW : mMeta.sx - estW * 0.5;
+          mBox = { x: estX, y: mMeta.sy - estH * 0.5, w: estW, h: estH };
+        }
+        if (node.style.backgroundColor && Number(node.style.opacity || 1) >= 0.7 && mBox.w > 0 && mBox.h > 0) {
+          coverRects.push({ x: mBox.x, y: mBox.y, w: mBox.w, h: mBox.h, ord: baseMathOrd + visMathIdx * 2, layer: 'math' });
+        }
+        const hasMathStrike = Boolean(node._strikeEl || (typeof node.querySelector === 'function' && node.querySelector('svg.ink-math-strike, [data-role="strike"]')));
+        if (hasMathStrike && mBox.w > 0 && mBox.h > 0) {
+          strikes.push({ x: mBox.x, y: mBox.y, w: mBox.w, h: mBox.h, ord: baseMathOrd + visMathIdx * 2 + 1, layer: 'math' });
+        }
+        visMathIdx += 1;
+      });
+
+      const boxedCards = (lastFrameData.boxedCards || []).map((c) => ({ ...c }));
+      const activePanelCount = boxedCards.length;
+
+      const filters = [];
+      const seenFilterIds = new Set();
+      const collectSvgFilters = (htmlStr) => {
+        if (!htmlStr || typeof htmlStr !== 'string') return;
+        const re = /<filter\b([^>]*)>([\s\S]*?)<\/filter>/gi;
+        let fm;
+        while ((fm = re.exec(htmlStr))) {
+          const attrs = fm[1] || '';
+          const inner = fm[2] || '';
+          const idM = /\bid\s*=\s*["']([^"']+)["']/i.exec(attrs);
+          const id = idM ? idM[1] : '';
+          const key = `def:${id || inner.slice(0, 40)}`;
+          if (seenFilterIds.has(key)) continue;
+          seenFilterIds.add(key);
+          filters.push({
+            kind: 'svg-filter',
+            id,
+            value: id ? `url(#${id})` : '',
+            hasBlur: /<feGaussianBlur\b|<feDropShadow\b/i.test(inner),
+          });
+        }
+      };
+      const collectFilterElements = (rootEl) => {
+        if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+        rootEl.querySelectorAll('filter').forEach((fNode) => {
+          const id = (fNode.getAttribute && fNode.getAttribute('id')) || fNode.id || '';
+          const inner = fNode.innerHTML || '';
+          const key = `def:${id || inner.slice(0, 40)}`;
+          if (seenFilterIds.has(key)) return;
+          seenFilterIds.add(key);
+          filters.push({
+            kind: 'svg-filter',
+            id,
+            value: id ? `url(#${id})` : '',
+            hasBlur: /<feGaussianBlur\b|<feDropShadow\b/i.test(inner),
+          });
+        });
+      };
+      collectFilterElements(stage);
+      if (typeof document !== 'undefined') {
+        if (typeof document.querySelectorAll === 'function') collectFilterElements(document);
+        if (document.__inkFxDefs) collectSvgFilters(document.__inkFxDefs.innerHTML);
+      }
+      collectSvgFilters(activePane.fgSvg.innerHTML);
+      collectSvgFilters(ornSvg.innerHTML);
+
+      const seenAttrFilters = new Set();
+      const collectAttrFilters = (htmlStr) => {
+        if (!htmlStr || typeof htmlStr !== 'string') return;
+        for (const m of htmlStr.matchAll(/\bfilter\s*=\s*["']([^"']+)["']/gi)) {
+          const v = String(m[1] || '').trim();
+          if (v && v !== 'none' && !seenAttrFilters.has(v)) {
+            seenAttrFilters.add(v);
+            filters.push({ kind: 'svg-filter-attr', value: v });
+          }
+        }
+        for (const m of htmlStr.matchAll(/\bfilter\s*:\s*([^;"']+)/gi)) {
+          const v = String(m[1] || '').trim();
+          if (v && v !== 'none' && !seenAttrFilters.has(v)) {
+            seenAttrFilters.add(v);
+            filters.push({ kind: 'css-filter', value: v });
+          }
+        }
+      };
+      collectAttrFilters(fgGroup.innerHTML);
+      collectAttrFilters(ornSvg.innerHTML);
+      mathNodes.forEach((node) => {
+        if (node.style.display === 'none' || Number(node.style.opacity || 1) <= 0.002) return;
+        const sf = node.style && node.style.filter ? String(node.style.filter).trim() : '';
+        if (sf && sf !== 'none') {
+          filters.push({ kind: 'css-filter', value: sf, target: node.dataset.latex || 'math' });
+        }
+        if (typeof getComputedStyle === 'function') {
+          try {
+            const targets = [node];
+            const kEl = typeof node.querySelector === 'function' ? node.querySelector('.katex') : null;
+            if (kEl) targets.push(kEl);
+            for (const tEl of targets) {
+              const cf = String(getComputedStyle(tEl).filter || '').trim();
+              if (cf && cf !== 'none' && cf !== sf) {
+                filters.push({ kind: 'css-filter', value: cf, target: node.dataset.latex || 'math' });
+              }
+            }
+          } catch {}
+        }
+      });
+
+      const canonicalPal = palObj || activePal;
+      const palette = {
+        id: canonicalPal.id,
+        dark: Boolean(canonicalPal.dark),
+        paper: canonicalPal.paper,
+        paper2: canonicalPal.paper2,
+        ink: canonicalPal.ink,
+        mathInk: canonicalPal.mathInk || canonicalPal.ink,
+        mute: canonicalPal.mute,
+        c1: canonicalPal.c1,
+        c2: canonicalPal.c2,
+        c3: canonicalPal.c3,
+        c4: canonicalPal.c4,
+      };
+      const hasSoloTitle = Boolean(lastFrameData.hasSoloTitle);
+
+      // V6 visual-lock telemetry: waxBands, labelContainers (L3), focusContainers, focusBlurs, focusItems, greekOutsideKatex.
+      const waxBands = (lastFrameData.waxBands || []).map((wb) => ({ ...wb }));
+      const labelContainers = [];
+      const tagBodyRects = lastFrameData.tagBodyRects || [];
+      for (const tb of textBoxes) {
+        if (!tb || (tb.kind !== 'label' && tb.kind !== 'tag') || !tb.box || !(tb.box.w > 0 && tb.box.h > 0)) continue;
+        const tcx = tb.box.x + tb.box.w * 0.5;
+        const tcy = tb.box.y + tb.box.h * 0.5;
+        for (const tr of tagBodyRects) {
+          if (tcx >= tr.x - 4 && tcx <= tr.x + tr.w + 4 && tcy >= tr.y - 4 && tcy <= tr.y + tr.h + 4) {
+            labelContainers.push({ kind: tr.kind || 'tagBody', str: tb.str, box: { x: tr.x, y: tr.y, w: tr.w, h: tr.h } });
+            break;
+          }
+        }
+      }
+      const focusContainers = [];
+      const fgInner = fgGroup.innerHTML || '';
+      if (/<g[^>]*data-riso="glow"[^>]*data-glow="text"[^>]*>[\s\S]*?<(?:rect|ellipse)\b/i.test(fgInner)) {
+        focusContainers.push({ kind: 'svg-glow-box', what: 'rounded/rect container inside text focus glow' });
+      }
+      mathNodes.forEach((node) => {
+        if (node.style.display === 'none' || Number(node.style.opacity || 1) <= 0.002) return;
+        if (node.style.backgroundColor && node.style.borderRadius) {
+          focusContainers.push({ kind: 'html-focus-pill', str: node.dataset.latex || '', bg: node.style.backgroundColor });
+        }
+      });
+      const focusBlurs = [];
+      for (const fl of filters) {
+        const v = String((fl && fl.value) || '');
+        if ((fl && fl.hasBlur) || /blur\s*\(|drop-shadow\s*\(|feGaussianBlur|feDropShadow/i.test(v)) {
+          focusBlurs.push({ kind: (fl && fl.kind) || 'filter', value: v });
+        }
+      }
+      const focusItems = (lastFrameData.focusItems || []).map((fi) => ({ ...fi }));
+      const nightCrayonFills = (lastFrameData.nightCrayonFills || []).map((nf) => ({ ...nf }));
+      const textBackdrops = [];
+      for (const hp of (lastFrameData.heroPatches || [])) {
+        textBackdrops.push({ kind: 'heroPatch', str: 'heroPatch', box: { x: hp.x, y: hp.y, w: hp.w, h: hp.h } });
+      }
+      for (const lc of labelContainers) {
+        if (!lc || (lc.box && lc.box.h <= 30)) continue;
+        textBackdrops.push({ kind: lc.kind || 'labelContainer', str: lc.str || '', box: lc.box || null });
+      }
+      for (const fc of focusContainers) {
+        textBackdrops.push({ kind: fc.kind || 'focusContainer', str: fc.str || fc.what || '', box: fc.box || null });
+      }
+      for (const wb of waxBands) {
+        if (wb && Number(wb.heightFrac) > 0.8 + 1e-6) {
+          textBackdrops.push({ kind: 'waxBand-tall', str: wb.str || '', heightFrac: wb.heightFrac, box: wb.box || null });
+        }
+      }
+      const objContainers = lastFrameData.objectContainerBoxes || [];
+      const outRects = lastFrameData.outlinedRectBoxes || [];
+      const insideObjContainer = (b) => objContainers.some((oc) => (
+        b.x >= oc.x - 10 && b.y >= oc.y - 10 && b.x + b.w <= oc.x + oc.w + 10 && b.y + b.h <= oc.y + oc.h + 10
+      ));
+      const hasMatchingOutline = (b) => outRects.some((or) => (
+        Math.abs(or.x - b.x) <= 14 && Math.abs(or.y - b.y) <= 14 && Math.abs(or.w - b.w) <= 28 && Math.abs(or.h - b.h) <= 28
+      ));
+      for (const cb of (lastFrameData.crayonBackdrops || [])) {
+        if (!cb || cb.h <= 30) continue;
+        if (insideObjContainer(cb) || hasMatchingOutline(cb)) continue;
+        for (const tb of textBoxes) {
+          if (!tb || !tb.box || !(tb.box.w > 0 && tb.box.h > 0)) continue;
+          if (tb.ord != null && cb.ord != null && cb.ord > tb.ord && tb.kind !== 'math') continue;
+          if (cb.w > tb.box.w * 3.5 || cb.h > tb.box.h * 3.5) continue;
+          const ix0 = Math.max(cb.x, tb.box.x);
+          const iy0 = Math.max(cb.y, tb.box.y);
+          const ix1 = Math.min(cb.x + cb.w, tb.box.x + tb.box.w);
+          const iy1 = Math.min(cb.y + cb.h, tb.box.y + tb.box.h);
+          if (!(ix1 > ix0 && iy1 > iy0)) continue;
+          const overlapFrac = ((ix1 - ix0) * (iy1 - iy0)) / Math.max(1, tb.box.w * tb.box.h);
+          if (overlapFrac >= 0.35) {
+            textBackdrops.push({
+              kind: cb.kind || 'crayon-backdrop',
+              str: tb.str || '',
+              box: { x: cb.x, y: cb.y, w: cb.w, h: cb.h },
+            });
+            break;
+          }
+        }
+      }
+      const greekOutsideKatex = [];
+      const PROBE_GREEK_RE = /[\u00b5\u0370-\u03FF\u1F00-\u1FFF\u0304]/;
+      svgTexts.forEach((elNode) => {
+        const isHand = typeof elNode.getAttribute === 'function' && elNode.getAttribute('data-font') === 'hand';
+        const txt = String(elNode.textContent || '');
+        if (!txt) return;
+        if (isHand ? /[\u00b5\u0370-\u03FF\u1F00-\u1FFF]/.test(txt) : PROBE_GREEK_RE.test(txt)) {
+          greekOutsideKatex.push({ kind: (elNode.dataset && elNode.dataset.kind) || 'svg-text', str: txt.slice(0, 60) });
+        }
+      });
+      mathNodes.forEach((node) => {
+        if (node.style.display === 'none' || Number(node.style.opacity || 1) <= 0.002) return;
+        if (typeof node.querySelectorAll === 'function') {
+          node.querySelectorAll('.ink-prose-run').forEach((sp) => {
+            const txt = String(sp.textContent || '');
+            if (PROBE_GREEK_RE.test(txt)) {
+              greekOutsideKatex.push({ kind: 'html-prose', str: txt.slice(0, 60) });
+            }
+          });
+        }
+      });
+
       return {
         t: curT,
         items: textBoxes,
@@ -4065,11 +5643,32 @@
         titleWords,
         regViolations,
         flatBodies,
+        flatAreas,
         flatCards,
         unpenciledHand,
         ungroundedPlots,
         inlineSlashFractions,
         plotBoxes: (lastFrameData.plotBoxes || []).map((b) => ({ ...b })),
+        graphicBoxes,
+        wireframeTextBoxes,
+        knockoutRects,
+        strikes,
+        coverRects,
+        boxedCards,
+        activePanelCount,
+        filters,
+        palette,
+        hasSoloTitle,
+        cam: lastFrameData.cam || null,
+        waxBands,
+        labelContainers,
+        focusContainers,
+        focusBlurs,
+        focusItems,
+        greekOutsideKatex,
+        textBackdrops,
+        nightCrayonFills,
+        ...(sceneDef && Array.isArray(sceneDef.semanticPairs) ? { semanticPairs: sceneDef.semanticPairs.slice() } : {}),
       };
     }
 
@@ -4095,12 +5694,15 @@
             `800 48px ${lookObj.fonts.display}`,
             `600 44px ${lookObj.fonts.label}`,
             `700 44px ${lookObj.fonts.label}`,
+            lookObj.fonts.tabular ? `600 44px ${lookObj.fonts.tabular}` : null,
             `600 44px ${lookObj.fonts.hand}`,
             `600 48px ${lookObj.fonts.num}`,
             `800 48px ${lookObj.fonts.num}`,
             '400 48px KaTeX_Main',
-            '400 48px KaTeX_Math',
-          ];
+            '700 48px KaTeX_Main',
+            'italic 400 48px KaTeX_Math',
+            'italic 700 48px KaTeX_Math',
+          ].filter(Boolean);
           await Promise.allSettled(loads.map((f) => document.fonts.load(f)));
           await document.fonts.ready;
         } catch {}

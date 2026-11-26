@@ -207,7 +207,7 @@
             S.rect(px, by0, barW, bh, { c: 'c3', fc: 'c3', fill: 'solid', w: 0, off: false, a: rp });
           } else if (hl === 'band') {
             const band = [[xLeft - barW, by0 + 3], [xRight + barW * 0.6, by0 - 2], [xRight + barW, by0 + bh + 2], [xLeft - barW * 0.6, by0 + bh + 4]];
-            if (typeof S.crayon === 'function') S.crayon(band, { c: 'c3', fa: 0.22, op: 0.26, seed: 77 + i, a: rp });
+            if (typeof S.crayon === 'function') S.crayon(band, { c: 'c3', fa: 0.22, op: 0.26, seed: 77 + i, a: rp, role: 'row-highlight' });
             S.line(xLeft - barW, by0 + bh + 5, xRight + barW, by0 + bh + 3, { c: 'c3', w: clamp(T * 0.012, 2.5, 4), wobble: 0.6, a: rp });
           } else {
             const pr = clamp(rowH * 0.13, 6, 15);

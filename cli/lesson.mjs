@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { withBrowser } from '../tools/chrome.mjs';
-import { LOCKED_LOOK_FONTS } from './bundle.mjs';
+import { CLASS_FONT_FAMILIES, LOCKED_LOOK_FONTS } from './bundle.mjs';
 import { ALLOWED_LOOKS, ALLOWED_PALS, ROOT, loadKit, loadProfile } from './kit.mjs';
 import { formatLintLines, lintLesson, loadLessonInput, runLessonLint } from './lesson-lint.mjs';
 import { buildLessonTimelineAudio, synthesizeLessonAudio } from './audio.mjs';
@@ -49,10 +49,11 @@ function inlineCssAssets(cssPath, cache, { allowedFamilies = null } = {}) {
       .replace(/,\s*url\([^)]+\.(?:woff|ttf)["']?\)\s*format\(["']?(?:woff|truetype)["']?\)/gi, '')
       .replace(/url\([^)]+\.(?:woff|ttf)["']?\)\s*format\(["']?(?:woff|truetype)["']?\)\s*,/gi, '');
   });
-  css = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, (full, _q, rawUrl) => {
+  css = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, _q, rawUrl) => {
     const clean = rawUrl.trim();
-    if (/^(data:|https?:|blob:)/i.test(clean)) return full;
+    if (/^(#|data:|https?:|blob:)/i.test(clean) || !clean) return full;
     const rel = clean.split(/[?#]/)[0];
+    if (!rel) return full;
     return `url("${fileToDataUri(path.resolve(dir, rel), cache)}")`;
   });
   return css.replace(/\n{3,}/g, '\n\n').replace(/<\/(style)/gi, '<\\/$1').trim();
@@ -199,53 +200,10 @@ const CLASS_ENGINE = Object.freeze(['engine/vendor/katex/katex.min.js', 'engine/
 export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', title, audioTimings = null, audioClips = null } = {}) {
   const cache = new Map();
   const hasLegacyBoard = !Array.isArray(spec?.beats) || !spec.beats.some((b) => b && b.shot);
-  const allowedFontFamilies = ALLOWED_LOOKS.includes(look) ? LOCKED_LOOK_FONTS : null;
+  const allowedFontFamilies = ALLOWED_LOOKS.includes(look) ? CLASS_FONT_FAMILIES : null;
   const scripts = CLASS_ENGINE.filter((src) => hasLegacyBoard || src !== 'engine/tour.js');
   const opts = { lesson: spec.id, look, pal, title: title || spec.title || null };
   const classAudioSetup = `${audioTimings ? `window.__inkAudioTimings = window.__inkAudioTimings || {}; window.__inkAudioTimings[${JSON.stringify(spec.id)}] = ${JSON.stringify(audioTimings)};\n  ` : ''}${audioClips ? `window.__inkAudioClips = ${JSON.stringify(audioClips)};\n  ` : ''}`;
-  const classVoiceHook = audioClips ? `
-  var classAudio = Array.isArray(window.__inkAudioClips) ? window.__inkAudioClips : [];
-  if (classAudio.some(function (c) { return c && c.dataUri; })) {
-    var voicePlayer = new Audio();
-    var voiceAuto = false;
-    var lastBeatVoice = -1;
-    var voiceBar = document.createElement('div');
-    voiceBar.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:40;display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--paper);border:2px solid var(--ink);border-radius:12px 8px 13px 7px;box-shadow:4px 4px 0 var(--c1s);font:700 13px Space Mono,monospace;';
-    voiceBar.innerHTML = '<button type="button" id="iclsListen" class="sb" style="padding:4px 12px;font-size:13px;">&#9654; Listen</button><button type="button" id="iclsAutoVoice" class="sb" style="padding:4px 10px;font-size:12px;">auto: off</button>';
-    document.body.appendChild(voiceBar);
-    var listenBtn = document.getElementById('iclsListen');
-    var autoBtn = document.getElementById('iclsAutoVoice');
-    function activeBeatIdx() {
-      var st = shell.STEPS.find(function (s) { return s.id === shell.active; });
-      return st && st.beat != null ? st.beat : Math.max(0, (shell.ST.step || 1) - 1);
-    }
-    function playBeatVoice(k) {
-      var c = classAudio[k];
-      if (!c || !c.dataUri) { voicePlayer.pause(); return; }
-      if (lastBeatVoice !== k || voicePlayer.src !== c.dataUri) {
-        lastBeatVoice = k;
-        voicePlayer.src = c.dataUri;
-        voicePlayer.currentTime = 0;
-      }
-      voicePlayer.play().catch(function () {});
-      listenBtn.innerHTML = '&#10074;&#10074; Pause';
-    }
-    listenBtn.onclick = function () {
-      if (!voicePlayer.paused) { voicePlayer.pause(); listenBtn.innerHTML = '&#9654; Listen'; }
-      else playBeatVoice(activeBeatIdx());
-    };
-    autoBtn.onclick = function () {
-      voiceAuto = !voiceAuto;
-      autoBtn.textContent = voiceAuto ? 'auto: on' : 'auto: off';
-      if (voiceAuto) playBeatVoice(activeBeatIdx());
-    };
-    voicePlayer.addEventListener('ended', function () { listenBtn.innerHTML = '&#9654; Listen'; });
-    addEventListener('scroll', function () {
-      if (!voiceAuto) return;
-      var k = activeBeatIdx();
-      if (k !== lastBeatVoice) playBeatVoice(k);
-    }, { passive: true });
-  }` : '';
   const boot = `(function () {
   'use strict';
   ${classAudioSetup}var OPT = ${JSON.stringify(opts)};
@@ -265,7 +223,7 @@ export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', titl
   B.forEach(function (x, k) {
     var b = x.b, id = slug(b.name, k);
     if (!cur || (b.title && k > 0)) { cur = { kick: 'Part ' + (scenes.length + 1), title: esc(b.title || b.name), steps: [] }; scenes.push(cur); }
-    if (x.th && x.stop != null) cur.steps.push({ id: id + '-think', fig: k + 1, hold: true, beat: k,
+    if (x.th && x.stop != null) cur.steps.push({ id: id + '-think', fig: k + 1, hold: true,
       think: { q: esc(x.th.q), a: 'The figure answers it: ' + esc(b.say || b.name) + '.' } });
     cur.steps.push({ id: id, fig: k + 1, beat: k, say: esc(b.say || b.name) + (b.q ? ' <b>' + esc(b.q) + '</b>' : '') });
   });
@@ -278,6 +236,18 @@ export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', titl
   Object.keys(objs).forEach(function (id) { var o = objs[id]; if (o && o.sym && o.role && !seen[o.sym]) { seen[o.sym] = 1; var c = colorOf(o.c); rows.push([c ? '\\\\textcolor{' + pal[c] + '}{' + o.sym + '}' : o.sym, esc(o.role)]); } });
   var legend = [], lseen = {};
   Object.keys(objs).forEach(function (id) { var o = objs[id], c = o && colorOf(o.c); if (o && o.sym && c && !lseen[o.sym]) { lseen[o.sym] = 1; legend.push([c, esc(o.sym), esc(o.role || '')]); } });
+  var classAudio = Array.isArray(window.__inkAudioClips) ? window.__inkAudioClips : [];
+  var shellAudioClips = classAudio.some(function (c) { return c && (c.dataUri || c.src); })
+    ? classAudio.map(function (c) {
+        if (!c || !(c.dataUri || c.src)) return null;
+        return {
+          src: c.src || c.dataUri,
+          dataUri: c.dataUri || c.src,
+          durSec: c.durSec != null ? c.durSec : c.dur,
+          clauses: Array.isArray(c.clauses) ? c.clauses : [],
+        };
+      })
+    : null;
   var ctrl = null, lastT = -1;
   var shell = InkClassShell.mount({
     root: '#lesson', pal: pal,
@@ -285,6 +255,7 @@ export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', titl
     scenes: scenes, moves: B.length, formulaStep: null,
     notes: { fig: B.length, lead: 'Keep this: ' + B.length + ' moves, one figure. Every number was computed from the inputs.', rows: rows },
     knobs: knobs,
+    audioClips: shellAudioClips,
     onKnob: function (id, v) { les.setKnob(id, v); lastT = -1; },
     onReset: function () { les.resetKnobs(); lastT = -1; },
     animDur: function (fig) { var x = B[fig - 1]; return x ? Math.min(4, Math.max(0.3, x.end - x.b.t0)) : 0.9; },
@@ -302,7 +273,7 @@ export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', titl
   window.__lesson.les = les;
   window.__lesson.beats = B.map(function (x) { var b = x.b; return { name: b.name, t0: b.t0, t1: b.t1, pauses: b.pauses, say: b.say, mid: b.mid }; });
   window.__lesson.warnings = les.warnings.concat(shell.warnings);
-  window.__lesson.state = function () { return { mode: 'class', active: shell.active, step: shell.ST.step, paused: shell.ST.paused, t: lastT, split: shell.split, revealed: Array.from(shell.revealed) }; };${classVoiceHook}
+  window.__lesson.state = function () { return { mode: 'class', active: shell.active, step: shell.ST.step, paused: shell.ST.paused, t: lastT, split: shell.split, revealed: Array.from(shell.revealed) }; };
 })();`;
   let html = `<!DOCTYPE html>
 <html lang="en">
@@ -312,6 +283,7 @@ export function buildClassHtml({ spec, jsSrc, look = 'plate', pal = 'rose', titl
   <title>Inkpress Class — ${escapeHtml(spec.id)}</title>
   <link rel="stylesheet" href="engine/vendor/fonts.css">
   <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="engine/type.css">
   <link rel="stylesheet" href="engine/class-shell.css">
 ${scripts.map((src) => `  <script src="${src}"></script>`).join('\n')}
   <script>\n${escapeScriptBody(jsSrc)}\n  </script>
@@ -656,7 +628,16 @@ async function runLessonBuild(pos, flags) {
     if (lessonAudio.fallbackWarn) console.log(`WARN audio | ${lessonAudio.fallbackWarn}`);
   }
   const audioTimings = lessonAudio ? lessonAudio.timings : null;
-  const audioClips = lessonAudio ? lessonAudio.beatClips.map(({ k, lead, dur, dataUri }) => ({ k, lead, dur, dataUri })) : null;
+  const audioClips = lessonAudio
+    ? lessonAudio.beatClips.map(({ k, lead, dur, dataUri, clauses }) => ({
+        k,
+        lead,
+        dur,
+        durSec: dur,
+        dataUri,
+        ...(Array.isArray(clauses) ? { clauses } : {}),
+      }))
+    : null;
 
   if (format === 'page' || format === 'play') {
     const html = buildLessonHtml({ spec, jsSrc: loaded.jsSrc, look, pal, mode: format === 'play' ? 'play' : 'step', audioTimings, audioClips });

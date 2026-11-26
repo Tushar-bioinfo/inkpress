@@ -13,11 +13,14 @@ inkpress/
   engine/parked.js     parked, loaded by no page or tool: looks medallion, sheet, board + palettes press,
                        mint, pitch, plum. `<script src="engine/parked.js">` after looks.js brings them back
   engine/parts.js      asset library: Ink.part(name, draw)
+  engine/type.css      V5.5 warm wax-crayon KaTeX skin (1B + C1-0, rose + night)
+  engine/video-stage.js  V5.5 Ink.video storyboard runtime & createClassAdapter
   engine/vendor/       fonts/*.woff2, fonts.css, katex/
   stickers/            <name>.line.png + <name>.tone.png masks, stickers.js (generated registry)
   scenes/<id>.js       one scene per file: Ink.scene({...})
   scene.html           one scene, full window:  ?scene=cosine&look=plate&pal=rose&t=3.2&ui=0[&seed=5]
                        (seed overrides the background seed only, for previewing backgrounds)
+  video-stage.html     V5.5 video episode stage host (?scene=..&look=..&pal=..&t=..&ui=0)
   strip.html           filmstrip: ?scene=..&look=..&pal=..&n=6  (n frozen frames on one 1920x1080 page; the
                        grid always fits: 2x2 up to 4, 3x2 at 6, 3x3 at 9, 4x3 at 12)
   parts.html           the parts catalogue: every part, helper and sticker at ~250 px, each looping its own
@@ -69,10 +72,13 @@ Time helpers (all pure):
 - `S.enter(t, t0, dur=0.4)` -> 0..1 with the entrance ease (`out`), for alphas and slide-ins.
 
 Style object `st` accepted by every shape (all optional):
-`{ c:'ink', fill:null|'solid'|'shade'|'tone1'..'tone4'|'dots1'..'dots4'|'hatch', fc:<token, default c>, w:'mark'|'guide'|'hero'|px,
+`{ c:'ink', fill:null|'crayon'|'solid'|'shade'|'tone1'..'tone4'|'dots1'..'dots4'|'hatch', fc:<token, default c>, w:'mark'|'guide'|'hero'|px,
+   pen:'4b'|'sketch'|'hb'|'crayon'|'colour'|'felt'|'none'|false, wash:false, edge:true, mis:null,
    a:1 (alpha), draw:1 (0..1 draw-on along length), dash:false, live:false, off:true, id:null,
    shadeDir, shadeStart:0.6, shadeFlat }`
-- `shade` (form; DESIGN.md law 5): a flat tint of `fc` (light palettes 0.16, dark 0.22; `shadeFlat`
+- **Default `'4b'` pen (V5.5 §3):** Whenever `engine/riso.js` is loaded, `pen` defaults to `'4b'` across **every** geometry primitive (`S.line`, `S.path`, `S.arrow`, `S.axes`, `S.rect`, `S.poly`, `S.circle`, `S.wedge`, `S.brace`, `S.arc`, `S.wave`). In `reg: true`, strokes draw with `exact: true` (zero offset, zero wobble distortion) and scale inversely by `S._cameraScale` (`Math.sqrt(S._cameraScale)` in print register). Dashed strokes (`dash: true | string | number[]`) use `Ink.riso.splitPolylineByDash` to emit compact (`<= 24` `<path>` elements) compound sketch/crayon paths instead of reverting to felt dashes. `pen: 'felt' | 'none' | false` on a scene, `S.g`, or shape opts out explicitly; `S.ring` stays felt dashed.
+- **`fill: 'crayon'` (both print & `reg: true`):** Renders `Ink.riso.crayon` wax colouring-in in **both** print register (`mis: 3`, `1.5` for `wash: true`) and `reg: true` (`mis: 0`), dark-aware (`C1` Velvet Cross-Grain Oil-Pastel on `night`), falling back to `'shade'` only when `Ink.riso.crayon` is absent. Prefer `fill: 'crayon'` (or `S.crayon` / `S.pip` / `S.bar`) over flat `fill: 'solid'` on colored data areas, wedges, and bars (`flatArea` lint warning); reserve `solid` for `paper`/`paper2` knockouts, tiny pixel cells, and faint low-alpha tracks (`<= 0.14`).
+- `shade` (legacy form fill; DESIGN.md law 5): a flat tint of `fc` (light palettes 0.16, dark 0.22; `shadeFlat`
   overrides), offset like every fill, plus same-hue dots on the far side only. The dots start at
   `shadeStart` (0.6) of the shape's extent along the light, tiny, and reach full size at the far
   edge: three bands of dot radius (1.3, 2.7, 4.4 px at pitch 14) each behind a soft alpha mask (a
@@ -108,7 +114,7 @@ Style object `st` accepted by every shape (all optional):
 
 Scene option `shadeDir` (degrees): the scene's light, see `shade` above.
 
-Shapes (felt line + offset fill built in):
+Shapes (default `pen:'4b'` when `engine/riso.js` is loaded, else felt line; offset/crayon fill built in):
 - `S.line(x1,y1,x2,y2,st)`, `S.arrow(x1,y1,x2,y2,st)` (drawn head, sized from width; the head is one
   sharp felt chevron whose apex sits exactly on the tip, so it joins the shaft cleanly at any angle;
   `st.head:'fill'` gives a filled triangle instead),
@@ -145,10 +151,13 @@ Text (sizes in stage px; the engine throws below 34):
   highlight block and `S.label(..., {hero:true})`; the ragged dot-spill block is retired. `S.num` keeps its
   hero patch (`hlTone: 3` default).
 - `S.bar(x,y,w,h,frac|segs,{c,ticks,live})` wax bar; `S.table({x,y,rows,cols,colW,rowH,header,rowTok,ground,cell})`
-  -> `{box, cellBox(r,c)}` tab-row table. `S.rect/poly/circle/wedge/brace` opt in to `{pen:'4b', fill:'crayon'}`;
+  -> `{box, cellBox(r,c)}` tab-row table. `pen:'4b'` is automatic across all geometry primitives (`pen:'felt'` opts out) and `fill:'crayon'` works in both print register (`mis:3`) and `reg:true` (`mis:0`);
+  `S.strike(x1,y1,x2,y2,st)` draws a `pen:'crayon'` slash (`c:'c2'`, `w:6.5`, `reg:true`, `data-role="strike"`).
   `S.line(..., {noCut:true})` keeps an inline drafting gap from tripping the `onLine` probe.
-- `S.crayon(pts, {c, wash:true, edge})` dims a background spread or band so foreground `S.pip` points (rich fill,
-  dark 4B rim, `lc` override) stay readable in both palettes. On dark palettes the body is **Night crayon `C1`**
+- `S.crayon(pts, {c, wash:true, edge, role})` dims a background spread or band so foreground `S.pip` points (rich fill,
+  dark 4B rim, `lc` override) stay readable in both palettes. Optional semantic `role` (`'data-cell' | 'cell-highlight' |
+  'row-highlight' | 'col-highlight' | 'swatch'`) marks real drawn data objects (heatmap cells, matrix/table highlights,
+  key swatches) so `textBackdrop` preserves them per V6 §5. On dark palettes the body is **Night crayon `C1`**
   (Velvet Cross-Grain Oil-Pastel): pure hue tint + clipped wax passes at -24 deg and +12 deg + `paper2` pin-tooth
   flecks + `litInk` sheen, zero `DEEP` flecks; a wash is tint + one -24 deg pass + soft 4B edge. An explicit `a` /
   `op` is scaled by the recipe's ratio to the old default (`o.rawA` keeps `a` as given).
@@ -264,9 +273,9 @@ y 0.36-0.64 of the stage, and box width >= 0.5 of the stage, at the time the mos
 `rawColour` (0: hex or rgb()/hsl() in the scene source outside `S.data('#..')`), `dataColours`
 (informational: the number of `S.data` calls).
 
-V4 checks (DESIGN.md section 11), enforced whenever a probe or the `annCheck` option (a `__annCheck()` result)
+V4/V5 checks (DESIGN.md sections 10–13), enforced whenever a probe or the `annCheck` option (a `__annCheck()` result)
 carries the field; each must be 0: `flatBodies` (flat fill or hairline stroke on a small shape: use
-`RisoPens.cell()`), `flatCards` (flat `PAL.paper` rect >= 60x24 outside `[data-riso]`), `unpenciledHand`
+`RisoPens.cell()`), `flatAreas` (`flatArea` warning in `tools/lint.mjs` on colored solid areas/wedges `>= 48x32`, area `>= 2400`, `fillOp >= 0.18`: use `fill: 'crayon'`), `flatCards` (flat `PAL.paper` rect >= 60x24 outside `[data-riso]`), `wireframeTextBoxes` (`wireframeTextBox` check on thin-bordered rounded-rectangle text/equation boxes), `unpenciledHand`
 (`text[data-font=hand]` without `data-pencilized="1"`), `ungroundedPlots` (plot axes with no
 `[data-riso="stock"]` ground), `inlineSlashFraction` (also derived from every `kind: 'math'` item's LaTeX:
 write `\frac` / `\dfrac`, never `a / b`; URLs, paths and `\text{...}` are ignored). `findInlineSlashFractions`
@@ -364,3 +373,43 @@ are hard-coded in forms, comps, micro, fx or cues; every name, unit and label is
     dc.h - 144`; both cards hug the ROC square (`min(rc.h, s + mYT + mYB + 16)`), bell `H <= 0.40 x (x1 - x0)`;
     ticks, `score` and the class names are `fixed: true` labels (names at `max(nameY, base - H - 1.2 fs)`).
   - `o.focus` on a comp uses the same symmetric glow (live = 1), no felt ring.
+
+## V5.5 video & L3+ engine contracts
+
+- **Warm math & typography (`engine/type.css`, `engine/ink.js`, `engine/looks.js`):**
+  - `PAL.mathInk` (`#3A2766` rose / `#F5EAD3` night) is the default color for `S.math` and `labelVideo`; `Ink.ensureCrayonFilter()` injects `<filter id="crayon-c1-0">` (bound via `--ink-crayon-filter`), while Night focus glow writes `--ink-glow` on `.ink-math-item` so child glyph rules preserve glow.
+  - `engine/type.css` maps KaTeX glyph runs to `Shantell Sans 600`, `.mathnormal` to italic `KaTeX_Math 400`, and metric-bound pieces (`.sqrt`, `.accent-body`, `.delimcenter`, `.delimsizing.size1..4`, `.op-symbol.large-op`, `.stretchy`, `svg`) to KaTeX fonts.
+  - `S.label` converts combining macron sequences (`[A-Za-z]\u0304`) to positioned x-height `<line data-ink-macron="1">` marks in non-hand fonts; `{ qual: true }` marks qualified stage labels/tags/math as 1 semantic unit (`data-qual="1"`, max 7 words); `{ rejected: true, rejectTok }` on `S.math` injects `<svg class="ink-math-strike" data-role="strike">` above `.katex`.
+  - `plate` / `poster` add `labelVideo` (`Space Mono 700`, `preserveCase: true`) and `tabular` (`JetBrains Mono 600`, `tabular-nums`). `cli/bundle.mjs` keeps `LOCKED_LOOK_FONTS` untouched and exports separate `VIDEO_FONT_FAMILIES` and `CLASS_FONT_FAMILIES`.
+- **Camera, plate clip & Hybrid glow (`engine/cue.js`, `engine/ink.js`, `engine/riso.js`):**
+  - `Ink.cue.cameraForBox(box, opts)` / `camera` / `lerpCamera` / `withCamera` apply optical centering, safe-box clamping (`sMaxFit`, `clampCameraCenter`), `detail`/`tail` presets (`<= 1.65×`), `visibleRect`, and `offFrameAlpha`; `withCamera` sets `S._cameraScale` so `S.g` divides strokes by `s` in `reg: true` and `√s` in print register.
+  - `Ink.mount(..., { clipToPlate: true })` (or `sceneDef.clipToPlate`) clips `contentViewport` (`inset(56px 56px 56px 56px round 6px)`) so the Riso frame stays stationary under zoom.
+  - `Ink.cue.focusDimFor(dark)` unifies sibling dim at `0.38` (`rose`) / `0.42` (`night`); `Ink.cue.drawStrike` / `cross` auto-tag `data-role="strike"`. `Ink.riso.textBacking` adds a 3-rung soft hue rim around the Rose sunlit pill (`_inTag` guard prevents double stacking).
+- **Storyboard runtime (`engine/video-stage.js` -> `Ink.video`, preserving `Ink.stage`):**
+  - `Ink.video.register(episode, assets, cues, opts)` compiles `episode.json` + `assets.js` + `cues.json` (or `124 WPM` `draftBeatTiming`) into a standard `Ink.scene` defaulting `scene.pen = '4b'` (opt-out via `episode.pen: 'felt'`) with 6-layer z-order (`base`, `glow`, `content`, `veil`, `over`, `reject`), sequential `retire` / `replace` / `solo` / `dockChip` lifecycle ops (`drawDockChipDefault` falls back to `{ fill: 'crayon', wash: true, fc: 'paper2', c: 'ink', pen: '4b' }`), clause-synced `subCues`, and native `window.__ink.holds` + `window.__ink.keyframes`.
+  - `Ink.video.createClassAdapter(episode, assets, cues, toy, opts)` binds `Ink.video` frames, live `toy.compute(knobs)` recalculation, `setActiveClause`, and `getActiveAnchorBox` to `InkClassShell`.
+- **L3+ `InkClassShell` (`engine/class-shell.js`, `engine/class-shell.css`):**
+  - Supports 9-section `l3` config (`answer`, `refreshers`, `moves`, `worked`, `breaks` + `errata`, `doNotConfuse`, `examAngles`, `ruleSentence`, `symbolLedger`, `readNext` + `provenance` + `sources`), section `layout` variants (`standard | compact | spacious | callout | comparison | solo-hero`), native `audioClips` per-move `▶ Listen` + `.mk` clause highlight (no duplicate floating `voiceBar`), strict `16:9` aspect preservation, and mobile `⤢ Expand figure` sheet (`>= 820 CSS px`).
+- **P2 semantic & video linters (`tools/lint.mjs`, `cli/video-lint.mjs`, `cli/video.mjs`):**
+  - `tools/lint.mjs` enforces honest `graphicFill` (`32×18` grid, `< 0.45` fail / `< 0.55` warn; `qualifyPlotBox` rejects empty/sparse `S.plotBox` rectangles), `quadrantWaste`, `ghostChips`, `zOcclusion`, `paletteCollision` (CIEDE2000 `ΔE00 < 18` on contrasting pairs), `lightFilter` (`#crayon-c1-0` allowlist), `antiCollage` (`> 2` simultaneous boxed panels), `flatArea` (`flatAreas` warning on colored solid areas/wedges), `wireframeTextBox` (`wireframeTextBoxes`), and `--sample keyframes`.
+  - `ink video <init|lint|narrate|build|audit>` compiles `episode.json` -> stills, Stop 2 clip, MP4 (`<= 19.8 MB` bitrate ladder) + clean `captions.vtt` + offline L3+ `class.html`, enforcing `shows[]`, stacked `\dfrac`, anti-collage, WPM `[100..145]`, `--visual` keyframe lint, and Gate 6 (`audit-gate6.json`).
+
+## V6 user-locked visual contracts (v3 approved: Nothing Behind Text, F4-C, L3, S1, Night Fills)
+
+- **Page, background & invisible `S.plotBox` (`engine/looks.js`, `engine/ink.js`, `engine/video-stage.js`):**
+  - `plate.bg` calls `Ink.riso.paintPastelBg(ctx, pal, { figs: [], seed, pi: 0.42, quiet })` (no calm band behind figures, `plate.calmBand = false`). `plate.ornament` redraws the original plate frame geometry (inset 36 `w 6.5`, inset 50 mute `w 2.6 a 0.65`, double corner ticks `w 3.8`, 2 registration targets) in `pen: 'crayon'`.
+  - `S.plotBox(x, y, w, h, opts)` emits zero SVG edges, shadows, fills, or rim glow; it registers an invisible layout/lint region (`plotBoxes`, `plotBoxCandidates`) so `graphicFill` / `qualifyPlotBox` and `ungroundedPlots` keep working everywhere.
+- **F4-C Focus Hero Number (`engine/riso.js`, `engine/ink.js`, `engine/video-stage.js`):**
+  - `Ink.riso.waxBandPts`, `waxBand`, `focusHeroTxt` (also via `heroTxt(..., { focus })`), `bandContrast`, `wcagContrast`, `taperLine`.
+  - `S.num` retires `heroPatch` completely: at rest it renders plain two-pass print with no patch, dots, or box. When live (`S.focusNum` or `S.num(..., { live })`), it renders `1.08×` baseline-anchored scale (reserved box), dual print pass (`+10, +8 px @ 0.45`: `c4` multiply Rose / `c2` screen Night), ragged partial-height wax band (`-0.07·H..+0.72·H`, cap `<= 0.80·H`, `+18L/+26R`, `±3/±5 px`, `-1°`, `#crayon-c1-0`, `mis: 0`; Rose `c1` op `0.55` multiply / Night violet op `0.50` contrast-checked), and optional crisp 4B pointer arrow (`to: [x, y]`).
+- **L3 Open Editorial Labels (`engine/ink.js`):**
+  - `S.tag(x, y, str, opts)` renders bare `#crayon-c1-0` hue type + default partial 4B underline (`~62%` width, `3.4 -> 1.5 px` taper when no `to`/`leader` is given; opt out via `underline: false`) OR 4B leader (`to: [tx, ty]`), returning `{ x, y, w, h, clearPad: 28, clearZone, anchors }`. Zero capsule/pill/box/tape/swatch on `S.tag` or live `S.label`.
+- **S1 Crayon Writing + Bold Math-Italic Greek Islands (`engine/ink.js`, `engine/type.css`, `engine/looks.js`):**
+  - `#crayon-c1-0` (and `#crayon-c1-sm` for `<= 30 px` or muted `<= 36 px`) applies to all non-hand SVG text items.
+  - `S.text`, `S.label`, `S.tag` (and Greek Unicode in `S.note`) route Greek/macron/math symbols via `Ink.splitSymbolIslands` into `.ink-lab-item.lab` HTML nodes with NBSP run-edge preservation and vendored `KaTeX_Math-BoldItalic` (`font-weight: 700; font-style: italic`, `k = 1.12`, `+0.027 em` stem). `engine/type.css` preserves `.katex .boldsymbol` in `KaTeX_Math 700 italic` (preventing `:where(.mord)` from overriding it), and `Ink.mount` preloads `italic 400` and `italic 700` `KaTeX_Math` before `ready` resolves.
+- **Night Palette Fill Rule (`engine/riso.js`):**
+  - Non-wash solid Night crayon fills in `crayonDark` default to `0.5×` Rose fill strength wrapped in `opacity="0.720"` (`0.430` when `{ shadow: true }`, and `plateShadow` uses `0.43` on Night); `waxBand` and 12 px `tableRules` row tabs pass `noNightDim: true`.
+- **Active cinematography (`engine/video-stage.js`):**
+  - Beat and `subCues` directives support `cutaway`, `contrast`, `split`, and `zoom` shorthand with continuous `evalPartVisibility` & `evalCameraAt` handoffs.
+- **V6 v3 linter gates (`tools/lint.mjs`, `engine/tokens.json`):**
+  - Exports `wcagContrast`, `checkFocusRules`, `checkWaxBandHeight`, `checkLabelContainers`, `findGreekOutsideKatex`, `checkGreekFallback`, `checkTextBackdrop`, `checkNightFillStrength`, `checkNightBandContrast`; enforces `textBackdrop` (preserving real drawn data objects via `S.crayon` `role`: `'data-cell' | 'cell-highlight' | 'row-highlight' | 'col-highlight' | 'swatch'`), `greekFallback`, `nightFillStrength`, `focusNoContainer`, `focusNoBlur`, `waxBandHeight`, `labelContainer`, `nightBandContrast`, and `#crayon-c1-sm` in `lightFilter`.

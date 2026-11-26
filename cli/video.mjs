@@ -1,0 +1,1772 @@
+import cp from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { withBrowser } from '../tools/chrome.mjs';
+import { runLint } from '../tools/lint.mjs';
+import { buildEpisodeNarration } from './audio.mjs';
+import { wavSamplesToMp3DataUri } from './audio-engines.mjs';
+import { createSilenceSamples, encodeWav, readWav } from './audio-sfx.mjs';
+import { formatVtt, stripPauseTags } from './audio-text.mjs';
+import { CLASS_FONT_FAMILIES, VIDEO_FONT_FAMILIES, buildSharedHead } from './bundle.mjs';
+import { ALLOWED_LOOKS, ALLOWED_PALS, ROOT, loadProfile } from './kit.mjs';
+import { formatVideoLintLines, lintVideoEpisode, resolveEpisodePaths, runVideoLint, validateGate6Audit } from './video-lint.mjs';
+
+export const VIDEO_MAX_BYTES = Math.floor(19.8 * 1024 * 1024);
+
+const ALLOWED_SHAPES = Object.freeze(['build-by-hand', 'follow-the-data', 'ground-up']);
+const ALLOWED_STYLES = Object.freeze(['side-by-side', 'trace-one', 'break-first', 'zoom', 'build-and-break']);
+const VIDEO_FORMATS = Object.freeze(['stills', 'clip', 'video', 'class', 'all']);
+
+const VIDEO_STAGE_SCRIPTS = Object.freeze([
+  'engine/vendor/katex/katex.min.js',
+  'engine/tokens.js',
+  'engine/riso.js',
+  'engine/ink.js',
+  'engine/looks.js',
+  'engine/parts.js',
+  'engine/micro.js',
+  'engine/fx.js',
+  'engine/cue.js',
+  'engine/video-stage.js',
+]);
+
+const VIDEO_CLASS_SCRIPTS = Object.freeze([
+  'engine/vendor/katex/katex.min.js',
+  'engine/tokens.js',
+  'engine/riso.js',
+  'engine/ink.js',
+  'engine/looks.js',
+  'engine/parts.js',
+  'engine/micro.js',
+  'engine/fx.js',
+  'engine/cue.js',
+  'engine/video-stage.js',
+  'engine/class-shell.js',
+]);
+
+const MIME_BY_EXT = {
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+};
+
+function fileToDataUri(absPath, cache = new Map()) {
+  if (cache.has(absPath)) return cache.get(absPath);
+  if (!fs.existsSync(absPath)) throw new Error(`Referenced asset not found: ${absPath}`);
+  const ext = path.extname(absPath).toLowerCase();
+  const mime = MIME_BY_EXT[ext] || 'application/octet-stream';
+  const uri = `data:${mime};base64,${fs.readFileSync(absPath).toString('base64')}`;
+  cache.set(absPath, uri);
+  return uri;
+}
+
+function inlineCssFile(cssPath, cache = new Map()) {
+  const dir = path.dirname(cssPath);
+  let css = fs.readFileSync(cssPath, 'utf8');
+  css = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (full, _q, rawUrl) => {
+    const clean = rawUrl.trim();
+    if (/^(#|data:|https?:|blob:)/i.test(clean) || !clean) return full;
+    const rel = clean.split(/[?#]/)[0];
+    if (!rel) return full;
+    return `url("${fileToDataUri(path.resolve(dir, rel), cache)}")`;
+  });
+  return css.replace(/\n{3,}/g, '\n\n').replace(/<\/(style)/gi, '<\\/$1').trim();
+}
+
+function escapeScriptBody(js) {
+  return String(js || '').replace(/<\/(script)/gi, '<\\/$1');
+}
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function readScriptSafe(relPath) {
+  const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
+  if (!fs.existsSync(abs)) throw new Error(`Engine script not found: ${abs}`);
+  return escapeScriptBody(fs.readFileSync(abs, 'utf8'));
+}
+
+function relDisplay(absPath) {
+  const rel = path.relative(process.cwd(), absPath);
+  return rel && !rel.startsWith('..') ? rel : absPath;
+}
+
+function writeAtomic(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(tmp, data);
+  fs.renameSync(tmp, filePath);
+}
+
+/**
+ * Compute initial target H.264 video bitrate cap to keep full episodes safely under 19.8 MB.
+ * Formula: `maxVkbps = Math.max(400, Math.floor((19.0 * 8192) / durSec) - 96)`.
+ */
+export function computeVideoBitrateCap(durSec, opts = {}) {
+  const d = Math.max(1, Number(durSec) || 1);
+  const audioKbps = Number.isFinite(Number(opts.audioKbps)) ? Number(opts.audioKbps) : 96;
+  const budgetMb = Number.isFinite(Number(opts.budgetMb)) ? Number(opts.budgetMb) : 19.0;
+  const maxVkbps = Math.max(400, Math.floor((budgetMb * 8192) / d) - audioKbps);
+  return {
+    durSec: d,
+    crf: 18,
+    maxVkbps,
+    bufsizeKbps: maxVkbps * 2,
+    audioKbps,
+    maxBytes: VIDEO_MAX_BYTES,
+  };
+}
+
+/**
+ * Compute tighter bitrate + higher CRF ladder for automatic re-encodes whenever an MP4 exceeds 19.8 MB.
+ */
+export function tightenBitrateCap(durSec, attempt = 1) {
+  const d = Math.max(1, Number(durSec) || 1);
+  const plans = [
+    { crf: 21, budgetMb: 18.5, audioKbps: 96, minVkbps: 150 },
+    { crf: 24, budgetMb: 17.5, audioKbps: 96, minVkbps: 110 },
+    { crf: 28, budgetMb: 16.5, audioKbps: 64, minVkbps: 80 },
+  ];
+  const cfg = plans[Math.min(plans.length - 1, Math.max(0, attempt - 1))];
+  const maxVkbps = Math.max(cfg.minVkbps, Math.floor((cfg.budgetMb * 8192) / d) - cfg.audioKbps);
+  return {
+    durSec: d,
+    crf: cfg.crf,
+    maxVkbps,
+    bufsizeKbps: maxVkbps * 2,
+    audioKbps: cfg.audioKbps,
+    maxBytes: VIDEO_MAX_BYTES,
+  };
+}
+
+function resolveDotPath(root, dotPath) {
+  if (!root || !dotPath) return undefined;
+  let cur = root;
+  for (const seg of String(dotPath).split('.')) {
+    if (cur == null || typeof cur !== 'object') return undefined;
+    cur = cur[seg];
+  }
+  return cur;
+}
+
+function formatNumVal(val) {
+  if (val == null) return '';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return String(val);
+    return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(6)));
+  }
+  return String(val);
+}
+
+/** Recursively interpolate `{key.path}` and `{{key.path}}` placeholders against `numbers` while preserving LaTeX commands. */
+export function interpolateEpisodeWithNumbers(val, numbers) {
+  if (!numbers || val == null) return val;
+  if (typeof val === 'string') {
+    if (!val.includes('{')) return val;
+    let out = val.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (full, kp) => {
+      const v = resolveDotPath(numbers, kp);
+      return v === undefined ? full : formatNumVal(v);
+    });
+    out = out.replace(/\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g, (full, kp, offset, whole) => {
+      const before = whole.slice(0, offset);
+      if (/(?:\\[A-Za-z]+|[_^]|})$/.test(before)) return full;
+      const v = resolveDotPath(numbers, kp);
+      return v === undefined ? full : formatNumVal(v);
+    });
+    return out;
+  }
+  if (Array.isArray(val)) return val.map((item) => interpolateEpisodeWithNumbers(item, numbers));
+  if (typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = interpolateEpisodeWithNumbers(v, numbers);
+    }
+    return out;
+  }
+  return val;
+}
+
+function readEpisodeBundle(epInput) {
+  const { epDir, episodePath } = resolveEpisodePaths(epInput);
+  if (!fs.existsSync(episodePath)) {
+    throw new Error(`episode.json not found at ${episodePath}`);
+  }
+  const episode = JSON.parse(fs.readFileSync(episodePath, 'utf8'));
+  const relAsset = typeof episode.assets === 'string' ? episode.assets : 'assets.js';
+  const assetsPath = path.isAbsolute(relAsset) ? relAsset : path.join(epDir, relAsset);
+  if (!fs.existsSync(assetsPath)) {
+    throw new Error(`assets.js not found at ${assetsPath}`);
+  }
+  const assetsSrc = fs.readFileSync(assetsPath, 'utf8');
+
+  const numbersRel = typeof episode.numbersFile === 'string'
+    ? episode.numbersFile
+    : (typeof episode.meta?.numbersFile === 'string' ? episode.meta.numbersFile : 'numbers.json');
+  const numbersPath = path.isAbsolute(numbersRel) ? numbersRel : path.join(epDir, numbersRel);
+  const numbers = fs.existsSync(numbersPath) ? JSON.parse(fs.readFileSync(numbersPath, 'utf8')) : {};
+
+  const toyRel = typeof episode.toyScript === 'string' ? episode.toyScript : 'toy.mjs';
+  const toyPath = path.isAbsolute(toyRel) ? toyRel : path.join(epDir, toyRel);
+  const toySrc = fs.existsSync(toyPath) ? fs.readFileSync(toyPath, 'utf8') : null;
+
+  const cuesPath = path.join(epDir, 'narration', 'cues.json');
+  const cues = fs.existsSync(cuesPath) ? JSON.parse(fs.readFileSync(cuesPath, 'utf8')) : null;
+
+  return { epDir, episodePath, episode, assetsPath, assetsSrc, numbersPath, numbers, toyPath, toySrc, cuesPath, cues };
+}
+
+function bundleAssetsForBrowser(assetsSrc) {
+  let code = String(assetsSrc || '');
+  code = code.replace(/^#![^\r\n]*(?:\r?\n|$)/, '');
+  code = code.replace(/^\s*import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];?\s*$/gm, '');
+  code = code.replace(/^\s*import\s+['"][^'"]+['"];?\s*$/gm, '');
+  code = code.replace(/\bimport\.meta\.url\b/g, '"file:///assets.js"');
+  code = code.replace(/\bexport\s+default\s+/g, 'module.exports = ');
+  code = code.replace(/\bexport\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/g, 'function $1');
+  code = code.replace(/\bexport\s+(const|let|var)\s+/g, '$1 ');
+  code = code.replace(/\bexport\s*\{[^}]*\}\s*;?/g, '');
+  const fnMatch = /\bfunction\s+(createAssets|buildAssets|build)\b/.exec(code);
+  const fallbackExpose = fnMatch
+    ? `if (Object.keys(module.exports).length === 0 && typeof ${fnMatch[1]} === 'function') { module.exports.${fnMatch[1]} = ${fnMatch[1]}; }`
+    : '';
+  return escapeScriptBody(`(function (global) {
+  var module = { exports: {} };
+  var exports = module.exports;
+  ${code}
+  ${fallbackExpose}
+  var resolved = global.__INK_VIDEO_ASSETS
+    || (global.Ink && global.Ink.videoAssets)
+    || (typeof module.exports === 'function' ? module.exports : (Object.keys(module.exports).length ? module.exports : module.exports.default));
+  global.__INK_VIDEO_ASSETS = resolved;
+})(window);`);
+}
+
+function bundleToyForBrowser(toySrc, fallbackNumbers = {}) {
+  if (!toySrc) {
+    return `window.__INK_VIDEO_TOY = { compute: function () { return ${JSON.stringify(fallbackNumbers)}; } };`;
+  }
+  let code = String(toySrc || '');
+  code = code.replace(/^#![^\r\n]*(?:\r?\n|$)/, '');
+  code = code.replace(/^\s*import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];?\s*$/gm, '');
+  code = code.replace(/^\s*import\s+['"][^'"]+['"];?\s*$/gm, '');
+  code = code.replace(/\bimport\.meta\.url\b/g, '"file:///toy.mjs"');
+  code = code.replace(/\bexport\s+default\s+/g, 'module.exports = ');
+  code = code.replace(/\bexport\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/g, 'function $1');
+  code = code.replace(/\bexport\s+(const|let|var)\s+/g, '$1 ');
+  code = code.replace(/\bexport\s*\{[^}]*\}\s*;?/g, '');
+  return escapeScriptBody(`(function (global) {
+  var module = { exports: {} };
+  var exports = module.exports;
+  var process = { argv: [], env: {} };
+  ${code}
+  var fn = typeof compute === 'function' ? compute : (typeof module.exports === 'function' ? module.exports : module.exports.compute);
+  global.__INK_VIDEO_TOY = {
+    compute: typeof fn === 'function' ? fn : function () { return ${JSON.stringify(fallbackNumbers)}; }
+  };
+})(window);`);
+}
+
+/** Build a self-contained `video-stage.html` bundle for headless Chrome rendering (`stills`, `clip`, `video`). */
+export function buildVideoStageHtml({
+  episode,
+  assetsSrc,
+  cues = null,
+  numbers = {},
+  sceneId = null,
+  look = 'plate',
+  pal = 'rose',
+} = {}) {
+  const { fontsCss, katexCss, typeCss } = buildSharedHead({
+    looks: [look],
+    fontFamilies: VIDEO_FONT_FAMILIES,
+    includeTypeCss: true,
+  });
+  const engineScripts = VIDEO_STAGE_SCRIPTS.map((rel) => `<script>\n${readScriptSafe(rel)}\n</script>`).join('\n  ');
+  const assetsBundle = bundleAssetsForBrowser(assetsSrc);
+
+  const boot = `(function () {
+  'use strict';
+  var EPISODE = ${escapeScriptBody(JSON.stringify(episode))};
+  var CUES = ${escapeScriptBody(JSON.stringify(cues || null))};
+  var NUMBERS = ${escapeScriptBody(JSON.stringify(numbers || {}))};
+  var LOOK = ${JSON.stringify(look)};
+  var PAL = ${JSON.stringify(pal)};
+  var SCENE_ID = ${JSON.stringify(sceneId || null)};
+  var ASSETS = window.__INK_VIDEO_ASSETS || {};
+  var root = document.getElementById('stage-root');
+  var reg = Ink.video.register(EPISODE, ASSETS, CUES, {
+    id: EPISODE.id || (EPISODE.meta && EPISODE.meta.id) || 'video-episode',
+    sceneId: SCENE_ID,
+    numbers: NUMBERS,
+    clipToPlate: true,
+  });
+  var ctrl = Ink.mount(root, {
+    scene: reg.id,
+    look: LOOK,
+    pal: PAL,
+    t: 0,
+    ui: false,
+    clipToPlate: true,
+  });
+  window.__inkVideo = {
+    id: reg.id,
+    dur: reg.dur,
+    timeline: reg.timeline,
+    holds: reg.holds,
+    keyframes: reg.keyframes,
+    ctrl: ctrl,
+  };
+})();`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress Video Stage — ${escapeHtml(episode?.meta?.title || episode?.id || 'episode')}</title>
+  <style>
+${fontsCss}
+  </style>
+  <style>
+${katexCss}
+  </style>${typeCss ? `\n  <style>\n${typeCss}\n  </style>` : ''}
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0B0C0E; }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+  </style>
+  ${engineScripts}
+  <script>
+${assetsBundle}
+  </script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+${escapeScriptBody(boot)}
+  </script>
+</body>
+</html>
+`;
+}
+
+function resolveFfmpegOrThrow() {
+  const ffCheck = cp.spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+  if (ffCheck.error || ffCheck.status !== 0) {
+    const err = new Error('ffmpeg not found on PATH');
+    err.path = 'ffmpeg';
+    throw err;
+  }
+}
+
+function buildContactSheetHtml(shots, palTokens) {
+  const cols = Math.min(3, Math.max(1, shots.length));
+  const rows = Math.ceil(shots.length / cols);
+  const tileW = 640;
+  const tileH = 360;
+  const capH = 34;
+  const pad = 16;
+  const width = cols * tileW + (cols + 1) * pad;
+  const height = rows * (tileH + capH) + (rows + 1) * pad;
+  const paper = (palTokens && palTokens.paper) || '#F4ECDD';
+  const ink = (palTokens && palTokens.ink) || '#2B1A4F';
+  const cards = shots.map((s) => (
+    `<div class="tile"><img src="${escapeHtml(pathToFileURL(s.file).toString())}"><div class="cap">${escapeHtml(s.label)}</div></div>`
+  )).join('\n');
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; background: ${paper}; color: ${ink}; font-family: ui-monospace, Menlo, monospace; }
+  .grid { display: grid; grid-template-columns: repeat(${cols}, ${tileW}px); gap: ${pad}px; padding: ${pad}px; box-sizing: border-box; }
+  .tile { display: flex; flex-direction: column; width: ${tileW}px; }
+  .tile img { width: ${tileW}px; height: ${tileH}px; display: block; object-fit: contain; border: 2px solid ${ink}; box-sizing: border-box; }
+  .cap { height: ${capH}px; line-height: ${capH}px; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div class="grid">${cards}</div>
+<script>
+window.__ink = {
+  ready: Promise.all(Array.from(document.images).map(function (img) {
+    return (img.complete ? Promise.resolve() : new Promise(function (r) { img.onload = r; img.onerror = r; }))
+      .then(function () { return img.decode ? img.decode().catch(function () {}) : undefined; });
+  })).then(function () { return true; })
+};
+</script>
+</body>
+</html>`;
+  return { html, width, height };
+}
+
+function buildInitScaffold({ slug, part, shape, style, topic }) {
+  const title = topic ? String(topic).trim() : slug.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const toyJs = `#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export function compute(knobs = {}) {
+  const n = Math.max(4, Math.round(Number(knobs.n ?? 16)));
+  const s = Math.max(1, Number(knobs.s ?? 8));
+  const xbar = Number(knobs.xbar ?? 64);
+  const se = Number((s / Math.sqrt(n)).toFixed(3));
+  const df = n - 1;
+  const tStar = df <= 12 ? 2.179 : (df <= 18 ? 2.131 : 2.086);
+  const me = Number((tStar * se).toFixed(2));
+  return {
+    sample: { n, s, xbar, df },
+    calc: { se, tStar, me },
+  };
+}
+
+const isMain = typeof process !== 'undefined' && Array.isArray(process.argv) && process.argv[1]
+  && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMain) {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const numbers = compute();
+  fs.writeFileSync(path.join(dir, 'numbers.json'), JSON.stringify(numbers, null, 2) + '\\n', 'utf8');
+}
+`;
+
+  const assetsJs = `(function (global) {
+  'use strict';
+
+  function drawHeroStage(S, pState, ctx) {
+    var nums = (ctx && ctx.numbers) || {};
+    var n = (nums.sample && nums.sample.n) || 16;
+    var s = (nums.sample && nums.sample.s) || 8;
+    var se = (nums.calc && nums.calc.se) || 2;
+    S.plotBox(180, 140, 1560, 760, { edges: true, seed: 11 });
+    S.label(960, 210, 'Sample spread to standard error (n = ' + n + ')', {
+      size: 42, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, live: pState.live, a: pState.effA,
+    });
+    var dots = Math.min(20, Math.max(4, Math.round(n)));
+    for (var i = 0; i < dots; i++) {
+      var px = 300 + (i / Math.max(1, dots - 1)) * 1320;
+      var py = 540 + Math.sin(i * 1.7) * 95;
+      S.dot(px, py, 14, { c: 'c1', a: pState.effA });
+    }
+    S.line(300, 680, 1620, 680, { c: 'ink', w: 4, a: pState.effA });
+    S.label(960, 760, 's = ' + s + '   |   SE = ' + se, {
+      size: 38, c: 'c3', font: 'tabular', preserveCase: true, live: pState.live, a: pState.effA,
+    });
+  }
+
+  function createAssets() {
+    return {
+      order: ['heroPlot', 'formulaCard'],
+      anchors: {
+        heroPlot: { x: 180, y: 140, w: 1560, h: 760 },
+        formulaCard: { x: 420, y: 240, w: 1080, h: 520 },
+      },
+      parts: {
+        heroPlot: {
+          kind: 'figure',
+          box: { x: 180, y: 140, w: 1560, h: 760 },
+          draw: drawHeroStage,
+        },
+        formulaCard: {
+          kind: 'card',
+          box: { x: 420, y: 240, w: 1080, h: 520 },
+          plotBox: { x: 420, y: 240, w: 1080, h: 520, edges: true },
+          math: {
+            x: 960,
+            y: 480,
+            tex: '\\\\mathrm{SE} = \\\\dfrac{s}{\\\\sqrt{n}} = \\\\dfrac{ {sample.s} }{ \\\\sqrt{ {sample.n} } } = {calc.se}',
+            size: 70,
+            c: 'c3',
+          },
+          label: {
+            x: 960,
+            y: 650,
+            text: 'Standard error shrinks with square root of n',
+            size: 36,
+            c: 'mathInk',
+            qual: true,
+          },
+        },
+      },
+    };
+  }
+
+  global.__INK_VIDEO_ASSETS = createAssets;
+})(typeof window !== 'undefined' ? window : globalThis);
+`;
+
+  const s01Js = `(function () {
+  'use strict';
+  if (typeof window !== 'undefined' && window.Ink && window.Ink.video && window.__INK_VIDEO_ASSETS) {
+    // Thin scene hook: loaded cleanly by video-stage.html when inspecting s01 directly.
+    window.__INK_VIDEO_SCENE_ID = 's01';
+  }
+})();
+`;
+
+  const s02BeatThink = part >= 2
+    ? {
+        reachBack: true,
+        q: 'Remember from Part 1: why does sample spread s change from sample to sample?',
+        prompt: 'Recall Part 1 before dividing by square root of n.',
+      }
+    : undefined;
+
+  const episode = {
+    meta: {
+      id: slug,
+      title,
+      topic: topic || title,
+      part,
+      shape,
+      style,
+      createdAt: new Date().toISOString().slice(0, 10),
+    },
+    series: {
+      part,
+      ...(part >= 2 ? { reachBack: { fromPart: part - 1, summary: `Builds directly on Part ${part - 1}.` } } : {}),
+    },
+    ...(part >= 2 ? { reachBack: { fromPart: part - 1, summary: `Builds directly on Part ${part - 1}.` } } : {}),
+    audio: {
+      preset: 'calm-tutor',
+      engine: 'kokoro',
+      voice: 'tutor',
+      rate: 0.92,
+      adaptiveWpm: true,
+    },
+    pronounce: {},
+    scenes: [
+      {
+        id: 's01',
+        title: 'Concrete starting example',
+        layout: 'solo',
+        beats: [
+          {
+            id: 's01.a',
+            narration: 'Start with a concrete sample of {sample.n} measurements [pause 0.7] whose individual spread is {sample.s} around a mean of {sample.xbar}, so we can watch the uncertainty shrink cleanly.',
+            shows: [
+              { claim: 'individual sample points on the plate', target: 'heroPlot', at: 'clause:0' },
+              { claim: 'sample spread s and standard error summary', target: 'heroPlot', at: 'clause:1' },
+            ],
+            subCues: [
+              { at: 'clause:0', solo: ['heroPlot'], focus: ['heroPlot'], glowClass: 'container' },
+              { at: 'clause:1', focus: ['heroPlot'], release: true },
+            ],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+          {
+            id: 's01.b',
+            ...(s02BeatThink ? { think: s02BeatThink, stop: true } : {}),
+            narration: 'Now retire the raw scatter plate [pause 0.7] and replace it with one clean formula card showing standard error equals sample spread {sample.s} divided by square root of {sample.n}, giving {calc.se}.',
+            shows: [
+              { claim: 'stacked fraction formula card for standard error', target: 'formulaCard', at: 'clause:1' },
+            ],
+            subCues: [
+              { at: 'clause:0', replace: { out: ['heroPlot'], in: ['formulaCard'], breathSec: 0.3 } },
+              { at: 'clause:1', focus: ['formulaCard'], glowClass: 'container' },
+            ],
+            result: true,
+            holds: { leadSec: 0.3, postSec: 1.6 },
+          },
+        ],
+      },
+    ],
+    class: {
+      cover: {
+        kick: `Part ${part}`,
+        title,
+        lead: 'See how individual spread turns into standard error of the sample mean as sample size grows.',
+        legend: [
+          ['c1', 'n', 'sample size (individuals)', 'n'],
+          ['c2', 's', 'sample SD of individuals', 's'],
+          ['c3', 'SE', 'standard error of the sample mean', 'se'],
+        ],
+      },
+      knobs: [
+        { id: 'n', tex: 'n', min: 4, max: 40, step: 1, value: 16, color: 'c1', digits: 0 },
+        { id: 's', tex: 's', min: 2, max: 20, step: 0.5, value: 8, color: 'c2', digits: 1 },
+      ],
+      moves: [
+        {
+          id: 'move-1',
+          fig: 1,
+          beatId: 's01.a',
+          audioBeat: 's01.a',
+          cueAt: 'end',
+          say: 'With n = {sample.n} observations and sample spread s = {sample.s}, individual points span widely around x-bar = {sample.xbar}.',
+          formulaOrigin: {
+            title: 'Why individual spread stays roughly stable',
+            body: 'Adding more people reveals the underlying spread more accurately without shrinking individual variation.',
+          },
+        },
+        {
+          id: 'move-2',
+          fig: 2,
+          beatId: 's01.b',
+          audioBeat: 's01.b',
+          cueAt: 'end',
+          say: 'Dividing s = {sample.s} by the square root of {sample.n} yields standard error {calc.se} for the sample mean.',
+        },
+      ],
+      l3: {
+        knows: 1,
+        answer: {
+          title: 'Short answer',
+          say: 'Standard error shrinks by \\(\\sqrt{n}\\) because averaging {sample.n} independent measurements cancels random individual noise.',
+        },
+        refreshers: [
+          {
+            id: 'ref-sd',
+            concept: 'sample-sd',
+            title: 'What is sample standard deviation s?',
+            body: 'Sample SD measures typical distance of one individual from the sample mean.',
+            tex: 's = {sample.s}',
+          },
+        ],
+        worked: {
+          title: 'Worked calculation ladder',
+          fig: 2,
+          rows: [
+            {
+              id: 'se',
+              step: 'SE',
+              prefix: 'SE =',
+              color: 'c3',
+              pluggedTex: '\\dfrac{ {sample.s} }{ \\sqrt{ {sample.n} } }',
+              result: '{calc.se}',
+            },
+            {
+              id: 'me',
+              step: 'ME',
+              prefix: 'ME =',
+              color: 'c1',
+              pluggedTex: '{calc.tStar} \\times {calc.se}',
+              result: '{calc.me}',
+            },
+          ],
+        },
+        breaks: {
+          title: 'Where standard error breaks',
+          say: 'Dividing by square root of n assumes independent observations; clustered samples carry less independent information.',
+          moveId: 'move-2',
+          errata: [
+            { courseSays: 'Use SE for sample means', convention: 'Independent draws', whatWeUse: 'SE = s divided by √n = {calc.se}' },
+          ],
+        },
+        doNotConfuse: {
+          leftHeader: 'Standard error (SE)',
+          rightHeader: 'Sample SD (s)',
+          rows: [
+            { this: 'Spread of sample means', that: 'Spread of individuals' },
+            { this: 'Shrinks as n increases', that: 'Stays near population spread' },
+          ],
+        },
+        examAngles: [
+          {
+            id: 'exam-1',
+            kind: 'reversed',
+            fig: 2,
+            hold: true,
+            q: 'If sample size n quadruples while sample SD stays at {sample.s}, what happens to standard error (?)',
+            a: 'Standard error drops by half because the denominator grows by square root of 4.',
+          },
+        ],
+        ruleSentence: {
+          text: 'Keep individual spread s for one measurement, and divide by root n when tracking averages.',
+        },
+        symbolLedger: [
+          { key: 'n', tex: 'n', name: 'sample size of individuals', now: '{sample.n}', unit: 'count', color: 'c1' },
+          { key: 's', tex: 's', name: 'sample SD of individuals', now: '{sample.s}', unit: 'bpm', color: 'c2' },
+          { key: 'se', tex: '\\mathrm{SE}', name: 'standard error of the sample mean', now: '{calc.se}', unit: 'bpm', color: 'c3' },
+        ],
+        readNext: '<b>Read next →</b> Confidence intervals combine SE with the t critical cutoff.',
+        provenance: {
+          claim: 'Standard error scales inversely with square root of n under independence.',
+          evidence: 'Computed directly from toy.mjs for n = {sample.n}, s = {sample.s}.',
+          uncertainty: 'Depends on independence and finite variance.',
+          unknown: 'True population mean and sigma.',
+        },
+        sources: [
+          { title: `${title} Spine`, where: 'SPINE.md' },
+        ],
+      },
+    },
+  };
+
+  const spineMd = `# ${title} — Teaching Spine
+
+## 0. Start
+- Topic: ${title}
+- Part: ${part}
+- Shape: ${shape}
+- Story style: ${style}
+
+## 1. Anchor & Core Idea
+- Start with concrete toy values generated by \`toy.mjs\` into \`numbers.json\`.
+- Keep one primary visual active per beat; retire or replace finished cards before introducing the next.
+
+## 2–12. Scene & Class Parity
+- Every narrated claim in \`episode.json\` binds to a declared part/anchor in \`assets.js\`.
+- Single-source \`ink video build <ep> --format all\` builds both \`out/episode.mp4\` (<= 19.8 MB) and offline L3+ \`out/class.html\`.
+`;
+
+  const factsJson = {
+    claims: [
+      { id: 'se-scaling', claim: 'Standard error scales by 1 / sqrt(n) for independent observations.', source: 'toy.mjs' },
+    ],
+    errata: [],
+  };
+
+  return { toyJs, assetsJs, s01Js, episode, spineMd, factsJson };
+}
+
+/** Scaffold a clean single-source `/ink-video` episode directory and generate `numbers.json` from `toy.mjs`. */
+export function initVideoEpisode(slug, opts = {}) {
+  if (!slug || !/^[a-z0-9][a-z0-9_-]*$/i.test(slug)) {
+    throw new Error(`invalid episode slug ${JSON.stringify(slug || '')} | fix: pass ink video init <slug>`);
+  }
+  const part = opts.part != null ? Number(opts.part) : 1;
+  if (!Number.isInteger(part) || part < 1) {
+    throw new Error(`--part must be a positive integer, got ${JSON.stringify(opts.part)}`);
+  }
+  const shape = opts.shape || 'build-by-hand';
+  if (!ALLOWED_SHAPES.includes(shape)) {
+    throw new Error(`--shape must be one of ${ALLOWED_SHAPES.join('|')}, got ${JSON.stringify(shape)}`);
+  }
+  const style = opts.style || 'build-and-break';
+  if (!ALLOWED_STYLES.includes(style)) {
+    throw new Error(`--style must be one of ${ALLOWED_STYLES.join('|')}, got ${JSON.stringify(style)}`);
+  }
+
+  const epDir = path.resolve(opts.out || slug);
+  const episodePath = path.join(epDir, 'episode.json');
+  if (fs.existsSync(episodePath) && !opts.force) {
+    throw new Error(`${relDisplay(episodePath)} already exists | fix: choose another directory or pass --force`);
+  }
+
+  fs.mkdirSync(path.join(epDir, 'scenes'), { recursive: true });
+  fs.mkdirSync(path.join(epDir, 'narration'), { recursive: true });
+  fs.mkdirSync(path.join(epDir, 'out'), { recursive: true });
+
+  const { toyJs, assetsJs, s01Js, episode, spineMd, factsJson } = buildInitScaffold({
+    slug,
+    part,
+    shape,
+    style,
+    topic: opts.topic || '',
+  });
+
+  const toyPath = path.join(epDir, 'toy.mjs');
+  fs.writeFileSync(toyPath, toyJs, 'utf8');
+  fs.writeFileSync(path.join(epDir, 'assets.js'), assetsJs, 'utf8');
+  fs.writeFileSync(path.join(epDir, 'scenes', 's01.js'), s01Js, 'utf8');
+  fs.writeFileSync(path.join(epDir, 'SPINE.md'), spineMd, 'utf8');
+  fs.writeFileSync(path.join(epDir, 'facts.json'), JSON.stringify(factsJson, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(episodePath, JSON.stringify(episode, null, 2) + '\n', 'utf8');
+
+  const toyRun = cp.spawnSync(process.execPath, [toyPath], { cwd: epDir, encoding: 'utf8' });
+  if (toyRun.status !== 0) {
+    throw new Error(`toy.mjs execution failed: ${toyRun.stderr || toyRun.stdout || toyRun.status}`);
+  }
+
+  return {
+    epDir,
+    episodePath,
+    numbersPath: path.join(epDir, 'numbers.json'),
+  };
+}
+
+/** Synthesize episode narration with `[pause Xs]`, adaptive WPM, `cues.json`, WAV clips, and clean `out/captions.vtt`. */
+export async function narrateVideoEpisode(epInput, opts = {}) {
+  const bundle = readEpisodeBundle(epInput);
+  const profile = loadProfile();
+  const interpolatedEpisode = interpolateEpisodeWithNumbers(bundle.episode, bundle.numbers);
+  const captionsOutPath = opts.captionsOutPath
+    ? path.resolve(opts.captionsOutPath)
+    : path.join(bundle.epDir, 'out', 'captions.vtt');
+
+  const res = await buildEpisodeNarration(interpolatedEpisode, {
+    profile,
+    preset: opts.preset || bundle.episode.audio?.preset || profile.audioPreset || 'calm-tutor',
+    engine: opts.engine || bundle.episode.audio?.engine || profile.audioEngine,
+    voice: opts.voice || bundle.episode.audio?.voice || profile.audioVoice || 'tutor',
+    rate: opts.rate != null ? Number(opts.rate) : (bundle.episode.audio?.rate ?? profile.audioRate),
+    adaptiveWpm: opts.adaptiveWpm !== undefined ? opts.adaptiveWpm : bundle.episode.audio?.adaptiveWpm,
+    offline: Boolean(opts.offline),
+    cacheDir: opts.cacheDir,
+    synth: opts.synth,
+    synthBatch: opts.synthBatch,
+    outDir: bundle.epDir,
+    captionsOutPath,
+  });
+
+  return {
+    epDir: bundle.epDir,
+    ...res,
+  };
+}
+
+/** Validate `audit-gate6.json` checklist in `epDir`. */
+export function auditVideoEpisode(epInput) {
+  return validateGate6Audit(epInput);
+}
+
+/** Render settled per-beat PNG stills and `contact-sheet.png` into `out/stills/` via headless Chrome. */
+export async function buildVideoStills(epInput, opts = {}) {
+  const bundle = readEpisodeBundle(epInput);
+  const profile = loadProfile();
+  const look = opts.look || profile.look || 'plate';
+  const pal = opts.pal || profile.pal || 'rose';
+  if (!ALLOWED_LOOKS.includes(look)) throw new Error(`Invalid --look ${JSON.stringify(look)}`);
+  if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
+
+  const slug = bundle.episode.meta?.id || bundle.episode.id || path.basename(bundle.epDir);
+  const stillsDir = opts.out ? path.resolve(opts.out) : path.join(bundle.epDir, 'out', 'stills');
+  fs.mkdirSync(stillsDir, { recursive: true });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-stills-'));
+  try {
+    const stageHtml = buildVideoStageHtml({
+      episode: bundle.episode,
+      assetsSrc: bundle.assetsSrc,
+      cues: opts.draft ? null : bundle.cues,
+      numbers: bundle.numbers,
+      sceneId: opts.scene || null,
+      look,
+      pal,
+    });
+    const outDir = path.join(bundle.epDir, 'out');
+    fs.mkdirSync(outDir, { recursive: true });
+    const stageHtmlPath = path.join(outDir, 'stage.html');
+    writeAtomic(stageHtmlPath, stageHtml);
+
+    const kit = await import('./kit.mjs').then((m) => m.loadKit());
+    const palTokens = kit.Ink.tokens?.palettes?.[pal] || kit.Ink.tokens?.palettes?.rose || {};
+    const shots = [];
+
+    await withBrowser(async (browser) => {
+      const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
+      try {
+        const beats = await page.eval(`(window.__inkVideo && window.__inkVideo.timeline && window.__inkVideo.timeline.beats)
+          ? window.__inkVideo.timeline.beats.map(function (b) { return { id: b.id, start: b.start, end: b.end }; })
+          : []`);
+        if (!Array.isArray(beats) || beats.length === 0) {
+          throw new Error('Video stage runtime did not expose timeline beats');
+        }
+        for (let i = 0; i < beats.length; i++) {
+          const b = beats[i];
+          const sampleT = Math.max(b.start, b.end - 0.12);
+          await page.seek(sampleT);
+          const safeId = String(b.id || `b${i + 1}`).replace(/[^a-z0-9._-]+/gi, '_');
+          const fileName = `${slug}_${look}_${pal}_b${String(i + 1).padStart(2, '0')}_${safeId}.png`;
+          const pngPath = path.join(stillsDir, fileName);
+          fs.writeFileSync(pngPath, await page.png({ skipRaf: true }));
+          shots.push({ label: `${b.id || `b${i + 1}`} (${sampleT.toFixed(1)}s)`, file: pngPath });
+        }
+        if (page.errors.length > 0) {
+          throw new Error(`Console/page errors during still render: ${page.errors.join('; ')}`);
+        }
+      } finally {
+        await page.close();
+      }
+
+      const sheet = buildContactSheetHtml(shots, palTokens);
+      const sheetHtmlPath = path.join(tmpDir, 'contact-sheet.html');
+      fs.writeFileSync(sheetHtmlPath, sheet.html, 'utf8');
+      const sheetPage = await browser.page(pathToFileURL(sheetHtmlPath), {
+        width: sheet.width,
+        height: sheet.height,
+        cdpTimeoutMs: 120000,
+      });
+      try {
+        fs.writeFileSync(path.join(stillsDir, 'contact-sheet.png'), await sheetPage.png());
+      } finally {
+        await sheetPage.close();
+      }
+    }, { cdpTimeoutMs: 120000 });
+
+    return {
+      epDir: bundle.epDir,
+      stillsDir,
+      contactSheetPath: path.join(stillsDir, 'contact-sheet.png'),
+      shots,
+    };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
+  }
+}
+
+function runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath, outPath, durSec, cap }) {
+  const tmpOut = `${outPath}.enc.${process.pid}.${cap.crf}.mp4`;
+  const args = [
+    '-y', '-loglevel', 'error',
+    '-i', rawVideoPath,
+    '-i', audioWavPath,
+    '-c:v', 'libx264',
+    '-profile:v', 'high',
+    '-crf', String(cap.crf),
+    '-maxrate', `${cap.maxVkbps}k`,
+    '-bufsize', `${cap.bufsizeKbps}k`,
+    '-preset', 'fast',
+    '-pix_fmt', 'yuv420p',
+  ];
+  if (durSec >= 0.6) {
+    args.push('-af', 'loudnorm=I=-16:TP=-1.5:LRA=11');
+  }
+  args.push(
+    '-c:a', 'aac',
+    '-ar', '48000',
+    '-ac', '1',
+    '-b:a', `${cap.audioKbps}k`,
+    '-shortest',
+    '-movflags', '+faststart',
+    tmpOut,
+  );
+  const res = cp.spawnSync('ffmpeg', args, { encoding: 'utf8' });
+  if (res.status !== 0) {
+    try { fs.rmSync(tmpOut, { force: true }); } catch {}
+    throw new Error(`ffmpeg encode failed (crf ${cap.crf}): ${res.stderr || res.status}`);
+  }
+  fs.renameSync(tmpOut, outPath);
+  return fs.statSync(outPath).size;
+}
+
+async function renderFramesAndMux({ episode, assetsSrc, cues, numbers, sceneId = null, look, pal, fps, audioWavPath, outPath }) {
+  resolveFfmpegOrThrow();
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-render-'));
+  const stageHtmlPath = path.join(tmpDir, 'video-stage.html');
+  const rawVideoPath = path.join(tmpDir, 'raw-video.mp4');
+
+  try {
+    fs.writeFileSync(stageHtmlPath, buildVideoStageHtml({
+      episode,
+      assetsSrc,
+      cues,
+      numbers,
+      sceneId,
+      look,
+      pal,
+    }), 'utf8');
+
+    let dur = 0;
+    let totalFrames = 0;
+
+    await withBrowser(async (browser) => {
+      const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
+      try {
+        dur = await page.eval('(window.__inkVideo && window.__inkVideo.dur) || (window.__ink && window.__ink.dur) || 1');
+        totalFrames = Math.max(1, Math.round(dur * fps));
+
+        const ff = cp.spawn('ffmpeg', [
+          '-y', '-loglevel', 'error',
+          '-f', 'image2pipe',
+          '-vcodec', 'mjpeg',
+          '-r', String(fps),
+          '-i', 'pipe:0',
+          '-c:v', 'libx264',
+          '-crf', '14',
+          '-preset', 'ultrafast',
+          '-pix_fmt', 'yuv420p',
+          rawVideoPath,
+        ], { stdio: ['pipe', 'ignore', 'pipe'] });
+
+        let ffErr = '';
+        ff.stderr.on('data', (d) => { ffErr += d.toString(); });
+        const ffDone = new Promise((res, rej) => {
+          ff.once('error', rej);
+          ff.once('exit', (code) => (code === 0 ? res() : rej(new Error(`ffmpeg pipe exited ${code}: ${ffErr.trim()}`))));
+        });
+
+        let ffEnded = false;
+        const finishFf = async () => {
+          if (ffEnded) return;
+          ffEnded = true;
+          try { ff.stdin.end(); } catch {}
+          await ffDone.catch(() => {});
+        };
+
+        try {
+          for (let f = 0; f < totalFrames; f++) {
+            const tt = f / fps;
+            await page.seek(tt);
+            const jpg = await page.jpeg({ skipRaf: true, quality: 92, timeoutMs: 120000 });
+            if (!ff.stdin.write(jpg)) {
+              await new Promise((r) => ff.stdin.once('drain', r));
+            }
+          }
+          if (page.errors.length > 0) {
+            await finishFf();
+            throw new Error(`Console/page errors during video render: ${page.errors.join('; ')}`);
+          }
+          ffEnded = true;
+          ff.stdin.end();
+          await ffDone;
+        } catch (err) {
+          await finishFf();
+          throw err;
+        }
+      } finally {
+        await page.close();
+      }
+    }, { cdpTimeoutMs: 120000 });
+
+    let wavToMux = audioWavPath;
+    if (!wavToMux || !fs.existsSync(wavToMux)) {
+      wavToMux = path.join(tmpDir, 'silent.wav');
+      const silence = createSilenceSamples(Math.max(0.5, dur), 48000);
+      fs.writeFileSync(wavToMux, encodeWav(silence, 48000));
+    }
+
+    let cap = computeVideoBitrateCap(dur);
+    let bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap });
+    for (let attempt = 1; bytes > VIDEO_MAX_BYTES && attempt <= 3; attempt++) {
+      cap = tightenBitrateCap(dur, attempt);
+      bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap });
+    }
+    if (bytes > VIDEO_MAX_BYTES) {
+      throw new Error(`Encoded MP4 (${bytes} bytes) still exceeds 19.8 MB cap (${VIDEO_MAX_BYTES} bytes)`);
+    }
+
+    return {
+      outPath,
+      durSec: dur,
+      totalFrames,
+      fps,
+      bytes,
+      cap,
+    };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
+  }
+}
+
+/** Render Stop 2 first `--first N` scene(s) or `--scene <id>` preview clip into `out/clip.mp4`. */
+export async function buildVideoClip(epInput, opts = {}) {
+  const bundle = readEpisodeBundle(epInput);
+  const profile = loadProfile();
+  const look = opts.look || profile.look || 'plate';
+  const pal = opts.pal || profile.pal || 'rose';
+  if (!ALLOWED_LOOKS.includes(look)) throw new Error(`Invalid --look ${JSON.stringify(look)}`);
+  if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
+
+  const fps = Math.max(1, Number(opts.fps) || 30);
+  const firstN = Math.max(1, Number(opts.first) || 1);
+  const scenes = Array.isArray(bundle.episode.scenes) ? bundle.episode.scenes : [];
+  if (scenes.length === 0) throw new Error('Episode contains no scenes');
+
+  let subsetScenes;
+  if (opts.scene) {
+    const found = scenes.find((s) => s && s.id === opts.scene);
+    if (!found) throw new Error(`Scene ${JSON.stringify(opts.scene)} not found in episode.json`);
+    subsetScenes = [found];
+  } else {
+    subsetScenes = scenes.slice(0, firstN);
+  }
+
+  const subsetEpisode = { ...bundle.episode, scenes: subsetScenes };
+  const outPath = opts.out ? path.resolve(opts.out) : path.join(bundle.epDir, 'out', 'clip.mp4');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-clip-wav-'));
+  try {
+    let audioWavPath = null;
+    const epWav = path.join(bundle.epDir, 'narration', 'episode.wav');
+    if (!opts.draft && fs.existsSync(epWav) && bundle.cues && bundle.cues.scenes) {
+      const startSec = Number(bundle.cues.scenes[subsetScenes[0].id]?.startSec ?? 0);
+      const lastSceneId = subsetScenes[subsetScenes.length - 1].id;
+      const endSec = Number(bundle.cues.scenes[lastSceneId]?.endSec ?? bundle.cues.totalDurSec ?? 0);
+      if (endSec > startSec) {
+        const { samples, sampleRate } = readWav(epWav);
+        const s0 = Math.max(0, Math.min(samples.length, Math.round(startSec * sampleRate)));
+        const s1 = Math.max(s0 + 1, Math.min(samples.length, Math.round(endSec * sampleRate)));
+        audioWavPath = path.join(tmpDir, 'clip.wav');
+        fs.writeFileSync(audioWavPath, encodeWav(samples.subarray(s0, s1), sampleRate));
+      }
+    } else if (!opts.draft && !fs.existsSync(epWav)) {
+      throw new Error(`narration/episode.wav not found in ${bundle.epDir} | fix: run \`ink video narrate\` first or pass --draft`);
+    }
+
+    const res = await renderFramesAndMux({
+      episode: subsetEpisode,
+      assetsSrc: bundle.assetsSrc,
+      cues: opts.draft ? null : bundle.cues,
+      numbers: bundle.numbers,
+      sceneId: null,
+      look,
+      pal,
+      fps,
+      audioWavPath,
+      outPath,
+    });
+
+    return { epDir: bundle.epDir, ...res };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
+  }
+}
+
+/** Render full episode MP4 (`<= 19.8 MB`) + clean `out/captions.vtt`, enforcing Gate 6 unless `--draft` or `--skip-audit`. */
+export async function buildVideoMp4(epInput, opts = {}) {
+  const bundle = readEpisodeBundle(epInput);
+  if (!opts.draft && !opts.skipAudit) {
+    const g6 = validateGate6Audit(bundle.epDir);
+    if (!g6.ok) {
+      const msg = g6.fails.map((f) => `FAIL ${f.field} | ${f.msg} | fix: ${f.fix}`).join('\n');
+      const err = new Error(`Gate 6 audit required before building final video:\n${msg}`);
+      err.gate6 = g6;
+      throw err;
+    }
+  }
+
+  const profile = loadProfile();
+  const look = opts.look || profile.look || 'plate';
+  const pal = opts.pal || profile.pal || 'rose';
+  if (!ALLOWED_LOOKS.includes(look)) throw new Error(`Invalid --look ${JSON.stringify(look)}`);
+  if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
+
+  const fps = Math.max(1, Number(opts.fps) || 30);
+  const outPath = opts.out ? path.resolve(opts.out) : path.join(bundle.epDir, 'out', 'episode.mp4');
+  const epWav = path.join(bundle.epDir, 'narration', 'episode.wav');
+  if (!opts.draft && !fs.existsSync(epWav)) {
+    throw new Error(`narration/episode.wav not found in ${bundle.epDir} | fix: run \`ink video narrate\` first or pass --draft`);
+  }
+
+  const res = await renderFramesAndMux({
+    episode: bundle.episode,
+    assetsSrc: bundle.assetsSrc,
+    cues: opts.draft ? null : bundle.cues,
+    numbers: bundle.numbers,
+    sceneId: opts.scene || null,
+    look,
+    pal,
+    fps,
+    audioWavPath: opts.draft ? null : epWav,
+    outPath,
+  });
+
+  // Ensure clean captions.vtt exists alongside out/episode.mp4
+  const vttOutPath = path.join(path.dirname(outPath), 'captions.vtt');
+  const existingVtt = [vttOutPath, path.join(bundle.epDir, 'out', 'captions.vtt'), path.join(bundle.epDir, 'captions.vtt')].find((p) => fs.existsSync(p));
+  if (existingVtt && existingVtt !== vttOutPath) {
+    fs.copyFileSync(existingVtt, vttOutPath);
+  } else if (!existingVtt && bundle.cues && Array.isArray(bundle.cues.beatList)) {
+    const vttCues = bundle.cues.beatList
+      .filter((b) => b && b.sayPlain)
+      .map((b) => ({
+        startSec: Number(b.voiceStartSec ?? b.beatStartSec ?? 0),
+        endSec: Number(b.voiceEndSec ?? b.beatEndSec ?? 0),
+        sayPlain: stripPauseTags(b.sayPlain),
+        text: stripPauseTags(b.sayPlain),
+      }));
+    writeAtomic(vttOutPath, formatVtt(vttCues));
+  }
+
+  return {
+    epDir: bundle.epDir,
+    captionsPath: fs.existsSync(vttOutPath) ? vttOutPath : null,
+    ...res,
+  };
+}
+
+function buildClassAudioClipsMap(epDir, episode, cues) {
+  if (!cues || !cues.beats) return null;
+  const out = {};
+  let count = 0;
+
+  const attachClip = (key, beatId) => {
+    const bc = cues.beats[beatId];
+    if (!bc) return;
+    const wavPath = path.join(epDir, 'narration', 'clips', `${beatId}.wav`);
+    if (!fs.existsSync(wavPath)) return;
+    const { samples, sampleRate } = readWav(wavPath);
+    if (!samples.length) return;
+    const dataUri = wavSamplesToMp3DataUri(samples, sampleRate, '64k');
+    out[key] = {
+      src: dataUri,
+      durSec: Number(bc.clipDurSec ?? (samples.length / sampleRate)),
+      clauses: Array.isArray(bc.clauses) ? bc.clauses : [],
+    };
+    count++;
+  };
+
+  for (const beatId of Object.keys(cues.beats)) {
+    attachClip(beatId, beatId);
+  }
+  return count > 0 ? out : null;
+}
+
+function hasTemplate(str) {
+  if (typeof str !== 'string' || str.indexOf('{') === -1) return false;
+  if (/\{\{[^}]+\}\}/.test(str)) return true;
+  const re = /\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g;
+  let m;
+  while ((m = re.exec(str)) !== null) {
+    const before = str.slice(0, m.index);
+    if (!/(?:\\[A-Za-z]+|[_^]|})$/.test(before)) return true;
+  }
+  return false;
+}
+
+/** Compile single-source `episode.json` + `assets.js` + `toy.mjs` + `cues.json` into self-contained offline `out/class.html`. */
+export function buildVideoClass(epInput, opts = {}) {
+  const bundle = readEpisodeBundle(epInput);
+  const profile = loadProfile();
+  const look = opts.look || profile.look || 'plate';
+  const pal = opts.pal || profile.pal || 'rose';
+  if (!ALLOWED_LOOKS.includes(look)) throw new Error(`Invalid --look ${JSON.stringify(look)}`);
+  if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
+
+  const outPath = opts.out ? path.resolve(opts.out) : path.join(bundle.epDir, 'out', 'class.html');
+  const { fontsCss, katexCss, typeCss } = buildSharedHead({
+    looks: [look],
+    fontFamilies: CLASS_FONT_FAMILIES,
+    includeTypeCss: true,
+  });
+  const classCss = inlineCssFile(path.join(ROOT, 'engine', 'class-shell.css'));
+  const scriptsHtml = VIDEO_CLASS_SCRIPTS
+    .map((rel) => `  <script>\n${readScriptSafe(rel)}\n  </script>`)
+    .join('\n');
+
+  const assetsBundle = bundleAssetsForBrowser(bundle.assetsSrc);
+  const toyBundle = bundleToyForBrowser(bundle.toySrc, bundle.numbers);
+  const audioClips = opts.draft ? null : buildClassAudioClipsMap(bundle.epDir, bundle.episode, bundle.cues);
+
+  const boot = `(function () {
+  'use strict';
+  var EPISODE = ${escapeScriptBody(JSON.stringify(bundle.episode))};
+  var CUES = ${escapeScriptBody(JSON.stringify(opts.draft ? null : bundle.cues))};
+  var NUMBERS = ${escapeScriptBody(JSON.stringify(bundle.numbers || {}))};
+  var AUDIO_CLIPS = ${escapeScriptBody(JSON.stringify(audioClips || null))};
+  var LOOK = ${JSON.stringify(look)};
+  var PAL = ${JSON.stringify(pal)};
+  var ASSETS = window.__INK_VIDEO_ASSETS || {};
+  var TOY = window.__INK_VIDEO_TOY || null;
+
+  var q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+  var palId = q.get('pal') || PAL;
+  var lookId = q.get('look') || LOOK;
+
+  var adapter = Ink.video.createClassAdapter(EPISODE, ASSETS, CUES, TOY, {
+    look: lookId,
+    pal: palId,
+    numbers: NUMBERS,
+  });
+
+  var hasTemplate = ${hasTemplate.toString()};
+
+  function asLiveFn(val) {
+    if (typeof val !== 'string' || !hasTemplate(val)) return val;
+    return function (c) { return Ink.video.interpolateString(val, c || adapter.getNumbers()); };
+  }
+
+  function asStaticStr(val) {
+    if (typeof val !== 'string' || !hasTemplate(val)) return val;
+    return Ink.video.interpolateString(val, adapter.getNumbers());
+  }
+
+  function bindFold(item) {
+    if (!item || typeof item !== 'object') return asLiveFn(item);
+    var copy = Object.assign({}, item);
+    if (copy.title != null) copy.title = asStaticStr(copy.title);
+    if (copy.q != null) copy.q = asStaticStr(copy.q);
+    if (copy.body != null) copy.body = asLiveFn(copy.body);
+    if (copy.say != null) copy.say = asLiveFn(copy.say);
+    if (copy.tex != null) copy.tex = asStaticStr(copy.tex);
+    return copy;
+  }
+
+  var cls = EPISODE.class || {};
+  var knobs = Array.isArray(cls.knobs) ? cls.knobs : [];
+  var initialKnobs = {};
+  knobs.forEach(function (k) {
+    if (k && k.id) initialKnobs[k.id] = k.value != null ? Number(k.value) : 0;
+  });
+
+  var rawMoves = Array.isArray(cls.moves) && cls.moves.length
+    ? cls.moves
+    : adapter.moves.map(function (m, idx) {
+        var bt = adapter.timeline.beats[idx];
+        return {
+          id: m.id,
+          fig: idx + 1,
+          beatId: m.beatId || m.id,
+          audioBeat: m.beatId || m.id,
+          say: bt && bt.beat ? (bt.beat.narration || bt.beat.say || m.id) : m.id,
+        };
+      });
+
+  var boundMoves = rawMoves.map(function (mv) {
+    var copy = Object.assign({}, mv);
+    if (copy.say != null) copy.say = asLiveFn(copy.say);
+    if (Array.isArray(copy.clauses)) copy.clauses = copy.clauses.map(asLiveFn);
+    if (copy.callout && typeof copy.callout === 'object') {
+      copy.callout = Object.assign({}, copy.callout, {
+        title: asStaticStr(copy.callout.title),
+        text: asLiveFn(copy.callout.text),
+        body: asLiveFn(copy.callout.body),
+      });
+    } else if (copy.callout != null) {
+      copy.callout = asLiveFn(copy.callout);
+    }
+    if (copy.formulaOrigin != null) {
+      copy.formulaOrigin = Array.isArray(copy.formulaOrigin)
+        ? copy.formulaOrigin.map(bindFold)
+        : bindFold(copy.formulaOrigin);
+    }
+    if (copy.more != null) {
+      copy.more = Array.isArray(copy.more) ? copy.more.map(bindFold) : bindFold(copy.more);
+    }
+    if (copy.refresher != null) copy.refresher = bindFold(copy.refresher);
+    if (copy.think && typeof copy.think === 'object') {
+      copy.think = Object.assign({}, copy.think, {
+        q: asLiveFn(copy.think.q),
+        a: asLiveFn(copy.think.a),
+      });
+    }
+    if (copy.eq != null) copy.eq = asLiveFn(copy.eq);
+    return copy;
+  });
+
+  var rawL3 = cls.l3 ? Object.assign({}, cls.l3) : {};
+  if (rawL3.answer) {
+    rawL3.answer = typeof rawL3.answer === 'string'
+      ? asLiveFn(rawL3.answer)
+      : Object.assign({}, rawL3.answer, {
+          title: asStaticStr(rawL3.answer.title),
+          say: asLiveFn(rawL3.answer.say),
+          text: asLiveFn(rawL3.answer.text),
+          clauses: Array.isArray(rawL3.answer.clauses) ? rawL3.answer.clauses.map(asLiveFn) : rawL3.answer.clauses,
+        });
+  }
+  if (Array.isArray(rawL3.refreshers)) {
+    rawL3.refreshers = rawL3.refreshers.map(bindFold);
+  }
+  if (rawL3.worked) {
+    var wSrc = Array.isArray(rawL3.worked) ? { rows: rawL3.worked } : Object.assign({}, rawL3.worked);
+    if (wSrc.lead != null) wSrc.lead = asLiveFn(wSrc.lead);
+    if (wSrc.formulaOrigin != null) wSrc.formulaOrigin = bindFold(wSrc.formulaOrigin);
+    if (Array.isArray(wSrc.rows)) {
+      wSrc.rows = wSrc.rows.map(function (r) {
+        if (!r || typeof r !== 'object') return r;
+        var row = Object.assign({}, r);
+        if (row.pluggedTex != null) row.pluggedTex = asLiveFn(row.pluggedTex);
+        if (row.formulaTex != null) row.formulaTex = asLiveFn(row.formulaTex);
+        if (row.tex != null) row.tex = asLiveFn(row.tex);
+        if (row.note != null) row.note = asLiveFn(row.note);
+        if (row.result != null && row.format == null) {
+          var resRaw = row.result;
+          row.format = typeof resRaw === 'function'
+            ? resRaw
+            : function (c) { return Ink.video.interpolateString(String(resRaw), c || adapter.getNumbers()); };
+        }
+        return row;
+      });
+    }
+    rawL3.worked = wSrc;
+  }
+  if (rawL3.breaks) {
+    rawL3.breaks = typeof rawL3.breaks === 'string'
+      ? asLiveFn(rawL3.breaks)
+      : Object.assign({}, rawL3.breaks, {
+          say: asLiveFn(rawL3.breaks.say),
+          prose: asLiveFn(rawL3.breaks.prose),
+          errata: Array.isArray(rawL3.breaks.errata)
+            ? rawL3.breaks.errata.map(function (er) {
+                return Object.assign({}, er, {
+                  courseSays: asLiveFn(er.courseSays),
+                  course: asLiveFn(er.course),
+                  convention: asLiveFn(er.convention),
+                  whatWeUse: asLiveFn(er.whatWeUse),
+                  ours: asLiveFn(er.ours),
+                });
+              })
+            : rawL3.breaks.errata,
+        });
+  }
+  if (Array.isArray(rawL3.errata)) {
+    rawL3.errata = rawL3.errata.map(function (er) {
+      return Object.assign({}, er, {
+        courseSays: asLiveFn(er.courseSays),
+        course: asLiveFn(er.course),
+        convention: asLiveFn(er.convention),
+        whatWeUse: asLiveFn(er.whatWeUse),
+        ours: asLiveFn(er.ours),
+      });
+    });
+  }
+  if (rawL3.doNotConfuse) {
+    var dncSrc = Array.isArray(rawL3.doNotConfuse) ? { rows: rawL3.doNotConfuse } : Object.assign({}, rawL3.doNotConfuse);
+    if (Array.isArray(dncSrc.rows)) {
+      dncSrc.rows = dncSrc.rows.map(function (r) {
+        if (Array.isArray(r)) return [asLiveFn(r[0]), asLiveFn(r[1])];
+        return Object.assign({}, r, {
+          this: asLiveFn(r.this),
+          that: asLiveFn(r.that),
+          left: asLiveFn(r.left),
+          right: asLiveFn(r.right),
+        });
+      });
+    }
+    rawL3.doNotConfuse = dncSrc;
+  }
+  if (rawL3.examAngles) {
+    var mapEx = function (ex) {
+      return Object.assign({}, ex, { q: asLiveFn(ex.q), a: asLiveFn(ex.a) });
+    };
+    rawL3.examAngles = Array.isArray(rawL3.examAngles)
+      ? rawL3.examAngles.map(mapEx)
+      : Object.assign({}, rawL3.examAngles, {
+          items: Array.isArray(rawL3.examAngles.items) ? rawL3.examAngles.items.map(mapEx) : [],
+        });
+  }
+  if (rawL3.ruleSentence) {
+    rawL3.ruleSentence = typeof rawL3.ruleSentence === 'string'
+      ? asLiveFn(rawL3.ruleSentence)
+      : Object.assign({}, rawL3.ruleSentence, {
+          text: asLiveFn(rawL3.ruleSentence.text),
+          say: asLiveFn(rawL3.ruleSentence.say),
+          tex: asStaticStr(rawL3.ruleSentence.tex),
+        });
+  }
+  if (Array.isArray(rawL3.symbolLedger)) {
+    rawL3.symbolLedger = rawL3.symbolLedger.map(function (r) {
+      if (Array.isArray(r)) return [asStaticStr(r[0]), asLiveFn(r[1]), asLiveFn(r[2]), asStaticStr(r[3]), r[4]];
+      return Object.assign({}, r, {
+        tex: asStaticStr(r.tex),
+        sym: asStaticStr(r.sym),
+        name: asLiveFn(r.name),
+        meaning: asLiveFn(r.meaning),
+        now: asLiveFn(r.now),
+        value: asLiveFn(r.value),
+        unit: asStaticStr(r.unit),
+      });
+    });
+  }
+  if (rawL3.readNext != null) rawL3.readNext = asLiveFn(rawL3.readNext);
+  if (rawL3.provenance && typeof rawL3.provenance === 'object') {
+    rawL3.provenance = Object.assign({}, rawL3.provenance, {
+      claim: asLiveFn(rawL3.provenance.claim),
+      evidence: asLiveFn(rawL3.provenance.evidence),
+      uncertainty: asLiveFn(rawL3.provenance.uncertainty),
+      unknown: asLiveFn(rawL3.provenance.unknown),
+    });
+  }
+  rawL3.moves = boundMoves;
+
+  var rawCover = cls.cover || {};
+  var cover = {
+    kick: asStaticStr(rawCover.kick || ('Part ' + ((EPISODE.meta && EPISODE.meta.part) || 1))),
+    title: asStaticStr(rawCover.title || (EPISODE.meta && EPISODE.meta.title) || EPISODE.id || 'Lesson'),
+    lead: asStaticStr(rawCover.lead || ''),
+    legend: Array.isArray(rawCover.legend) ? rawCover.legend : null,
+  };
+
+  var shell = InkClassShell.mount({
+    root: '#lesson',
+    pal: palId,
+    cover: cover,
+    knobs: knobs,
+    moves: boundMoves.length || adapter.moves.length || 1,
+    audioClips: AUDIO_CLIPS,
+    l3: rawL3,
+    calc: function () { return adapter.getNumbers(); },
+    onKnob: function (id, v) {
+      var patch = {};
+      patch[id] = v;
+      adapter.setKnobs(patch);
+    },
+    onReset: function () {
+      adapter.setKnobs(initialKnobs);
+    },
+    stage: adapter,
+  });
+
+  window.__inkVideoClass = { episode: EPISODE, adapter: adapter, shell: shell };
+})();`;
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inkpress Class — ${escapeHtml(bundle.episode?.meta?.title || bundle.episode?.id || 'Episode')}</title>
+  <style>
+${fontsCss}
+  </style>
+  <style>
+${katexCss}
+  </style>${typeCss ? `\n  <style>\n${typeCss}\n  </style>` : ''}
+  <style>
+${classCss}
+  </style>
+${scriptsHtml}
+  <script>
+${assetsBundle}
+  </script>
+  <script>
+${toyBundle}
+  </script>
+</head>
+<body>
+  <main id="lesson"></main>
+  <script>
+${escapeScriptBody(boot)}
+  </script>
+</body>
+</html>
+`;
+
+  writeAtomic(outPath, html);
+  return { epDir: bundle.epDir, outPath, hasAudio: Boolean(audioClips) };
+}
+
+function parseFlagsArray(argv) {
+  const BOOL = new Set(['help', 'force', 'draft', 'adaptive-wpm', 'check-gate6', 'skip-audit', 'json', 'compact', 'offline']);
+  const MULTI = new Set([]);
+  const pos = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-h' || a === '--help') { flags.help = true; continue; }
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq > 2) {
+        const k = a.slice(2, eq);
+        const v = a.slice(eq + 1);
+        if (MULTI.has(k)) { (flags[k] ||= []).push(v); } else { flags[k] = v; }
+        continue;
+      }
+      const k = a.slice(2);
+      if (BOOL.has(k)) { flags[k] = true; continue; }
+      if (i + 1 >= argv.length) throw new Error(`flag --${k} requires a value`);
+      const v = argv[++i];
+      if (MULTI.has(k)) { (flags[k] ||= []).push(v); } else { flags[k] = v; }
+      continue;
+    }
+    pos.push(a);
+  }
+  return { pos, flags };
+}
+
+const VIDEO_USAGE = [
+  'usage: ink video <init|lint|narrate|build|audit> ...',
+  '  ink video init <slug> [--part 1] [--shape build-by-hand|follow-the-data|ground-up] [--style side-by-side|trace-one|break-first|zoom|build-and-break] [--out DIR] [--force]',
+  '  ink video lint <ep-dir> [--draft] [--json] [--check-gate6]',
+  '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.92] [--adaptive-wpm] [--offline]',
+  '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
+  '  ink video audit <ep-dir> [--check-gate6] [--json]',
+].join('\n');
+
+export async function runVideo(posOrArgv = [], maybeFlags = null) {
+  let pos;
+  let flags;
+  if (maybeFlags && typeof maybeFlags === 'object' && !Array.isArray(maybeFlags)) {
+    pos = posOrArgv;
+    flags = maybeFlags;
+  } else {
+    ({ pos, flags } = parseFlagsArray(Array.isArray(posOrArgv) ? posOrArgv : []));
+  }
+
+  const [sub, ...rest] = pos;
+  if (!sub || flags.help) {
+    console.log(VIDEO_USAGE);
+    return flags.help ? 0 : 1;
+  }
+
+  try {
+    if (sub === 'init') {
+      const slug = rest[0];
+      const res = initVideoEpisode(slug, {
+        part: flags.part,
+        shape: flags.shape,
+        style: flags.style,
+        topic: flags.topic,
+        out: flags.out,
+        force: Boolean(flags.force),
+      });
+      console.log(`OK   video init ${relDisplay(res.epDir)} (episode.json + numbers.json)`);
+      return 0;
+    }
+
+    if (sub === 'lint') {
+      const staticExit = runVideoLint(rest[0], flags);
+      if (!flags.visual) return staticExit;
+      if (!rest[0]) return staticExit;
+      const bundle = readEpisodeBundle(rest[0]);
+      const profile = loadProfile();
+      const look = flags.look || profile.look || 'plate';
+      const pal = flags.pal || profile.pal || 'rose';
+      const outDir = path.join(bundle.epDir, 'out');
+      fs.mkdirSync(outDir, { recursive: true });
+      const stageHtmlPath = path.join(outDir, 'stage.html');
+      const stageHtml = buildVideoStageHtml({
+        episode: bundle.episode,
+        assetsSrc: bundle.assetsSrc,
+        cues: flags.draft ? null : bundle.cues,
+        numbers: bundle.numbers,
+        sceneId: flags.scene || null,
+        look,
+        pal,
+      });
+      writeAtomic(stageHtmlPath, stageHtml);
+      const visualRes = await withBrowser(async (browser) => {
+        const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
+        try {
+          return await runLint(page, {
+            id: bundle.episode.meta?.id || path.basename(bundle.epDir),
+            sample: 'keyframes',
+            look,
+            pal,
+            comp: 'motion',
+          });
+        } finally {
+          await page.close();
+        }
+      }, { cdpTimeoutMs: 120000 });
+      if (flags.json || flags.compact) {
+        console.log(flags.compact ? JSON.stringify(visualRes) : JSON.stringify(visualRes, null, 2));
+      } else {
+        const tag = visualRes.pass ? 'OK  ' : 'FAIL';
+        const gf = visualRes.checks?.graphicFill != null ? ` graphicFill=${visualRes.checks.graphicFill}` : '';
+        console.log(`${tag} visual lint ${relDisplay(stageHtmlPath)} (fails=${visualRes.fails.length}, warns=${visualRes.warns.length}${gf})`);
+        for (const f of visualRes.fails) console.log(`FAIL ${f.check} | ${f.detail} | fix: ${f.fix}`);
+        for (const w of visualRes.warns) console.log(`WARN ${w.check} | ${w.detail} | fix: ${w.fix}`);
+      }
+      return (staticExit === 0 && visualRes.pass) ? 0 : 1;
+    }
+
+    if (sub === 'narrate') {
+      const epDir = rest[0];
+      if (!epDir) {
+        console.log('usage: ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.92] [--adaptive-wpm]');
+        return 1;
+      }
+      const res = await narrateVideoEpisode(epDir, {
+        preset: flags.preset,
+        engine: flags.engine,
+        voice: flags.voice,
+        rate: flags.rate,
+        adaptiveWpm: flags['adaptive-wpm'] ? true : undefined,
+        offline: Boolean(flags.offline),
+      });
+      for (const w of res.wpmWarnings || []) {
+        console.log(`WARN ${w.beatId} | spokenWpm ${w.spokenWpm} > ${w.limit}`);
+      }
+      for (const f of res.wpmFailures || []) {
+        console.log(`FAIL ${f.beatId} | spokenWpm ${f.spokenWpm} > ${f.limit}`);
+      }
+      console.log(`OK   video narrate ${relDisplay(res.epDir)} (${res.totalClauses} clauses, ${res.totalDurSec.toFixed(1)}s, ${res.engine}/${res.voice})`);
+      return (res.wpmFailures && res.wpmFailures.length > 0) ? 1 : 0;
+    }
+
+    if (sub === 'audit') {
+      const epDir = rest[0];
+      if (!epDir) {
+        console.log('usage: ink video audit <ep-dir> [--check-gate6] [--json]');
+        return 1;
+      }
+      const res = auditVideoEpisode(epDir);
+      if (flags.json || flags.compact) {
+        console.log(flags.compact ? JSON.stringify(res) : JSON.stringify(res, null, 2));
+      } else if (res.ok) {
+        console.log(`OK   gate6 PASS (${res.checklist.map((c) => c.pillar).join(', ')})`);
+      } else {
+        for (const f of res.fails) {
+          console.log(`FAIL ${f.field} | ${f.msg} | fix: ${f.fix}`);
+        }
+      }
+      return res.ok ? 0 : 1;
+    }
+
+    if (sub === 'build') {
+      const epDir = rest[0];
+      const format = String(flags.format || '').toLowerCase();
+      if (!epDir || !VIDEO_FORMATS.includes(format)) {
+        console.log(`usage: ink video build <ep-dir> --format ${VIDEO_FORMATS.join('|')} [--scene s01] [--first 1] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]`);
+        return 1;
+      }
+
+      const draft = Boolean(flags.draft);
+      const skipAudit = Boolean(flags['skip-audit'] || flags.skipAudit);
+
+      // Gate 6 check first before expensive rendering for --format video or --format all
+      if ((format === 'video' || format === 'all') && !draft && !skipAudit) {
+        const g6 = validateGate6Audit(epDir);
+        if (!g6.ok) {
+          for (const f of g6.fails) console.log(`FAIL ${f.field} | ${f.msg} | fix: ${f.fix}`);
+          return 1;
+        }
+      }
+
+      const lintRes = lintVideoEpisode(epDir, { draft });
+      if (!lintRes.ok) {
+        for (const line of formatVideoLintLines(lintRes)) console.log(line);
+        return 1;
+      }
+      for (const w of lintRes.warns) console.log(`WARN ${w.field} | ${w.msg} | fix: ${w.fix}`);
+
+      const common = {
+        look: flags.look,
+        pal: flags.pal,
+        scene: flags.scene,
+        first: flags.first,
+        fps: flags.fps,
+        draft,
+        skipAudit,
+        out: flags.out,
+      };
+
+      if (format === 'stills') {
+        const r = await buildVideoStills(epDir, common);
+        console.log(`OK   video stills ${relDisplay(r.stillsDir)} (${r.shots.length} beats + contact-sheet.png)`);
+        return 0;
+      }
+      if (format === 'clip') {
+        const r = await buildVideoClip(epDir, common);
+        console.log(`OK   video clip ${relDisplay(r.outPath)} (${r.durSec.toFixed(1)}s, ${(r.bytes / (1024 * 1024)).toFixed(2)} MB)`);
+        return 0;
+      }
+      if (format === 'video') {
+        const r = await buildVideoMp4(epDir, common);
+        console.log(`OK   video mp4 ${relDisplay(r.outPath)} (${r.durSec.toFixed(1)}s, ${(r.bytes / (1024 * 1024)).toFixed(2)} MB)`);
+        return 0;
+      }
+      if (format === 'class') {
+        const r = buildVideoClass(epDir, common);
+        console.log(`OK   video class ${relDisplay(r.outPath)}${r.hasAudio ? ' (with audio)' : ''}`);
+        return 0;
+      }
+
+      // format === 'all'
+      const outDir = flags.out ? path.resolve(flags.out) : null;
+      const vidRes = await buildVideoMp4(epDir, {
+        ...common,
+        out: outDir ? path.join(outDir, 'episode.mp4') : undefined,
+      });
+      const clsRes = buildVideoClass(epDir, {
+        ...common,
+        out: outDir ? path.join(outDir, 'class.html') : undefined,
+      });
+      console.log(`OK   video all ${relDisplay(vidRes.outPath)} (${(vidRes.bytes / (1024 * 1024)).toFixed(2)} MB) + ${relDisplay(clsRes.outPath)}`);
+      return 0;
+    }
+
+    console.log(`unknown video subcommand ${JSON.stringify(sub)} | fix: ${VIDEO_USAGE.split('\n')[0]}`);
+    return 1;
+  } catch (err) {
+    console.log(`FAIL video | ${err.message}`);
+    return 1;
+  }
+}

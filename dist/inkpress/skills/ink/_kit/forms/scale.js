@@ -345,7 +345,8 @@
             const yB = pinYBand.get(i) ?? (pbTop + pbBot) / 2;
             S.path([[xp, yLine], [xp, yB], [cx, yB], [cx, hy + R]], { sharp: true, w: 'mark', draw });
           }
-          S.circle(cx, hy, R, { c: 'ink', fc: main, fill: 'solid', w: 3, a });
+          if (typeof S.pip === 'function') S.pip(cx, hy, R, { c: main, a, seed: 30 + i });
+          else S.circle(cx, hy, R, { c: 'ink', fc: main, fill: 'crayon', w: 3, a });
           if (pinPos.has(i)) S.label(cx, hy - R - lv.Ln * 1.05, d.marks[i].name, { size: lv.Ln, a });
         });
       });

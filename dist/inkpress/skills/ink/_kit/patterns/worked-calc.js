@@ -288,11 +288,8 @@
                 const pillH = Math.round(flyS * 1.24);
                 const pillA = p < 0.06 ? S.tw(p, 0, 0.06) : p > 0.94 ? 1 - S.tw(p, 0.94, 1) : 1;
                 if (pillA > 0.05) {
-                  // a lit c3 Soft Pastel pill (no flat solid card) carrying the result in ink
-                  const pb = { x: fx - pillW / 2 + 12, y: fy - pillH / 2 + 4, w: pillW - 24, h: pillH - 8 };
-                  if (typeof S.tagBody === 'function') S.tagBody(pb, { c: 'c3', a: pillA, live: pillA, id: 'wc-fly' });
-                  else S.rect(pb.x, pb.y, pb.w, pb.h, { c: 'c3', fill: null, w: 3, r: 10, a: pillA });
-                  S.withNums(c, () => S.val(w.num, fx, fy, { size: flyS, c: 'ink', a: pillA }));
+                  // V6 L3 open floating result value in c3 (capsule pill retired)
+                  S.withNums(c, () => S.val(w.num, fx, fy, { size: flyS, c: 'c3', a: pillA, live: pillA }));
                 }
               }
             }

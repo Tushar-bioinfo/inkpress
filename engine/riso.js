@@ -36,6 +36,24 @@
     const A = hex2rgb(a), B = hex2rgb(b);
     return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
   }
+  function relLuminance(hex) {
+    const rgb = hex2rgb(hex).map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  }
+  function wcagContrast(hexA, hexB) {
+    const la = relLuminance(hexA), lb = relLuminance(hexB);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+  // Effective digit/band contrast when a wax band (bandHex, group opacity bandOp, wax coverage ~0.68) sits on paperHex.
+  function bandContrast(fgHex, bandHex, paperHex, bandOp, coverage) {
+    const cov = coverage != null ? Number(coverage) : 0.68;
+    const effAlpha = Math.max(0, Math.min(1, (bandOp == null ? 1 : Number(bandOp)) * cov));
+    const blended = mixHex(paperHex, bandHex, effAlpha);
+    return { contrast: wcagContrast(fgHex, blended), blended, effAlpha };
+  }
   function smooth(e0, e1, x) { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); }
   function hashStr(str) {
     let h = 2166136261 >>> 0;
@@ -60,6 +78,77 @@
     return out;
   }
   function arcLen(pts) { const s = [0]; for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return s; }
+  function totalArcLen(pts, closed) {
+    if (!Array.isArray(pts) || pts.length < 2) return 0;
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (closed && pts.length > 2) len += Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]);
+    return len;
+  }
+  function parseDashSpec(dashSpec) {
+    if (!dashSpec) return null;
+    const raw = Array.isArray(dashSpec)
+      ? dashSpec
+      : (typeof dashSpec === 'string' ? dashSpec.trim().split(/[\s,]+/).filter(Boolean) : null);
+    if (!raw || !raw.length) return null;
+    const nums = raw.map(Number).filter((v) => Number.isFinite(v) && v > 0);
+    if (!nums.length) return null;
+    return nums.length % 2 === 1 ? nums.concat(nums) : nums;
+  }
+  function splitPolylineByDash(pts, dashSpec, closed) {
+    if (!Array.isArray(pts) || pts.length < 2) return [];
+    const pat = parseDashSpec(dashSpec);
+    const src = closed ? pts.concat([pts[0]]) : pts;
+    if (!pat) return [src.slice()];
+    const pushPt = (arr, pt) => {
+      if (!arr.length) { arr.push([pt[0], pt[1]]); return; }
+      const last = arr[arr.length - 1];
+      if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) > 1e-4) arr.push([pt[0], pt[1]]);
+    };
+    const segs = [];
+    let patIdx = 0;
+    let on = true;
+    let rem = pat[0];
+    let cur = [];
+    pushPt(cur, src[0]);
+    for (let i = 0; i < src.length - 1; i++) {
+      const ax = src[i][0], ay = src[i][1];
+      const bx = src[i + 1][0], by = src[i + 1][1];
+      const segLen = Math.hypot(bx - ax, by - ay);
+      if (segLen <= 1e-6) continue;
+      let pos = 0;
+      while (pos < segLen - 1e-6) {
+        const take = Math.min(rem, segLen - pos);
+        const nextPos = pos + take;
+        const u = nextPos / segLen;
+        const mx = ax + (bx - ax) * u;
+        const my = ay + (by - ay) * u;
+        if (on) {
+          if (cur.length === 0) {
+            const u0 = pos / segLen;
+            pushPt(cur, [ax + (bx - ax) * u0, ay + (by - ay) * u0]);
+          }
+          pushPt(cur, [mx, my]);
+        }
+        pos = nextPos;
+        rem -= take;
+        if (rem <= 1e-6) {
+          if (on) {
+            if (cur.length >= 2) segs.push(cur);
+            cur = [];
+          }
+          on = !on;
+          patIdx = (patIdx + 1) % pat.length;
+          rem = pat[patIdx];
+          if (on && pos < segLen - 1e-6) {
+            pushPt(cur, [mx, my]);
+          }
+        }
+      }
+    }
+    if (on && cur.length >= 2) segs.push(cur);
+    return segs;
+  }
   function normals(pts) {
     return pts.map((p, i) => {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
@@ -97,11 +186,12 @@
   }
   function dashSeq(R, L, dLo, dHi, gLo, gHi) {
     const seq = []; let s = 0;
-    while (s < L + 40) { const d = dLo + R() * (dHi - dLo), g = gLo + R() * (gHi - gLo); seq.push(f(d), f(g)); s += d + g; }
+    const lim = Math.min(L + 40, 260);
+    while (s < lim) { const d = dLo + R() * (dHi - dLo), g = gLo + R() * (gHi - gLo); seq.push(f(d), f(g)); s += d + g; }
     return seq.join(' ');
   }
   function strands(p, o, R, s, color) {
-    const nm = normals(p), L = arcLen(p).pop(), sw = Math.max(0.8, 2 * s.hw / s.n * (s.sw || 0.7) * 1.6);
+    const nm = normals(p), L = arcLen(p).pop() || 0, sw = Math.max(s.hw < 1.2 ? 0.55 : 0.8, 2 * s.hw / s.n * (s.sw || 0.7) * 1.6);
     let out = '';
     for (let j = 0; j < s.n; j++) {
       const u = s.n === 1 ? 0 : -1 + 2 * (j + 0.5) / s.n, off = u * s.hw + (R() - 0.5) * 0.5, e = Math.abs(u);
@@ -112,6 +202,34 @@
         + '" stroke-dasharray="' + dashSeq(R, L, s.dash[0] / g, s.dash[1] / g, s.gap[0] * g, s.gap[1] * g) + '" stroke-dashoffset="' + f(R() * 30) + '"/>';
     }
     return '<g fill="none" stroke="' + (color || o.c) + '" stroke-linecap="round" stroke-linejoin="round">' + out + '</g>';
+  }
+  function strandsMulti(subPolys, o, R, s, color) {
+    if (!subPolys || !subPolys.length) return '';
+    const sw = Math.max(s.hw < 1.2 ? 0.55 : 0.8, 2 * s.hw / s.n * (s.sw || 0.7) * 1.6);
+    let maxL = 0;
+    for (let si = 0; si < subPolys.length; si++) {
+      const l = arcLen(subPolys[si]).pop() || 0;
+      if (l > maxL) maxL = l;
+    }
+    const dashLen = Math.max(maxL, 80);
+    let out = '';
+    for (let j = 0; j < s.n; j++) {
+      const u = s.n === 1 ? 0 : -1 + 2 * (j + 0.5) / s.n, off = u * s.hw + (R() - 0.5) * 0.5, e = Math.abs(u);
+      const g = 1 + ((s.edge || 1) - 1) * e;
+      const op = s.op * (o.op == null ? 1 : o.op) * (1 - 0.45 * e) * (0.85 + 0.15 * R());
+      const parts = [];
+      for (let si = 0; si < subPolys.length; si++) {
+        const sp = subPolys[si];
+        if (!sp || sp.length < 2) continue;
+        const nm = normals(sp);
+        const q = displace(sp.map((v, i) => [v[0] + nm[i][0] * off, v[1] + nm[i][1] * off]), s.amp, o.seed + 100 + j + si * 31);
+        parts.push(pathD(q, false));
+      }
+      if (!parts.length) continue;
+      out += '<path d="' + parts.join(' ') + '" stroke-opacity="' + op.toFixed(2) + '" stroke-width="' + f(sw * (1 - 0.25 * e))
+        + '" stroke-dasharray="' + dashSeq(R, dashLen, s.dash[0] / g, s.dash[1] / g, s.gap[0] * g, s.gap[1] * g) + '" stroke-dashoffset="' + f(R() * 30) + '"/>';
+    }
+    return out ? '<g fill="none" stroke="' + (color || o.c) + '" stroke-linecap="round" stroke-linejoin="round">' + out + '</g>' : '';
   }
 
   // ---------- pen families and variants (pilot, unchanged) ----------
@@ -132,41 +250,83 @@
   };
   const FAMS = {
     felt(pts, o) {
+      if (!pts || pts.length < 2 || totalArcLen(pts, o && o.closed) < 0.5) return '';
       let p = resample(pts, 4, o.closed);
       p = displace(p, o.exact ? 0 : 1.4, o.seed);
       if (o.closed) p = openLoop(p, 6, 0.1);
       return '<path d="' + pathD(p, false) + '" fill="none" stroke="' + o.c + '" stroke-opacity="' + (o.op == null ? 1 : o.op) + '" stroke-width="' + f(o.w) + '" stroke-linecap="round" stroke-linejoin="round"/>';
     },
     sketch(pts, o, v) {
-      const R = rng(o.seed + 7), p0 = resample(pts, 3, o.closed);
+      if (!pts || pts.length < 2 || totalArcLen(pts, o && o.closed) < 0.5) return '';
+      const R = rng(o.seed + 7), p0 = resample(pts, o.exact ? 7 : 5, o.closed), dashArr = parseDashSpec(o.dash);
       let out = '';
       v.passes.forEach((ps, k) => {
         let p = displace(p0, o.exact ? 0.3 : v.body, o.seed + k * 13);
+        const sh = ps[0] * (o.exact ? v.shift * 0.45 : v.shift);
+        if (dashArr) {
+          const nm = normals(p);
+          p = p.map((q, i) => [q[0] + nm[i][0] * sh, q[1] + nm[i][1] * sh]);
+          const subPolys = splitPolylineByDash(p, dashArr, Boolean(o.closed));
+          if (subPolys.length) out += strandsMulti(subPolys, o, R, { n: v.n, hw: o.w * v.hw, sw: v.sw, op: ps[1], dash: v.dash, gap: v.gap, amp: 0.35, edge: v.edge });
+          return;
+        }
         if (o.closed) p = openLoop(p, v.loop[0] + R() * (v.loop[1] - v.loop[0]), k ? 0.45 + R() * 0.3 : R() * 0.3);
-        else p = extendEnds(p, o.overshoot != null ? o.overshoot : (o.exact ? Math.min(4, v.over * 0.35) : v.over));
-        const nm = normals(p), sh = ps[0] * (o.exact ? v.shift * 0.45 : v.shift);
+        else {
+          const L = arcLen(p).pop() || 0;
+          const over = o.overshoot != null ? o.overshoot : (o.exact ? (L <= 36 ? 0 : Math.min(2.5, L * 0.04)) : v.over);
+          p = extendEnds(p, over);
+        }
+        const nm = normals(p);
         p = p.map((q, i) => [q[0] + nm[i][0] * sh, q[1] + nm[i][1] * sh]);
         out += strands(p, o, R, { n: v.n, hw: o.w * v.hw, sw: v.sw, op: ps[1], dash: v.dash, gap: v.gap, amp: 0.35, edge: v.edge });
       });
       return out;
     },
     colour(pts, o) {
-      const R = rng(o.seed + 3);
+      if (!pts || pts.length < 2 || totalArcLen(pts, o && o.closed) < 0.5) return '';
+      const R = rng(o.seed + 3), dashArr = parseDashSpec(o.dash);
       let p = resample(pts, 3, o.closed);
       p = displace(p, o.exact ? 0 : 1.1, o.seed);
-      if (o.closed) p = openLoop(p, 10, R()); else p = extendEnds(p, o.overshoot != null ? o.overshoot : (o.exact ? 2 : 5));
-      return strands(p, o, R, { n: 5, hw: o.w * 0.52, sw: 0.95, op: 1, dash: [4, 26], gap: [0.6, 2.2], amp: 0.45, edge: 1.8 });
+      const spec = { n: 5, hw: o.w * 0.52, sw: 0.95, op: 1, dash: [4, 26], gap: [0.6, 2.2], amp: 0.45, edge: 1.8 };
+      if (dashArr) {
+        const subPolys = splitPolylineByDash(p, dashArr, Boolean(o.closed));
+        return subPolys.length ? strandsMulti(subPolys, o, R, spec) : '';
+      }
+      if (o.closed) p = openLoop(p, 10, R());
+      else {
+        const L = arcLen(p).pop() || 0;
+        const over = o.overshoot != null ? o.overshoot : (o.exact ? (L <= 36 ? 0 : Math.min(2, L * 0.04)) : 5);
+        p = extendEnds(p, over);
+      }
+      return strands(p, o, R, spec);
     },
     crayon(pts, o) {
-      const R = rng(o.seed + 5);
+      if (!pts || pts.length < 2 || totalArcLen(pts, o && o.closed) < 0.5) return '';
+      const R = rng(o.seed + 5), dashArr = parseDashSpec(o.dash);
       let p = resample(pts, 2.5, o.closed);
       p = displace(p, o.exact ? 0 : 1.2, o.seed);
-      if (o.closed) p = openLoop(p, 8, R()); else p = extendEnds(p, o.overshoot != null ? o.overshoot : (o.exact ? 1 : 3));
-      const core = '<path d="' + pathD(p, false) + '" fill="none" stroke="' + o.c + '" stroke-opacity="' + f(0.7 * (o.op == null ? 1 : o.op) * 100) / 100
+      const coreOp = f(0.7 * (o.op == null ? 1 : o.op) * 100) / 100;
+      const spec = { n: 7, hw: o.w * 0.64, sw: 0.85, op: 0.95, dash: [2, 14], gap: [0.8, 3.6], amp: 0.6, edge: 2.4 };
+      if (dashArr) {
+        const subPolys = splitPolylineByDash(p, dashArr, Boolean(o.closed));
+        if (!subPolys.length) return '';
+        const coreD = subPolys.map((sp) => pathD(sp, false)).join(' ');
+        const core = '<path d="' + coreD + '" fill="none" stroke="' + o.c + '" stroke-opacity="' + coreOp
+          + '" stroke-width="' + f(o.w * 0.55) + '" stroke-linecap="round" stroke-linejoin="round"/>';
+        return core + strandsMulti(subPolys, o, R, spec);
+      }
+      if (o.closed) p = openLoop(p, 8, R());
+      else {
+        const L = arcLen(p).pop() || 0;
+        const over = o.overshoot != null ? o.overshoot : (o.exact ? (L <= 36 ? 0 : Math.min(1, L * 0.04)) : 3);
+        p = extendEnds(p, over);
+      }
+      const core = '<path d="' + pathD(p, false) + '" fill="none" stroke="' + o.c + '" stroke-opacity="' + coreOp
         + '" stroke-width="' + f(o.w * 0.55) + '" stroke-linecap="round" stroke-linejoin="round"/>';
-      return core + strands(p, o, R, { n: 7, hw: o.w * 0.64, sw: 0.85, op: 0.95, dash: [2, 14], gap: [0.8, 3.6], amp: 0.6, edge: 2.4 });
+      return core + strands(p, o, R, spec);
     },
     brush(pts, o, v) {
+      if (!pts || pts.length < 2 || totalArcLen(pts, o && o.closed) < 0.5) return '';
       const N = noiseFn(o.seed + 11), R = rng(o.seed + 19);
       let p = resample(pts, 2.5, o.closed);
       p = displace(p, o.exact ? 0 : 1.0, o.seed);
@@ -183,6 +343,8 @@
   // V5: brush 'bold' and 'dry' are retired; a legacy caller that still asks for them gets the locked soft 4B pencil.
   const RETIRED = { brush: { bold: 1, dry: 1 } };
   function draw(fam, variant, pts, o) {
+    o = o || {};
+    if (!pts || pts.length < 2 || totalArcLen(pts, o.closed) < 0.5) return '';
     if (RETIRED[fam] && RETIRED[fam][variant]) { fam = 'sketch'; variant = 'soft'; }
     const vs = VARIANTS[fam] || VARIANTS.felt, v = vs[variant] || vs.base;
     return FAMS[fam] ? FAMS[fam](pts, o, v) : FAMS.felt(pts, o);
@@ -220,8 +382,8 @@
     const da = o.defAttr ? ' ' + o.defAttr : '';
     const def = '<mask id="' + id + '"' + da + ' maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080"><path d="' + dOut + '" fill="#fff"/>'
       + '<path d="' + dIn + '" fill="#000" stroke="#000" stroke-width="' + (cutW || 4) + '" stroke-linejoin="round"/></mask>';
-    // dark: deep indigo-black at 0.52, never the bright c4 plate
-    const fill = dark ? DEEP : pal.c4, fop = dark ? 0.52 : 0.30;
+    // dark: deep indigo-black at 0.43 (V6 v3 Night card-shadow dimming), never the bright c4 plate
+    const fill = dark ? DEEP : pal.c4, fop = dark ? 0.43 : 0.30;
     const body = '<g mask="url(#' + id + ')" data-riso="plate"><rect x="' + f(b.x0 - 4) + '" y="' + f(b.y0 - 4) + '" width="' + f(b.x1 - b.x0 + 8) + '" height="' + f(b.y1 - b.y0 + 8)
       + '" fill="' + fill + '" fill-opacity="' + fop + '"/><g fill="none" stroke-linecap="round">' + s + '</g></g>';
     return { def, body, id };
@@ -389,14 +551,14 @@
     wash: { a: 0.16, op: 0.22, edge: { w: 2.2, op: 0.65 } },
     def: { body: { a: 0.26, op: 0.375 }, wash: { a: 0.16, op: 0.21 } },
   };
-  // One clipped zig-zag wax pass (runs of 7 rows per path), b: bbox, Pp: { gap, w: [lo, hi], jit }.
-  function waxPass(b, Pp, angDeg, wop, R, col) {
+  // One clipped zig-zag wax pass (runs of 7 rows per path), b: bbox, Pp: { gap, w: [lo, hi], jit, cross? }.
+  function waxPassBody(b, Pp, angDeg, wop, R) {
     const ang = angDeg * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
     const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, rad = Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 2 + 10;
     const X = (u, v) => [cx + u * ca - v * sa, cy + u * sa + v * ca];
     const gap = Pp.gap, jit = Pp.jit == null ? 0.25 : Pp.jit, w = Pp.w || [3, 4.6];
     let zig = '', run = [], rows = 0, dir = 1;
-    for (let v = -rad; v < rad; v += gap * (0.75 + 0.5 * R())) {
+    for (let v = -rad; v < rad; v += gap * (0.7 + 0.6 * R())) {
       const a0 = -rad - 8 + R() * 10, z = rad + 8 - R() * 10;
       run.push(X(dir > 0 ? a0 : z, v), X(dir > 0 ? z : a0, v + gap * 0.35));
       dir = -dir; rows++;
@@ -406,12 +568,19 @@
       }
     }
     if (run.length > 1) zig += '<path d="' + pathD(run, false) + '" stroke-width="' + f((w[0] + w[1]) / 2) + '" stroke-opacity="' + Math.min(0.95, wop).toFixed(2) + '"/>';
+    return zig;
+  }
+  function waxPass(b, Pp, angDeg, wop, R, col) {
+    let zig = waxPassBody(b, Pp, angDeg, wop, R);
+    if (Pp.cross) {
+      zig += waxPassBody(b, Pp.cross, Pp.cross.ang + (angDeg - (-24)), Math.min(0.95, wop * (Pp.cross.opScale || 0.42)), R);
+    }
     return '<g data-wax="' + angDeg + '" stroke="' + col + '">' + zig + '</g>';
   }
   function crayonDark(pts, hue, pal, o) {
     const wash = Boolean(o.wash), W = wash ? CRAYON_DARK.wash : CRAYON_DARK.body, D = wash ? CRAYON_DARK.def.wash : CRAYON_DARK.def.body;
     const mis = o.mis == null ? (wash ? 1.5 : 3) : o.mis, sp = pts.map((p) => [p[0] + mis, p[1] + mis]), d = pathD(sp, true), b = bbox(sp), R = rng(o.seed || 17);
-    const passes = W.passes || [{ ang: -24, gap: 5.5, op: W.op, w: [3, 4.6], jit: 0.25 }];
+    const passes = W.passes || [{ ang: -24, gap: 6.0, op: W.op, w: [2.6, 4.2], jit: 0.42, cross: { ang: 42, gap: 11.5, opScale: 0.45, w: [1.8, 3.0], jit: 0.38 } }];
     const baseOp = W.passes ? passes[0].op : W.op;
     const callerOp = o.op != null ? (wash ? o.op : o.op * 1.25) : null;
     const k = callerOp != null ? callerOp / D.op : 1;
@@ -444,14 +613,34 @@
     }
     const defs = [], cid = typeof o.clip === 'function' ? o.clip(d) : (o.clipId || ownClip(d, defs));
     if (o.clipId) defs.push('<clipPath id="' + o.clipId + '"><path d="' + d + '"/></clipPath>');
-    const a = o.a == null ? W.a : (o.rawA || o.a === 0 ? o.a : Math.min(0.98, o.a * (W.a / D.a)));
+    // V6 v3 Night palette fill rule: non-wash solid crayon bodies use 0.5x Rose fill strength at ~0.72 opacity
+    // (card plate shadows go lower at ~0.43). Washes, rawA overrides, and waxBand (noNightDim: true) are exempt.
+    const applyNightDim = !wash && !o.rawA && !o.noNightDim;
+    const fillScale = applyNightDim ? 0.5 : 1.0;
+    const nightGroupOp = applyNightDim
+      ? (o.nightOp != null ? Number(o.nightOp) : (o.shadow ? 0.43 : 0.72))
+      : 1.0;
+    const a = o.a == null
+      ? W.a * fillScale
+      : (o.rawA || o.a === 0 ? o.a : Math.min(0.98, (o.a * fillScale) * (W.a / D.a)));
     let out = (o.area === false ? '' : '<path data-k="area" data-n="' + (o.n || 'fill') + '" d="' + d + '" fill="none" fill-rule="evenodd" stroke="none"/>')
       + '<path d="' + d + '" fill="' + hue + '" fill-opacity="' + (+a).toFixed(3) + '"/>'
       + '<g clip-path="url(#' + cid + ')" fill="none" stroke-linecap="round" stroke-linejoin="round">' + body + fl + '</g>';
     if (wash && o.edge !== false && W.edge) {
       out += draw('sketch', 'soft', pts, { w: W.edge.w, c: hue, closed: true, exact: true, op: W.edge.op, paper: pal.paper, seed: (o.seed || 17) + 5 });
     }
-    return { def: defs.join(''), body: out };
+    if (applyNightDim && nightGroupOp < 0.999) {
+      out = '<g data-riso="crayon-dark" data-night-fill-scale="' + fillScale.toFixed(2)
+        + '" data-night-fill-op="' + nightGroupOp.toFixed(2)
+        + '" opacity="' + nightGroupOp.toFixed(3) + '">' + out + '</g>';
+    }
+    return {
+      def: defs.join(''),
+      body: out,
+      nightFillScale: fillScale,
+      nightFillOp: nightGroupOp,
+      effFillAlpha: Number((+a * nightGroupOp).toFixed(3)),
+    };
   }
   function crayon(pts, hue0, pal, o) {
     o = o || {};
@@ -519,7 +708,8 @@
           w: o.w || (k < 1 ? 1.1 : 1.7 * k + 0.4), c: o.lc || hue, closed: true, exact: true, op: o.op == null ? 0.85 : o.op, paper, seed: seed + 3,
         }) + '</g>';
       }
-      return { def: '', body: hb };
+      const isKnockout = o.knockout === true || (o.n !== 'pip' && (o.a == null || o.a >= 0.85));
+      return { def: '', body: isKnockout ? '<g data-riso="knockout">' + hb + '</g>' : hb };
     }
     const mis = o.mis != null ? o.mis : (1.4 * k + 0.4);
     const sp = pts.map((p) => [p[0] + mis, p[1] + mis]), d = pathD(sp, true), b = bbox(sp);
@@ -620,13 +810,174 @@
     const w = textWidth(str, size, family, weight);
     return w > maxW ? size * maxW / w : size;
   }
+  // V6 F4-C ragged partial-height wax band behind a focused hero number:
+  // vertical span: -0.07*H below baseline to +0.72*H above baseline (hard cap <= 0.80*H unless uncapped:true),
+  // horizontal span: ink bounds + 18 px left / + 26 px right, ±3 px long edges, ±5 px ends, rotated -1 deg.
+  function waxBandPts(left, right, baseY, H, o) {
+    o = o || {};
+    const rawFrac = o.heightFrac != null ? Number(o.heightFrac) : 0.72;
+    const heightFrac = o.uncapped ? rawFrac : Math.min(0.80, Math.max(0.15, rawFrac));
+    const belowFrac = o.belowFrac != null ? Number(o.belowFrac) : 0.07;
+    const padL = o.padL != null ? Number(o.padL) : 18;
+    const padR = o.padR != null ? Number(o.padR) : 26;
+    const L = left - padL, Rt = right + padR;
+    const yT = baseY - heightFrac * H, yB = baseY + belowFrac * H;
+    const Rr = rng(o.seed || 90);
+    const pts = [];
+    for (let i = 0; i <= 10; i++) pts.push([L + (Rt - L) * i / 10, yT + (Rr() - 0.5) * 6]);
+    for (let i = 1; i < 7; i++) pts.push([Rt + (Rr() - 0.5) * 10, yT + (yB - yT) * i / 7]);
+    for (let i = 10; i >= 0; i--) pts.push([L + (Rt - L) * i / 10, yB + (Rr() - 0.5) * 6]);
+    for (let i = 6; i >= 1; i--) pts.push([L + (Rr() - 0.5) * 10, yT + (yB - yT) * i / 7]);
+    const cx = (L + Rt) / 2, cy = (yT + yB) / 2;
+    const deg = o.rot != null ? Number(o.rot) : -1;
+    const th = deg * Math.PI / 180, ca = Math.cos(th), sa = Math.sin(th);
+    const rp = pts.map(([px, py]) => [cx + (px - cx) * ca - (py - cy) * sa, cy + (px - cx) * sa + (py - cy) * ca]);
+    return { pts: rp, box: { x: L, y: yT, w: Rt - L, h: yB - yT }, heightFrac, belowFrac, digitH: H, aboveBaselineH: heightFrac * H };
+  }
+  function waxBand(bounds, pal, o) {
+    o = o || {};
+    const dark = isDark(pal);
+    const k = o.k == null ? 1 : Math.max(0, Math.min(1, Number(o.k)));
+    const left = bounds.left != null ? bounds.left : bounds.x;
+    const right = bounds.right != null ? bounds.right : (bounds.x + bounds.w);
+    const H = Math.max(1, bounds.H != null ? bounds.H : bounds.h);
+    const baseY = bounds.baseY != null ? bounds.baseY : (bounds.y + bounds.h);
+    const seed = o.seed || (dark ? 91 : 90);
+    const wb = waxBandPts(left, right, baseY, H, {
+      heightFrac: o.heightFrac,
+      belowFrac: o.belowFrac,
+      padL: o.padL,
+      padR: o.padR,
+      rot: o.rot,
+      seed,
+      uncapped: o.uncapped,
+    });
+    const bandHex = o.bandHex || (dark ? chalk(pal, pal.c4, 0.08) : pal.c1);
+    const fgHex = o.fgHex || (dark ? mixHex(pal.c3, pal.ink, 0.12) : pal.c3);
+    // Night band contrast safeguard: default group op 0.50 (clamped lower if needed for >= 3.0 WCAG large contrast).
+    let bandOp = o.bandOp != null ? Number(o.bandOp) : (dark ? 0.50 : 1.0);
+    let contrastInfo = bandContrast(fgHex, bandHex, pal.paper, bandOp);
+    if (dark && o.autoContrast !== false && contrastInfo.contrast < 3.0 && bandOp > 0.2) {
+      let lo = 0.2, hi = bandOp;
+      for (let it = 0; it < 10; it++) {
+        const mid = (lo + hi) * 0.5;
+        if (bandContrast(fgHex, bandHex, pal.paper, mid).contrast >= 3.0) lo = mid;
+        else hi = mid;
+      }
+      bandOp = Math.round(lo * 100) / 100;
+      contrastInfo = bandContrast(fgHex, bandHex, pal.paper, bandOp);
+    }
+    const effOp = Math.max(0, Math.min(1, bandOp * k));
+    const cr = dark
+      ? crayon(wb.pts, bandHex, pal, { a: 0.22, op: 0.47, mis: 0, seed: seed + 310, clipId: o.clipId, noNightDim: true })
+      : crayon(wb.pts, bandHex, pal, { a: 0.22, op: 0.55, mis: 0, seed: seed + 310, clipId: o.clipId });
+    const blendAttr = dark ? '' : ' style="mix-blend-mode:multiply"';
+    const opAttr = effOp < 0.999 ? ' opacity="' + effOp.toFixed(3) + '"' : '';
+    const filtAttr = o.filter === false ? '' : ' filter="url(#crayon-c1-0)"';
+    const body = '<g data-riso="wax-band" data-band-frac="' + wb.heightFrac.toFixed(3)
+      + '" data-band-h="' + f(wb.aboveBaselineH) + '" data-digit-h="' + f(wb.digitH)
+      + '" data-band-op="' + bandOp.toFixed(3) + '" data-band-hex="' + bandHex
+      + '" data-fg-hex="' + fgHex + '" data-contrast="' + contrastInfo.contrast.toFixed(2) + '"'
+      + filtAttr + opAttr + blendAttr + '>' + cr.body + '</g>';
+    return {
+      def: cr.def,
+      body,
+      box: wb.box,
+      heightFrac: wb.heightFrac,
+      aboveBaselineH: wb.aboveBaselineH,
+      digitH: wb.digitH,
+      bandHex,
+      fgHex,
+      bandOp,
+      contrast: contrastInfo.contrast,
+    };
+  }
+  // V6 L3 partial editorial 4B underline: tapers over the last 20 % from w0 (3.5) to w1 (1.5).
+  function taperLine(x0, x1, y, w0, w1, c, pal, o) {
+    o = o || {};
+    const sd = o.seed || 71;
+    const xs = x0 + (x1 - x0) * 0.8;
+    const penSeg = (pts, w, k) => draw('sketch', 'soft', pts, { paper: pal.paper, c, w, exact: true, overshoot: 0, op: o.op, seed: sd + k * 7 });
+    let s = penSeg([[x0, y], [xs + 2, y + 0.4]], w0, 0);
+    const steps = [[0.8, 0.88, w0 - (w0 - w1) * 0.33], [0.87, 0.94, w0 - (w0 - w1) * 0.66], [0.93, 1.0, w1]];
+    steps.forEach(([a, b, w], idx) => {
+      s += penSeg([[x0 + (x1 - x0) * a, y + 0.4], [x0 + (x1 - x0) * b, y + 0.7]], w, idx + 1);
+    });
+    return s;
+  }
+  function focusHeroTxt(x, y, s, size, pal, o) {
+    o = o || {};
+    const dark = isDark(pal), anchor = o.anchor || 'middle';
+    const k = o.focus == null ? 1 : Math.max(0, Math.min(1, Number(o.focus)));
+    const sz = o.maxW ? fitHero(s, size, o.maxW) : size;
+    const sc = 1 + 0.08 * k;
+    const wRaw = o.inkWidth != null ? Number(o.inkWidth) : textWidth(s, sz, "'Big Shoulders Display', sans-serif", 900);
+    const cx = anchor === 'start' ? x + wRaw * 0.5 : anchor === 'end' ? x - wRaw * 0.5 : x;
+    const inkL = cx - (wRaw * 0.5) * sc, inkR = cx + (wRaw * 0.5) * sc;
+    const H = (o.capH != null ? Number(o.capH) : 0.81 * sz) * sc;
+    const topHex = o.c || (dark ? mixHex(pal.c3, pal.ink, 0.12) : pal.c3);
+    const secondHex = o.secondHex || (dark ? chalk(pal, pal.c2, 0.08) : pal.c4);
+    const dx2 = 6 + (10 - 6) * k, dy2 = 5 + (8 - 5) * k;
+    const op2 = o.secondOp != null ? Number(o.secondOp) : 0.45;
+    const blend2 = dark ? 'screen' : 'multiply';
+    const wb = waxBand({ left: inkL, right: inkR, baseY: y, H }, pal, {
+      k,
+      bandHex: o.bandHex,
+      fgHex: topHex,
+      bandOp: o.bandOp,
+      heightFrac: o.heightFrac,
+      seed: o.seed,
+      clipId: o.clipId,
+      uncapped: o.uncapped,
+      autoContrast: o.autoContrast,
+    });
+    const tf = 'translate(' + f(cx) + ' ' + f(y) + ') scale(' + sc.toFixed(4) + ') translate(' + f(-cx) + ' ' + f(-y) + ')';
+    const under = '<g filter="url(#crayon-c1-0)" style="mix-blend-mode:' + blend2 + '"><text x="' + f(x + dx2) + '" y="' + f(y + dy2)
+      + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz)
+      + '" fill="' + secondHex + '" fill-opacity="' + op2.toFixed(3) + '">' + s + '</text></g>';
+    const topP = '<g filter="url(#crayon-c1-0)"><text data-k="hero" data-font="num" x="' + f(x) + '" y="' + f(y)
+      + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz)
+      + '" fill="' + topHex + '">' + s + '</text></g>';
+    let arrowSvg = '';
+    if (Array.isArray(o.to) && o.to.length >= 2) {
+      const ay0 = y + (o.arrowGap != null ? Number(o.arrowGap) : 26);
+      const ax1 = Number(o.to[0]), ay1 = Number(o.to[1]);
+      const midY1 = ay0 + (ay1 - ay0) * 0.34, midY2 = ay0 + (ay1 - ay0) * 0.67;
+      const shaft = [[cx, ay0], [cx + (ax1 - cx) * 0.34 - 4, midY1], [cx + (ax1 - cx) * 0.67 + 4, midY2], [ax1, ay1]];
+      const ang = Math.atan2(ay1 - midY2, ax1 - (cx + (ax1 - cx) * 0.67 + 4));
+      const hl = 24;
+      const h1 = [[ax1, ay1], [ax1 - hl * Math.cos(ang - 0.55), ay1 - hl * Math.sin(ang - 0.55)]];
+      const h2 = [[ax1, ay1], [ax1 - hl * Math.cos(ang + 0.55), ay1 - hl * Math.sin(ang + 0.55)]];
+      const aCol = dark ? litInk(pal, pal.c3) : pal.c3;
+      const aSeed = (o.seed || 51) + 20;
+      arrowSvg = '<g data-riso="focus-arrow" filter="url(#crayon-c1-0)">'
+        + draw('sketch', 'soft', shaft, { paper: pal.paper, c: aCol, w: 5, exact: true, seed: aSeed })
+        + draw('sketch', 'soft', h1, { paper: pal.paper, c: aCol, w: 5, exact: true, seed: aSeed + 1 })
+        + draw('sketch', 'soft', h2, { paper: pal.paper, c: aCol, w: 5, exact: true, seed: aSeed + 2 })
+        + '</g>';
+    }
+    const reservedW = wRaw * 1.08, reservedH = (o.capH != null ? Number(o.capH) : 0.81 * sz) * 1.08;
+    const body = '<g data-riso="focus-num" data-focus-style="F4-C" data-focus-scale="' + sc.toFixed(3) + '">'
+      + wb.body + '<g transform="' + tf + '">' + under + topP + '</g>' + arrowSvg + '</g>';
+    return {
+      def: wb.def,
+      body,
+      waxBand: wb,
+      scale: sc,
+      box: { x: cx - reservedW * 0.5, y: y - reservedH, w: reservedW, h: reservedH },
+    };
+  }
   function heroTxt(x, y, s, size, pal, o) {
     o = o || {};
+    if (o.focus != null && Number(o.focus) > 0) {
+      const fh = focusHeroTxt(x, y, s, size, pal, o);
+      return o.withDef ? fh : (fh.def ? '<defs>' + fh.def + '</defs>' : '') + fh.body;
+    }
     const dark = isDark(pal), anchor = o.anchor || 'middle';
     const sz = o.maxW ? fitHero(s, size, o.maxW) : size;
     const under = dark ? chalk(pal, pal.c1, 0.1) : pal.c1, top = dark ? mixHex(pal.c3, pal.ink, 0.12) : pal.c3, uop = dark ? 0.5 : 0.6;
-    return '<text x="' + f(x + 6) + '" y="' + f(y + 5) + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz) + '" fill="' + under + '" fill-opacity="' + uop + '">' + s + '</text>'
-      + '<text data-k="hero" data-font="num" x="' + f(x) + '" y="' + f(y) + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz) + '" fill="' + top + '">' + s + '</text>';
+    return '<g filter="url(#crayon-c1-0)"><text x="' + f(x + 6) + '" y="' + f(y + 5) + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz) + '" fill="' + under + '" fill-opacity="' + uop + '">' + s + '</text>'
+      + '<text data-k="hero" data-font="num" x="' + f(x) + '" y="' + f(y) + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz) + '" fill="' + top + '">' + s + '</text></g>';
   }
 
   // ---------- Soft 4B pencil hand-lettering (Shantell Sans 600 -> textured graphite) ----------
@@ -1005,7 +1356,7 @@
     if (o.quiet || typeof ctx.drawImage !== 'function') { ctx.restore(); return false; }
     const layer = pastelLayer(pal, figs, o.seed || 0, W0, H0);
     if (!layer) { ctx.restore(); return false; }
-    ctx.save(); ctx.globalAlpha = o.pi != null ? o.pi : 0.6; ctx.drawImage(layer, 0, 0); ctx.restore();
+    ctx.save(); ctx.globalAlpha = o.pi != null ? o.pi : 0.42; ctx.drawImage(layer, 0, 0); ctx.restore();
     // cream calm band behind each figure box only: the page's own paper, blurred (dark: a hair deeper)
     if (figs.length) {
       const rgb = hex2rgb(isDark(pal) ? mixHex(pal.paper, DEEP, 0.12) : pal.paper).join(',');
@@ -1166,14 +1517,16 @@
     const out = (behind, front) => ({ def: '', behind: wrap(behind), front: wrap(front || ''), body: wrap(behind) + wrap(front || ''), reach: glowReach(pal, cls) });
     if (cls === 'container') {
       const b = sh.box, r = sh.r == null ? 6 : sh.r, tag = Boolean(sh.tag);
+      // V6 L3 lock: open labels/tags NEVER receive a container keyline or border.
+      if (tag) return out('', '');
       const at = (grow) => (b ? growRect(b, grow, r) : sh.d);
       if (dark) {
         const glow = ladderBody(at(0), hex, GLOW_HYBRID.NA_RIM, 0.45 * k, 0, false);
-        const hair = '<path d="' + at(tag ? 0.5 : 0) + '" fill="none" stroke="' + mixHex(hex, pal.ink, 0.5) + '" stroke-opacity="' + kk + '" stroke-width="2" stroke-linejoin="round"/>';
-        return out(glow + (tag ? '' : hair), tag ? hair : '');
+        const hair = '<path d="' + at(0) + '" fill="none" stroke="' + mixHex(hex, pal.ink, 0.5) + '" stroke-opacity="' + kk + '" stroke-width="2" stroke-linejoin="round"/>';
+        return out(glow + hair, '');
       }
-      const key = '<path d="' + at(tag ? 4.5 : 6) + '" fill="none" stroke="' + hex + '" stroke-opacity="' + kk + '" stroke-width="' + (tag ? 3 : 3.5) + '" stroke-linejoin="round"/>';
-      return out(tag ? '' : key, tag ? key : '');
+      const key = '<path d="' + at(6) + '" fill="none" stroke="' + hex + '" stroke-opacity="' + kk + '" stroke-width="3.5" stroke-linejoin="round"/>';
+      return out(key, '');
     }
     if (cls === 'disc') {
       if (dark) return out(ladderBody(sh.d, hex, GLOW_HYBRID.NB, k, 0, true));
@@ -1181,22 +1534,36 @@
       return out('<path d="' + sh.d + '" fill="none" stroke="' + hex + '" stroke-opacity="' + kk + '" stroke-width="' + f(base + 11) + '" stroke-linejoin="round"/>'
         + '<path d="' + sh.d + '" fill="' + gapC + '" fill-opacity="' + kk + '" stroke="' + gapC + '" stroke-opacity="' + kk + '" stroke-width="' + f(base + 5) + '" stroke-linejoin="round"/>');
     }
-    if (cls === 'wire') return out(ladderBody(sh.d, hex, dark ? GLOW_HYBRID.NA : GLOW_HYBRID.CUR_LIGHT, k, base, Boolean(sh.fill)));
+    // V6 F4-C lock: crisp 4B arrows/wires get zero blurry wide halo on Rose, and at most 2 tight crisp rungs on Night.
+    if (cls === 'wire') {
+      return dark
+        ? out(ladderBody(sh.d, hex, [[2, 0.45], [5, 0.18]], k, base, Boolean(sh.fill)))
+        : out('', '');
+    }
     if (cls === 'outline') return out(ladderBody(sh.d, hex, dark ? GLOW_HYBRID.NA : GLOW_HYBRID.RA, k, base, false));
     // body: bars, pips, crayon fills, filled cue marks
     return dark
       ? out(ladderBody(sh.d, hex, GLOW_HYBRID.NA, k, base, sh.fill !== false))
       : out(ladderBody(sh.d, mixHex(hex, CREAM, 0.30), GLOW_HYBRID.RA, k, base, sh.fill !== false));
   }
-  // Rose B text lift: a warm sunlit paper backing behind a focused glyph run. box: the text box (unrotated stage px);
-  // o: { k, transform }. 12 px across; max(6, .18 x box.h) px above / below (the text box is ~0.92 em, so a flat 4 px
-  // let g / p / y descenders touch the edge), rx min(14, h / 2), fill mix(CREAM, hue, .10) at .95 x k.
+  // V6 F4-C lock: retired rounded cream pill behind focused text; emits a ragged partial-height wax band (<= 0.72*H,
+  // zero rx, zero stroked border, zero blur) so no legacy caller can produce a boxed/blurred text container.
   function textBacking(box, hex, pal, o) {
     o = o || {};
-    const k = o.k == null ? 1 : o.k, px = 12, py = Math.max(6, Math.round(box.h * 0.18)), h = box.h + 2 * py;
-    return '<g data-riso="glow" data-glow="text" aria-hidden="true"><rect x="' + f(box.x - px) + '" y="' + f(box.y - py) + '" width="' + f(box.w + 2 * px) + '" height="' + f(h)
-      + '" rx="' + f(Math.min(14, h / 2)) + '" fill="' + mixHex(CREAM, hex, 0.10) + '" fill-opacity="' + Math.min(1, 0.95 * k).toFixed(3) + '"'
-      + (o.transform ? ' transform="' + o.transform + '"' : '') + '/></g>';
+    const k = o.k == null ? 1 : o.k;
+    const wb = waxBand({ left: box.x, right: box.x + box.w, baseY: box.y + box.h * 0.88, H: Math.max(12, box.h * 0.82) }, pal, {
+      k,
+      bandHex: o.bandHex,
+      fgHex: hex || pal.c3,
+      padL: 12,
+      padR: 16,
+      heightFrac: 0.72,
+      belowFrac: 0.07,
+      seed: o.seed,
+      clipId: o.clipId,
+    });
+    const tr = o.transform ? ' transform="' + o.transform + '"' : '';
+    return (wb.def ? '<defs>' + wb.def + '</defs>' : '') + '<g data-riso="glow" data-glow="text" aria-hidden="true"' + tr + '>' + wb.body + '</g>';
   }
 
   // Tag (2-A "Soft Pastel pill"): half-SH_OFF plate shadow (deep indigo on dark) + pastel tint + light crayon tooth
@@ -1292,7 +1659,7 @@
     for (let r = r0; r < T.rows; r++) {
       const hex = T.rowHex && T.rowHex[r];
       if (hex) {
-        const cr = crayon(rrectPts(T.x + 8, T.y + r * T.rowH + barY, 12, barH, 3, 5), hex, pal, { a: 0.85, op: 0.5, seed: seed + 10 + r, mis: 0, maxFlecks: 16, clipId: cid('a' + r) });
+        const cr = crayon(rrectPts(T.x + 8, T.y + r * T.rowH + barY, 12, barH, 3, 5), hex, pal, { a: 0.85, op: 0.5, seed: seed + 10 + r, mis: 0, maxFlecks: 16, clipId: cid('a' + r), noNightDim: true });
         def += cr.def; body += cr.body;
       }
       if (r < T.rows - 1) body += pen4b([[T.x + (hex ? 34 : 12), T.y + (r + 1) * T.rowH], [T.x + W - 12, T.y + (r + 1) * T.rowH]], pal.mute, 2, seed + 20 + r);
@@ -1302,9 +1669,9 @@
 
   const API = {
     DEEP, CREAM, SH_OFF, VARIANTS,
-    rng, f, hex2rgb, mixHex, smooth, hashStr, noiseFn, resample, arcLen, normals, displace, pathD, openLoop, extendEnds, ribbon, dashSeq, strands,
+    rng, f, hex2rgb, mixHex, relLuminance, wcagContrast, bandContrast, smooth, hashStr, noiseFn, resample, arcLen, splitPolylineByDash, normals, displace, pathD, openLoop, extendEnds, ribbon, dashSeq, strands,
     draw, chalk, deepPaper, handPal, plateShadow, boxShadow, rrectD, plotFill, stockBase, stockTexture, stockPattern, stockRects, plotGround, edges,
-    blobPts, cell, pip, crayon, dotPatch, rrectPts, GLOW_RUNGS, GLOW_REACH, GLOW_HYBRID, GLOW_REACH_OF, glowReach, glowRungs, litInk, glowLadder, focusMark, textBacking, tagBody, barBody, tableRules, heroTxt, fitHero, textWidth, pencilizeHandText, paintPastelBg, figWeight, spreadTicks, placeLabel,
+    blobPts, cell, pip, crayon, dotPatch, rrectPts, GLOW_RUNGS, GLOW_REACH, GLOW_HYBRID, GLOW_REACH_OF, glowReach, glowRungs, litInk, glowLadder, focusMark, textBacking, tagBody, barBody, tableRules, waxBandPts, waxBand, taperLine, focusHeroTxt, heroTxt, fitHero, textWidth, pencilizeHandText, paintPastelBg, figWeight, spreadTicks, placeLabel,
     get canvas() { return Boolean(makeCanvas(4, 4)); },
   };
   // restroke (pilot-only re-stroking of a rendered frame) is kept for pages that call it.

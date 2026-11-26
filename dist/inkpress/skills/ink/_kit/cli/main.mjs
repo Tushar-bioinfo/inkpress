@@ -9,10 +9,19 @@ import { runInit } from './init.mjs';
 import { runLessonLint } from './lesson-lint.mjs';
 import { runCheck, runKeep, runParts, runProfile, runTokens } from './meta.mjs';
 import { runPick } from './pick.mjs';
+import { runLearnerCmd } from './profile.mjs';
+import { runSeries } from './series.mjs';
 import { runLesson } from './lesson.mjs';
+import { runVideo } from './video.mjs';
 
-const BOOL_FLAGS = new Set(['write', 'why', 'help', 'force', 'tour', 'slot', 'close', 'compact', 'json', 'strict-v8', 'all', 'audio', 'offline', 'dialogue', 'captions', 'caption', 'manifest']);
-const MULTI_FLAGS = new Set(['set', 'block']);
+const BOOL_FLAGS = new Set([
+  'write', 'why', 'help', 'force', 'tour', 'slot', 'close', 'compact', 'json',
+  'strict-v8', 'all', 'audio', 'offline', 'dialogue', 'captions', 'caption', 'manifest',
+  'draft', 'adaptive-wpm', 'check-gate6', 'skip-audit', 'no-python', 'visual',
+]);
+const MULTI_FLAGS = new Set([
+  'set', 'block', 'confirm-knows', 'add-confusion', 'prereqs', 'new-idea', 'analogy', 'template',
+]);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -63,7 +72,7 @@ export function parseArgs(argv) {
   return { pos, flags };
 }
 
-const USAGE = 'usage: ink <pick|catalog|init|build|check|card|cards|parts|tokens|keep|profile|lesson|audio> [args]';
+const USAGE = 'usage: ink <pick|catalog|init|build|check|card|cards|parts|tokens|keep|profile|learner|series|lesson|audio|video> [args]';
 
 // What to do about an error nobody caught: one plain fix, never a stack trace (that goes to crash.log).
 function fixFor(err) {
@@ -153,6 +162,10 @@ async function dispatch(argv) {
       return runKeep(pos, flags);
     case 'profile':
       return runProfile(flags);
+    case 'learner':
+      return runLearnerCmd(pos, flags);
+    case 'series':
+      return runSeries(pos, flags);
     case 'lesson':
       if (pos[0] === 'lint' && !flags.help) {
         return runLessonLint(pos[1], flags);
@@ -160,6 +173,8 @@ async function dispatch(argv) {
       return await runLesson(pos, flags);
     case 'audio':
       return await runAudio(pos, flags);
+    case 'video':
+      return await runVideo(pos, flags);
     default:
       console.log(`unknown command ${JSON.stringify(cmd)} | fix: ${USAGE}`);
       return 1;

@@ -5,6 +5,7 @@ import {
   ROOT,
   applyDefaults,
   checkModeAllowed,
+  coerceProfilePatch,
   getLibraryDir,
   loadKit,
   loadLookFontsFast,
@@ -435,12 +436,13 @@ export function runProfile(flags) {
     const v = item.slice(eq + 1).trim();
     patch[k] = v;
   }
-  const err = validateProfilePatch(patch);
+  const coerced = coerceProfilePatch(patch);
+  const err = validateProfilePatch(coerced);
   if (err) {
     console.log(err);
     return 1;
   }
-  const next = { ...current, ...patch };
+  const next = { ...current, ...coerced };
   saveProfile(next);
   console.log(JSON.stringify(next, null, 2));
   return 0;

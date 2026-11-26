@@ -114,7 +114,7 @@
   };
   const insetBox = (b, m) => ({ x: b.x + m, y: b.y + m, w: Math.max(160, b.w - 2 * m), h: Math.max(160, b.h - 2 * m) });
   // A node or leaf body: an organic S.pip (crayon + soft 4B rim); a registered circle when riso is absent.
-  const pip = (S, x, y, r, c, a) => (has(S, 'pip') ? S.pip(x, y, r, { c, a }) : S.circle(x, y, r, { c: 'ink', fc: c, fill: 'solid', w: 3, a, off: false }));
+  const pip = (S, x, y, r, c, a) => (has(S, 'pip') ? S.pip(x, y, r, { c, a }) : S.circle(x, y, r, { c: 'ink', fc: c, fill: 'crayon', w: 3, a, off: false }));
   const pathUp = (nodes, i, key) => { const out = []; for (let j = i; j >= 0 && j != null; j = nodes[j][key]) out.push(j); return out; };
 
   const DRAW = {

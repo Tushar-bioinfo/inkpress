@@ -767,3 +767,168 @@ test('video-stage.html loads required stylesheets and scripts in exact dependenc
   }
   assert.ok(html.includes('window.__inkVideo') && html.includes('clipToPlate: true'));
 });
+
+test('Explicit Beat / Clause / Part Time Contract: ctx.*, pState.*, sub/subSpeech easings, enteredAt/nextRetireAt, re-entry reset, span<=1e-4 fallback', () => {
+  const { Ink } = loadVideoEnv();
+  const ep = {
+    id: 'time-contract-ep',
+    scenes: [{
+      id: 's01',
+      initialParts: ['bg'],
+      beats: [
+        {
+          id: 'b1',
+          narration: 'Alpha clause one [pause 0.5] Beta clause two.',
+          subCues: [
+            { at: 'start', reveal: ['hero'] },
+            { at: 0.4, reveal: ['tinySpan'] },
+            { at: 2.0, replace: { out: ['hero'], in: ['heroB'], breathSec: 0.2 } },
+            { at: 2.5, reveal: ['hero'] }, // re-enter hero later
+          ],
+          holds: { leadSec: 0.4, postSec: 1.5 },
+        },
+      ],
+    }],
+  };
+  const cuesData = {
+    beats: {
+      b1: {
+        beatId: 'b1',
+        leadSec: 0.4,
+        holdSec: 1.5,
+        durSec: 4.5,
+        clauses: [
+          { index: 0, text: 'Alpha clause one', beatStartSec: 0.0, beatEndSec: 1.0 },
+          { index: 1, text: 'Beta clause two.', beatStartSec: 1.5, beatEndSec: 2.6 },
+        ],
+        pauses: [{ index: 0, sec: 0.5, beatStartSec: 1.0, beatEndSec: 1.5 }],
+      },
+    },
+  };
+  // b1: start=0, end=4.5, voiceStart=0.4, voiceEnd=3.0.
+  // clause 0: [0.4, 1.4], pause 0: [1.4, 1.9], clause 1: [1.9, 3.0], post hold: [3.0, 4.5].
+
+  const seenCtx = [];
+  const seenLayerCtx = [];
+  const assets = {
+    parts: {
+      bg: { box: { x: 100, y: 100, w: 1720, h: 880 }, initiallyVisible: true, draw() {} },
+      hero: {
+        box: { x: 200, y: 200, w: 400, h: 300 },
+        layers: {
+          base(_S, pState, ctx) { seenLayerCtx.push({ pState, ctx }); },
+          content(_S, pState, ctx) {
+            seenCtx.push({
+              t: ctx.t, beatT: ctx.beatT, beatDur: ctx.beatDur, beatP: ctx.beatP, speechP: ctx.speechP,
+              clauseIdx: ctx.clauseIdx, clauseP: ctx.clauseP, clause: ctx.clause,
+              clauseT: ctx.clauseT, clauseDur: ctx.clauseDur,
+              hasSub: typeof ctx.sub === 'function', hasSubSpeech: typeof ctx.subSpeech === 'function',
+              hasMotion: ctx.motion === Ink.motion,
+              subHalfLin: ctx.sub(0, 1, 'lin'),
+              subSpeechMidOut: ctx.subSpeech(0, 1, 'out'),
+              pState: { ...pState },
+            });
+          },
+        },
+      },
+      heroB: {
+        box: { x: 700, y: 200, w: 400, h: 300 },
+        draw() {},
+      },
+      tinySpan: {
+        box: { x: 1200, y: 200, w: 200, h: 200 },
+        draw() {},
+      },
+    },
+  };
+
+  // Override tinySpan window by placing it in a subCue at voiceEnd so span <= 1e-4 fallback to beatP is tested
+  ep.scenes[0].beats[0].subCues[1] = { at: 'voiceEnd', reveal: ['tinySpan'] };
+
+  const reg = Ink.video.register(ep, assets, cuesData);
+  const tl = reg.timeline;
+  const resolved = {
+    anchors: Object.fromEntries(Object.entries(assets.parts).map(([k, v]) => [k, v.box])),
+    parts: assets.parts,
+    order: ['bg', 'hero', 'heroB', 'tinySpan'],
+  };
+
+  // 1. Before first clause (t = 0.2 in leadSec [0, 0.4]): clauseIdx = -1, clause = null, clauseP = 0
+  let fr = Ink.video.evaluateFrame(tl, 0.2, resolved, false, {});
+  assert.equal(fr.clauseIdx, -1);
+  assert.equal(fr.clause, null);
+  assert.equal(fr.clauseP, 0);
+  assert.equal(fr.speechP, 0);
+  assert.ok(Math.abs(fr.beatT - 0.2) < 1e-6);
+  assert.ok(Math.abs(fr.beatDur - 4.5) < 1e-6);
+  assert.ok(Math.abs(fr.beatP - (0.2 / 4.5)) < 1e-6);
+  assert.equal(fr.partStates.bg.enteredAt, 0);
+  assert.equal(fr.partStates.hero.enteredAt, 0);
+  assert.equal(fr.partStates.hero.nextRetireAt, 2.0);
+  assert.ok(Math.abs(fr.partStates.hero.prog - 0.1) < 1e-6);
+
+  // 2. Inside clause 0 (t = 0.9: halfway through [0.4, 1.4])
+  fr = Ink.video.evaluateFrame(tl, 0.9, resolved, false, {});
+  assert.equal(fr.clauseIdx, 0);
+  assert.equal(fr.clause.text, 'Alpha clause one');
+  assert.ok(Math.abs(fr.clauseT - 0.5) < 1e-6);
+  assert.ok(Math.abs(fr.clauseDur - 1.0) < 1e-6);
+  assert.ok(Math.abs(fr.clauseP - 0.5) < 1e-6);
+  for (const e of ['lin', 'io', 'out', 'in', 'back', 'spring']) {
+    const sv = fr.sub(0, 1, e);
+    const ssv = fr.subSpeech(0, 1, e);
+    assert.ok(Number.isFinite(sv) && Number.isFinite(ssv), `sub/subSpeech finite for ease=${e}`);
+  }
+  assert.ok(Math.abs(fr.sub(0, 0.5, 'lin') - (fr.beatP / 0.5)) < 1e-6);
+
+  // 3. Inside mid-beat pause [1.4, 1.9]: holds clause 0 with clauseP = 1
+  fr = Ink.video.evaluateFrame(tl, 1.65, resolved, false, {});
+  assert.equal(fr.clauseIdx, 0);
+  assert.equal(fr.clauseP, 1);
+
+  // 4. Past last clause (t = 3.6 in post hold [3.0, 4.5]): clamped to last clause (idx 1) with clauseP = 1, speechP = 1
+  fr = Ink.video.evaluateFrame(tl, 3.6, resolved, false, {});
+  assert.equal(fr.clauseIdx, 1);
+  assert.equal(fr.clause.text, 'Beta clause two.');
+  assert.equal(fr.clauseP, 1);
+  assert.equal(fr.speechP, 1);
+
+  // 5. Re-entry resets enteredAt to 2.5 and nextRetireAt to null; tinySpan entered at voiceEnd (3.0) has span=0 -> falls back to beatP
+  assert.equal(fr.partStates.hero.enteredAt, 2.5);
+  assert.equal(fr.partStates.hero.nextRetireAt, null);
+  assert.ok(Math.abs(fr.partStates.hero.age - 1.1) < 1e-6);
+  assert.ok(Math.abs(fr.partStates.tinySpan.prog - fr.beatP) < 1e-6);
+
+  // 6. Verify ctx and pState fields inside renderFrame (layers.base + layers.content)
+  const rec = makeCallRecorder();
+  reg.scene.draw(rec.S, 2.75);
+  assert.equal(seenCtx.length, 1);
+  assert.equal(seenLayerCtx.length, 1);
+  const c0 = seenCtx[0];
+  assert.equal(c0.hasMotion, true);
+  assert.equal(c0.hasSub, true);
+  assert.equal(c0.hasSubSpeech, true);
+  assert.equal(c0.clauseIdx, 1);
+  assert.ok(c0.clauseP > 0.7 && c0.clauseP < 0.85);
+  assert.equal(c0.pState.t, 2.75);
+  assert.ok(Math.abs(c0.pState.age - 0.25) < 1e-6);
+  assert.ok(Math.abs(c0.pState.prog - 0.5) < 1e-6);
+  assert.equal(c0.pState.beatT, c0.beatT);
+  assert.equal(c0.pState.beatDur, c0.beatDur);
+  assert.equal(c0.pState.beatP, c0.beatP);
+  assert.equal(c0.pState.speechP, c0.speechP);
+  assert.equal(c0.pState.clauseIdx, c0.clauseIdx);
+  assert.equal(c0.pState.clauseP, c0.clauseP);
+  assert.equal(seenLayerCtx[0].ctx.motion, Ink.motion);
+
+  // 7. No-clauses beat handles clauseIdx=-1, clause=null gracefully
+  const noClauseEp = {
+    id: 'no-clause-ep',
+    scenes: [{ id: 's01', beats: [{ id: 'b0', narration: '', durSec: 2.0, subCues: [{ at: 'start', reveal: ['bg'] }] }] }],
+  };
+  const ncReg = Ink.video.register(noClauseEp, { parts: { bg: { box: { x: 100, y: 100, w: 200, h: 200 }, draw() {} } } }, null);
+  const ncFr = Ink.video.evaluateFrame(ncReg.timeline, 1.0, { anchors: { bg: { x: 100, y: 100, w: 200, h: 200 } }, parts: { bg: {} }, order: ['bg'] }, false, {});
+  assert.equal(ncFr.clauseIdx, -1);
+  assert.equal(ncFr.clause, null);
+  assert.equal(ncFr.clauseP, 0);
+});

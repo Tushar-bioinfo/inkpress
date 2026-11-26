@@ -70,6 +70,36 @@
     return 1 - Math.pow(1 - t, 3);
   }
 
+  function applyEase(p, ease) {
+    const u = clamp(Number(p) || 0, 0, 1);
+    if (typeof ease === 'function') return ease(u);
+    const key = String(ease || 'io');
+    const motionE = Ink.motion && Ink.motion.E;
+    if (motionE && typeof motionE[key] === 'function') return motionE[key](u);
+    if (key === 'lin' || key === 'linear') return u;
+    if (key === 'out') return easeOut(u);
+    if (key === 'in') return u * u * u;
+    if (key === 'back') {
+      const c = 1.7;
+      return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
+    }
+    if (key === 'spring') {
+      if (Ink.motion && typeof Ink.motion.spring === 'function') return Ink.motion.spring(u);
+      if (u <= 0) return 0;
+      if (u >= 1) return 1;
+      const g = (x) => 1 - Math.exp(-6 * x) * Math.cos(Math.PI * 2 * 1.25 * x);
+      return g(u) + u * (1 - g(1));
+    }
+    return easeIo(u);
+  }
+
+  function mapSub(val, a, b, ease) {
+    const lo = Number(a) || 0;
+    const hi = b != null ? Number(b) : 1;
+    if (!(hi > lo)) return applyEase(val >= hi ? 1 : 0, ease);
+    return applyEase(clamp((val - lo) / (hi - lo), 0, 1), ease);
+  }
+
   function focusDimFor(dark) {
     if (Ink.cue && typeof Ink.cue.focusDimFor === 'function') return Ink.cue.focusDimFor(dark);
     return dark ? 0.42 : 0.38;
@@ -1165,6 +1195,8 @@
     let retired = false;
     let retireP = 0;
     let enterP = visible ? 1 : 0;
+    let enteredAt = initiallyVisible ? 0 : null;
+    let nextRetireAt = null;
 
     if (ops && ops.length) {
       // Evaluate chronologically so back-and-forth show <-> retire switches stay continuous with zero flicker or snap.
@@ -1178,6 +1210,7 @@
       let curRetired = false;
       let curRetireP = 0;
       let curEnterP = curVis ? 1 : 0;
+      let enteredOpIdx = -1;
 
       const evalOpAt = (op, startA, startDx, startDy, atT) => {
         if (op.type === 'retire') {
@@ -1218,6 +1251,13 @@
       for (let i = 0; i < ops.length; i++) {
         const op = ops[i];
         if (op.t0 > t + 1e-6) break;
+        if (op.type === 'show' || op.type === 'enter' || op.type === 'reveal' || op.type === 'replace') {
+          enteredAt = op.t0;
+          enteredOpIdx = i;
+        } else if (op.type === 'dock' && enteredAt == null) {
+          enteredAt = op.t0;
+          enteredOpIdx = i;
+        }
         const nextOp = ops[i + 1];
         const segEnd = (nextOp && nextOp.t0 <= t + 1e-6) ? nextOp.t0 : t;
         const st = evalOpAt(op, curA, curDx, curDy, segEnd);
@@ -1237,6 +1277,15 @@
         }
       }
 
+      if (enteredAt != null) {
+        for (let j = enteredOpIdx + 1; j < ops.length; j++) {
+          if (ops[j].type === 'retire' && ops[j].t0 >= enteredAt - 1e-6) {
+            nextRetireAt = ops[j].t0;
+            break;
+          }
+        }
+      }
+
       visible = curVis;
       a = curA;
       dx = curDx;
@@ -1248,7 +1297,7 @@
       enterP = curEnterP;
     }
 
-    return { visible, a, dx, dy, docked, dockCfg, retired, retireP, enterP };
+    return { visible, a, dx, dy, docked, dockCfg, retired, retireP, enterP, enteredAt, nextRetireAt };
   }
 
   function evalAttentionAt(focusOps, t, dark) {
@@ -1414,6 +1463,62 @@
     return beats[beats.length - 1];
   }
 
+  function evalBeatTiming(timeline, tt, beat) {
+    const beatDur = beat ? Math.max(1e-4, beat.end - beat.start) : Math.max(1e-4, timeline.dur);
+    const beatT = beat ? clamp(tt - beat.start, 0, beatDur) : clamp(tt, 0, beatDur);
+    const beatP = clamp(beatT / beatDur, 0, 1);
+    const speechDur = beat ? Math.max(1e-4, beat.voiceEnd - beat.voiceStart) : beatDur;
+    const speechP = beat ? clamp((tt - beat.voiceStart) / speechDur, 0, 1) : beatP;
+
+    const clauses = (beat && Array.isArray(beat.clauses)) ? beat.clauses : [];
+    let clauseIdx = -1;
+    let clause = null;
+    let clauseT = 0;
+    let clauseDur = 0;
+    let clauseP = 0;
+    if (clauses.length && tt >= clauses[0].start - 1e-6) {
+      const lastIdx = clauses.length - 1;
+      if (tt >= clauses[lastIdx].end - 1e-6) {
+        clauseIdx = lastIdx;
+        clause = clauses[lastIdx];
+        clauseDur = Math.max(1e-4, clause.end - clause.start);
+        clauseT = clauseDur;
+        clauseP = 1;
+      } else {
+        for (let ci = lastIdx; ci >= 0; ci--) {
+          if (tt >= clauses[ci].start - 1e-6) {
+            clauseIdx = ci;
+            break;
+          }
+        }
+        if (clauseIdx >= 0) {
+          clause = clauses[clauseIdx];
+          clauseDur = Math.max(1e-4, clause.end - clause.start);
+          clauseT = clamp(tt - clause.start, 0, clauseDur);
+          clauseP = clamp(clauseT / clauseDur, 0, 1);
+        }
+      }
+    }
+
+    const sub = (a, b, ease) => mapSub(beatP, a, b, ease);
+    const subSpeech = (a, b, ease) => mapSub(speechP, a, b, ease);
+
+    return {
+      beatT,
+      beatDur,
+      beatP,
+      speechDur,
+      speechP,
+      clause,
+      clauseIdx,
+      clauseT,
+      clauseDur,
+      clauseP,
+      sub,
+      subSpeech,
+    };
+  }
+
   function isDescendant(id, targets) {
     if (!targets || !targets.length) return false;
     return targets.some((t) => id === t || id.startsWith(t + '.'));
@@ -1427,6 +1532,7 @@
   function evaluateFrame(timeline, t, assets, dark, numbers) {
     const tt = clamp(Number(t) || 0, 0, timeline.dur);
     const beat = findBeatAt(timeline.beats, tt);
+    const timing = evalBeatTiming(timeline, tt, beat);
     const att = evalAttentionAt(timeline.focusOps, tt, dark);
     const camInfo = evalCameraAt(timeline.cameraOps, tt, assets.anchors);
     const semStates = evalPartSemanticStates(timeline.stateOps, tt);
@@ -1444,6 +1550,15 @@
       const ops = timeline.partOps[id] || [];
       const initVis = Boolean(defObj.initiallyVisible) || (ops.length === 0 && Boolean(def));
       const vis = evalPartVisibility(id, ops, tt, assets.anchors, initVis);
+      const enteredAt = vis.enteredAt;
+      const nextRetireAt = vis.nextRetireAt;
+      const age = enteredAt != null ? Math.max(0, tt - enteredAt) : 0;
+      let prog = 0;
+      if (enteredAt != null) {
+        const winEnd = nextRetireAt != null ? nextRetireAt : (beat ? beat.voiceEnd : timeline.dur);
+        const span = winEnd - enteredAt;
+        prog = span > 1e-4 ? clamp((tt - enteredAt) / span, 0, 1) : timing.beatP;
+      }
       const sem = semStates[id] || null;
       const semState = sem ? sem.state : null;
       const isLandmark = Boolean(defObj.landmark) || timeline.landmarks.has(id);
@@ -1498,6 +1613,17 @@
 
       partStates[id] = {
         id,
+        t: tt,
+        age,
+        prog,
+        enteredAt,
+        nextRetireAt,
+        beatT: timing.beatT,
+        beatDur: timing.beatDur,
+        beatP: timing.beatP,
+        speechP: timing.speechP,
+        clauseIdx: timing.clauseIdx,
+        clauseP: timing.clauseP,
         visible: vis.visible && effA > 0.002,
         retired: vis.retired,
         docked: vis.docked,
@@ -1565,6 +1691,18 @@
     return {
       t: tt,
       beat,
+      beatT: timing.beatT,
+      beatDur: timing.beatDur,
+      beatP: timing.beatP,
+      speechDur: timing.speechDur,
+      speechP: timing.speechP,
+      clause: timing.clause,
+      clauseIdx: timing.clauseIdx,
+      clauseT: timing.clauseT,
+      clauseDur: timing.clauseDur,
+      clauseP: timing.clauseP,
+      sub: timing.sub,
+      subSpeech: timing.subSpeech,
       cam: camInfo.cam,
       zoomCam: camInfo.zoomCam,
       camP: camInfo.camP,
@@ -1631,23 +1769,49 @@
     const dark = Boolean(S && S.pal && S.pal.dark);
     const numbers = stateRef ? stateRef.numbers : o.numbers;
     const knobs = stateRef ? stateRef.knobs : o.knobs;
-    const curBeat = findBeatAt(timeline.beats, clamp(t, 0, timeline.dur));
+    const tt = clamp(Number(t) || 0, 0, timeline.dur);
+    const curBeat = findBeatAt(timeline.beats, tt);
+    const preTiming = evalBeatTiming(timeline, tt, curBeat);
     const sceneId = (curBeat && curBeat.sceneId) || o.sceneId || null;
 
     const assets = resolveAssets(assetsModule, sceneId, {
       S,
-      t,
+      t: tt,
       pal: S && S.pal,
       dark,
       numbers,
       knobs,
       beat: curBeat,
+      beatT: preTiming.beatT,
+      beatDur: preTiming.beatDur,
+      beatP: preTiming.beatP,
+      speechP: preTiming.speechP,
+      clause: preTiming.clause,
+      clauseIdx: preTiming.clauseIdx,
+      clauseT: preTiming.clauseT,
+      clauseDur: preTiming.clauseDur,
+      clauseP: preTiming.clauseP,
+      sub: preTiming.sub,
+      subSpeech: preTiming.subSpeech,
+      motion: Ink.motion,
     });
 
     const frame = evaluateFrame(timeline, t, assets, dark, numbers);
     const ctx = {
       S,
       t: frame.t,
+      beatT: frame.beatT,
+      beatDur: frame.beatDur,
+      beatP: frame.beatP,
+      speechP: frame.speechP,
+      clause: frame.clause,
+      clauseIdx: frame.clauseIdx,
+      clauseT: frame.clauseT,
+      clauseDur: frame.clauseDur,
+      clauseP: frame.clauseP,
+      sub: frame.sub,
+      subSpeech: frame.subSpeech,
+      motion: Ink.motion,
       pal: S && S.pal,
       dark,
       numbers,

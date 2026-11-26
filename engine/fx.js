@@ -1840,8 +1840,585 @@
     };
   }
 
+  function resolveEase(ease, fallback) {
+    if (typeof ease === 'function') return ease;
+    const key = String(ease || fallback || 'io');
+    if (key === 'linear') return E.lin;
+    return E[key] || E[fallback || 'io'] || E.io;
+  }
+
+  function toMotionPt(item, anchorsMap) {
+    if (!item) return null;
+    if (typeof item === 'string' && anchorsMap && anchorsMap[item]) {
+      return anchorPoint(anchorsMap[item]);
+    }
+    if (Array.isArray(item) && item.length >= 2) {
+      const x = Number(item[0]);
+      const y = Number(item[1]);
+      return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
+    }
+    if (typeof item === 'object') {
+      // Check explicit point coordinates first so waypoint objects with extra fields (e.g. { x, y, w, loss }) stay points.
+      if (item.x != null && item.y != null) {
+        const x = Number(item.x);
+        const y = Number(item.y);
+        if (Number.isFinite(x) && Number.isFinite(y)) return [x, y];
+      }
+      return anchorPoint(item);
+    }
+    return null;
+  }
+
+  function resampleOpenOrClosed(pts, count, closed) {
+    if (!pts || !pts.length) return [];
+    const n = Math.max(2, Math.round(Number(count) || pts.length));
+    const ring = closed ? pts.concat([pts[0]]) : pts.slice();
+    if (ring.length < 2) return Array.from({ length: n }, () => pts[0].slice());
+    const s = arcLen(ring);
+    const total = s[s.length - 1];
+    if (!(total > 1e-6)) return Array.from({ length: n }, () => pts[0].slice());
+    const out = [];
+    let j = 1;
+    for (let i = 0; i < n; i++) {
+      const want = closed ? (total * i) / n : (total * i) / (n - 1);
+      while (j < s.length - 1 && s[j] < want) j++;
+      const segLen = s[j] - s[j - 1];
+      const u = segLen > 1e-6 ? clamp((want - s[j - 1]) / segLen, 0, 1) : 0;
+      out.push([lerp(ring[j - 1][0], ring[j][0], u), lerp(ring[j - 1][1], ring[j][1], u)]);
+    }
+    if (!closed) {
+      out[0] = pts[0].slice();
+      out[n - 1] = pts[pts.length - 1].slice();
+    }
+    return out;
+  }
+
+  function ellipsePts(cx, cy, rx, ry, n) {
+    const k = n || 24;
+    const out = [];
+    for (let i = 0; i < k; i++) {
+      const a = (i / k) * M_TAU;
+      out.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+    }
+    return out;
+  }
+
+  function concatSegPts(segs) {
+    const out = [];
+    for (let i = 0; i < segs.length; i++) {
+      const segPts = segs[i];
+      if (!segPts || !segPts.length) continue;
+      for (let j = 0; j < segPts.length; j++) {
+        const pt = segPts[j];
+        const last = out[out.length - 1];
+        if (!last || Math.hypot(pt[0] - last[0], pt[1] - last[1]) > 1e-4) {
+          out.push(pt.slice());
+        }
+      }
+    }
+    return out;
+  }
+
+  // subSpan(p, idx, count, opts): maps global 0..1 progress to local 0..1 progress for step idx of count.
+  function subSpan(p, idx, count, opts) {
+    const o = opts || {};
+    const n = Math.max(1, Math.floor(Number(count) || 1));
+    const i = Math.floor(Number(idx) || 0);
+    const q = clamp(Number(p) || 0, 0, 1);
+    if (i < 0) return q > 0 ? 1 : 0;
+    if (i >= n) return 0;
+    const ov = clamp(Number(o.overlap || 0), 0, 0.9);
+    const dwell = clamp(Number(o.dwell || 0), 0, 0.85);
+    const slot = 1 / (1 + (n - 1) * (1 - ov));
+    const stride = slot * (1 - ov);
+    const start = i * stride;
+    const moveDur = Math.max(1e-6, slot * (1 - dwell));
+    const end = start + moveDur;
+    const raw = q <= start ? 0 : q >= end ? 1 : (q - start) / moveDur;
+    return resolveEase(o.ease, 'io')(clamp(raw, 0, 1));
+  }
+
+  // tweenValue(from, to, p, opts): smooth numeric interpolation + formatted text with true minus U+2212.
+  function tweenValue(from, to, p, opts) {
+    const o = opts || {};
+    const a = Number(from) || 0;
+    const b = Number(to) || 0;
+    const u = clamp(Number(p) || 0, 0, 1);
+    const ep = resolveEase(o.ease, 'io')(u);
+    const value = lerp(a, b, ep);
+    const dec = o.dec != null ? Math.max(0, Math.min(10, Math.round(Number(o.dec)))) : 2;
+    const eps = 0.5 * Math.pow(10, -dec);
+    const absStr = Math.abs(value) < eps ? (0).toFixed(dec) : Math.abs(value).toFixed(dec);
+    const sgn = value <= -eps ? '\u2212' : (o.sign && value > eps ? '+' : '');
+    const text = (o.prefix || '') + sgn + absStr + (o.unit || '') + (o.suffix || '');
+    return { value, text, p: ep };
+  }
+
+  // followCurve(curveOrPts, p, opts): sample polyline or fn(u)->[x,y] at arc-length fraction p.
+  function followCurve(curveOrPts, p, opts) {
+    const o = opts || {};
+    const steps = Math.max(2, Math.round(Number(o.steps) || 64));
+    let pts = [];
+    if (typeof curveOrPts === 'function') {
+      for (let i = 0; i <= steps; i++) {
+        const pt = toMotionPt(curveOrPts(i / steps));
+        if (pt) pts.push(pt);
+      }
+    } else if (Array.isArray(curveOrPts)) {
+      pts = curveOrPts.map((q) => toMotionPt(q)).filter(Boolean);
+    }
+    if (!pts.length) {
+      return { x: 0, y: 0, dx: 1, dy: 0, angle: 0, u: 0, pts: [], headPts: [] };
+    }
+    if (pts.length === 1) {
+      return { x: pts[0][0], y: pts[0][1], dx: 1, dy: 0, angle: 0, u: 0, pts: [pts[0].slice()], headPts: [pts[0].slice()] };
+    }
+    const rawP = Number(p) || 0;
+    const shouldClamp = o.clamp !== false;
+    const pIn = shouldClamp ? clamp(rawP, 0, 1) : rawP;
+    const easeFn = resolveEase(o.ease, 'io');
+    const eased = easeFn(clamp(pIn, 0, 1));
+    const u = shouldClamp ? clamp(eased, 0, 1) : eased;
+    const s = arcLen(pts);
+    const total = s[s.length - 1];
+    const want = clamp(u, 0, 1) * total;
+    const headPts = total < 1e-6 ? [pts[0].slice()] : prefix(pts, s, want);
+    const endPt = headPts[headPts.length - 1] || pts[0];
+    let segIdx = 1;
+    while (segIdx < s.length - 1 && s[segIdx] < want) segIdx++;
+    let dx = pts[segIdx][0] - pts[segIdx - 1][0];
+    let dy = pts[segIdx][1] - pts[segIdx - 1][1];
+    let segL = Math.hypot(dx, dy);
+    if (segL < 1e-6) {
+      for (let off = 1; off < pts.length; off++) {
+        const f = segIdx + off;
+        const b = segIdx - off;
+        if (f < pts.length) {
+          const fx = pts[f][0] - pts[f - 1][0];
+          const fy = pts[f][1] - pts[f - 1][1];
+          const fl = Math.hypot(fx, fy);
+          if (fl >= 1e-6) { dx = fx; dy = fy; segL = fl; break; }
+        }
+        if (b >= 1) {
+          const bx = pts[b][0] - pts[b - 1][0];
+          const by = pts[b][1] - pts[b - 1][1];
+          const bl = Math.hypot(bx, by);
+          if (bl >= 1e-6) { dx = bx; dy = by; segL = bl; break; }
+        }
+      }
+    }
+    const ux = segL >= 1e-6 ? dx / segL : 1;
+    const uy = segL >= 1e-6 ? dy / segL : 0;
+    return {
+      x: endPt[0],
+      y: endPt[1],
+      dx: ux,
+      dy: uy,
+      angle: Math.atan2(uy, ux),
+      u,
+      pts,
+      headPts,
+    };
+  }
+
+  function buildStepSegs(wps, mode, curveFn, arcHeight) {
+    const nSegs = wps.length - 1;
+    const segs = [];
+    const heights = [];
+
+    if (mode === 'roll') {
+      if (curveFn) {
+        if (curveFn.length >= 2) {
+          for (let i = 0; i < nSegs; i++) {
+            const a = wps[i];
+            const b = wps[i + 1];
+            const segPts = [];
+            for (let k = 0; k <= 24; k++) {
+              const pt = toMotionPt(curveFn(k / 24, i, a, b));
+              if (pt) segPts.push(pt);
+            }
+            segs.push(segPts.length >= 2 ? segPts : [a.slice(), b.slice()]);
+            heights.push(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.25);
+          }
+          return { segs, heights };
+        }
+        const probe = curveFn(0.5);
+        if (typeof probe === 'number') {
+          for (let i = 0; i < nSegs; i++) {
+            const a = wps[i];
+            const b = wps[i + 1];
+            const segPts = [];
+            for (let k = 0; k <= 24; k++) {
+              const x = lerp(a[0], b[0], k / 24);
+              const y = Number(curveFn(x));
+              segPts.push([x, Number.isFinite(y) ? y : lerp(a[1], b[1], k / 24)]);
+            }
+            segs.push(segPts);
+            heights.push(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.25);
+          }
+          return { segs, heights };
+        }
+        // Parametric fn(u) -> [x, y] with u in [0, 1]
+        const samples = 96;
+        const sampled = [];
+        for (let m = 0; m <= samples; m++) {
+          const u = m / samples;
+          const pt = toMotionPt(curveFn(u));
+          if (pt) sampled.push({ u, pt });
+        }
+        const wpU = wps.map((wp) => {
+          let bestU = 0;
+          let bestD = Infinity;
+          for (let m = 0; m < sampled.length; m++) {
+            const d = Math.hypot(sampled[m].pt[0] - wp[0], sampled[m].pt[1] - wp[1]);
+            if (d < bestD) { bestD = d; bestU = sampled[m].u; }
+          }
+          return { u: bestU, d: bestD };
+        });
+        for (let i = 0; i < nSegs; i++) {
+          const a = wps[i];
+          const b = wps[i + 1];
+          const u0 = wpU[i].u;
+          const u1 = wpU[i + 1].u;
+          const segPts = [];
+          for (let k = 0; k <= 24; k++) {
+            const pt = toMotionPt(curveFn(lerp(u0, u1, k / 24)));
+            if (pt) segPts.push(pt);
+          }
+          if (segPts.length >= 2) {
+            if (wpU[i].d <= 2.5) segPts[0] = a.slice();
+            if (wpU[i + 1].d <= 2.5) segPts[segPts.length - 1] = b.slice();
+          }
+          segs.push(segPts.length >= 2 ? segPts : [a.slice(), b.slice()]);
+          heights.push(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.25);
+        }
+        return { segs, heights };
+      }
+
+      if (wps.length >= 3) {
+        const nSub = 16;
+        const smooth = cr(wps, nSub);
+        for (let i = 0; i < nSegs; i++) {
+          const a = wps[i];
+          const b = wps[i + 1];
+          const slicePts = smooth.slice(i * nSub, (i + 1) * nSub + 1).map((q) => q.slice());
+          segs.push(slicePts.length >= 2 ? slicePts : [a.slice(), b.slice()]);
+          heights.push(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.25);
+        }
+        return { segs, heights };
+      }
+      segs.push([wps[0].slice(), wps[1].slice()]);
+      heights.push(Math.hypot(wps[1][0] - wps[0][0], wps[1][1] - wps[0][1]) * 0.25);
+      return { segs, heights };
+    }
+
+    if (mode === 'hop' || mode === 'bounce') {
+      for (let i = 0; i < nSegs; i++) {
+        const a = wps[i];
+        const b = wps[i + 1];
+        const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const h = typeof arcHeight === 'function'
+          ? Number(arcHeight(i, dist, a, b))
+          : (arcHeight != null ? Number(arcHeight) : clamp(0.28 * dist, 28, 170));
+        const segPts = [];
+        for (let k = 0; k <= 24; k++) {
+          const u = k / 24;
+          segPts.push([lerp(a[0], b[0], u), lerp(a[1], b[1], u) - 4 * h * u * (1 - u)]);
+        }
+        segs.push(segPts);
+        heights.push(h);
+      }
+      return { segs, heights };
+    }
+
+    // "slide" (or fallback)
+    for (let i = 0; i < nSegs; i++) {
+      const a = wps[i];
+      const b = wps[i + 1];
+      segs.push([a.slice(), b.slice()]);
+      heights.push(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.25);
+    }
+    return { segs, heights };
+  }
+
+  // stepPath(waypoints, p, opts): multi-step trajectory evaluator ("roll" | "hop" | "bounce" | "slide").
+  function stepPath(waypoints, p, opts) {
+    const o = opts || {};
+    const wps = Array.isArray(waypoints) ? waypoints.map((q) => toMotionPt(q)).filter(Boolean) : [];
+    if (!wps.length) {
+      return {
+        x: 0, y: 0, stepIdx: 0, stepP: 0, completedCount: 0, totalSteps: 0,
+        trailPts: [], activeSegPts: [], visitedPts: [], completedSegs: [],
+        scaleX: 1, scaleY: 1, settled: false,
+      };
+    }
+    if (wps.length === 1) {
+      const pt = wps[0].slice();
+      return {
+        x: pt[0], y: pt[1], stepIdx: 0, stepP: 1, completedCount: 0, totalSteps: 0,
+        trailPts: [pt], activeSegPts: [pt], visitedPts: [pt], completedSegs: [],
+        scaleX: 1, scaleY: 1, settled: (Number(p) || 0) >= 1,
+      };
+    }
+
+    const mode = String(o.mode || 'roll').toLowerCase();
+    const curveFn = typeof o.curveFn === 'function' ? o.curveFn : null;
+    const dwell = clamp(o.dwell != null ? Number(o.dwell) : 0.14, 0, 0.8);
+    const ease = o.ease || 'io';
+    const easeFn = resolveEase(ease, 'io');
+    const speedScale = Math.max(0.05, Number(o.speedScale != null ? o.speedScale : 1));
+    const squash = o.squash !== false;
+    const totalSteps = wps.length - 1;
+    const pEff = clamp((Number(p) || 0) * speedScale, 0, 1);
+
+    const { segs, heights } = buildStepSegs(wps, mode, curveFn, o.arcHeight);
+
+    if (pEff <= 0) {
+      return {
+        x: wps[0][0], y: wps[0][1],
+        stepIdx: 0, stepP: 0, completedCount: 0, totalSteps,
+        trailPts: [wps[0].slice()], activeSegPts: [wps[0].slice()], visitedPts: [wps[0].slice()],
+        completedSegs: [], scaleX: 1, scaleY: 1, settled: false,
+      };
+    }
+    if (pEff >= 1) {
+      const last = wps[wps.length - 1];
+      return {
+        x: last[0], y: last[1],
+        stepIdx: totalSteps - 1, stepP: 1, completedCount: totalSteps, totalSteps,
+        trailPts: concatSegPts(segs), activeSegPts: segs[totalSteps - 1].slice(),
+        visitedPts: wps.map((q) => q.slice()), completedSegs: segs.map((sg) => sg.slice()),
+        scaleX: 1, scaleY: 1, settled: true,
+      };
+    }
+
+    const scaled = pEff * totalSteps;
+    const stepIdx = Math.min(totalSteps - 1, Math.floor(scaled));
+    const slotP = scaled - stepIdx;
+    const completedCount = stepIdx;
+    const completedSegs = segs.slice(0, stepIdx).map((sg) => sg.slice());
+    const visitedPts = wps.slice(0, stepIdx + 1).map((q) => q.slice());
+    let stepP = 0;
+    let activeSegPts = [wps[stepIdx].slice()];
+    let x = wps[stepIdx][0];
+    let y = wps[stepIdx][1];
+    let scaleX = 1;
+    let scaleY = 1;
+
+    if (mode === 'bounce') {
+      const landFrac = Math.max(0.20, dwell);
+      const moveFrac = 1 - landFrac;
+      if (slotP < moveFrac) {
+        const uMove = clamp(easeFn(slotP / Math.max(1e-6, moveFrac)), 0, 1);
+        stepP = uMove;
+        activeSegPts = grow(segs[stepIdx], uMove);
+        const endPt = activeSegPts[activeSegPts.length - 1] || wps[stepIdx];
+        x = endPt[0];
+        y = endPt[1];
+        if (squash) {
+          const stretch = Math.sin(Math.PI * uMove);
+          scaleX = 1 - 0.08 * stretch;
+          scaleY = 1 + 0.08 * stretch;
+        }
+      } else {
+        const landP = clamp((slotP - moveFrac) / Math.max(1e-6, landFrac), 0, 1);
+        const sVal = spring(landP, { damp: 5, freq: 1.5 });
+        const dev = 1 - sVal;
+        stepP = 1;
+        activeSegPts = segs[stepIdx].slice();
+        x = wps[stepIdx + 1][0];
+        y = wps[stepIdx + 1][1] - Math.max(0, sVal - 1) * Math.min(90, heights[stepIdx] * 0.8);
+        if (squash) {
+          scaleX = 1 + 0.22 * dev;
+          scaleY = 1 - 0.20 * dev;
+        }
+      }
+    } else {
+      const moveFrac = Math.max(0.15, 1 - dwell);
+      const rawMove = clamp(slotP / moveFrac, 0, 1);
+      stepP = clamp(easeFn(rawMove), 0, 1);
+      activeSegPts = grow(segs[stepIdx], stepP);
+      const endPt = activeSegPts[activeSegPts.length - 1] || wps[stepIdx];
+      x = endPt[0];
+      y = endPt[1];
+    }
+
+    const trailPts = concatSegPts(completedSegs.concat([activeSegPts]));
+    return {
+      x, y, stepIdx, stepP, completedCount, totalSteps,
+      trailPts, activeSegPts, visitedPts, completedSegs,
+      scaleX, scaleY, settled: false,
+    };
+  }
+
+  // drawStepPath(S, waypoints, p, opts): one-call progressive stepPath renderer.
+  function drawStepPath(S, waypoints, p, opts) {
+    const o = opts || {};
+    const st = stepPath(waypoints, p, o);
+    if (!S || !st.visitedPts.length) return st;
+
+    const c = o.c || 'c1';
+    const trailC = o.trailC || c;
+    const markerC = o.markerC || c;
+    const a = o.a != null ? clamp(Number(o.a), 0, 1) : 1;
+    if (a <= 0.002) return st;
+
+    const w = o.w != null ? o.w : sw(S, 'mark', o.scale);
+    const r = o.r != null ? Number(o.r) : 14;
+    const dash = o.dash === true ? [12, 8] : (o.dash || false);
+    const head = Boolean(o.head);
+    const headLen = o.headLen != null ? Number(o.headLen) : 18;
+
+    withReg(S, () => {
+      // Only completed & active trail segments up to p (zero full-trajectory dump at p = 0).
+      for (let i = 0; i < st.completedSegs.length; i++) {
+        const segPts = st.completedSegs[i];
+        if (segPts.length < 2) continue;
+        S.path(segPts, { c: trailC, w, dash, a: a * 0.9, wobble: 0, off: false, reg: true });
+        if (head) chevron(S, segPts, { c: trailC, w, hl: headLen, a });
+      }
+      if (!st.settled && st.activeSegPts.length >= 2) {
+        S.path(st.activeSegPts, { c: trailC, w, dash, a: a * 0.9, wobble: 0, off: false, reg: true });
+        const segL = arcLen(st.activeSegPts);
+        if (head && segL[segL.length - 1] >= Math.max(12, headLen * 0.7)) {
+          chevron(S, st.activeSegPts, { c: trailC, w, hl: headLen, a });
+        }
+      }
+
+      if (o.breadcrumbs !== false) {
+        const crumbR = o.crumbR != null ? Number(o.crumbR) : Math.max(5, r * 0.58);
+        for (let i = 0; i < st.visitedPts.length; i++) {
+          const pt = st.visitedPts[i];
+          if (Math.hypot(pt[0] - st.x, pt[1] - st.y) > 2) {
+            S.dot(pt[0], pt[1], crumbR, { c: markerC, fc: markerC, fill: 'solid', w: 0, a: a * 0.55, off: false, reg: true });
+          }
+        }
+      }
+
+      if (typeof o.drawMarker === 'function') {
+        o.drawMarker(S, st);
+      } else {
+        const rimW = Math.max(2.2, sw(S, 'guide', o.scale));
+        if (Math.abs(st.scaleX - 1) > 0.015 || Math.abs(st.scaleY - 1) > 0.015) {
+          S.poly(ellipsePts(st.x, st.y, r * st.scaleX, r * st.scaleY, 24), {
+            c: 'ink', fc: markerC, fill: 'solid', w: rimW, a, wobble: 0, off: false, reg: true,
+          });
+        } else {
+          S.dot(st.x, st.y, r, { c: 'ink', fc: markerC, fill: 'solid', w: rimW, a, off: false, reg: true });
+        }
+        if (o.velocityTick !== false && !st.settled && st.activeSegPts.length >= 2) {
+          const [ux, uy] = tanEnd(st.activeSegPts);
+          S.line(st.x + ux * (r + 3), st.y + uy * (r + 3), st.x + ux * (r + 13), st.y + uy * (r + 13), {
+            c: markerC, w: sw(S, 'guide', o.scale), a: a * 0.85, wobble: 0, off: false, reg: true,
+          });
+        }
+      }
+
+      if (o.label != null && !isMuted(S, o)) {
+        const txt = typeof o.label === 'function' ? o.label(st) : String(o.label);
+        if (txt) {
+          const lOff = Array.isArray(o.labelOffset) ? o.labelOffset : [0, -(r + 36)];
+          const sz = Math.max(34, Number(o.labelSize != null ? o.labelSize : (o.size != null ? o.size : 36)));
+          S.label(st.x + lOff[0], st.y + lOff[1], txt, {
+            size: sz, c: o.labelC || markerC, font: o.labelFont || 'tabular', anchor: 'middle', preserveCase: true, a,
+          });
+        }
+      }
+
+      if (typeof o.onStep === 'function') o.onStep(S, st);
+    });
+    return st;
+  }
+
+  // drawRollAlong(S, curveOrPts, p, opts): one-call progressive curve-roll renderer built on followCurve.
+  function drawRollAlong(S, curveOrPts, p, opts) {
+    const o = opts || {};
+    const st = followCurve(curveOrPts, p, o);
+    if (!S || !st.pts.length) return st;
+
+    const c = o.c || 'c1';
+    const trailC = o.trailC || c;
+    const markerC = o.markerC || c;
+    const a = o.a != null ? clamp(Number(o.a), 0, 1) : 1;
+    if (a <= 0.002) return st;
+
+    const w = o.w != null ? o.w : sw(S, 'mark', o.scale);
+    const r = o.r != null ? Number(o.r) : 14;
+    const dash = o.dash === true ? [12, 8] : (o.dash || false);
+
+    withReg(S, () => {
+      if (o.guide && st.pts.length >= 2) {
+        S.path(st.pts, { c: 'mute', w: sw(S, 'guide', o.scale), dash: [8, 8], a: a * 0.35, wobble: 0, off: false, reg: true });
+      }
+      if (o.trail !== false && st.headPts.length >= 2) {
+        S.path(st.headPts, { c: trailC, w, dash, a: a * 0.9, wobble: 0, off: false, reg: true });
+        if (o.head) chevron(S, st.headPts, { c: trailC, w, hl: o.headLen || 18, a });
+      }
+      if (o.tangent || o.arrow) {
+        const tLen = Number(o.tangentLen) || 56;
+        const t0 = [st.x + st.dx * (r + 4), st.y + st.dy * (r + 4)];
+        const t1 = [st.x + st.dx * (r + 4 + tLen), st.y + st.dy * (r + 4 + tLen)];
+        const tw = sw(S, 'guide', o.scale);
+        S.path([t0, t1], { c: o.tangentC || markerC, w: tw, a, wobble: 0, off: false, reg: true });
+        chevron(S, [t0, t1], { c: o.tangentC || markerC, w: tw, hl: 16, a });
+      }
+      if (typeof o.drawMarker === 'function') {
+        o.drawMarker(S, st);
+      } else {
+        S.dot(st.x, st.y, r, {
+          c: 'ink', fc: markerC, fill: 'solid', w: Math.max(2.2, sw(S, 'guide', o.scale)), a, off: false, reg: true,
+        });
+      }
+      if (o.label != null && !isMuted(S, o)) {
+        const txt = typeof o.label === 'function' ? o.label(st) : String(o.label);
+        if (txt) {
+          const lOff = Array.isArray(o.labelOffset) ? o.labelOffset : [0, -(r + 36)];
+          const sz = Math.max(34, Number(o.labelSize != null ? o.labelSize : (o.size != null ? o.size : 36)));
+          S.label(st.x + lOff[0], st.y + lOff[1], txt, {
+            size: sz, c: o.labelC || markerC, font: o.labelFont || 'tabular', anchor: 'middle', preserveCase: true, a,
+          });
+        }
+      }
+    });
+    return st;
+  }
+
+  // morphPts(ptsA, ptsB, p, opts): arc-length resample & smoothly interpolate polylines/polygons.
+  function morphPts(ptsA, ptsB, p, opts) {
+    const o = opts || {};
+    const A = Array.isArray(ptsA) ? ptsA.map((q) => toMotionPt(q)).filter(Boolean) : [];
+    const B = Array.isArray(ptsB) ? ptsB.map((q) => toMotionPt(q)).filter(Boolean) : [];
+    if (!A.length || !B.length) return [];
+    const closed = Boolean(o.closed);
+    const n = Math.max(2, Math.round(Number(o.count || o.samples) || Math.max(A.length, B.length, 32)));
+    const rA = resampleOpenOrClosed(A, n, closed);
+    const rB = resampleOpenOrClosed(B, n, closed);
+    let shift = 0;
+    if (closed && o.align !== false) {
+      let cxA = 0, cyA = 0, cxB = 0, cyB = 0;
+      for (let i = 0; i < n; i++) { cxA += rA[i][0]; cyA += rA[i][1]; cxB += rB[i][0]; cyB += rB[i][1]; }
+      const angA = Math.atan2(rA[0][1] - cyA / n, rA[0][0] - cxA / n);
+      let bestDiff = Infinity;
+      for (let sIdx = 0; sIdx < n; sIdx++) {
+        const angB = Math.atan2(rB[sIdx][1] - cyB / n, rB[sIdx][0] - cxB / n);
+        let d = Math.abs(angB - angA);
+        if (d > Math.PI) d = M_TAU - d;
+        if (d < bestDiff) { bestDiff = d; shift = sIdx; }
+      }
+    }
+    const ep = resolveEase(o.ease, 'io')(clamp(Number(p) || 0, 0, 1));
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const aPt = rA[i];
+      const bPt = rB[(i + shift) % n];
+      out.push([lerp(aPt[0], bPt[0], ep), lerp(aPt[1], bPt[1], ep)]);
+    }
+    return out;
+  }
+
   Ink.motion = Object.freeze({
-    E, span, qbez, clamp, lerp, part, dock, lens, slide, along, grow, pop, pulse, focus, timeline, travel,
+    E, span, subSpan, tweenValue, followCurve, stepPath, drawStepPath, drawRollAlong, morphPts,
+    qbez, clamp, lerp, part, dock, lens, slide, along, grow, pop, pulse, focus, timeline, travel,
     sweep, trace, warpStroke, clipIv, gridWarp, stroke, prefix, arcLen, cr, rng: mrng, spring,
   });
 
@@ -2127,6 +2704,118 @@
         }
       });
       return { mat: Mx, lines: n, O: G.O, U: G.U, map: mp };
+    },
+  });
+
+  // ---------- V7 First-Class Motion FX (forwarding to Ink.motion) ----------
+  function resolveFxWaypoints(A, o) {
+    const anchorsMap = A && A.anchors ? A.anchors : o.anchors;
+    const raw = Array.isArray(A)
+      ? A
+      : (A.waypoints || o.waypoints || A.pts || o.pts || (A.target && (A.target.waypoints || A.target.pts)) || null);
+    if (Array.isArray(raw)) {
+      return raw.map((item) => toMotionPt(item, anchorsMap)).filter(Boolean);
+    }
+    const p0 = toMotionPt(A.from || A.target, anchorsMap);
+    const p1 = toMotionPt(A.to || o.to, anchorsMap);
+    return p0 && p1 ? [p0, p1] : [];
+  }
+
+  function resolveFxShapePts(spec) {
+    if (!spec) return [];
+    if (Array.isArray(spec)) return spec.map((q) => toMotionPt(q)).filter(Boolean);
+    const b = anchorBox(spec);
+    if (b) return [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+    return [];
+  }
+
+  define('stepPath', {
+    use: 'progressive multi-step path along waypoints (roll, hop, bounce, slide) via Ink.motion.drawStepPath',
+    needs: ['waypoints'],
+    moving: true,
+    focus: false,
+    dur: 1.2,
+    draw(S, A, p, o) {
+      const wps = resolveFxWaypoints(A, o);
+      if (!wps.length) return null;
+      return drawStepPath(S, wps, p, o);
+    },
+  });
+
+  define('bouncePath', {
+    use: 'parabolic hop/bounce path with spring landing squash across waypoints via Ink.motion.drawStepPath',
+    needs: ['waypoints'],
+    moving: true,
+    focus: false,
+    dur: 1.2,
+    draw(S, A, p, o) {
+      const wps = resolveFxWaypoints(A, o);
+      if (!wps.length) return null;
+      const mode = o.mode === 'hop' ? 'hop' : 'bounce';
+      return drawStepPath(S, wps, p, Object.assign({}, o, { mode }));
+    },
+  });
+
+  define('rollAlong', {
+    use: 'progressive curve reveal and moving bead with tangent marker via Ink.motion.drawRollAlong',
+    needs: ['pts'],
+    moving: true,
+    focus: false,
+    dur: 1.1,
+    draw(S, A, p, o) {
+      let curve = null;
+      if (typeof A === 'function' || Array.isArray(A)) curve = A;
+      else curve = A.curve || o.curve || A.curveFn || o.curveFn || A.pts || o.pts || (A.target && (A.target.curve || A.target.pts)) || null;
+      if (!curve) {
+        const wps = resolveFxWaypoints(A, o);
+        if (wps.length >= 2) curve = wps;
+      } else if (Array.isArray(curve)) {
+        const anchorsMap = A && A.anchors ? A.anchors : o.anchors;
+        curve = curve.map((item) => toMotionPt(item, anchorsMap)).filter(Boolean);
+      }
+      if (!curve || (Array.isArray(curve) && !curve.length)) return null;
+      return drawRollAlong(S, curve, p, o);
+    },
+  });
+
+  define('morphShape', {
+    use: 'arc-length resampled smooth morph between two polygons or polylines via Ink.motion.morphPts',
+    needs: ['ptsA', 'ptsB'],
+    moving: true,
+    focus: false,
+    dur: 1.0,
+    draw(S, A, p, o) {
+      const ptsA = resolveFxShapePts(A.ptsA || o.ptsA || A.from || A.target);
+      const ptsB = resolveFxShapePts(A.ptsB || o.ptsB || A.to || o.to);
+      if (!ptsA.length || !ptsB.length) return null;
+      const closed = o.closed !== false;
+      const pts = morphPts(ptsA, ptsB, p, Object.assign({}, o, { closed }));
+      if (!pts.length) return null;
+      const c = o.c || 'c1';
+      const a = o.a != null ? clamp(Number(o.a), 0, 1) : 1;
+      const w = o.w != null ? o.w : sw(S, 'mark', o.scale);
+      if (a > 0.002 && pts.length >= 2) {
+        withReg(S, () => {
+          if (closed) {
+            if (o.fill === 'crayon') {
+              if (isRiso(S) && hasFn(S, 'crayon')) {
+                S.crayon(pts, { c: o.fc || c, a, seed: o.seed || 701, wash: Boolean(o.wash) });
+                S.poly(pts, { c, fill: null, w, a, sharp: Boolean(o.sharp), wobble: 0, off: false, reg: true });
+              } else {
+                S.poly(pts, { c, fc: o.fc || c, fill: 'crayon', wash: Boolean(o.wash), w, a, sharp: Boolean(o.sharp), wobble: 0, off: false, reg: true });
+              }
+            } else {
+              S.poly(pts, {
+                c, fc: o.fc || c, fill: o.fill || null, fillAlpha: o.fillAlpha,
+                w, a, sharp: Boolean(o.sharp), wobble: 0, off: false, reg: true,
+              });
+            }
+          } else {
+            S.path(pts, { c, w, a, dash: o.dash || false, wobble: 0, off: false, reg: true });
+          }
+        });
+      }
+      return { pts, closed, p: resolveEase(o.ease, 'io')(clamp(Number(p) || 0, 0, 1)) };
     },
   });
 

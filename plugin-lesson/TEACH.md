@@ -23,7 +23,7 @@ overview (L0) -> input (L1) -> by-hand 1 unit (L2->L3) -> unit 2 faster -> all-a
 
 - **Pacing & caps:** 1 idea per beat, <= 3 visual groups per shot, <= 10 beats/film (split larger topics into What / How / Why series), `q <= 8` words (closing question held 2.6 s), `say <= 14` words (off stage), `think.q <= 12` words, `<= 2` knobs/beat. Place a `think` stop every 4-6 beats and before hard turns.
 - **A film, not a board:** every beat sets `shot:` with ONE focus big and background faded to ~30%; never shrink all objects onto one small board except brief context (`{ id, s: 0.6, a: 0.45 }` in `stage`, never `s < 0.54`).
-- **Original Inkpress look:** pale felt tiles (object-colour outline, flat shade; active cell stronger tint), soft glow behind focused object (no cards/boxes/heavy borders), mono caps `ROLE` above, muted `r×c` below, shared baselines on rows, real pixel pictures (`pixels` kind) rather than coloured blocks.
+- **Locked Inkpress look (v3):** oil-pastel plate with nothing behind text (zero capsules, blur, or wireframe text boxes), default 4B crayon pen + crayon fills (`pen: 'felt'` opt-in only), `F4-C` bare focus (scale + dual pass + partial wax band, siblings dimmed `0.38`/`0.42`) and `L3` bare crayon labels, `S1` crayon mono `ROLE` above and muted `r×c` below (KaTeX islands for Greek), shared baselines on rows, and real pixel pictures (`pixels` kind) rather than coloured blocks.
 
 ## 4. Misconception and limits beats
 

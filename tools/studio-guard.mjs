@@ -28,6 +28,14 @@ const DELEGATOR_ALLOWED_TOOLS = new Set([
   'send_to_user',
 ]);
 
+const DELEGATOR_READ_TOOLS = new Set(['Read', 'read_file']);
+
+const DELEGATOR_GOVERNANCE_READS = new Set([
+  'docs/branch1/STUDIO-LEDGER.md',
+  'docs/branch1/STUDIO-STATE.json',
+  'docs/branch1/state/delegator.md',
+]);
+
 const DELEGATE_ONLY_ORCHESTRATORS = new Set(['team1', 'team2', 'team3']);
 
 const DEFAULT_THRESHOLDS = {
@@ -411,7 +419,22 @@ function normalizeToolName(rawName) {
   return rawName.replace(/^(?:mcp_)?t3-code[_.]/, '');
 }
 
-function inspectDelegatorItems(items) {
+function isAllowedDelegatorGovernanceRead(root, normTool, item, parsed) {
+  if (!DELEGATOR_READ_TOOLS.has(normTool)) return false;
+  let rawPath = '';
+  const inp = parsed && typeof parsed.input === 'object' && parsed.input ? parsed.input : null;
+  if (inp) {
+    rawPath = inp.Path || inp.path || inp.file_path || inp.filePath || '';
+  }
+  if (!rawPath && typeof item.text === 'string') {
+    const m = item.text.match(/"(?:Path|path|file_path|filePath)"\s*:\s*"([^"]+)"/);
+    if (m) rawPath = m[1];
+  }
+  if (!rawPath) return false;
+  return DELEGATOR_GOVERNANCE_READS.has(normalizeRelPath(root, rawPath));
+}
+
+function inspectDelegatorItems(root, items) {
   const violations = [];
   for (const item of items) {
     const pos = item.position ?? null;
@@ -435,11 +458,13 @@ function inspectDelegatorItems(items) {
         detail: String(item.title || item.text || '').slice(0, 140),
       });
     } else if (type === 'dynamic_tool') {
+      let parsed = null;
       let toolName = '';
       try {
-        const parsed = JSON.parse(item.text || '{}');
+        parsed = JSON.parse(item.text || '{}');
         toolName = parsed.toolName || parsed.name || '';
       } catch {
+        parsed = null;
         toolName = '';
       }
       if (!toolName && typeof item.text === 'string') {
@@ -450,7 +475,7 @@ function inspectDelegatorItems(items) {
         toolName = item.title.split(/\s+/)[0];
       }
       const norm = normalizeToolName(toolName);
-      if (!DELEGATOR_ALLOWED_TOOLS.has(norm)) {
+      if (!DELEGATOR_ALLOWED_TOOLS.has(norm) && !isAllowedDelegatorGovernanceRead(root, norm, item, parsed)) {
         violations.push({
           position: pos,
           code: 'DELEGATOR_TOOL_FORBIDDEN',
@@ -513,7 +538,7 @@ function cmdCheckDelegator(root, flags, state) {
     items = fetchThreadActivity(threadId, flags.since);
     source = threadId;
   }
-  const violations = inspectDelegatorItems(items);
+  const violations = inspectDelegatorItems(root, items);
   if (violations.length > 0) {
     return {
       ok: false,

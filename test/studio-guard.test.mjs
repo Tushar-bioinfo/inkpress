@@ -168,7 +168,10 @@ test('check-delegator allows messaging tools and flags shell, edits, subagents, 
       { position: 1, type: 'reasoning', text: 'routing' },
       { position: 2, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'mcp_t3-code_t3_thread_send', input: {} }) },
       { position: 3, type: 'dynamic_tool', text: '{\n  "toolName": "t3-code.t3_thread_send",\n  "input": {\n    "message": "truncated mid-string...' },
-      { position: 4, type: 'assistant_message', text: 'Done' },
+      { position: 4, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'Read', input: { Path: path.join(dir, 'docs/branch1/STUDIO-LEDGER.md') } }) },
+      { position: 5, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'Read', input: { path: path.join(dir, 'docs/branch1/STUDIO-STATE.json') } }) },
+      { position: 6, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'read_file', input: { Path: 'docs/branch1/state/delegator.md' } }) },
+      { position: 7, type: 'assistant_message', text: 'Done' },
     ],
   }));
   assert.equal(runGuard(['check-delegator', '--activity-json', cleanJson], { root: dir, statePath }).status, 0);

@@ -44,9 +44,12 @@
 
 ---
 
-## 4. Packed, Verified & Awaiting Gate A/B User Sign-Off (ACTIVE)
-1. **All 3 Teams + Optimal-Writing Tightening Complete:** Team 1 (`b915eb5`, `3782acf`: `plugin-video/SKILL.md` `14.87→5.38 KB`, `TEACH-VIDEO.md` `52.68→20.19 KB`, sibling skills aligned), Team 2 (`29be369`: `DESIGN.md` `42.84→29.32 KB`, `ENGINE.md` `41.72→19.76 KB`), Team 3 (`2211cef` `renderFramesAndMux` `2.86×` speedup at `w=3`, `0` framemd5 diffs; `9b53e64` `plugin-audio/` synced).
-2. **Final Pack & Full Verification:** `node tools/pack.mjs` clean (`282` files, `5.4 MB`; 12 packed plugin docs **`187.6→110.6 KB`**, `-77.0 KB` / **`-41.0%`**); **38/38** test files green (`0` failures); `LEDGER_OK`, `DELEGATOR_CLEAN`, `ORCHESTRATOR_CLEAN` (`team1`/`team2`/`team3`).
-3. **Gate A & Gate B Delivered -> Branch 2 GATED:**
-   - **Gate A** (`t-basics` `s03.0a1..s03.b2`, `/tmp/inkpress-gate-a-t-basics/out/clip.mp4`, `184.0 s`, `17.53 MB`, `0/0` visual lint) & **Gate B** (cold `antigravity/gemini-4-hydrogen` `high` on unseen *Gradient Descent & Learning Rate η*, `/tmp/inkpress-gate-b-gd-lr/out/clip.mp4`, `59.3 s`, `6.82 MB`, `0/0` visual lint, **PASS** on all 4 rubrics) delivered directly to user in `[Gate A & Gate B Sign-Off Review — t-basics Proof Clip + Cold Hydrogen Reprodu...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:d80f328d-c65b-4574-bc4d-1e6c229ea27e:integ-gate-a-user-review-v1:0)`.
-   - **Branch 2 stays GATED** until explicit Branch 1 user sign-off.
+## 4. Gate A APPROVED · Gate B FAIL -> Sprint 3 Remediation (ACTIVE — Branch 2 GATED)
+1. **User Verdict (`integ-gate-a-user-review-v1:0`):** **Gate A (`t-basics`) APPROVED ("loved it")**; **Gate B (cold Hydrogen) FAIL** -> Branch 1 NOT signed off, **Branch 2 stays GATED**.
+2. **6 User-Mandated Fixes (Generalize to Engine, Skills & Ops):**
+   - **Motion (Team 2 + Team 1):** Cold Hydrogen guessed nonexistent `ctx.t`/`pState.prog` props -> static snapshots. Diagnose & bake easy first-class motion primitives into `engine/` (rolling/bouncing/path-follow/morph + explicit `ctx` beat/clause time contract) and expose cleanly in `plugin-video/`/`plugin-motion/`.
+   - **Pacing (Team 1 + Team 3):** Formula beat rushed (`updateFormula` -> `stepCutaway` -> `valleyBalanced` crammed in 1 beat) & skipped frames. Audit beat-dwell rules + `cli/video.mjs` frame/dedup timing.
+   - **Focus Glow Workshop (Team 2, Direct-to-User Rule #3):** `F4-C` expansion looked bad; user prefers **glow**. Team 2 visual worker MUST iterate glow variants across asset types **directly with user** via `create_threads` (return to Team 2) before locking.
+   - **Zero-Bloat Skills (Team 1/2/3):** Prune redundancies in place — never stack new rules onto old instructions.
+   - **Ops (`cloud-render`, Team 3 + Integration):** Wire `cloud-render` (`window.LL` stage shim / Cloud Run Jobs) for fast multi-topic renders; keep direct worker↔user visual review loop.
+   - **Re-Gate B (Integration):** Cold-test **Hydrogen `high`** vs **Opus 5.5 `high`** across multiple ~1-min unseen topics/transitions.

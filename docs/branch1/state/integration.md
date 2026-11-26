@@ -19,4 +19,6 @@
   - **Gate A (`t-basics` `s03.0a1..s03.b2`):** `/tmp/inkpress-gate-a-t-basics/out/clip.mp4` (`184.0 s`, `17.53 MB`, `8/8` beats `135–153` WPM, `0/0` visual lint `graphicFill=0.5903`).
   - **Gate B (cold `antigravity/gemini-4-hydrogen` `high` on unseen *Gradient Descent & Learning Rate η*):** `/tmp/inkpress-gate-b-gd-lr/out/clip.mp4` (`59.3 s`, `6.82 MB`, `4/4` beats `130–162` WPM, `0/0` visual lint `graphicFill=0.7813`, **PASS** across all 4 rubrics).
   - **Direct-to-User Review Thread (Rule #3):** `thread:mcp:d80f328d-c65b-4574-bc4d-1e6c229ea27e:integ-gate-a-user-review-v1:0` (return address: Integration).
-- **Next:** Await explicit user sign-off in Gate A/B review thread before unlocking Branch 2. Branch 2 stays **GATED**.
+- **User Verdict (`2026-11-26`):** **Gate A APPROVED ("loved it")**; **Gate B (cold Hydrogen) FAIL** -> Branch 1 NOT signed off, **Branch 2 GATED**.
+  - Root causes spotted: Hydrogen guessed nonexistent `ctx.t`/`pState.prog` props (static ball frames), crammed 3 visual states into 1 beat (`s01.b` rushed formula), and `F4-C` expansion looked bad (user prefers **glow**, iterated directly with user across asset types).
+- **Next:** Relayed 6-item remediation verdict to Delegator v2 -> stand by for Team 1/2/3 Sprint 3 fixes (engine motion primitives, direct-to-user glow workshop, pacing/dedup check, `cloud-render` bridge, zero-bloat skill pruning) -> re-pack, full tests, and multi-topic 1-min cold benchmark (**Hydrogen `high`** vs **Opus 5.5 `high`**). Branch 2 stays **GATED**.

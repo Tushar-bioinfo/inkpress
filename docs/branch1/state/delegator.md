@@ -3,7 +3,7 @@
 - **Thread:** `thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-delegator:0`
 - **Role:** Pure user↔orchestrator router (`<=120`-word summaries only; zero shell/code/PNG/edits/`delegate_task`/workshops).
 - **Done:** Sprint 3 packed (`36875a0`, `-3,037 B` net docs, `41/41` suites, `40/40` golden) + 4-way Re-Gate B delivered (`b54da79`, `integ-regate-b-user-review-v1:0`).
-- **User Verdict (2026-11-26):** **REQUEST CHANGES** (7 annotated screenshots; user paused ~50×; Branch 1 NOT signed off, **Branch 2 stays GATED**).
+- **User Verdict (2026-11-26):** **REQUEST CHANGES** (7 annotated screenshots; user paused ~50×; Branch 1 NOT signed off, **Branch 2 stays GATED**). **Core Directive:** Zero hard-coded/one-off fixes for cited examples — purge workarounds and generalize every fix into engine/lint/packed plugin so **fresh cold agents** reproduce it automatically on arbitrary unseen topics.
 - **Sprint 4 Strategic Workstreams (`STUDIO-LEDGER.md` §4):**
   - **Team 2 (W1–W3):** New Opus `xhigh` Rule #3 workshop (handed off from `/tmp/inkpress-sprint3-glow/glow-locked-spec.md` + screenshots) for Rose black-layer flip, Night stadium ring bug & multi-color duotone; synchronized glow+fade+zoom primitives; free-space/larger-text & contrast fixes.
   - **Team 1 (W2–W4):** Copywriter fidelity audit (`user-coauthored-scene-draft.md` vs `plugin-video/`); `$class`-style learner profile/connection map/calibration; clause-synced attention rules + cold-test doc/lint friction fixes.

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  BEAT_PACING_BOUNDS,
   CALM_PACING_BOUNDS,
   CAUSAL_GEOMETRIC_CLAIM_RE,
   GATE6_PILLARS,
@@ -1281,5 +1282,673 @@ test('10. assets.js-triggered mechanism-cutaway-present (S.eq, formulaTex/plugge
     assert.equal(res.ok, true, JSON.stringify(res.fails));
   } finally {
     goodWave.cleanup();
+  }
+});
+
+// ---------- 11. beat-visual-cramming ----------
+test('11. beat-visual-cramming: flags >= 3 full-stage transitions (replace or retire+reveal) in one beat; passes clean sub-beats & lightweight tag swaps', () => {
+  assert.equal(BEAT_PACING_BOUNDS.maxMajorTransitionsPerBeat, 2);
+
+  const assets = {
+    parts: {
+      noisyWave: { kind: 'wave', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      fftFormula: {
+        kind: 'formula',
+        box: { x: 220, y: 160, w: 1480, h: 700 },
+        math: { x: 960, y: 460, tex: '\\hat{f}(\\omega) = \\int f(t) e^{-i\\omega t}\\,dt' },
+      },
+      spectrumCutaway: { kind: 'spectrum', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      filteredWave: { kind: 'wave', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      tagLow: { kind: 'tag', box: { x: 300, y: 220, w: 280, h: 54 } },
+      tagHigh: { kind: 'tag', box: { x: 300, y: 220, w: 280, h: 54 } },
+      tagCut: { kind: 'tag', box: { x: 300, y: 220, w: 280, h: 54 } },
+    },
+  };
+
+  // 11a. Negative: 3 full-stage replace transitions crammed into s01.b
+  const crammedReplace = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'fourier-cram-replace', title: 'Crammed Fourier beat', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [
+          {
+            id: 's01.a',
+            narration: 'Start with a jittery sensor trace sampled cleanly in time [pause 0.7] showing fast high-frequency ripples riding over one slow wave.',
+            shows: [{ claim: 'noisy time-domain wave', target: 'noisyWave', at: 'clause:0' }],
+            subCues: [{ at: 'clause:0', solo: ['noisyWave'], focus: ['noisyWave'] }],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+          {
+            id: 's01.b',
+            formulaPart: 'fftFormula',
+            narration: 'The spectrum splits frequencies cleanly. [pause 0.7] Inside the frequency prism, spikes separate clearly, [pause 0.6] leaving one smooth signal.',
+            shows: [
+              { claim: 'Fourier recipe', target: 'fftFormula', at: 'clause:0' },
+              { claim: 'spectrum cutaway separating high peak', kind: 'cutaway', cutaway: true, target: 'spectrumCutaway', at: 'clause:1' },
+              { claim: 'clean filtered wave', target: 'filteredWave', at: 'clause:2' },
+            ],
+            subCues: [
+              { at: 'clause:0', replace: { out: ['noisyWave'], in: ['fftFormula'], breathSec: 0.2 } },
+              { at: 'clause:1', replace: { out: ['fftFormula'], in: ['spectrumCutaway'], breathSec: 0.2 } },
+              { at: 'clause:2', replace: { out: ['spectrumCutaway'], in: ['filteredWave'], breathSec: 0.2 } },
+            ],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+        ],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const draftRes = lintVideoEpisode(crammedReplace.dir, { draft: true });
+    assert.equal(draftRes.ok, false);
+    assert.ok(draftRes.fails.some((f) => f.rule === 'beat-visual-cramming'), `expected beat-visual-cramming in draft: ${JSON.stringify(draftRes.fails)}`);
+
+    const finalRes = lintVideoEpisode(crammedReplace.dir, { draft: false });
+    assert.equal(finalRes.ok, false);
+    assert.ok(finalRes.fails.some((f) => f.rule === 'beat-visual-cramming'), `expected beat-visual-cramming in final: ${JSON.stringify(finalRes.fails)}`);
+  } finally {
+    crammedReplace.cleanup();
+  }
+
+  // 11b. Negative: manual retire + reveal bypass across 3 transitions in one beat
+  const crammedManual = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'fourier-cram-manual', title: 'Manual retire+reveal cram', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [
+          {
+            id: 's01.a',
+            narration: 'Start with a jittery sensor trace sampled cleanly in time [pause 0.7] showing fast high-frequency ripples riding over one slow wave.',
+            shows: [{ claim: 'noisy wave', target: 'noisyWave', at: 'clause:0' }],
+            subCues: [{ at: 'clause:0', solo: ['noisyWave'] }],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+          {
+            id: 's01.b',
+            narration: 'First write the integral recipe cleanly. [pause 0.7] Second open the frequency prism cutaway to separate bands, [pause 0.7] and third return to the smoothed wave output.',
+            shows: [
+              { claim: 'formula', target: 'fftFormula', at: 'clause:0' },
+              { claim: 'spectrum cutaway', kind: 'cutaway', cutaway: true, target: 'spectrumCutaway', at: 'clause:1' },
+              { claim: 'filtered wave', target: 'filteredWave', at: 'clause:2' },
+            ],
+            subCues: [
+              { at: 'clause:0', retire: ['noisyWave'] },
+              { at: 'clause:0 + 0.3', reveal: ['fftFormula'] },
+              { at: 'clause:1', retire: ['fftFormula'] },
+              { at: 'clause:1 + 0.3', reveal: ['spectrumCutaway'] },
+              { at: 'clause:2', retire: ['spectrumCutaway'] },
+              { at: 'clause:2 + 0.3', reveal: ['filteredWave'] },
+            ],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+        ],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(crammedManual.dir, { draft: true });
+    assert.equal(res.ok, false);
+    assert.ok(res.fails.some((f) => f.rule === 'beat-visual-cramming'), `expected beat-visual-cramming on manual retire+reveal: ${JSON.stringify(res.fails)}`);
+  } finally {
+    crammedManual.cleanup();
+  }
+
+  // 11c. Positive: split cleanly into dedicated sub-beats -> 0 fails, 0 warns
+  const splitClean = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'fourier-split-clean', title: 'Well-paced Fourier beats', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [
+          {
+            id: 's01.a',
+            narration: 'Start with a jittery sensor trace sampled cleanly in time [pause 0.7] showing fast high-frequency ripples riding over one slow baseline oscillation.',
+            shows: [{ claim: 'noisy wave', target: 'noisyWave', at: 'clause:0' }],
+            subCues: [{ at: 'clause:0', solo: ['noisyWave'], focus: ['noisyWave'] }],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+          {
+            id: 's01.b1',
+            formulaPart: 'fftFormula',
+            narration: 'The Fourier transform gives one clean recipe [pause 0.7] measuring how strongly each candidate frequency component is present inside our recorded time signal.',
+            shows: [{ claim: 'symbolic Fourier integral', target: 'fftFormula', at: 'clause:0' }],
+            subCues: [{ at: 'clause:0', replace: { out: ['noisyWave'], in: ['fftFormula'], breathSec: 0.3 } }],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+          {
+            id: 's01.b2',
+            narration: 'Inside the frequency spectrum cutaway, that fast chatter stands out as one tall isolated spike [pause 0.7] well away from our steady slow carrier wave.',
+            shows: [{ claim: 'spectrum cutaway', kind: 'cutaway', cutaway: true, target: 'spectrumCutaway', at: 'clause:0' }],
+            subCues: [{ at: 'clause:0', replace: { out: ['fftFormula'], in: ['spectrumCutaway'], breathSec: 0.3 } }],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+          {
+            id: 's01.c',
+            narration: 'Trim out that tall high-frequency spike above our threshold [pause 0.7] and the inverse wave lands cleanly on screen with every jittery fast ripple completely removed.',
+            shows: [{ claim: 'filtered clean wave', target: 'filteredWave', at: 'clause:0' }],
+            subCues: [{ at: 'clause:0', replace: { out: ['spectrumCutaway'], in: ['filteredWave'], breathSec: 0.3 } }],
+            result: true,
+            holds: { leadSec: 0.3, postSec: 1.6 },
+          },
+        ],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(splitClean.dir, { draft: false });
+    assert.equal(res.ok, true, JSON.stringify(res.fails));
+    assert.equal(res.warns.length, 0, JSON.stringify(res.warns));
+  } finally {
+    splitClean.cleanup();
+  }
+
+  // 11d. Positive: lightweight tag/overlay swaps on persistent hero curve -> 0 fails, 0 warns
+  const lightweightTags = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'fourier-tag-swaps', title: 'Lightweight tag swaps', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [
+          {
+            id: 's01.a',
+            narration: 'Keep the main signal wave steady on screen [pause 0.7] while swapping small frequency callouts from low band [pause 0.7] over to high noise.',
+            shows: [
+              { claim: 'persistent wave with low tag', target: 'noisyWave', at: 'clause:0' },
+              { claim: 'low frequency tag', target: 'tagLow', at: 'clause:0' },
+              { claim: 'high frequency tag', target: 'tagHigh', at: 'clause:1' },
+              { claim: 'cutoff tag', target: 'tagCut', at: 'clause:2' },
+            ],
+            subCues: [
+              { at: 'clause:0', solo: ['noisyWave'], reveal: ['tagLow'] },
+              { at: 'clause:1', replace: { out: ['tagLow'], in: ['tagHigh'], breathSec: 0.1 } },
+              { at: 'clause:2', replace: { out: ['tagHigh'], in: ['tagCut'], breathSec: 0.1 } },
+            ],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+          {
+            id: 's01.b',
+            narration: 'Cut to the full frequency spectrum cutaway [pause 0.7] to verify directly that the high-frequency noise spike isolates cleanly beyond our chosen cutoff threshold.',
+            shows: [{ claim: 'spectrum cutaway', kind: 'cutaway', cutaway: true, target: 'spectrumCutaway', at: 'clause:0' }],
+            subCues: [{ at: 'clause:0', replace: { out: ['noisyWave', 'tagCut'], in: ['spectrumCutaway'], breathSec: 0.2 } }],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+        ],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(lightweightTags.dir, { draft: false });
+    assert.equal(res.ok, true, JSON.stringify(res.fails));
+    assert.equal(res.warns.length, 0, JSON.stringify(res.warns));
+  } finally {
+    lightweightTags.cleanup();
+  }
+});
+
+// ---------- 12. formula-beat-dwell ----------
+test('12. formula-beat-dwell: catches rushed/mid-beat-overwritten formulas in draft & final; allows well-dwelled formulas and long-held strip overlays', () => {
+  assert.equal(BEAT_PACING_BOUNDS.minFormulaSettledSec, 4.0);
+  assert.equal(BEAT_PACING_BOUNDS.minFormulaTotalSettledSec, 3.5);
+
+  const assets = {
+    parts: {
+      circuitDiagram: { kind: 'circuit', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      ohmFormula: {
+        kind: 'formula',
+        box: { x: 220, y: 160, w: 1480, h: 700 },
+        math: { x: 960, y: 460, tex: 'I = \\dfrac{V}{R}' },
+      },
+      resistorCutaway: { kind: 'mechanism', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      currentCurve: { kind: 'curve', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      ohmStrip: {
+        kind: 'formula',
+        box: { x: 360, y: 120, w: 1200, h: 90 },
+        math: { x: 960, y: 165, tex: 'I = \\dfrac{V}{R}' },
+      },
+    },
+  };
+
+  // 12a. Negative: formula card enters at clause:0 and is overwritten mid-beat (< 4.0s settled)
+  const rushedFormulaEp = {
+    meta: { id: 'ohm-rushed', title: 'Rushed Ohm formula', angles: fullAngles('s01.a') },
+    scenes: [{
+      id: 's01',
+      layout: 'solo',
+      beats: [
+        {
+          id: 's01.a',
+          narration: 'Here is a simple copper loop powered by one battery [pause 0.7] pushing steady current through a fixed ceramic resistor.',
+          shows: [{ claim: 'circuit diagram', target: 'circuitDiagram', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['circuitDiagram'] }],
+          holds: { leadSec: 0.3, postSec: 1.2 },
+        },
+        {
+          id: 's01.b',
+          formulaPart: 'ohmFormula',
+          narration: 'Current equals voltage over resistance. [pause 0.5] Inside the narrow resistor lattice, voltage pushes electrons against collisions [pause 0.5] giving steady current.',
+          shows: [
+            { claim: 'Ohm formula', target: 'ohmFormula', at: 'clause:0' },
+            { claim: 'resistor lattice cutaway', kind: 'cutaway', cutaway: true, target: 'resistorCutaway', at: 'clause:1' },
+            { claim: 'current curve', target: 'currentCurve', at: 'clause:2' },
+          ],
+          subCues: [
+            { at: 'clause:0', replace: { out: ['circuitDiagram'], in: ['ohmFormula'], breathSec: 0.2 } },
+            { at: 'clause:1', replace: { out: ['ohmFormula'], in: ['resistorCutaway'], breathSec: 0.2 } },
+            { at: 'clause:2', replace: { out: ['resistorCutaway'], in: ['currentCurve'], breathSec: 0.2 } },
+          ],
+          holds: { leadSec: 0.3, postSec: 1.2 },
+        },
+      ],
+    }],
+    class: { cover: {}, knobs: [], moves: [], l3: {} },
+  };
+  const rushedFormula = makeTempEpisode({
+    assets,
+    episode: rushedFormulaEp,
+    cues: {
+      preset: 'calm-tutor',
+      beatList: [
+        {
+          beatId: 's01.a',
+          words: 19,
+          spokenSec: 8.5,
+          spokenWpm: 134,
+          leadSec: 0.3,
+          holdSec: 1.2,
+          durSec: 10.7,
+          clauses: [
+            { index: 0, beatStartSec: 0, beatEndSec: 4.0 },
+            { index: 1, beatStartSec: 4.7, beatEndSec: 9.2 },
+          ],
+          pauses: [{ index: 0, sec: 0.7, beatStartSec: 4.0, beatEndSec: 4.7 }],
+        },
+        {
+          beatId: 's01.b',
+          words: 21,
+          spokenSec: 9.4,
+          spokenWpm: 134,
+          leadSec: 0.3,
+          holdSec: 1.2,
+          durSec: 11.9,
+          clauses: [
+            { index: 0, beatStartSec: 0, beatEndSec: 3.1 },
+            { index: 1, beatStartSec: 3.6, beatEndSec: 8.5 },
+            { index: 2, beatStartSec: 9.0, beatEndSec: 10.4 },
+          ],
+          pauses: [
+            { index: 0, sec: 0.5, beatStartSec: 3.1, beatEndSec: 3.6 },
+            { index: 1, sec: 0.5, beatStartSec: 8.5, beatEndSec: 9.0 },
+          ],
+        },
+      ],
+    },
+  });
+  try {
+    const draftRes = lintVideoEpisode(rushedFormula.dir, { draft: true });
+    assert.equal(draftRes.ok, false);
+    assert.ok(draftRes.fails.some((f) => f.rule === 'formula-beat-dwell'), `expected formula-beat-dwell in draft: ${JSON.stringify(draftRes.fails)}`);
+
+    const finalRes = lintVideoEpisode(rushedFormula.dir, { draft: false });
+    assert.equal(finalRes.ok, false);
+    assert.ok(finalRes.fails.some((f) => f.rule === 'formula-beat-dwell'), `expected formula-beat-dwell in final: ${JSON.stringify(finalRes.fails)}`);
+  } finally {
+    rushedFormula.cleanup();
+  }
+
+  // 12b. Negative: formula revealed late in final clause (< 3.5s total settled dwell)
+  const lateFormula = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'ohm-late-formula', title: 'Late formula dwell', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          formulaPart: 'ohmFormula',
+          narration: 'Look inside the resistor lattice where drifting electrons collide steadily with warm copper atoms [pause 0.7] giving current equals voltage over resistance.',
+          shows: [
+            { claim: 'resistor lattice cutaway', kind: 'cutaway', cutaway: true, target: 'resistorCutaway', at: 'clause:0' },
+            { claim: 'Ohm formula', target: 'ohmFormula', at: 'clause:1' },
+          ],
+          subCues: [
+            { at: 'clause:0', solo: ['resistorCutaway'] },
+            { at: 'clause:1', replace: { out: ['resistorCutaway'], in: ['ohmFormula'], breathSec: 0.2 } },
+          ],
+          holds: { leadSec: 0.3, postSec: 1.2 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+    cues: {
+      preset: 'calm-tutor',
+      beatList: [{
+        beatId: 's01.a',
+        words: 22,
+        spokenSec: 9.8,
+        spokenWpm: 135,
+        leadSec: 0.3,
+        holdSec: 1.2,
+        durSec: 12.0,
+        clauses: [
+          { index: 0, beatStartSec: 0, beatEndSec: 6.8 },
+          { index: 1, beatStartSec: 7.5, beatEndSec: 10.5 },
+        ],
+        pauses: [{ index: 0, sec: 0.7, beatStartSec: 6.8, beatEndSec: 7.5 }],
+      }],
+    },
+  });
+  try {
+    const res = lintVideoEpisode(lateFormula.dir, { draft: false });
+    assert.equal(res.ok, false);
+    assert.ok(res.fails.some((f) => f.rule === 'formula-beat-dwell'), `expected formula-beat-dwell on short final formula: ${JSON.stringify(res.fails)}`);
+  } finally {
+    lateFormula.cleanup();
+  }
+
+  // 12c. Negative: formula has >= 4.0s dwell yet is overwritten mid-beat by 2 subsequent major states
+  const overwrittenTwice = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'ohm-overwritten-twice', title: 'Formula overwritten twice', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          formulaPart: 'ohmFormula',
+          narration: 'Current equals voltage divided by resistance, which captures how push and opposition balance across the circuit loop. [pause 0.7] Inside the resistor cutaway collisions slow charge drift [pause 0.7] and plot current against voltage cleanly.',
+          shows: [
+            { claim: 'Ohm formula', target: 'ohmFormula', at: 'clause:0' },
+            { claim: 'resistor cutaway', kind: 'cutaway', cutaway: true, target: 'resistorCutaway', at: 'clause:1' },
+            { claim: 'current curve', target: 'currentCurve', at: 'clause:2' },
+          ],
+          subCues: [
+            { at: 'clause:0', solo: ['ohmFormula'] },
+            { at: 'clause:1', replace: { out: ['ohmFormula'], in: ['resistorCutaway'], breathSec: 0.2 } },
+            { at: 'clause:2', replace: { out: ['resistorCutaway'], in: ['currentCurve'], breathSec: 0.2 } },
+          ],
+          holds: { leadSec: 0.3, postSec: 1.2 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+    cues: {
+      preset: 'calm-tutor',
+      beatList: [{
+        beatId: 's01.a',
+        words: 35,
+        spokenSec: 14.8,
+        spokenWpm: 142,
+        leadSec: 0.3,
+        holdSec: 1.2,
+        durSec: 17.7,
+        clauses: [
+          { index: 0, beatStartSec: 0, beatEndSec: 6.5 },
+          { index: 1, beatStartSec: 7.2, beatEndSec: 12.2 },
+          { index: 2, beatStartSec: 12.9, beatEndSec: 16.2 },
+        ],
+        pauses: [
+          { index: 0, sec: 0.7, beatStartSec: 6.5, beatEndSec: 7.2 },
+          { index: 1, sec: 0.7, beatStartSec: 12.2, beatEndSec: 12.9 },
+        ],
+      }],
+    },
+  });
+  try {
+    const res = lintVideoEpisode(overwrittenTwice.dir, { draft: false });
+    assert.equal(res.ok, false);
+    const f = res.fails.find((x) => x.rule === 'formula-beat-dwell');
+    assert.ok(f && f.msg.includes('overwritten mid-beat by 2 subsequent'), `expected mid-beat 2-state overwrite fail, got: ${JSON.stringify(res.fails)}`);
+  } finally {
+    overwrittenTwice.cleanup();
+  }
+
+  // 12d. Positive: dedicated formula beat held to end + separate cutaway beat -> 0 fails, 0 warns
+  const dedicatedFormula = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'ohm-dedicated-formula', title: 'Dedicated Ohm formula beat', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [
+          {
+            id: 's01.a',
+            formulaPart: 'ohmFormula',
+            narration: 'Current equals voltage divided by resistance, [pause 0.7] linking the battery potential across our circuit with the total electrical opposition measured in ohms.',
+            shows: [{ claim: 'Ohm formula', target: 'ohmFormula', at: 'clause:0' }],
+            subCues: [{ at: 'clause:0', solo: ['ohmFormula'] }],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+          {
+            id: 's01.b',
+            narration: 'Cut inside the ceramic resistor lattice cutaway [pause 0.7] and watch drifting electrons scatter repeatedly against vibrating copper atoms to regulate overall current.',
+            shows: [{ claim: 'resistor cutaway', kind: 'cutaway', cutaway: true, target: 'resistorCutaway', at: 'clause:0' }],
+            subCues: [{ at: 'clause:0', replace: { out: ['ohmFormula'], in: ['resistorCutaway'], breathSec: 0.3 } }],
+            holds: { leadSec: 0.3, postSec: 1.2 },
+          },
+        ],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(dedicatedFormula.dir, { draft: false });
+    assert.equal(res.ok, true, JSON.stringify(res.fails));
+    assert.equal(res.warns.length, 0, JSON.stringify(res.warns));
+  } finally {
+    dedicatedFormula.cleanup();
+  }
+
+  // 12e. Positive: slim formula strip revealed mid-beat alongside geometry cutaway and held >= 7s (Gate A s03.b1 pattern)
+  const stripOverlay = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'ohm-strip-overlay', title: 'Long-held formula strip overlay', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          formulaPart: 'ohmStrip',
+          narration: 'Step inside the copper resistor lattice where drifting charge bumps constantly against warm atoms [pause 0.7] so current equals voltage divided by resistance and stays proportional across the whole voltage sweep.',
+          shows: [
+            { claim: 'resistor cutaway', kind: 'cutaway', cutaway: true, target: 'resistorCutaway', at: 'clause:0' },
+            { claim: 'Ohm formula strip', target: 'ohmStrip', at: 'clause:1' },
+          ],
+          subCues: [
+            { at: 'clause:0', solo: ['resistorCutaway'] },
+            { at: 'clause:1', reveal: ['ohmStrip'] },
+          ],
+          holds: { leadSec: 0.3, postSec: 1.2 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(stripOverlay.dir, { draft: false });
+    assert.equal(res.ok, true, JSON.stringify(res.fails));
+    assert.equal(res.warns.length, 0, JSON.stringify(res.warns));
+  } finally {
+    stripOverlay.cleanup();
+  }
+});
+
+// ---------- 13. beat-state-dwell ----------
+test('13. beat-state-dwell: catches skipped-before-enter frames, post-voice settling, and short holds.postSec; passes well-paced beats', () => {
+  assert.equal(BEAT_PACING_BOUNDS.minStateSettledSec, 1.5);
+  assert.equal(BEAT_PACING_BOUNDS.minPostHoldSec, 0.8);
+
+  const assets = {
+    parts: {
+      slabPlot: { kind: 'plot', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      fluxCutaway: { kind: 'flow', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      steadyPlot: { kind: 'plot', box: { x: 140, y: 120, w: 1640, h: 780 } },
+    },
+  };
+
+  // 13a. Negative: overlapping cue spacing retires fluxCutaway before its enter transition starts (skipped frames)
+  const skippedFrames = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'flux-skipped', title: 'Overlapping transition timing', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          narration: 'Heat begins concentrated at the left face of the metal bar [pause 0.7] then diffuses across the whole length until temperatures equalize everywhere smoothly.',
+          shows: [
+            { claim: 'initial slab gradient', target: 'slabPlot', at: 'clause:0' },
+            { claim: 'microscopic flux cutaway', kind: 'cutaway', cutaway: true, target: 'fluxCutaway', at: 'clause:0 + 0.2' },
+            { claim: 'steady uniform slab', target: 'steadyPlot', at: 'clause:1' },
+          ],
+          subCues: [
+            { at: 'start', solo: ['slabPlot'] },
+            { at: 0.2, replace: { out: ['slabPlot'], in: ['fluxCutaway'], breathSec: 0.3 } },
+            { at: 0.9, replace: { out: ['fluxCutaway'], in: ['steadyPlot'], breathSec: 0.3 } },
+          ],
+          holds: { leadSec: 0.3, postSec: 1.2 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(skippedFrames.dir, { draft: false });
+    assert.equal(res.ok, false);
+    const f = res.fails.find((x) => x.rule === 'beat-state-dwell' && x.msg.includes('retired before entering'));
+    assert.ok(f, `expected retired-before-entering beat-state-dwell fail, got: ${JSON.stringify(res.fails)}`);
+  } finally {
+    skippedFrames.cleanup();
+  }
+
+  // 13b. Negative: late-clause replace settles after beat narration ends with < 1.5s dwell
+  const postVoiceSettle = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'flux-post-voice', title: 'Late clause post-voice settle', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          narration: 'Watch fast collisions push heat across the left face inside our cutaway [pause 0.7] reaching steady state.',
+          shows: [
+            { claim: 'flux cutaway', kind: 'cutaway', cutaway: true, target: 'fluxCutaway', at: 'clause:0' },
+            { claim: 'steady slab', target: 'steadyPlot', at: 'clause:1' },
+          ],
+          subCues: [
+            { at: 'clause:0', solo: ['fluxCutaway'] },
+            { at: 'clause:1', replace: { out: ['fluxCutaway'], in: ['steadyPlot'], breathSec: 0.3 } },
+          ],
+          holds: { leadSec: 0.3, postSec: 0.85 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+    cues: {
+      preset: 'calm-tutor',
+      beatList: [{
+        beatId: 's01.a',
+        words: 17,
+        spokenSec: 7.2,
+        spokenWpm: 142,
+        leadSec: 0.3,
+        holdSec: 0.85,
+        durSec: 9.05,
+        clauses: [
+          { index: 0, beatStartSec: 0, beatEndSec: 6.2 },
+          { index: 1, beatStartSec: 6.9, beatEndSec: 7.9 },
+        ],
+        pauses: [{ index: 0, sec: 0.7, beatStartSec: 6.2, beatEndSec: 6.9 }],
+      }],
+    },
+  });
+  try {
+    const res = lintVideoEpisode(postVoiceSettle.dir, { draft: false });
+    assert.equal(res.ok, false);
+    const f = res.fails.find((x) => x.rule === 'beat-state-dwell' && x.msg.includes('after beat narration ends'));
+    assert.ok(f, `expected post-voice settle fail, got: ${JSON.stringify(res.fails)}`);
+  } finally {
+    postVoiceSettle.cleanup();
+  }
+
+  // 13c. Negative: explicit holds.postSec < 0.80s on narrated calm-tutor beat
+  const shortHold = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'flux-short-hold', title: 'Short postSec hold', angles: fullAngles('s01.a') },
+      audio: { preset: 'calm-tutor', rate: 0.92 },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          narration: 'Heat begins concentrated at the left face of the metal bar [pause 0.7] and spreads steadily rightward toward uniform temperature.',
+          shows: [{ claim: 'flux cutaway', kind: 'cutaway', cutaway: true, target: 'fluxCutaway', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['fluxCutaway'] }],
+          holds: { leadSec: 0.3, postSec: 0.4 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(shortHold.dir, { draft: true });
+    assert.equal(res.ok, false);
+    assert.ok(res.fails.some((f) => f.rule === 'beat-state-dwell' && f.field.endsWith('.holds.postSec')), `expected holds.postSec fail, got: ${JSON.stringify(res.fails)}`);
+  } finally {
+    shortHold.cleanup();
+  }
+
+  // 13d. Positive: well-paced transitions (>= 3s settled dwell, holds 0.3 / 1.2) -> 0 fails, 0 warns
+  const wellPaced = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'flux-well-paced', title: 'Well-paced diffusion', angles: fullAngles('s01.a') },
+      audio: { preset: 'calm-tutor', rate: 0.92 },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          narration: 'Heat starts packed against the left edge [pause 0.7] while molecular collisions inside our flux cutaway carry energy rightward until the entire bar settles at one uniform temperature.',
+          shows: [
+            { claim: 'initial slab gradient', target: 'slabPlot', at: 'clause:0' },
+            { claim: 'flux cutaway', kind: 'cutaway', cutaway: true, target: 'fluxCutaway', at: 'clause:1' },
+          ],
+          subCues: [
+            { at: 'clause:0', solo: ['slabPlot'] },
+            { at: 'clause:1', replace: { out: ['slabPlot'], in: ['fluxCutaway'], breathSec: 0.3 } },
+          ],
+          holds: { leadSec: 0.3, postSec: 1.2 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(wellPaced.dir, { draft: false });
+    assert.equal(res.ok, true, JSON.stringify(res.fails));
+    assert.equal(res.warns.length, 0, JSON.stringify(res.warns));
+  } finally {
+    wellPaced.cleanup();
   }
 });

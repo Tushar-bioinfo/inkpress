@@ -53,6 +53,19 @@ export const CALM_PACING_BOUNDS = Object.freeze({
   resultHoldSec: 1.60,
 });
 
+export const BEAT_PACING_BOUNDS = Object.freeze({
+  draftTargetWpm: 145,
+  maxMajorTransitionsPerBeat: 2,
+  minAvgMultiStateSettledSec: 3.0,
+  minStateSettledSec: 1.50,
+  warnStateSettledSec: 2.20,
+  minFormulaSettledSec: 4.00,
+  minFormulaTotalSettledSec: 3.50,
+  warnFormulaSettledSec: 4.50,
+  minPostHoldSec: 0.80,
+  warnPostHoldSec: 1.00,
+});
+
 const VIDEO_TEX_FIELDS = new Set([...TEX_FIELD_KEYS, 'formulaTex', 'pluggedTex']);
 
 const PANEL_KINDS = new Set(['panel', 'card', 'figure', 'plot', 'table', 'box']);
@@ -1474,6 +1487,787 @@ function runFourAngleCoverageCheck(episode, seenBeatIds, draft, fails) {
   }
 }
 
+const RUNTIME_PACING_DEFAULTS = Object.freeze({
+  attentionLeadSec: 0.12,
+  retireDurSec: 0.6,
+  breathSec: 0.3,
+  enterDurSec: 0.9,
+  revealDurSec: 0.4,
+  cutawayRetireDurSec: 0.35,
+  cutawayBreathSec: 0.10,
+  cutawayEnterDurSec: 0.45,
+  cutawayReturnEnterDurSec: 0.40,
+  contrastRetireDurSec: 0.4,
+  contrastEnterDurSec: 0.45,
+});
+
+const FORMULA_PART_KINDS = new Set(['formula', 'equation', 'recipe', 'worked']);
+
+function roundLintSec(v) {
+  return Number(Number(v || 0).toFixed(4));
+}
+
+function lookupLintBeatCue(cues, beatId) {
+  if (!cues || !beatId) return null;
+  if (isPlainObject(cues.beats) && cues.beats[beatId]) return cues.beats[beatId];
+  if (Array.isArray(cues.beatList)) {
+    return cues.beatList.find((b) => b && b.beatId === beatId) || null;
+  }
+  if (Array.isArray(cues.beats)) {
+    return cues.beats.find((b) => b && b.beatId === beatId) || null;
+  }
+  return null;
+}
+
+function resolveLintPostHoldSec(beat) {
+  const h = beat && beat.holds;
+  if (h && Number.isFinite(Number(h.postSec))) return Math.max(0, Number(h.postSec));
+  if (beat && Number.isFinite(Number(beat.audioHold))) return Math.max(0, Number(beat.audioHold));
+  if (beat && Number.isFinite(Number(beat.holdSec))) return Math.max(0, Number(beat.holdSec));
+  if (beat && beat.stop === 'compute') return 6.5;
+  if (beat && (beat.think || beat.predict || beat.stop)) return 5.5;
+  if (beat && beat.result) return CALM_PACING_BOUNDS.resultHoldSec;
+  return CALM_PACING_BOUNDS.holdSec;
+}
+
+function buildLintBeatTiming(beat, beatCue, startCursor) {
+  const bStart = roundLintSec(startCursor);
+  if (
+    beatCue
+    && Number.isFinite(Number(beatCue.durSec))
+    && Number(beatCue.durSec) > 0
+    && Array.isArray(beatCue.clauses)
+  ) {
+    const durSec = Number(beatCue.durSec);
+    const leadSec = Number(beatCue.leadSec) || 0;
+    const holdSec = Number(beatCue.holdSec) || 0;
+    const bEnd = roundLintSec(bStart + durSec);
+    const vStart = roundLintSec(bStart + leadSec);
+    const clauses = beatCue.clauses.map((cl, idx) => ({
+      index: cl.index != null ? cl.index : idx,
+      start: roundLintSec(vStart + Number(cl.beatStartSec || 0)),
+      end: roundLintSec(vStart + Number(cl.beatEndSec || 0)),
+    }));
+    const pauses = (Array.isArray(beatCue.pauses) ? beatCue.pauses : []).map((p, idx) => ({
+      index: p.index != null ? p.index : idx,
+      start: roundLintSec(vStart + Number(p.beatStartSec || 0)),
+      end: roundLintSec(vStart + Number(p.beatEndSec || 0)),
+    }));
+    const lastAudio = Math.max(
+      vStart,
+      clauses.length ? clauses[clauses.length - 1].end : vStart,
+      pauses.length ? pauses[pauses.length - 1].end : vStart,
+    );
+    const voiceEnd = roundLintSec(Math.min(bEnd, Math.max(vStart, lastAudio)));
+    return {
+      start: bStart,
+      end: bEnd,
+      dur: roundLintSec(durSec),
+      leadSec: roundLintSec(leadSec),
+      holdSec: roundLintSec(holdSec),
+      voiceStart: vStart,
+      voiceEnd,
+      clauses,
+      pauses,
+    };
+  }
+
+  const narration = collectBeatNarrationText(beat);
+  const segs = parsePauseSegments(narration);
+  const hasSpeech = segs.some((s) => s.kind === 'speech');
+  const hasAnySeg = segs.length > 0;
+  const explicitLead = beat?.holds?.leadSec != null ? Number(beat.holds.leadSec) : null;
+  const leadSec = explicitLead != null && Number.isFinite(explicitLead)
+    ? Math.max(0, explicitLead)
+    : (hasAnySeg ? CALM_PACING_BOUNDS.leadSec : 0);
+  const holdSec = resolveLintPostHoldSec(beat);
+
+  const wpm = BEAT_PACING_BOUNDS.draftTargetWpm;
+  let cursor = 0;
+  const clauses = [];
+  const pauses = [];
+  let ci = 0;
+  let pi = 0;
+  const vStart = roundLintSec(bStart + leadSec);
+
+  for (const seg of segs) {
+    if (seg.kind === 'speech') {
+      const w = Math.max(1, countSpokenWords(seg.text));
+      const dur = roundLintSec(Math.max(0.35, (w * 60) / wpm));
+      clauses.push({
+        index: ci++,
+        start: roundLintSec(vStart + cursor),
+        end: roundLintSec(vStart + cursor + dur),
+      });
+      cursor += dur;
+    } else if (seg.kind === 'pause') {
+      const dur = roundLintSec(seg.sec);
+      pauses.push({
+        index: pi++,
+        start: roundLintSec(vStart + cursor),
+        end: roundLintSec(vStart + cursor + dur),
+      });
+      cursor += dur;
+    }
+  }
+
+  const clipDurSec = roundLintSec(cursor);
+  const explicitDur = beat?.durSec != null ? Number(beat.durSec) : (beat?.dur != null ? Number(beat.dur) : NaN);
+  const minDur = (hasSpeech || clipDurSec > 0) ? (leadSec + clipDurSec + holdSec) : Math.max(2.0, holdSec);
+  const durSec = roundLintSec(Number.isFinite(explicitDur) && explicitDur > minDur ? explicitDur : minDur);
+  const bEnd = roundLintSec(bStart + durSec);
+  const lastAudio = Math.max(
+    vStart,
+    clauses.length ? clauses[clauses.length - 1].end : vStart,
+    pauses.length ? pauses[pauses.length - 1].end : vStart,
+  );
+  const voiceEnd = roundLintSec(Math.min(bEnd, Math.max(vStart, lastAudio)));
+
+  return {
+    start: bStart,
+    end: bEnd,
+    dur: durSec,
+    leadSec: roundLintSec(leadSec),
+    holdSec: roundLintSec(holdSec),
+    voiceStart: vStart,
+    voiceEnd,
+    clauses,
+    pauses,
+  };
+}
+
+function resolveLintCueTime(atSpec, bt, leadAdvance = RUNTIME_PACING_DEFAULTS.attentionLeadSec) {
+  const clampSec = (v) => Math.max(bt.start, Math.min(bt.end, v));
+  const bStart = bt.start;
+  const bEnd = bt.end;
+  const vStart = bt.voiceStart;
+  const vEnd = bt.voiceEnd;
+  const adv = leadAdvance != null ? Number(leadAdvance) : RUNTIME_PACING_DEFAULTS.attentionLeadSec;
+
+  if (atSpec == null || atSpec === 'start' || atSpec === 'beatStart') {
+    return { t: bStart, isPostCue: false };
+  }
+  if (typeof atSpec === 'number' && Number.isFinite(atSpec)) {
+    return { t: roundLintSec(clampSec(bStart + atSpec)), isPostCue: bStart + atSpec >= vEnd - 0.01 };
+  }
+
+  const raw = String(atSpec).trim();
+  if (!raw) return { t: bStart, isPostCue: false };
+  if (raw === 'end' || raw === 'settled' || raw === 'beatEnd') {
+    return { t: roundLintSec(Math.max(bStart, bEnd - 0.05)), isPostCue: true };
+  }
+  if (raw === 'post' || raw === 'hold' || raw === 'voiceEnd') {
+    return { t: vEnd, isPostCue: true };
+  }
+  if (raw === 'voiceStart') {
+    return { t: vStart, isPostCue: false };
+  }
+
+  const mClause = /^clause:(\d+)(?::(start|mid|end))?(?:\s*([+-]\s*[\d.]+))?$/i.exec(raw);
+  if (mClause) {
+    const idx = Number(mClause[1]);
+    const part = (mClause[2] || 'start').toLowerCase();
+    const offset = mClause[3] ? Number(mClause[3].replace(/\s+/g, '')) : 0;
+    const cl = bt.clauses[idx];
+    if (cl) {
+      let base;
+      if (part === 'end') base = cl.end;
+      else if (part === 'mid') base = (cl.start + cl.end) * 0.5;
+      else base = cl.start - adv;
+      return { t: roundLintSec(clampSec(base + offset)), isPostCue: false };
+    }
+    const span = Math.max(0.4, vEnd - vStart);
+    const est = vStart + (idx / Math.max(1, bt.clauses.length + 1)) * span - adv + offset;
+    return { t: roundLintSec(clampSec(est)), isPostCue: false };
+  }
+
+  const mPause = /^pause:(\d+)(?::(start|mid|end))?(?:\s*([+-]\s*[\d.]+))?$/i.exec(raw);
+  if (mPause) {
+    const idx = Number(mPause[1]);
+    const part = (mPause[2] || 'start').toLowerCase();
+    const offset = mPause[3] ? Number(mPause[3].replace(/\s+/g, '')) : 0;
+    const p = bt.pauses[idx];
+    if (p) {
+      const base = part === 'end' ? p.end : part === 'mid' ? (p.start + p.end) * 0.5 : p.start;
+      return { t: roundLintSec(clampSec(base + offset)), isPostCue: false };
+    }
+    return { t: roundLintSec(clampSec(vEnd + offset)), isPostCue: true };
+  }
+
+  const num = Number(raw);
+  if (Number.isFinite(num)) {
+    return { t: roundLintSec(clampSec(bStart + num)), isPostCue: bStart + num >= vEnd - 0.01 };
+  }
+  return { t: bStart, isPostCue: false };
+}
+
+function isFormulaVisualPart(partId, partDef, beat) {
+  if (toList(beat?.formulaPart).includes(partId)) return true;
+  if (Array.isArray(beat?.shows)) {
+    for (const sh of beat.shows) {
+      if (!isPlainObject(sh)) continue;
+      const shKind = String(sh.kind || '').toLowerCase();
+      if ((shKind === 'formula' || shKind === 'equation') && [...toList(sh.target), ...toList(sh.targets)].includes(partId)) {
+        return true;
+      }
+    }
+  }
+  if (!isPlainObject(partDef)) return false;
+  if (partDef.formula === true) return true;
+  const kind = String(partDef.kind || '').toLowerCase();
+  const role = String(partDef.role || '').toLowerCase();
+  if (FORMULA_PART_KINDS.has(kind) || FORMULA_PART_KINDS.has(role)) return true;
+  if (partDef.math != null) return true;
+  if (typeof partDef.formulaTex === 'string' && partDef.formulaTex.trim()) return true;
+  if (typeof partDef.pluggedTex === 'string' && partDef.pluggedTex.trim()) return true;
+  if (typeof partDef.draw === 'function') {
+    const { isGeometry } = classifyStagePartRole(partId, { [partId]: partDef });
+    if (!isGeometry && /\bS\.(?:math|eq)\s*\(/.test(String(partDef.draw))) return true;
+  }
+  return false;
+}
+
+function isMajorVisualPart(partId, scParts, scAnchors, beat) {
+  if (!partId) return false;
+  const dotIdx = partId.indexOf('.');
+  if (dotIdx > 0 && scParts[partId.slice(0, dotIdx)]) return false;
+  const def = isPlainObject(scParts[partId]) ? scParts[partId] : {};
+  const kind = String(def.kind || '').toLowerCase();
+  const role = String(def.role || '').toLowerCase();
+  if (def.isPanel === true || def.panel === true) return true;
+  if (NON_PANEL_KINDS.has(kind) || NON_PANEL_KINDS.has(role)) return false;
+  if (PANEL_KINDS.has(kind) || role === 'panel' || role === 'card' || isPlainObject(def.plotBox)) return true;
+
+  const box = boxOfPart(partId, scParts, scAnchors);
+  const largeBox = !box || (box.w >= 260 && box.h >= 200);
+  if (GEOMETRY_PART_KINDS.has(kind) || GEOMETRY_PART_KINDS.has(role)) return largeBox;
+  if (isFormulaVisualPart(partId, def, beat)) return largeBox;
+  return Boolean(box && box.w >= 260 && box.h >= 200 && (def.draw || def.layers));
+}
+
+function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns) {
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const active = new Set();
+  const docked = new Set();
+  const landmarks = new Set();
+  const cutawayStack = [];
+  const openSpans = new Map();
+  const allSpans = [];
+
+  const partsForScene = (sceneId) => {
+    const sc = assetsInfo.byScene?.[sceneId];
+    return {
+      parts: { ...assetsInfo.global.parts, ...(sc?.parts || {}) },
+      anchors: { ...assetsInfo.global.anchors, ...(sc?.anchors || {}) },
+    };
+  };
+
+  let cursorSec = 0;
+  let flatBeatIdx = 0;
+  const beatRecords = [];
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc)) continue;
+    const { parts: scParts, anchors: scAnchors } = partsForScene(sc.id);
+    const scInitialParts = toList(sc.initialParts);
+    const beats = Array.isArray(sc.beats) ? sc.beats : [];
+
+    for (let bi = 0; bi < beats.length; bi++) {
+      const beat = beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const beatId = String(beat.id || `${sc.id || 's'}.b${bi + 1}`);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec);
+      cursorSec = bt.end;
+
+      const curBeatIdx = flatBeatIdx++;
+      const beatMeta = {
+        bp,
+        id: beatId,
+        beat,
+        bt,
+        beatIndex: curBeatIdx,
+        majorTransitions: 0,
+        transitionTargets: [],
+        enteredMajorSpans: [],
+        manualMajorRetiredInBeat: false,
+      };
+      beatRecords.push(beatMeta);
+
+      if (Array.isArray(beat.landmarks)) {
+        for (const lm of beat.landmarks) landmarks.add(String(lm));
+      }
+
+      const closeSpan = (id, tRetire) => {
+        const sp = openSpans.get(id);
+        if (!sp) return;
+        sp.retireAt = roundLintSec(Math.max(sp.enterAt, tRetire));
+        sp.retireBeatIndex = curBeatIdx;
+        openSpans.delete(id);
+      };
+
+      const openSpan = (id, tEnter, durEnter, isPostCue) => {
+        if (openSpans.has(id)) return openSpans.get(id);
+        const def = scParts[id];
+        const isMajor = isMajorVisualPart(id, scParts, scAnchors, beat);
+        const isFormula = isFormulaVisualPart(id, def, beat);
+        const span = {
+          id,
+          beatId,
+          beatPath: bp,
+          beatIndex: curBeatIdx,
+          beatVoiceStart: bt.voiceStart,
+          beatVoiceEnd: bt.voiceEnd,
+          enterAt: roundLintSec(tEnter),
+          settledAt: roundLintSec(tEnter + Math.max(0, durEnter)),
+          retireAt: null,
+          retireBeatIndex: null,
+          isMajor,
+          isFormula,
+          isPostCue: Boolean(isPostCue),
+        };
+        openSpans.set(id, span);
+        allSpans.push(span);
+        if (isMajor) beatMeta.enteredMajorSpans.push(span);
+        return span;
+      };
+
+      const recordTransition = (ids) => {
+        beatMeta.majorTransitions += 1;
+        const label = ids.filter((id) => isMajorVisualPart(id, scParts, scAnchors, beat)).join('+');
+        if (label) beatMeta.transitionTargets.push(label);
+      };
+
+      if (bi === 0) {
+        for (const id of scInitialParts) {
+          if (!active.has(id)) {
+            active.add(id);
+            docked.delete(id);
+            openSpan(id, bt.start, 0, false);
+          }
+        }
+      }
+
+      const events = [];
+      const hasBeatDirectives = beat.reveal || beat.show || beat.retire || beat.replace || beat.solo
+        || beat.dockChip || beat.cutaway || beat.contrast || beat.split || beat.unknown;
+      if (hasBeatDirectives) {
+        events.push({
+          t: bt.start,
+          isPostCue: false,
+          order: 0,
+          spec: {
+            reveal: beat.reveal || beat.show,
+            retire: beat.retire,
+            replace: beat.replace,
+            solo: beat.solo,
+            dockChip: beat.dockChip,
+            cutaway: beat.cutaway,
+            contrast: beat.contrast,
+            split: beat.split,
+            unknown: beat.unknown,
+            landmarks: beat.landmarks,
+            enterDur: beat.enterDur,
+            retireDur: beat.retireDur,
+          },
+        });
+      }
+
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (let sci = 0; sci < subCues.length; sci++) {
+        const sub = subCues[sci];
+        if (!isPlainObject(sub)) continue;
+        const { t, isPostCue } = resolveLintCueTime(sub.at, bt, sub.leadAdvance);
+        events.push({ t, isPostCue, order: sci + 1, spec: sub });
+      }
+      events.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.order - b.order));
+
+      const anyMajor = (ids) => ids.some((id) => isMajorVisualPart(id, scParts, scAnchors, beat));
+
+      for (const ev of events) {
+        const scSpec = ev.spec;
+        const t0 = ev.t;
+
+        if (Array.isArray(scSpec.landmarks)) {
+          for (const lm of scSpec.landmarks) landmarks.add(String(lm));
+        }
+
+        const hasStructuredTransition = Boolean(
+          (scSpec.replace && isPlainObject(scSpec.replace))
+          || scSpec.solo
+          || scSpec.cutaway
+          || scSpec.contrast
+          || scSpec.split,
+        );
+
+        if (scSpec.replace && isPlainObject(scSpec.replace)) {
+          const outIds = toList(scSpec.replace.out);
+          const inIds = toList(scSpec.replace.in);
+          const rDur = scSpec.replace.retireDur != null ? Number(scSpec.replace.retireDur) : RUNTIME_PACING_DEFAULTS.retireDurSec;
+          const bDur = scSpec.replace.breathSec != null ? Number(scSpec.replace.breathSec) : RUNTIME_PACING_DEFAULTS.breathSec;
+          const eDur = scSpec.replace.enterDur != null ? Number(scSpec.replace.enterDur) : RUNTIME_PACING_DEFAULTS.enterDurSec;
+          for (const id of outIds) {
+            active.delete(id);
+            docked.delete(id);
+            closeSpan(id, t0);
+          }
+          const enterAt = roundLintSec(t0 + (outIds.length ? rDur + bDur : 0));
+          for (const id of inIds) {
+            active.add(id);
+            docked.delete(id);
+            openSpan(id, enterAt, eDur, ev.isPostCue);
+          }
+          if (anyMajor(outIds) || anyMajor(inIds)) {
+            recordTransition(inIds.length ? inIds : outIds);
+            beatMeta.manualMajorRetiredInBeat = false;
+          }
+        }
+
+        if (scSpec.solo) {
+          const soloObj = isPlainObject(scSpec.solo) ? scSpec.solo : null;
+          const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : scSpec.solo);
+          const soloSet = new Set(soloIds);
+          const rDur = soloObj?.retireDur != null ? Number(soloObj.retireDur) : RUNTIME_PACING_DEFAULTS.retireDurSec;
+          const bDur = soloObj?.breathSec != null ? Number(soloObj.breathSec) : RUNTIME_PACING_DEFAULTS.breathSec;
+          const eDur = soloObj?.enterDur != null ? Number(soloObj.enterDur) : RUNTIME_PACING_DEFAULTS.enterDurSec;
+          const outIds = Array.from(active).filter((curId) => !soloSet.has(curId) && !landmarks.has(curId) && !docked.has(curId));
+          const enterIds = soloIds.filter((id) => !active.has(id) || outIds.includes(id));
+          for (const id of outIds) {
+            active.delete(id);
+            docked.delete(id);
+            closeSpan(id, t0);
+          }
+          const enterAt = roundLintSec(t0 + (outIds.length ? rDur + bDur : 0));
+          for (const id of soloIds) {
+            if (!active.has(id)) {
+              active.add(id);
+              docked.delete(id);
+              openSpan(id, enterAt, outIds.length ? eDur : 0, ev.isPostCue);
+            }
+          }
+          if (anyMajor(outIds) && anyMajor(enterIds)) {
+            recordTransition(enterIds);
+            beatMeta.manualMajorRetiredInBeat = false;
+          }
+        }
+
+        if (scSpec.retire) {
+          const rIds = toList(scSpec.retire);
+          for (const id of rIds) {
+            active.delete(id);
+            docked.delete(id);
+            closeSpan(id, t0);
+          }
+          if (!hasStructuredTransition && anyMajor(rIds)) {
+            beatMeta.manualMajorRetiredInBeat = true;
+          }
+        }
+
+        if (scSpec.dockChip) {
+          const list = Array.isArray(scSpec.dockChip) ? scSpec.dockChip : [scSpec.dockChip];
+          for (const item of list) {
+            if (!item) continue;
+            const id = isPlainObject(item) ? String(item.id || item.part || '') : String(item);
+            if (id) {
+              active.add(id);
+              docked.add(id);
+              closeSpan(id, t0);
+            }
+          }
+        }
+
+        const revealIds = [...toList(scSpec.reveal), ...toList(scSpec.show), ...toList(scSpec.unknown)];
+        if (revealIds.length > 0) {
+          const eDur = scSpec.enterDur != null ? Number(scSpec.enterDur) : RUNTIME_PACING_DEFAULTS.revealDurSec;
+          const newlyShownMajor = [];
+          for (const id of revealIds) {
+            if (!active.has(id)) {
+              active.add(id);
+              docked.delete(id);
+              openSpan(id, t0, eDur, ev.isPostCue);
+              if (isMajorVisualPart(id, scParts, scAnchors, beat)) newlyShownMajor.push(id);
+            }
+          }
+          if (!hasStructuredTransition && beatMeta.manualMajorRetiredInBeat && newlyShownMajor.length > 0) {
+            recordTransition(newlyShownMajor);
+            beatMeta.manualMajorRetiredInBeat = false;
+          }
+        }
+
+        if (scSpec.cutaway) {
+          const isReturn = scSpec.cutaway === 'return' || (isPlainObject(scSpec.cutaway) && scSpec.cutaway.return === true);
+          if (isReturn) {
+            const popped = cutawayStack.pop();
+            if (popped) {
+              const hard = Boolean(isPlainObject(scSpec.cutaway) && scSpec.cutaway.hardCut);
+              const rDur = hard ? 0 : (isPlainObject(scSpec.cutaway) && scSpec.cutaway.retireDur != null ? Number(scSpec.cutaway.retireDur) : RUNTIME_PACING_DEFAULTS.cutawayRetireDurSec);
+              const bDur = hard ? 0 : (isPlainObject(scSpec.cutaway) && scSpec.cutaway.breathSec != null ? Number(scSpec.cutaway.breathSec) : RUNTIME_PACING_DEFAULTS.cutawayBreathSec);
+              const eDur = hard ? 0 : (isPlainObject(scSpec.cutaway) && scSpec.cutaway.enterDur != null ? Number(scSpec.cutaway.enterDur) : RUNTIME_PACING_DEFAULTS.cutawayReturnEnterDurSec);
+              for (const id of popped.to) {
+                active.delete(id);
+                docked.delete(id);
+                closeSpan(id, t0);
+              }
+              const retEnterAt = roundLintSec(t0 + (popped.to.length ? rDur + bDur : 0));
+              for (const id of popped.saved) {
+                if (!active.has(id)) {
+                  active.add(id);
+                  docked.delete(id);
+                  openSpan(id, retEnterAt, eDur, ev.isPostCue);
+                }
+              }
+              if (anyMajor(popped.to) || anyMajor(popped.saved)) {
+                recordTransition(popped.saved.length ? popped.saved : popped.to);
+                beatMeta.manualMajorRetiredInBeat = false;
+              }
+            }
+          } else {
+            const cw = isPlainObject(scSpec.cutaway) ? scSpec.cutaway : { to: scSpec.cutaway };
+            const toIds = toList(cw.to || cw.parts || cw.target || cw.in);
+            const toSet = new Set(toIds);
+            const dockIds = toList(cw.dock);
+            const dockSet = new Set(dockIds);
+            const outIds = cw.from
+              ? toList(cw.from).filter((id) => !toSet.has(id))
+              : Array.from(active).filter((id) => !toSet.has(id) && !landmarks.has(id) && !docked.has(id));
+            const hard = Boolean(cw.hardCut);
+            const rDur = hard ? 0 : (cw.retireDur != null ? Number(cw.retireDur) : RUNTIME_PACING_DEFAULTS.cutawayRetireDurSec);
+            const bDur = hard ? 0 : (cw.breathSec != null ? Number(cw.breathSec) : RUNTIME_PACING_DEFAULTS.cutawayBreathSec);
+            const eDur = hard ? 0 : (cw.enterDur != null ? Number(cw.enterDur) : RUNTIME_PACING_DEFAULTS.cutawayEnterDurSec);
+            for (const id of outIds) {
+              if (dockSet.has(id)) {
+                active.add(id);
+                docked.add(id);
+              } else {
+                active.delete(id);
+                docked.delete(id);
+              }
+              closeSpan(id, t0);
+            }
+            const enterAt = roundLintSec(t0 + (outIds.length ? rDur + bDur : 0));
+            for (const id of toIds) {
+              if (!active.has(id)) {
+                active.add(id);
+                docked.delete(id);
+                openSpan(id, enterAt, eDur, ev.isPostCue);
+              }
+            }
+            if (anyMajor(outIds) || anyMajor(toIds)) {
+              recordTransition(toIds.length ? toIds : outIds);
+              beatMeta.manualMajorRetiredInBeat = false;
+            }
+            const retRes = cw.returnAt != null ? resolveLintCueTime(cw.returnAt, bt, 0) : null;
+            if (retRes && retRes.t > enterAt) {
+              for (const id of toIds) {
+                active.delete(id);
+                docked.delete(id);
+                closeSpan(id, retRes.t);
+              }
+              const restoreAt = roundLintSec(retRes.t + (toIds.length ? rDur + bDur : 0));
+              for (const id of outIds) {
+                if (!active.has(id)) {
+                  active.add(id);
+                  docked.delete(id);
+                  openSpan(id, restoreAt, eDur, retRes.isPostCue);
+                }
+              }
+              if (anyMajor(toIds) || anyMajor(outIds)) {
+                recordTransition(outIds.length ? outIds : toIds);
+                beatMeta.manualMajorRetiredInBeat = false;
+              }
+            } else {
+              cutawayStack.push({ saved: outIds.slice(), to: toIds.slice() });
+            }
+          }
+        }
+
+        if (scSpec.contrast || scSpec.split) {
+          const cfg = scSpec.contrast
+            ? (isPlainObject(scSpec.contrast) ? scSpec.contrast : { parts: toList(scSpec.contrast) })
+            : (isPlainObject(scSpec.split) ? scSpec.split : { parts: toList(scSpec.split) });
+          const pIds = [];
+          if (cfg.left) pIds.push(String(cfg.left));
+          if (cfg.right) pIds.push(String(cfg.right));
+          for (const id of toList(cfg.parts)) {
+            if (!pIds.includes(id)) pIds.push(id);
+          }
+          const pairIds = pIds.slice(0, 2);
+          const pairSet = new Set(pairIds);
+          const eDur = cfg.enterDur != null ? Number(cfg.enterDur) : RUNTIME_PACING_DEFAULTS.contrastEnterDurSec;
+          const outIds = cfg.retireOthers !== false
+            ? Array.from(active).filter((curId) => !pairSet.has(curId) && !landmarks.has(curId) && !docked.has(curId))
+            : [];
+          for (const id of outIds) {
+            active.delete(id);
+            docked.delete(id);
+            closeSpan(id, t0);
+          }
+          const enterIds = [];
+          for (const id of pairIds) {
+            if (!active.has(id)) {
+              active.add(id);
+              docked.delete(id);
+              openSpan(id, t0, eDur, ev.isPostCue);
+              enterIds.push(id);
+            }
+          }
+          if (anyMajor(outIds) && anyMajor(enterIds)) {
+            recordTransition(enterIds);
+            beatMeta.manualMajorRetiredInBeat = false;
+          }
+        }
+      }
+    }
+  }
+
+  const episodeEnd = roundLintSec(cursorSec);
+  for (const sp of openSpans.values()) {
+    sp.retireAt = roundLintSec(Math.max(sp.enterAt, episodeEnd));
+    sp.retireBeatIndex = flatBeatIdx;
+  }
+
+  // (1) beat-visual-cramming
+  for (const bm of beatRecords) {
+    if (bm.majorTransitions > BEAT_PACING_BOUNDS.maxMajorTransitionsPerBeat) {
+      fails.push({
+        rule: 'beat-visual-cramming',
+        field: `${bm.bp}.beat-visual-cramming`,
+        msg: `beat "${bm.id}" crams ${bm.majorTransitions} full-stage visual transitions (${bm.transitionTargets.join(' -> ')}) into one beat (max ${BEAT_PACING_BOUNDS.maxMajorTransitionsPerBeat})`,
+        fix: `split "${bm.id}" into separate sub-beats (e.g. ${bm.id}1, ${bm.id}2) so each visual state gets dedicated breathing dwell`,
+      });
+    } else if (bm.majorTransitions === 2 && bm.enteredMajorSpans.length >= 3) {
+      const avgSettled = bm.enteredMajorSpans.reduce(
+        (sum, sp) => sum + Math.max(0, sp.retireAt - sp.settledAt),
+        0,
+      ) / bm.enteredMajorSpans.length;
+      if (avgSettled < BEAT_PACING_BOUNDS.minAvgMultiStateSettledSec) {
+        fails.push({
+          rule: 'beat-visual-cramming',
+          field: `${bm.bp}.beat-visual-cramming`,
+          msg: `beat "${bm.id}" crams ${bm.enteredMajorSpans.length} major visual states with only ${avgSettled.toFixed(2)}s average settled dwell (min ${BEAT_PACING_BOUNDS.minAvgMultiStateSettledSec.toFixed(1)}s)`,
+          fix: `split "${bm.id}" into separate sub-beats (e.g. ${bm.id}1, ${bm.id}2) or add pause dwell`,
+        });
+      }
+    }
+  }
+
+  // (2) formula-beat-dwell
+  const failedFormulaSpans = new Set();
+  const beatByIndex = new Map(beatRecords.map((bm) => [bm.beatIndex, bm]));
+  for (const sp of allSpans) {
+    if (!sp.isFormula) continue;
+    const settledSec = roundLintSec(sp.retireAt - sp.settledAt);
+    const retiredSameBeat = sp.retireBeatIndex === sp.beatIndex;
+    const bm = beatByIndex.get(sp.beatIndex);
+    const seenPost = new Set();
+    const postMajorSpans = retiredSameBeat && bm
+      ? bm.enteredMajorSpans.filter((other) => {
+          if (other === sp || other.enterAt < sp.retireAt - 0.01 || seenPost.has(other.id)) return false;
+          seenPost.add(other.id);
+          return true;
+        })
+      : [];
+
+    if (retiredSameBeat && postMajorSpans.length >= 1 && (settledSec < BEAT_PACING_BOUNDS.minFormulaSettledSec || postMajorSpans.length >= 2)) {
+      failedFormulaSpans.add(sp);
+      fails.push({
+        rule: 'formula-beat-dwell',
+        field: `${sp.beatPath}.formula-beat-dwell`,
+        msg: `formula "${sp.id}" in beat "${sp.beatId}" gets only ${Math.max(0, settledSec).toFixed(2)}s settled dwell (min ${BEAT_PACING_BOUNDS.minFormulaSettledSec.toFixed(1)}s) and is overwritten mid-beat by ${postMajorSpans.length} subsequent visual state(s) (${postMajorSpans.map((s) => s.id).join(', ')})`,
+        fix: `give formula "${sp.id}" its own sub-beat or >= ${BEAT_PACING_BOUNDS.minFormulaSettledSec.toFixed(1)}s settled dwell instead of overwriting it mid-beat`,
+      });
+    } else if (settledSec < BEAT_PACING_BOUNDS.minFormulaTotalSettledSec) {
+      failedFormulaSpans.add(sp);
+      fails.push({
+        rule: 'formula-beat-dwell',
+        field: `${sp.beatPath}.formula-beat-dwell`,
+        msg: `formula "${sp.id}" in beat "${sp.beatId}" gets only ${Math.max(0, settledSec).toFixed(2)}s settled dwell (min ${BEAT_PACING_BOUNDS.minFormulaTotalSettledSec.toFixed(1)}s)`,
+        fix: `split "${sp.beatId}" into sub-beats or add pause/holds.postSec dwell so formula "${sp.id}" has breathing room`,
+      });
+    } else if (retiredSameBeat && postMajorSpans.length === 1) {
+      warns.push({
+        rule: 'formula-beat-dwell',
+        field: `${sp.beatPath}.formula-beat-dwell`,
+        msg: `formula "${sp.id}" in beat "${sp.beatId}" is overwritten mid-beat by "${postMajorSpans[0].id}"`,
+        fix: `consider splitting "${sp.beatId}" so formula "${sp.id}" holds through the beat pause`,
+      });
+    } else if (settledSec < BEAT_PACING_BOUNDS.warnFormulaSettledSec) {
+      warns.push({
+        rule: 'formula-beat-dwell',
+        field: `${sp.beatPath}.formula-beat-dwell`,
+        msg: `formula "${sp.id}" in beat "${sp.beatId}" has brief settled dwell (${settledSec.toFixed(2)}s; target >= ${BEAT_PACING_BOUNDS.warnFormulaSettledSec.toFixed(1)}s)`,
+        fix: `add pause or holds.postSec breathing dwell for formula "${sp.id}"`,
+      });
+    }
+  }
+
+  // (3) beat-state-dwell
+  for (const sp of allSpans) {
+    if (!sp.isMajor || failedFormulaSpans.has(sp)) continue;
+    const settledSec = roundLintSec(sp.retireAt - sp.settledAt);
+    const skippedBeforeEnter = sp.retireAt <= sp.enterAt + 0.01;
+    const entersAfterVoice = !sp.isPostCue && sp.beatVoiceEnd > sp.beatVoiceStart && sp.settledAt >= sp.beatVoiceEnd;
+
+    if (skippedBeforeEnter) {
+      fails.push({
+        rule: 'beat-state-dwell',
+        field: `${sp.beatPath}.beat-state-dwell`,
+        msg: `visual state "${sp.id}" in beat "${sp.beatId}" is retired before entering (skipped frames; next transition overlaps retire/breath window)`,
+        fix: `space transitions further apart or split "${sp.beatId}" into sub-beats`,
+      });
+    } else if (settledSec < BEAT_PACING_BOUNDS.minStateSettledSec || entersAfterVoice) {
+      const reasons = [];
+      if (settledSec < BEAT_PACING_BOUNDS.minStateSettledSec) {
+        reasons.push(`only ${Math.max(0, settledSec).toFixed(2)}s settled dwell (min ${BEAT_PACING_BOUNDS.minStateSettledSec.toFixed(1)}s)`);
+      }
+      if (entersAfterVoice) {
+        reasons.push('finishes entering after beat narration ends');
+      }
+      fails.push({
+        rule: 'beat-state-dwell',
+        field: `${sp.beatPath}.beat-state-dwell`,
+        msg: `visual state "${sp.id}" in beat "${sp.beatId}" ${reasons.join(' and ')}`,
+        fix: `split "${sp.beatId}" into sub-beats or add pause/holds.postSec dwell so "${sp.id}" settles cleanly`,
+      });
+    } else if (!sp.isFormula && settledSec < BEAT_PACING_BOUNDS.warnStateSettledSec) {
+      warns.push({
+        rule: 'beat-state-dwell',
+        field: `${sp.beatPath}.beat-state-dwell`,
+        msg: `visual state "${sp.id}" in beat "${sp.beatId}" has brief settled dwell (${settledSec.toFixed(2)}s; target >= ${BEAT_PACING_BOUNDS.warnStateSettledSec.toFixed(1)}s)`,
+        fix: `add pause/holds.postSec or split "${sp.beatId}" into sub-beats`,
+      });
+    }
+  }
+
+  const preset = String(cues?.preset || episode.audio?.preset || 'calm-tutor');
+  if (preset === 'calm-tutor') {
+    for (const bm of beatRecords) {
+      const wc = countSpokenWords(collectBeatNarrationText(bm.beat));
+      const postRaw = bm.beat?.holds?.postSec;
+      if (wc > 0 && postRaw != null && Number.isFinite(Number(postRaw))) {
+        const ps = Number(postRaw);
+        if (ps < BEAT_PACING_BOUNDS.minPostHoldSec) {
+          fails.push({
+            rule: 'beat-state-dwell',
+            field: `${bm.bp}.holds.postSec`,
+            msg: `beat "${bm.id}" holds.postSec ${ps}s < ${BEAT_PACING_BOUNDS.minPostHoldSec.toFixed(2)}s (calm-tutor target 1.20s standard / 1.60s result)`,
+            fix: `set ${bm.bp}.holds.postSec to 1.20 (or 1.60 on result beats)`,
+          });
+        } else if (ps < BEAT_PACING_BOUNDS.warnPostHoldSec) {
+          warns.push({
+            rule: 'beat-state-dwell',
+            field: `${bm.bp}.holds.postSec`,
+            msg: `beat "${bm.id}" holds.postSec ${ps}s < ${BEAT_PACING_BOUNDS.warnPostHoldSec.toFixed(2)}s (calm-tutor target 1.20s)`,
+            fix: `raise ${bm.bp}.holds.postSec toward 1.20`,
+          });
+        }
+      }
+    }
+  }
+}
+
 function isPillarPassing(val) {
   if (val === true) return true;
   if (typeof val === 'string') return /^pass$/i.test(val.trim());
@@ -1787,6 +2581,16 @@ export function lintVideoEpisode(epInput, opts = {}) {
     });
   }
 
+  const cuesPath = path.join(epDir, 'narration', 'cues.json');
+  let cues = null;
+  if (!draft && fs.existsSync(cuesPath)) {
+    try {
+      cues = JSON.parse(fs.readFileSync(cuesPath, 'utf8'));
+    } catch (err) {
+      fails.push({ field: 'narration/cues.json', msg: `invalid JSON in narration/cues.json: ${err.message}`, fix: 're-run `ink video narrate`' });
+    }
+  }
+
   const seenSceneIds = new Set();
   const seenBeatIds = new Set();
 
@@ -1885,7 +2689,8 @@ export function lintVideoEpisode(epInput, opts = {}) {
           checkTarget(obj.predict.target, `${basePath}.predict.target`);
         }
         if (obj.at !== undefined && beatObj) {
-          validateCueAt(obj.at, beatObj, `${basePath}.at`, fails);
+          const beatCue = cues ? lookupLintBeatCue(cues, beatObj.id) : null;
+          validateCueAt(obj.at, beatObj, `${basePath}.at`, fails, beatCue);
         }
       };
 
@@ -1956,7 +2761,8 @@ export function lintVideoEpisode(epInput, opts = {}) {
               fails.push({ field: `${shp}.claim`, msg: 'show entry missing claim text', fix: `add claim string at ${shp}.claim` });
             }
             checkTarget(sh.target, `${shp}.target`);
-            validateCueAt(sh.at, beat, `${shp}.at`, fails);
+            const beatCue = cues ? lookupLintBeatCue(cues, beat.id) : null;
+            validateCueAt(sh.at, beat, `${shp}.at`, fails, beatCue);
           });
         }
 
@@ -2011,38 +2817,29 @@ export function lintVideoEpisode(epInput, opts = {}) {
   }
 
   // (5) Post-narrate spokenWpm check (!draft when narration/cues.json exists)
-  const cuesPath = path.join(epDir, 'narration', 'cues.json');
-  if (!draft && fs.existsSync(cuesPath)) {
-    let cues;
-    try {
-      cues = JSON.parse(fs.readFileSync(cuesPath, 'utf8'));
-    } catch (err) {
-      fails.push({ field: 'narration/cues.json', msg: `invalid JSON in narration/cues.json: ${err.message}`, fix: 're-run `ink video narrate`' });
-    }
-    if (cues) {
-      const preset = String(cues.preset || episode.audio?.preset || 'calm-tutor');
-      if (preset === 'calm-tutor') {
-        const beatCues = Array.isArray(cues.beatList)
-          ? cues.beatList
-          : Object.values(isPlainObject(cues.beats) ? cues.beats : {});
-        for (const bc of beatCues) {
-          if (!bc || !(bc.words > 0) || !(bc.spokenWpm > 0)) continue;
-          const wpm = Number(bc.spokenWpm);
-          if (wpm > CALM_PACING_BOUNDS.failMax || wpm < CALM_PACING_BOUNDS.failMin) {
-            fails.push({
-              rule: 'calmPacing',
-              field: `cues.${bc.beatId}.spokenWpm`,
-              msg: `beat "${bc.beatId}" spokenWpm ${wpm} outside calm-tutor required range [${CALM_PACING_BOUNDS.failMin}, ${CALM_PACING_BOUNDS.failMax}]`,
-              fix: 're-narrate with --preset calm-tutor --rate 0.92 --adaptive-wpm',
-            });
-          } else if (wpm > CALM_PACING_BOUNDS.passMax || wpm < CALM_PACING_BOUNDS.passMin) {
-            warns.push({
-              rule: 'calmPacing',
-              field: `cues.${bc.beatId}.spokenWpm`,
-              msg: `beat "${bc.beatId}" spokenWpm ${wpm} outside calm-tutor target [${CALM_PACING_BOUNDS.passMin}, ${CALM_PACING_BOUNDS.passMax}]`,
-              fix: 'adjust narration rate toward --rate 0.92 or enable --adaptive-wpm',
-            });
-          }
+  if (!draft && cues) {
+    const preset = String(cues.preset || episode.audio?.preset || 'calm-tutor');
+    if (preset === 'calm-tutor') {
+      const beatCues = Array.isArray(cues.beatList)
+        ? cues.beatList
+        : Object.values(isPlainObject(cues.beats) ? cues.beats : {});
+      for (const bc of beatCues) {
+        if (!bc || !(bc.words > 0) || !(bc.spokenWpm > 0)) continue;
+        const wpm = Number(bc.spokenWpm);
+        if (wpm > CALM_PACING_BOUNDS.failMax || wpm < CALM_PACING_BOUNDS.failMin) {
+          fails.push({
+            rule: 'calmPacing',
+            field: `cues.${bc.beatId}.spokenWpm`,
+            msg: `beat "${bc.beatId}" spokenWpm ${wpm} outside calm-tutor required range [${CALM_PACING_BOUNDS.failMin}, ${CALM_PACING_BOUNDS.failMax}]`,
+            fix: 're-narrate with --preset calm-tutor --rate 0.92 --adaptive-wpm',
+          });
+        } else if (wpm > CALM_PACING_BOUNDS.passMax || wpm < CALM_PACING_BOUNDS.passMin) {
+          warns.push({
+            rule: 'calmPacing',
+            field: `cues.${bc.beatId}.spokenWpm`,
+            msg: `beat "${bc.beatId}" spokenWpm ${wpm} outside calm-tutor target [${CALM_PACING_BOUNDS.passMin}, ${CALM_PACING_BOUNDS.passMax}]`,
+            fix: 'adjust narration rate toward --rate 0.92 or enable --adaptive-wpm',
+          });
         }
       }
     }
@@ -2122,6 +2919,7 @@ export function lintVideoEpisode(epInput, opts = {}) {
   if (assetsInfo.ok && Array.isArray(episode.scenes)) {
     runStaticTableCausalClaimCheck(episode, assetsInfo, fails);
     runFormulaProvenanceCheck(episode, assetsInfo, fails);
+    runBeatPacingAndDwellCheck(episode, assetsInfo, draft ? null : cues, fails, warns);
   }
   if (!draft && Array.isArray(episode.scenes)) {
     const cut = evaluateMechanismCutaway(episode, assetsInfo);

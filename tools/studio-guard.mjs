@@ -28,6 +28,8 @@ const DELEGATOR_ALLOWED_TOOLS = new Set([
   'send_to_user',
 ]);
 
+const DELEGATE_ONLY_ORCHESTRATORS = new Set(['team1', 'team2', 'team3']);
+
 const DEFAULT_THRESHOLDS = {
   delegator: { maxItems: 50, maxRuns: 8 },
   orchestrator: { maxItems: 80, maxRuns: 10 },
@@ -527,6 +529,108 @@ function cmdCheckDelegator(root, flags, state) {
   };
 }
 
+function extractFileChangePath(root, item) {
+  const textNorm = normalizeNewlines(String(item.text || ''));
+  const firstNonEmpty = textNorm.split('\n').map((l) => l.trim()).find(Boolean);
+  const raw = firstNonEmpty || String(item.path || item.title || '').trim();
+  if (!raw) return '';
+  return normalizeRelPath(root, raw);
+}
+
+function inspectOrchestratorItems(root, team, items, sincePos, state) {
+  const pattern = state?.orchestratorPolicy?.selfEditAllowedPattern || 'docs/branch1/state/<team>.md';
+  const allowedRel = normalizeRelPath(root, pattern.replace('<team>', team));
+  const filtered = items.filter((item) => item.position == null || Number(item.position) > sincePos);
+  const violations = [];
+  for (const item of filtered) {
+    if (item.type !== 'file_change') continue;
+    const relPath = extractFileChangePath(root, item);
+    if (relPath !== allowedRel) {
+      violations.push({
+        position: item.position ?? null,
+        code: 'ORCHESTRATOR_SELF_EDIT_FORBIDDEN',
+        path: relPath || '(unknown)',
+        allowedPath: allowedRel,
+        detail: String(item.text || '').slice(0, 140),
+      });
+    }
+  }
+  return { checkedItems: filtered.length, violations };
+}
+
+function cmdCheckOrchestrator(root, positionals, flags, state) {
+  const team = positionals[0];
+  const allowedTeams = new Set(state?.orchestratorPolicy?.delegateRequiredFor || [...DELEGATE_ONLY_ORCHESTRATORS]);
+  if (!team || !allowedTeams.has(team)) {
+    return {
+      ok: false,
+      code: 'USAGE_ERROR',
+      message: `Usage: check-orchestrator <${[...allowedTeams].join('|')}> [--activity-json <file>] [--since <pos>]`,
+    };
+  }
+  const sinceRaw = flags.since !== undefined
+    ? flags.since
+    : (state?.threads?.[team]?.auditSincePosition ?? -1);
+  const sincePos = Number(sinceRaw);
+  if (!Number.isFinite(sincePos)) {
+    return { ok: false, code: 'USAGE_ERROR', message: `Invalid --since position: ${sinceRaw}` };
+  }
+
+  let items = [];
+  let source = '';
+  if (typeof flags['activity-json'] === 'string') {
+    const abs = resolveRepoPath(root, flags['activity-json']);
+    const raw = JSON.parse(fs.readFileSync(abs, 'utf8'));
+    items = Array.isArray(raw) ? raw : (raw.items || []);
+    source = normalizeRelPath(root, abs);
+  } else {
+    const threadId = typeof flags['thread-id'] === 'string'
+      ? flags['thread-id']
+      : state?.threads?.[team]?.threadId;
+    if (!threadId) {
+      return {
+        ok: false,
+        code: 'ORCHESTRATOR_THREAD_UNKNOWN',
+        team,
+        message: `No threadId configured for "${team}" in STUDIO-STATE.json or --thread-id`,
+      };
+    }
+    if (!hasT3AcpEnv(flags)) {
+      return {
+        ok: false,
+        code: 'T3_ENV_UNAVAILABLE',
+        team,
+        message: 'T3_ACP_MCP_NODE unavailable and no --activity-json provided',
+      };
+    }
+    items = fetchThreadActivity(threadId, sincePos);
+    source = threadId;
+  }
+
+  const { checkedItems, violations } = inspectOrchestratorItems(root, team, items, sincePos, state);
+  if (violations.length > 0) {
+    return {
+      ok: false,
+      code: 'ORCHESTRATOR_ROLE_VIOLATION',
+      team,
+      source,
+      sincePosition: sincePos,
+      checkedItems,
+      violations,
+      recommendation: `Wake exception-only auditor (claudeAgent/claude-haiku-5-5 xhigh) and rotate ${team}.`,
+    };
+  }
+  return {
+    ok: true,
+    code: 'ORCHESTRATOR_CLEAN',
+    team,
+    source,
+    sincePosition: sincePos,
+    checkedItems,
+    violations: [],
+  };
+}
+
 function parseRunCount(thread) {
   if (typeof thread.runCount === 'number') return thread.runCount;
   const m = typeof thread.latestRunId === 'string' ? thread.latestRunId.match(/:ordinal:(\d+)$/) : null;
@@ -674,6 +778,21 @@ function cmdPreDispatch(root, positionals, flags, state) {
     if (!checks.delegator.ok) failures.push(checks.delegator.code);
   }
 
+  const delegateTeams = new Set(state?.orchestratorPolicy?.delegateRequiredFor || [...DELEGATE_ONLY_ORCHESTRATORS]);
+  if (delegateTeams.has(team) && (
+    typeof flags['orchestrator-activity-json'] === 'string'
+    || (hasT3AcpEnv(flags) && state?.threads?.[team]?.threadId)
+  )) {
+    const orchFlags = { ...flags };
+    if (typeof flags['orchestrator-activity-json'] === 'string') {
+      orchFlags['activity-json'] = flags['orchestrator-activity-json'];
+    } else {
+      delete orchFlags['activity-json'];
+    }
+    checks.orchestrator = cmdCheckOrchestrator(root, [team], orchFlags, state);
+    if (!checks.orchestrator.ok) failures.push(checks.orchestrator.code);
+  }
+
   if (hasT3AcpEnv(flags) || typeof flags['threads-json'] === 'string') {
     const byId = loadTrackedThreads(root, flags, state);
     const thresholds = state?.thresholds || DEFAULT_THRESHOLDS;
@@ -720,15 +839,34 @@ function cmdRotatePayload(root, positionals, flags, state) {
       message: `${relState} has ${lines} lines (max ${maxLines}). Trim before rotating.`,
     };
   }
+  const delegateTeams = new Set(state?.orchestratorPolicy?.delegateRequiredFor || [...DELEGATE_ONLY_ORCHESTRATORS]);
+  let roleRules;
+  if (role === 'delegator') {
+    roleRules = 'Strict rule: router-only. Talk ONLY to Team 1/2/3 & Integration Orchestrators via t3_thread_send (<=120-word receipts). Never run shell, tests, pack, read code/PNGs, edit files, open user workshops, or call delegate_task. Orchestrators deliver user workshops, short probes, and Gate A clips directly via create_threads.';
+  } else if (role === 'integration') {
+    roleRules = [
+      'Sole owner of tools/pack.mjs, dist/inkpress/**, full test sweeps, cross-team tests (profile-rw, video-cli, class-shell-l3, studio-guard), STUDIO-LEDGER.md, STUDIO-STATE.json, tools/studio-guard.mjs, and Gate A/B.',
+      'Parallel computeBudget: pure-Node --test-concurrency=6; Chromium/visual INKPRESS_MAX_BROWSERS=3 (burst 4 when MemAvailable >= 4.5 GiB) + --test-concurrency=3..4; keep >= 2 GiB RAM free.',
+      'Delegate heavy renders and Gate B cold runs (antigravity/gemini-4-hydrogen high) via delegate_task.',
+      'Rule #3 Direct-to-User Delivery: open a dedicated create_threads review thread for Gate A proof clips/demos passing YOUR threadId as return address (NEVER Delegator); send ONLY <=120-word receipt + link + artifact path to Delegator v2.',
+      'Audit check-delegator and check-orchestrator (team1/team2/team3) at major phase handoffs; reset auditSincePosition to -1 when rotating any team thread via freshContext: true.',
+    ].join('\n');
+  } else if (delegateTeams.has(role)) {
+    roleRules = [
+      `Delegate-first (team "${role}"): NEVER edit source/docs/tests directly (ONLY ${relState} and studio-guard.mjs CLI checks); spawn delegate_task workers strictly per workerRouting in STUDIO-STATE.json, running pre-dispatch / snapshot / check-scope around worker runs.`,
+      'Rule #3 Direct-to-User Delivery: open dedicated create_threads for user workshops & short probes passing YOUR threadId as return address (NEVER Delegator); send ONLY <=120-word receipt + link + artifact path to Delegator v2.',
+      'Parallel computeBudget: pure-Node --test-concurrency=6; Chromium/visual INKPRESS_MAX_BROWSERS=3 (burst 4 when MemAvailable >= 4.5 GiB) + --test-concurrency=3..4; 3-4 parallel sharded renders keeping >= 2 GiB RAM free.',
+    ].join('\n');
+  } else {
+    roleRules = 'Stay strictly within your ownership globs in STUDIO-STATE.json and run node tools/studio-guard.mjs pre-dispatch/check-scope around worker runs.';
+  }
   const prompt = [
     `Fresh-context rotation for role "${role}".`,
     `Read ONLY these compact governance files first:`,
     `1. docs/branch1/STUDIO-LEDGER.md`,
     `2. docs/branch1/STUDIO-STATE.json`,
     `3. ${relState}`,
-    role === 'delegator'
-      ? `Strict rule: router-only. Talk ONLY to Team 1/2/3 & Integration Orchestrators via t3_thread_send. Never run shell, tests, pack, read code/PNGs, edit files, or call delegate_task.`
-      : `Stay strictly within your ownership globs in STUDIO-STATE.json and run node tools/studio-guard.mjs pre-dispatch/check-scope around worker runs.`,
+    roleRules,
   ].join('\n');
   return {
     ok: true,
@@ -771,6 +909,9 @@ function main() {
     case 'check-delegator':
       result = cmdCheckDelegator(root, flags, state);
       break;
+    case 'check-orchestrator':
+      result = cmdCheckOrchestrator(root, rest, flags, state);
+      break;
     case 'status':
       result = cmdStatus(root, flags, state);
       break;
@@ -784,7 +925,7 @@ function main() {
       result = {
         ok: false,
         code: 'USAGE_ERROR',
-        message: 'Subcommands: stamp-approval, check-approval, check-ledger, check-loop, snapshot, check-scope, check-delegator, status, pre-dispatch, rotate-payload',
+        message: 'Subcommands: stamp-approval, check-approval, check-ledger, check-loop, snapshot, check-scope, check-delegator, check-orchestrator, status, pre-dispatch, rotate-payload',
       };
   }
 

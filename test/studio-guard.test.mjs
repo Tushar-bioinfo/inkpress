@@ -197,13 +197,87 @@ test('check-delegator allows messaging tools and flags shell, edits, subagents, 
   );
 });
 
-test('rotate-payload enforces <=60-line state file limit and builds clean prompt', () => {
+test('check-orchestrator allows state file edits, blocks self-edits, respects --since/auditSincePosition, and gates pre-dispatch', () => {
+  const { dir, statePath } = makeFixture();
+  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  state.threads.team1.auditSincePosition = 10;
+  state.orchestratorPolicy = {
+    selfEditAllowedPattern: 'docs/branch1/state/<team>.md',
+    delegateRequiredFor: ['team1', 'team2', 'team3'],
+    directUserDeliveryFor: ['team1', 'team2', 'team3', 'integration'],
+  };
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+  fs.writeFileSync(path.join(dir, 'docs/branch1/STUDIO-LEDGER.md'), '# Ledger\n');
+
+  const cleanOrchJson = path.join(dir, 'orch-clean.json');
+  fs.writeFileSync(cleanOrchJson, JSON.stringify({
+    items: [
+      // Pre-rule self-edit at position <= auditSincePosition (10) is grandfathered
+      { position: 8, type: 'file_change', text: path.join(dir, 'plugin-video/SKILL.md') },
+      // Post-rule edits to own state file (both single-line abs path and multi-line diff text) are allowed
+      { position: 12, type: 'file_change', text: path.join(dir, 'docs/branch1/state/team1.md') },
+      { position: 13, type: 'file_change', text: 'docs/branch1/state/team1.md\n--- a/docs/branch1/state/team1.md\n+++ b/docs/branch1/state/team1.md\n' },
+      { position: 14, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'delegate_task', input: {} }) },
+    ],
+  }));
+  const cleanRes = runGuard(['check-orchestrator', 'team1', '--activity-json', cleanOrchJson], { root: dir, statePath });
+  assert.equal(cleanRes.status, 0);
+  assert.equal(cleanRes.json.code, 'ORCHESTRATOR_CLEAN');
+  assert.equal(cleanRes.json.sincePosition, 10);
+  assert.equal(cleanRes.json.checkedItems, 3);
+
+  // Overriding --since -1 catches the older position 8 violation
+  const strictRes = runGuard(['check-orchestrator', 'team1', '--activity-json', cleanOrchJson, '--since', '-1'], { root: dir, statePath });
+  assert.equal(strictRes.status, 1);
+  assert.equal(strictRes.json.code, 'ORCHESTRATOR_ROLE_VIOLATION');
+  assert.equal(strictRes.json.violations[0].code, 'ORCHESTRATOR_SELF_EDIT_FORBIDDEN');
+  assert.equal(strictRes.json.violations[0].path, 'plugin-video/SKILL.md');
+
+  const badOrchJson = path.join(dir, 'orch-bad.json');
+  fs.writeFileSync(badOrchJson, JSON.stringify({
+    items: [
+      { position: 15, type: 'file_change', text: `${path.join(dir, 'plugin-video/SKILL.md')}\n--- old\n+++ new\n` },
+    ],
+  }));
+  const badRes = runGuard(['check-orchestrator', 'team1', '--activity-json', badOrchJson], { root: dir, statePath });
+  assert.equal(badRes.status, 1);
+  assert.equal(badRes.json.code, 'ORCHESTRATOR_ROLE_VIOLATION');
+  assert.equal(badRes.json.violations.length, 1);
+  assert.equal(badRes.json.violations[0].code, 'ORCHESTRATOR_SELF_EDIT_FORBIDDEN');
+  assert.equal(badRes.json.violations[0].allowedPath, 'docs/branch1/state/team1.md');
+
+  // pre-dispatch enforces check-orchestrator when --orchestrator-activity-json is provided
+  const preClean = runGuard(['pre-dispatch', 'team1', '--orchestrator-activity-json', cleanOrchJson], { root: dir, statePath });
+  assert.equal(preClean.status, 0);
+  assert.equal(preClean.json.code, 'ALLOW');
+  assert.equal(preClean.json.checks.orchestrator.code, 'ORCHESTRATOR_CLEAN');
+
+  const preBad = runGuard(['pre-dispatch', 'team1', '--orchestrator-activity-json', badOrchJson], { root: dir, statePath });
+  assert.equal(preBad.status, 1);
+  assert.equal(preBad.json.code, 'BLOCK');
+  assert.ok(preBad.json.failures.includes('ORCHESTRATOR_ROLE_VIOLATION'));
+});
+
+test('rotate-payload enforces <=60-line state file limit and injects delegate-first, Rule #3, and computeBudget prompts', () => {
   const { dir, statePath } = makeFixture();
   const stateFile = path.join(dir, 'docs/branch1/state/team1.md');
   fs.writeFileSync(stateFile, Array.from({ length: 40 }, (_, i) => `row ${i + 1}`).join('\n') + '\n');
   const ok = runGuard(['rotate-payload', 'team1'], { root: dir, statePath });
   assert.equal(ok.status, 0);
   assert.match(ok.json.prompt, /STUDIO-LEDGER\.md/);
+  assert.match(ok.json.prompt, /Delegate-first/);
+  assert.match(ok.json.prompt, /workerRouting/);
+  assert.match(ok.json.prompt, /create_threads/);
+  assert.match(ok.json.prompt, /INKPRESS_MAX_BROWSERS=3/);
+
+  const integFile = path.join(dir, 'docs/branch1/state/integration.md');
+  fs.writeFileSync(integFile, '# Integration\n');
+  const integOk = runGuard(['rotate-payload', 'integration'], { root: dir, statePath });
+  assert.equal(integOk.status, 0);
+  assert.match(integOk.json.prompt, /Gate A/);
+  assert.match(integOk.json.prompt, /gemini-4-hydrogen/);
+  assert.match(integOk.json.prompt, /computeBudget/);
+  assert.match(integOk.json.prompt, /check-orchestrator/);
 
   fs.writeFileSync(stateFile, Array.from({ length: 61 }, (_, i) => `row ${i + 1}`).join('\n') + '\n');
   const fail = runGuard(['rotate-payload', 'team1'], { root: dir, statePath });

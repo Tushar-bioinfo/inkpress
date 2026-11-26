@@ -17,7 +17,8 @@
       "providerInstanceId": "antigravity",
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
-      "title": "Team 1 Orchestrator — Story / Teaching / Docs"
+      "title": "Team 1 Orchestrator — Story / Teaching / Docs",
+      "auditSincePosition": 51
     },
     "team2": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:1",
@@ -25,7 +26,8 @@
       "providerInstanceId": "antigravity",
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
-      "title": "Team 2 Orchestrator — Visuals / Engine / Visual Lint"
+      "title": "Team 2 Orchestrator — Visuals / Engine / Visual Lint",
+      "auditSincePosition": 48
     },
     "team3": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:2",
@@ -33,7 +35,8 @@
       "providerInstanceId": "antigravity",
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
-      "title": "Team 3 Orchestrator — Audio / Video CLI"
+      "title": "Team 3 Orchestrator — Audio / Video CLI",
+      "auditSincePosition": 8
     },
     "integration": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:3",
@@ -51,19 +54,32 @@
       "options": { "thought_level": "high" },
       "title": "Inkpress /ink-video Delegator (Neon High)"
     },
-    "legacyInFlight": [
-      {
-        "threadId": "thread:delegated-task:command%3Amcp%3A4d8a40df-1bd0-4f6b-b1b8-3e16acbd5785%3Adelegate-task%3Ainkpress-team2-sprint2b-v3-approved",
-        "link": "[Team 2 Sprint 2b v3 Approved](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:delegated-task:command%3Amcp%3A4d8a40df-1bd0-4f6b-b1b8-3e16acbd5785%3Adelegate-task%3Ainkpress-team2-sprint2b-v3-approved)",
-        "handoffTo": ["team2", "integration"]
-      },
-      {
-        "threadId": "thread:delegated-task:command%3Amcp%3A4d8a40df-1bd0-4f6b-b1b8-3e16acbd5785%3Adelegate-task%3Ainkpress-sprint2-integ-fix-v1",
-        "link": "[Sprint 2 Integration Fixer](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:delegated-task:command%3Amcp%3A4d8a40df-1bd0-4f6b-b1b8-3e16acbd5785%3Adelegate-task%3Ainkpress-sprint2-integ-fix-v1)",
-        "handoffTo": ["integration"]
-      }
-    ],
+    "legacyInFlight": [],
     "workshops": []
+  },
+  "orchestratorPolicy": {
+    "selfEditAllowedPattern": "docs/branch1/state/<team>.md",
+    "delegateRequiredFor": ["team1", "team2", "team3"],
+    "directUserDeliveryFor": ["team1", "team2", "team3", "integration"]
+  },
+  "workerRouting": {
+    "creative": { "providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": { "effort": "high" }, "flagshipEffort": "xhigh", "drawEffort": "medium" },
+    "implementation": { "providerInstanceId": "antigravity", "model": "gemini-pro-orchestrator-neon", "options": { "thought_level": "medium" }, "complexThoughtLevel": "high" },
+    "research": { "providerInstanceId": "antigravity", "model": "gemini-4-neon", "options": { "thought_level": "high" } },
+    "advisor": { "providerInstanceId": "claudeAgent", "model": "claude-fable-5-2", "options": { "effort": "high" } },
+    "coldTest": { "providerInstanceId": "antigravity", "model": "gemini-4-hydrogen", "options": { "thought_level": "high" } },
+    "auditor": { "providerInstanceId": "claudeAgent", "model": "claude-haiku-5-5", "options": { "effort": "xhigh" } },
+    "committee": "mid"
+  },
+  "computeBudget": {
+    "cpus": 6,
+    "minFreeRamGb": 2,
+    "maxBrowsers": 3,
+    "maxBrowsersBurst": 4,
+    "nodeTestConcurrency": 6,
+    "chromeTestConcurrency": 3,
+    "chromeTestConcurrencyBurst": 4,
+    "parallelRenderWorkers": 3
   },
   "thresholds": {
     "delegator": { "maxItems": 50, "maxRuns": 8 },

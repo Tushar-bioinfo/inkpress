@@ -1682,7 +1682,7 @@ export function evaluate(samples, opts = {}) {
         'toneBehindText',
         fmtT(t),
         `toneBehindText at t=${fmtT(t)}: ${name} ${fmtBox(q?.box)} sits on ${fillKind} pattern`,
-        'use Ink.micro.cell or a solid low-alpha tint / paper knockout pill instead of halftone or hatch behind text',
+        'place text straight on textured paper (Nothing Behind Text) or use Ink.micro.cell for numeric/matrix cells; never place halftone or hatch behind text',
       );
     }
   }
@@ -1775,9 +1775,9 @@ export function evaluate(samples, opts = {}) {
   // opts.annCheck (a __annCheck() result) counts as one more probe.
   const V4_CHECKS = [
     ['flatBodies', 'flat digital body (flat fill or hairline stroke on a small shape)', 'draw cells, nuclei, pips, dots and particles with RisoPens.cell() + RisoPens.blobPts() (crayon + soft 4B pencil)'],
-    ['flatCards', 'flat white/paper plot card', 'ground the box with shadowBox() + RisoPens.plotFill() Soft Pastel stock + edges(), never a flat PAL.paper rect'],
+    ['flatCards', 'flat white/paper card rect', 'remove flat PAL.paper rects behind text/plots; place text straight on oil-pastel paper or draw real Riso objects (cards/tables/blocks)'],
     ['unpenciledHand', 'unpenciled hand note', 'set hand notes in Shantell Sans 600 and call RisoPens.pencilizeHandText(fg, PAL) inside window.__ink.ready'],
-    ['ungroundedPlots', 'ungrounded plot (open axes straight on the oil-pastel plate)', 'every plot/figure box needs shadowBox() + RisoPens.plotFill() Soft Pastel stock + edges()'],
+    ['ungroundedPlots', 'ungrounded plot (axes missing an S.plotBox layout region)', 'register plot axes inside an invisible S.plotBox(x, y, w, h) region (no visible plot frame/edges)'],
     ['inlineSlashFraction', 'inline slash fraction in math', 'stack the fraction: \\frac{a}{b} or \\dfrac{a}{b}, never a / b'],
   ];
   const v4Samples = norm.slice();
@@ -2068,8 +2068,8 @@ export function evaluate(samples, opts = {}) {
         fails,
         'lightFilter',
         at,
-        `lightFilter${at == null ? '' : ` at t=${at}`}: disallowed light-palette filter ${JSON.stringify(singleLine(desc))} (only #crayon-c1-0 is allowlisted)`,
-        'remove blur/drop-shadow/unknown filters on light palettes; only #crayon-c1-0 wax tooth is allowed',
+        `lightFilter${at == null ? '' : ` at t=${at}`}: disallowed light-palette filter ${JSON.stringify(singleLine(desc))} (only #crayon-c1-0 / #crayon-c1-sm are allowlisted)`,
+        'remove blur/drop-shadow/unknown filters on light palettes; only #crayon-c1-0 and #crayon-c1-sm wax tooth are allowed',
       );
     }
   }
@@ -2119,7 +2119,7 @@ export function evaluate(samples, opts = {}) {
       'wireframeTextBox',
       fmtT(firstWireframe.t),
       `wireframeTextBox at t=${fmtT(firstWireframe.t)}: ${firstWireframe.count} thin-bordered wireframe text box(es) detected (e.g. ${fmtBox(firstWireframe.box)})`,
-      'replace thin-bordered rounded text box with floating 1B+C1-0 math/text, L3 S.tag, S.plotBox card with plate shadow, or drawn geometric visual',
+      'replace thin-bordered rounded text box with bare 1B+C1-0 math/text, L3 S.tag (no capsule), an invisible S.plotBox region around a drawn plot, or a drawn geometric visual',
     );
   }
 

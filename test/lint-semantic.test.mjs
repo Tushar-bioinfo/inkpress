@@ -17,6 +17,8 @@ import {
 } from '../tools/lint.mjs';
 import {
   CALM_PACING_BOUNDS,
+  CALM_TUTOR_HOLDS,
+  CALM_TUTOR_WPM_BOUNDS,
   GATE6_PILLARS,
   GATE6_STORY_CHECKS,
   estimateBeatMaxSec,
@@ -1041,27 +1043,58 @@ test('11. Taste Lock §4: giant plotBox + wireframe text boxes fail graphicFill 
   ctrlPlot.destroy();
 });
 
-// ---------- 12. Sprint 2 video-lint calmPacing bounds & Gate 6 Zero-Imagination / 4-Angle pillars ----------
-test('12. Sprint 2 video-lint: calmPacing [120,162] / fail <110 or >175, estimateBeatMaxSec (0.30/1.60), and Gate 6 story checks', () => {
+// ---------- 12. W5 video-lint calmPacing bounds & Gate 6 Zero-Imagination / 4-Angle pillars ----------
+test('12. W5 video-lint: calmPacing [112,155] (warn >158/<112, fail >168/<102, rate 0.87), estimateBeatMaxSec (0.30/1.50/1.70), and Gate 6 story checks', () => {
   assert.deepEqual(GATE6_PILLARS, [
     'sayItShowIt', 'firstPrinciples', 'qualifiedNaming',
     'calmPacing', 'fullPlateCraft', 'l3ClassFidelity',
   ]);
   assert.deepEqual(GATE6_STORY_CHECKS, ['zeroImagination', 'fourAngleIntuition']);
-  assert.equal(CALM_PACING_BOUNDS.passMin, 120);
-  assert.equal(CALM_PACING_BOUNDS.passMax, 162);
-  assert.equal(CALM_PACING_BOUNDS.failMin, 110);
-  assert.equal(CALM_PACING_BOUNDS.failMax, 175);
-  assert.equal(CALM_PACING_BOUNDS.rate, 0.92);
+  assert.deepEqual(CALM_TUTOR_WPM_BOUNDS, {
+    min: 112,
+    max: 155,
+    target: 135,
+    warnAbove: 158,
+    failAbove: 168,
+  });
+  assert.deepEqual(CALM_TUTOR_HOLDS, {
+    leadSec: 0.3,
+    holdSec: 1.5,
+    resultHoldSec: 1.7,
+    predictHoldSec: 5.5,
+    computeHoldSec: 6.5,
+  });
+  assert.equal(CALM_PACING_BOUNDS.passMin, CALM_TUTOR_WPM_BOUNDS.min);
+  assert.equal(CALM_PACING_BOUNDS.passMax, CALM_TUTOR_WPM_BOUNDS.max);
+  assert.equal(CALM_PACING_BOUNDS.targetWpm, CALM_TUTOR_WPM_BOUNDS.target);
+  assert.equal(CALM_PACING_BOUNDS.warnAbove, CALM_TUTOR_WPM_BOUNDS.warnAbove);
+  assert.equal(CALM_PACING_BOUNDS.failAbove, CALM_TUTOR_WPM_BOUNDS.failAbove);
+  assert.equal(CALM_PACING_BOUNDS.failMin, CALM_TUTOR_WPM_BOUNDS.min - 10);
+  assert.equal(CALM_PACING_BOUNDS.failMax, CALM_TUTOR_WPM_BOUNDS.failAbove);
+  assert.equal(CALM_PACING_BOUNDS.rate, 0.87);
+  assert.equal(CALM_PACING_BOUNDS.leadSec, CALM_TUTOR_HOLDS.leadSec);
+  assert.equal(CALM_PACING_BOUNDS.holdSec, CALM_TUTOR_HOLDS.holdSec);
+  assert.equal(CALM_PACING_BOUNDS.resultHoldSec, CALM_TUTOR_HOLDS.resultHoldSec);
+  assert.equal(CALM_PACING_BOUNDS.predictHoldSec, CALM_TUTOR_HOLDS.predictHoldSec);
+  assert.equal(CALM_PACING_BOUNDS.computeHoldSec, CALM_TUTOR_HOLDS.computeHoldSec);
 
-  // estimateBeatMaxSec defaults: lead 0.30, non-stop post 1.60, think post 5.5
+  // estimateBeatMaxSec defaults: lead 0.30, standard hold 1.50, result post 1.70, predict post 5.50, compute post 6.50
   const baseBeat = { narration: Array.from({ length: 28 }, () => 'word').join(' ') };
   const normalMax = estimateBeatMaxSec(baseBeat);
+  const leadShiftMax = estimateBeatMaxSec({ ...baseBeat, holds: { leadSec: 0.35 } });
+  const standardHoldMax = estimateBeatMaxSec({ ...baseBeat, holds: { postSec: CALM_PACING_BOUNDS.holdSec } });
   const thinkMax = estimateBeatMaxSec({ ...baseBeat, think: { prompt: 'predict?' } });
-  // words/1.4 = 20, + 0.30 + 1.60 + 4 = 25.9 -> ceil = 26
+  const computeMax = estimateBeatMaxSec({ ...baseBeat, stop: 'compute' });
+  // words/1.4 = 20, + 0.30 + 1.70 + 4 = 26
   assert.equal(normalMax, 26);
-  // words/1.4 = 20, + 0.30 + 5.5 + 4 = 29.8 -> ceil = 30
+  // words/1.4 = 20, + 0.35 + 1.70 + 4 = 26.05 -> ceil = 27 (guards resultHoldSec 1.70 vs stale 1.60)
+  assert.equal(leadShiftMax, 27);
+  // words/1.4 = 20, + 0.30 + 1.50 + 4 = 25.8 -> ceil = 26
+  assert.equal(standardHoldMax, 26);
+  // words/1.4 = 20, + 0.30 + 5.50 + 4 = 29.8 -> ceil = 30
   assert.equal(thinkMax, 30);
+  // words/1.4 = 20, + 0.30 + 6.50 + 4 = 30.8 -> ceil = 31
+  assert.equal(computeMax, 31);
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-semantic-v2-'));
   try {
@@ -1071,13 +1104,13 @@ test('12. Sprint 2 video-lint: calmPacing [120,162] / fail <110 or >175, estimat
         heroPlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } }
       }
     };`);
-    fs.writeFileSync(path.join(tmpDir, 'episode.json'), JSON.stringify({
+    const makeEpisode = (beatOverrides = {}) => ({
       meta: {
         id: 'pacing-check',
         title: 'Calm pacing check',
         angles: { logical: ['s01.a'], mathematical: ['s01.a'], visual: ['s01.a'], geometrical: ['s01.a'] },
       },
-      audio: { preset: 'calm-tutor', rate: 0.92 },
+      audio: { preset: 'calm-tutor', rate: CALM_PACING_BOUNDS.rate },
       scenes: [{
         id: 's01',
         beats: [{
@@ -1085,37 +1118,58 @@ test('12. Sprint 2 video-lint: calmPacing [120,162] / fail <110 or >175, estimat
           narration: 'Picture fourteen resting pulse readings laid out cleanly across the plate [pause 0.7] so we can inspect their calm steady center and individual spread together before opening any formula.',
           shows: [{ claim: 'pulse plot', target: 'heroPlot', at: 'clause:0' }],
           subCues: [{ at: 'clause:0', solo: ['heroPlot'], focus: ['heroPlot'] }],
+          ...beatOverrides,
         }],
       }],
       class: { cover: {}, knobs: [], moves: [], l3: {} },
-    }, null, 2));
+    });
+    fs.writeFileSync(path.join(tmpDir, 'episode.json'), JSON.stringify(makeEpisode(), null, 2));
 
-    // 147.1 WPM (measured B2 @ 0.92x) passes cleanly with 0 fails & 0 warns
+    const rateHint = `--rate ${CALM_PACING_BOUNDS.rate}`;
+    assert.equal(rateHint, '--rate 0.87');
+
+    // W5 calm-tutor spokenWpm thresholds: clean [112..158], warn [102..111] & [159..168], fail <102 or >168
+    const wpmCases = [
+      { wpm: CALM_PACING_BOUNDS.passMin, ok: true, warn: false },
+      { wpm: CALM_PACING_BOUNDS.targetWpm, ok: true, warn: false },
+      { wpm: CALM_PACING_BOUNDS.passMax, ok: true, warn: false },
+      { wpm: CALM_PACING_BOUNDS.warnAbove, ok: true, warn: false },
+      { wpm: CALM_PACING_BOUNDS.failMin, ok: true, warn: true },
+      { wpm: CALM_PACING_BOUNDS.passMin - 1, ok: true, warn: true },
+      { wpm: CALM_PACING_BOUNDS.warnAbove + 1, ok: true, warn: true },
+      { wpm: CALM_PACING_BOUNDS.failAbove, ok: true, warn: true },
+      { wpm: CALM_PACING_BOUNDS.failMin - 1, ok: false, warn: false },
+      { wpm: CALM_PACING_BOUNDS.failAbove + 1, ok: false, warn: false },
+    ];
+    for (const tc of wpmCases) {
+      fs.writeFileSync(path.join(tmpDir, 'narration', 'cues.json'), JSON.stringify({
+        preset: 'calm-tutor',
+        beatList: [{ beatId: 's01.a', words: 32, spokenSec: Number(((32 / tc.wpm) * 60).toFixed(2)), spokenWpm: tc.wpm }],
+      }));
+      const res = lintVideoEpisode(tmpDir, { draft: false });
+      assert.equal(res.ok, tc.ok, `wpm=${tc.wpm}: expected ok=${tc.ok}, fails=${JSON.stringify(res.fails)}`);
+      const wpmWarns = res.warns.filter((w) => w.field.includes('spokenWpm'));
+      if (tc.ok && !tc.warn) {
+        assert.equal(res.warns.length, 0, `wpm=${tc.wpm}: expected 0 warns, got ${JSON.stringify(res.warns)}`);
+      } else if (tc.warn) {
+        assert.ok(wpmWarns.some((w) => w.fix.includes(rateHint)), `wpm=${tc.wpm}: expected warn with ${rateHint}, got ${JSON.stringify(res.warns)}`);
+      } else {
+        assert.ok(res.fails.some((f) => f.field.includes('spokenWpm') && f.fix.includes(rateHint)), `wpm=${tc.wpm}: expected fail with ${rateHint}, got ${JSON.stringify(res.fails)}`);
+      }
+    }
+
+    // Short holds.postSec reports synced W5 calm-tutor target holds (1.50s standard / 1.70s result)
+    fs.writeFileSync(path.join(tmpDir, 'episode.json'), JSON.stringify(makeEpisode({ holds: { postSec: 0.5 } }), null, 2));
     fs.writeFileSync(path.join(tmpDir, 'narration', 'cues.json'), JSON.stringify({
       preset: 'calm-tutor',
-      beatList: [{ beatId: 's01.a', words: 32, spokenSec: 13.05, spokenWpm: 147.1 }],
+      beatList: [{ beatId: 's01.a', words: 32, spokenSec: Number(((32 / CALM_PACING_BOUNDS.targetWpm) * 60).toFixed(2)), spokenWpm: CALM_PACING_BOUNDS.targetWpm }],
     }));
-    const passRes = lintVideoEpisode(tmpDir, { draft: false });
-    assert.equal(passRes.ok, true, JSON.stringify(passRes.fails));
-    assert.equal(passRes.warns.length, 0, JSON.stringify(passRes.warns));
-
-    // 168 WPM warns (outside [120, 162], inside [110, 175])
-    fs.writeFileSync(path.join(tmpDir, 'narration', 'cues.json'), JSON.stringify({
-      preset: 'calm-tutor',
-      beatList: [{ beatId: 's01.a', words: 32, spokenSec: 11.4, spokenWpm: 168 }],
-    }));
-    const warnRes = lintVideoEpisode(tmpDir, { draft: false });
-    assert.equal(warnRes.ok, true);
-    assert.ok(warnRes.warns.some((w) => w.field.includes('spokenWpm') && w.fix.includes('--rate 0.92')));
-
-    // 180 WPM fails (> 175) with --rate 0.92 fix hint
-    fs.writeFileSync(path.join(tmpDir, 'narration', 'cues.json'), JSON.stringify({
-      preset: 'calm-tutor',
-      beatList: [{ beatId: 's01.a', words: 32, spokenSec: 10.6, spokenWpm: 180 }],
-    }));
-    const failRes = lintVideoEpisode(tmpDir, { draft: false });
-    assert.equal(failRes.ok, false);
-    assert.ok(failRes.fails.some((f) => f.field.includes('spokenWpm') && f.fix.includes('--rate 0.92')));
+    const holdFailRes = lintVideoEpisode(tmpDir, { draft: false });
+    assert.equal(holdFailRes.ok, false);
+    const holdFail = holdFailRes.fails.find((f) => f.field.endsWith('.holds.postSec'));
+    assert.ok(holdFail, `expected holds.postSec fail, got ${JSON.stringify(holdFailRes.fails)}`);
+    assert.ok(holdFail.msg.includes('1.50s standard / 1.70s result'), `expected 1.50s/1.70s hold target in msg: ${holdFail.msg}`);
+    assert.ok(holdFail.fix.includes('1.50') && holdFail.fix.includes('1.70'), `expected 1.50/1.70 in fix: ${holdFail.fix}`);
 
     // Gate 6 v2 audit requires zeroImagination & fourAngleIntuition when episode uses meta.angles
     fs.writeFileSync(path.join(tmpDir, 'audit-gate6.json'), JSON.stringify({

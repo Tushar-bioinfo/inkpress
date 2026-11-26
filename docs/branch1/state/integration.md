@@ -22,7 +22,8 @@
 - **User Verdict (`2026-11-26`):** **Gate A APPROVED ("loved it")**; **Gate B (cold Hydrogen) FAIL** -> Branch 1 NOT signed off, **Branch 2 GATED**.
   - Root causes spotted: Hydrogen guessed nonexistent `ctx.t`/`pState.prog` props (static ball frames), crammed 3 visual states into 1 beat (`s01.b` rushed formula), and `F4-C` expansion looked bad (user prefers **glow**, iterated directly with user across asset types).
 - **Sprint 3 Status:**
-  - Recorded `freshContext` rotation baselines in `docs/branch1/STUDIO-STATE.json` (`887a2ad`): `team2` (`70/8`), `team3` (`73/8`), `integration` (`389/16`); registered Team 2's Focus Glow workshop (`team2-sprint3-focus-glow-workshop-v1:0`); `studio-guard.mjs status` -> `OK`.
-  - Verified `cloud-render` (`render-cloud.mjs --check` -> **READY**, `viz-vid-render-tushar` / `us-central1` / `viz-vid-render`) and synced exact `window.LL` + bundle/timings contract with Team 3 (`inkpress-studio-v2-orchestrators:2`).
-  - Team 2 in-flight: Focus Glow workshop (`opus-5-5 xhigh`) + motion primitives worker (`team2-sprint3-motion-primitives-v1`). Awaiting Team 1, Team 2, and Team 3 completion receipts.
+  - Recorded `freshContext` baselines in `docs/branch1/STUDIO-STATE.json`: `delegator` (`85/17`), `team1` (`168/14`, `auditSincePosition: 168`), `team2` (`70/8`), `team3` (`73/8`), `integration` (`389/16`); registered Team 2 Focus Glow workshop (`team2-sprint3-focus-glow-workshop-v1:0`).
+  - Verified `cloud-render` (`render-cloud.mjs` & `render-colab.mjs` **READY**) and synced `window.LL` + bundle/timings contract with Team 3.
+  - Landed: Team 1 Worker A pacing/dwell lint (`31fbbb7`), Team 2 Motion Primitives (`60b7d9d`, `-24 B` net docs).
+  - In-flight: Team 1 Worker B (`team1-sprint3-docs-sync-v1`), Team 2 Focus Glow workshop (`opus-5-5 xhigh`, awaiting user lock), Team 3 `cloud-render` + dedup/timing worker.
 - **Next:** Stand by for Teams 1–3 Sprint 3 receipts (engine motion primitives, user-approved Focus Glow, pacing/dedup fix, `cloud-render` bridge, zero-bloat skill pruning) -> `pack.mjs` + size deltas + `test/video-cli.test.mjs` + full tests + **Re-Gate B** (cold **Hydrogen `high`** vs **Opus 5.5 `high`**, multiple ~1-min unseen topics/transitions) + Rule #3 direct-to-user review. Branch 2 stays **GATED**.

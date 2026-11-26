@@ -71,6 +71,12 @@
         "kind": "gate-a-b-signoff",
         "threadId": "thread:mcp:d80f328d-c65b-4574-bc4d-1e6c229ea27e:integ-gate-a-user-review-v1:0",
         "link": "[Gate A & Gate B Sign-Off Review — t-basics Proof Clip + Cold Hydrogen Reprodu...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:d80f328d-c65b-4574-bc4d-1e6c229ea27e:integ-gate-a-user-review-v1:0)"
+      },
+      {
+        "team": "team2",
+        "kind": "focus-glow-workshop",
+        "threadId": "thread:mcp:01321e60-0977-470c-8514-0f76fa05f423:team2-sprint3-focus-glow-workshop-v1:0",
+        "link": "[Team 2 Visual Workshop — Focus Glow Across Asset Types (Rose & Night)](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:01321e60-0977-470c-8514-0f76fa05f423:team2-sprint3-focus-glow-workshop-v1:0)"
       }
     ]
   },

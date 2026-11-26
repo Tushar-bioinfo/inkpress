@@ -31,7 +31,9 @@
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
       "title": "Team 2 Orchestrator — Visuals / Engine / Visual Lint",
-      "auditSincePosition": 48
+      "auditSincePosition": 48,
+      "rotatedAtItemCount": 70,
+      "rotatedAtRunCount": 8
     },
     "team3": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:2",
@@ -40,7 +42,9 @@
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
       "title": "Team 3 Orchestrator — Audio / Video CLI",
-      "auditSincePosition": 8
+      "auditSincePosition": 8,
+      "rotatedAtItemCount": 73,
+      "rotatedAtRunCount": 8
     },
     "integration": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:3",
@@ -49,8 +53,8 @@
       "model": "gemini-pro-orchestrator-neon",
       "options": { "thought_level": "high" },
       "title": "Integration & Pack Orchestrator — Pack / Tests / Proof Clip",
-      "rotatedAtItemCount": 210,
-      "rotatedAtRunCount": 6
+      "rotatedAtItemCount": 389,
+      "rotatedAtRunCount": 16
     },
     "legacyDelegator": {
       "threadId": "thread:mcp:3051d7ec-173c-4b1a-bf9f-79c4b8348965:inkpress-top-level-delegator-v1:0",

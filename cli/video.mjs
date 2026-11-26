@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import { defaultMaxBrowsers, withBrowser } from '../tools/chrome.mjs';
 import { runLint } from '../tools/lint.mjs';
 import { buildEpisodeNarration } from './audio.mjs';
@@ -14,10 +15,13 @@ import { ALLOWED_LOOKS, ALLOWED_PALS, ROOT, loadProfile } from './kit.mjs';
 import { formatVideoLintLines, lintVideoEpisode, resolveEpisodePaths, runVideoLint, validateGate6Audit } from './video-lint.mjs';
 
 export const VIDEO_MAX_BYTES = Math.floor(19.8 * 1024 * 1024);
+const CLOUD_TARGET_BYTES = Math.min(VIDEO_MAX_BYTES, 19_800_000);
 
 const ALLOWED_SHAPES = Object.freeze(['build-by-hand', 'follow-the-data', 'ground-up']);
 const ALLOWED_STYLES = Object.freeze(['side-by-side', 'trace-one', 'break-first', 'zoom', 'build-and-break']);
 const VIDEO_FORMATS = Object.freeze(['stills', 'clip', 'video', 'class', 'all']);
+const ALLOWED_RENDER_MODES = Object.freeze(['local', 'cloud', 'colab', 'auto']);
+const ALLOWED_CLOUD_FORMATS = Object.freeze(['png', 'jpeg']);
 
 const VIDEO_STAGE_SCRIPTS = Object.freeze([
   'engine/vendor/katex/katex.min.js',
@@ -278,6 +282,63 @@ function bundleToyForBrowser(toySrc, fallbackNumbers = {}) {
 })(window);`);
 }
 
+/** Compute total rendered frames using ceiling alignment so video never ends short of audio. */
+export function computeTotalFrames(durSec, fps = 30) {
+  const safeDur = Number(durSec) || 0;
+  const safeFps = Math.max(1, Number(fps) || 30);
+  return Math.max(1, Math.ceil(safeDur * safeFps - 1e-6));
+}
+
+/**
+ * Pure browser-serializable DOM fingerprint for exact-DOM frame deduplication.
+ * Shared 1-to-1 between local `captureFrameOnPage` and cloud `window.LL.renderAt`.
+ */
+export function computeStageDomFingerprint(rootEl) {
+  const root = rootEl || (typeof document !== 'undefined' ? document.getElementById('stage-root') : null);
+  const vp = root ? root.querySelector('.ink-layer-content') : null;
+  const orn = root ? root.querySelector('.ink-layer-orn') : null;
+  const panes = root ? root.querySelectorAll('.ink-layer-pane') : [];
+  const win = typeof window !== 'undefined' ? window : null;
+  const pendingAssets = win && win.__ink ? Number(win.__ink.pendingAssets || 0) : 0;
+  const canDedup = Boolean(
+    root
+    && panes.length > 0
+    && root.querySelectorAll('canvas').length <= 1
+    && !(pendingAssets > 0)
+  );
+  const parts = [
+    vp ? vp.style.cssText : '',
+    orn ? orn.innerHTML : '',
+  ];
+  for (let i = 0; i < panes.length; i++) {
+    const pe = panes[i];
+    const defs = pe.querySelector('defs');
+    const fg = pe.querySelector('.ink-fg');
+    const ml = pe.querySelector('.ink-layer-math');
+    parts.push(
+      pe.style.cssText,
+      defs ? defs.innerHTML : '',
+      fg ? fg.innerHTML : '',
+      ml ? ml.innerHTML : '',
+    );
+  }
+  return { canDedup, parts };
+}
+
+/** Element-wise equality check for DOM fingerprint part arrays. */
+export function domFingerprintsEqual(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/** Check whether a worker batch starts contiguously after its last rendered frame. */
+export function isBatchContiguous(batchStart, cacheState) {
+  return Boolean(cacheState && batchStart === cacheState.lastFrameIndex + 1);
+}
+
 /** Build a self-contained `video-stage.html` bundle for headless Chrome rendering (`stills`, `clip`, `video`). */
 export function buildVideoStageHtml({
   episode,
@@ -287,6 +348,7 @@ export function buildVideoStageHtml({
   sceneId = null,
   look = 'plate',
   pal = 'rose',
+  fps = 30,
 } = {}) {
   const { fontsCss, katexCss, typeCss } = buildSharedHead({
     looks: [look],
@@ -295,6 +357,7 @@ export function buildVideoStageHtml({
   });
   const engineScripts = VIDEO_STAGE_SCRIPTS.map((rel) => `<script>\n${readScriptSafe(rel)}\n</script>`).join('\n  ');
   const assetsBundle = bundleAssetsForBrowser(assetsSrc);
+  const defaultFps = Number.isFinite(Number(fps)) && Number(fps) > 0 ? Number(fps) : 30;
 
   const boot = `(function () {
   'use strict';
@@ -304,11 +367,24 @@ export function buildVideoStageHtml({
   var LOOK = ${JSON.stringify(look)};
   var PAL = ${JSON.stringify(pal)};
   var SCENE_ID = ${JSON.stringify(sceneId || null)};
+  var DEFAULT_FPS = ${defaultFps};
   var ASSETS = window.__INK_VIDEO_ASSETS || {};
   var root = document.getElementById('stage-root');
+  var q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+  var qFps = Number(q.get('fps'));
+  var STAGE_FPS = Number.isFinite(qFps) && qFps > 0 ? qFps : DEFAULT_FPS;
+  var DEDUP_DISABLED = q.get('dedup') === '0' || q.get('reuse') === '0';
+  var EFF_SCENE_ID = q.get('only') || SCENE_ID;
+
+  var computeStageDomFingerprint = ${computeStageDomFingerprint.toString()};
+  var domFingerprintsEqual = ${domFingerprintsEqual.toString()};
+  window.__inkDomFingerprint = computeStageDomFingerprint;
+  window.__inkDomFingerprintsEqual = domFingerprintsEqual;
+  window.__inkRenderPrevParts = null;
+
   var reg = Ink.video.register(EPISODE, ASSETS, CUES, {
     id: EPISODE.id || (EPISODE.meta && EPISODE.meta.id) || 'video-episode',
-    sceneId: SCENE_ID,
+    sceneId: EFF_SCENE_ID,
     numbers: NUMBERS,
     clipToPlate: true,
   });
@@ -327,6 +403,34 @@ export function buildVideoStageHtml({
     holds: reg.holds,
     keyframes: reg.keyframes,
     ctrl: ctrl,
+  };
+  window.LL = {
+    ready: Promise.resolve(window.__ink && window.__ink.ready).then(function () { return true; }),
+    duration: reg.dur,
+    fps: STAGE_FPS,
+    chapters: (reg.timeline && Array.isArray(reg.timeline.sceneRanges))
+      ? reg.timeline.sceneRanges.map(function (s) { return { id: s.id, start: s.start, end: s.end }; })
+      : [],
+    async renderAt(t, opts) {
+      if (window.Ink && Ink._activeCtrl && typeof Ink._activeCtrl.pause === 'function') {
+        Ink._activeCtrl.pause();
+      }
+      if (window.__ink && typeof window.__ink.seek === 'function') {
+        window.__ink.seek(Number(t) || 0);
+      }
+      var fp = computeStageDomFingerprint(root);
+      var allowReuse = Boolean(opts && opts.reuse === true && !DEDUP_DISABLED);
+      var prev = window.__inkRenderPrevParts;
+      var matchesPrev = Boolean(fp.canDedup && prev && domFingerprintsEqual(prev, fp.parts));
+      if (allowReuse && matchesPrev) {
+        return { status: 'reused' };
+      }
+      window.__inkRenderPrevParts = fp.canDedup ? fp.parts : null;
+      if (window.__ink && window.__ink.frameReady) {
+        await window.__ink.frameReady;
+      }
+      return { status: 'rendered' };
+    },
   };
 })();`;
 
@@ -1087,12 +1191,14 @@ export async function renderFramesAndMux({
   audioWavPath,
   outPath,
   workers = null,
+  dedup = true,
 }) {
   resolveFfmpegOrThrow();
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-render-'));
   const stageHtmlPath = path.join(tmpDir, 'video-stage.html');
   const rawVideoPath = path.join(tmpDir, 'raw-video.mp4');
+  const useDedup = dedup !== false;
 
   try {
     fs.writeFileSync(stageHtmlPath, buildVideoStageHtml({
@@ -1103,6 +1209,7 @@ export async function renderFramesAndMux({
       sceneId,
       look,
       pal,
+      fps,
     }), 'utf8');
 
     const preMemAvailableMb = readLinuxMemAvailableMb();
@@ -1117,12 +1224,14 @@ export async function renderFramesAndMux({
     let dur = 0;
     let totalFrames = 0;
     let workersUsed = 1;
+    const dedupStats = { captured: 0, reused: 0, total: 0 };
 
     await withBrowser(async (browser) => {
       const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
       try {
         dur = await page.eval('(window.__inkVideo && window.__inkVideo.dur) || (window.__ink && window.__ink.dur) || 1');
-        totalFrames = Math.max(1, Math.round(dur * fps));
+        totalFrames = computeTotalFrames(dur, fps);
+        dedupStats.total = totalFrames;
 
         const postMemAvailableMb = readLinuxMemAvailableMb();
         const plan = planRenderWorkers({
@@ -1187,58 +1296,39 @@ export async function renderFramesAndMux({
           await ffDone.catch(() => {});
         };
 
-        const captureFrameOnPage = async (workerPage, tt, cacheState) => {
-          const hasLast = cacheState.lastJpg != null;
+        const captureFrameOnPage = async (workerPage, tt, cacheState, frameIndex) => {
+          const allowDedup = Boolean(useDedup && cacheState.lastJpg != null);
           const needsCapture = await workerPage.eval(`(async () => {
             if (window.Ink && Ink._activeCtrl && typeof Ink._activeCtrl.pause === "function") Ink._activeCtrl.pause();
             window.__ink.seek(${Number(tt)});
             const root = document.getElementById('stage-root');
-            const vp = root && root.querySelector('.ink-layer-content');
-            const panes = root ? root.querySelectorAll('.ink-layer-pane') : [];
-            const canDedup = Boolean(${hasLast} && root && panes.length > 0 && root.querySelectorAll('canvas').length <= 1 && !(window.__ink && window.__ink.pendingAssets > 0));
-            const parts = [vp ? vp.style.clipPath : ''];
-            for (let i = 0; i < panes.length; i++) {
-              const pe = panes[i];
-              const fg = pe.querySelector('.ink-fg');
-              const ml = pe.querySelector('.ink-layer-math');
-              const defs = pe.querySelector('defs');
-              parts.push(
-                pe.style.display,
-                pe.style.opacity,
-                pe.style.transform,
-                defs ? defs.childElementCount : 0,
-                fg ? fg.innerHTML : '',
-                ml ? ml.innerHTML : '',
-              );
-            }
+            const fp = window.__inkDomFingerprint(root);
             const prev = window.__inkRenderPrevParts;
-            let unchanged = Boolean(canDedup && prev && prev.length === parts.length);
-            if (unchanged) {
-              for (let i = 0; i < parts.length; i++) {
-                if (parts[i] !== prev[i]) { unchanged = false; break; }
-              }
-            }
-            if (unchanged) return false;
-            window.__inkRenderPrevParts = parts;
+            const matchesPrev = Boolean(fp.canDedup && prev && window.__inkDomFingerprintsEqual(prev, fp.parts));
+            if (${allowDedup} && matchesPrev) return false;
+            window.__inkRenderPrevParts = (${useDedup} && fp.canDedup) ? fp.parts : null;
             if (window.__ink && window.__ink.frameReady) await window.__ink.frameReady;
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
             return true;
           })()`, { timeoutMs: 120000 });
-          if (!needsCapture && cacheState.lastJpg != null) {
+          cacheState.lastFrameIndex = frameIndex;
+          if (!needsCapture && allowDedup && cacheState.lastJpg != null) {
+            dedupStats.reused++;
             return cacheState.lastJpg;
           }
           const jpg = await workerPage.jpeg({ skipRaf: true, quality: 92, timeoutMs: 120000 });
-          cacheState.lastJpg = jpg;
+          cacheState.lastJpg = useDedup ? jpg : null;
+          dedupStats.captured++;
           return jpg;
         };
 
         if (plan.workers <= 1) {
           ff.stdin.on('error', () => {});
-          const cacheState = { lastJpg: null };
+          const cacheState = { lastJpg: null, lastFrameIndex: -1 };
           try {
             for (let f = 0; f < totalFrames; f++) {
               const tt = f / fps;
-              const jpg = await captureFrameOnPage(page, tt, cacheState);
+              const jpg = await captureFrameOnPage(page, tt, cacheState, f);
               if (!ff.stdin.write(jpg)) {
                 await new Promise((r) => {
                   const onDone = () => {
@@ -1409,16 +1499,21 @@ export async function renderFramesAndMux({
 
           const runWorkerOnPage = async (workerId, workerPage) => {
             let renderedCount = 0;
-            const cacheState = { lastJpg: null };
+            const cacheState = { lastJpg: null, lastFrameIndex: -1 };
             while (!aborted) {
               const batch = claimNextBatch(workerId);
               if (!batch) break;
+              if (!isBatchContiguous(batch.start, cacheState)) {
+                cacheState.lastJpg = null;
+                cacheState.lastFrameIndex = -1;
+                await workerPage.eval('window.__inkRenderPrevParts = null; true', { timeoutMs: 120000 });
+              }
               for (let f = batch.start; f < batch.end; f++) {
                 if (aborted) break;
                 await waitForBufferSpace(f);
                 if (aborted) break;
                 const tt = f / fps;
-                const jpg = await captureFrameOnPage(workerPage, tt, cacheState);
+                const jpg = await captureFrameOnPage(workerPage, tt, cacheState, f);
                 if (workerPage.errors.length > 0) {
                   const err = new Error(`Console/page errors during video render (worker ${workerId}): ${workerPage.errors.join('; ')}`);
                   abortAll(err);
@@ -1525,10 +1620,400 @@ export async function renderFramesAndMux({
       bytes,
       cap,
       workersUsed,
+      dedupStats,
     };
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
   }
+}
+
+function resolveSiblingRenderScript(envKey, scriptName, env = process.env) {
+  const override = env && env[envKey] != null ? String(env[envKey]).trim() : '';
+  if (override) {
+    const abs = path.resolve(override);
+    return fs.existsSync(abs) && fs.statSync(abs).isFile() ? abs : null;
+  }
+  const candidates = [
+    path.resolve(ROOT, '../viz-vid/tools', scriptName),
+    path.resolve(ROOT, '../../viz-vid/tools', scriptName),
+  ];
+  for (const cand of candidates) {
+    if (fs.existsSync(cand) && fs.statSync(cand).isFile()) return cand;
+  }
+  return null;
+}
+
+/** Resolve viz-vid Cloud Run dispatcher (`INKPRESS_CLOUD_RENDER_SCRIPT` or sibling `viz-vid/tools/render-cloud.mjs`). */
+export function resolveCloudRenderScript(env = process.env) {
+  return resolveSiblingRenderScript('INKPRESS_CLOUD_RENDER_SCRIPT', 'render-cloud.mjs', env);
+}
+
+/** Resolve viz-vid Colab dispatcher (`INKPRESS_COLAB_RENDER_SCRIPT` or sibling `viz-vid/tools/render-colab.mjs`). */
+export function resolveColabRenderScript(env = process.env) {
+  return resolveSiblingRenderScript('INKPRESS_COLAB_RENDER_SCRIPT', 'render-colab.mjs', env);
+}
+
+let videoStageVmCtx = null;
+function loadVideoStageVm() {
+  if (videoStageVmCtx) return videoStageVmCtx;
+  const ctx = vm.createContext({
+    Ink: {},
+    console: { warn() {}, log() {}, error() {} },
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'engine', 'video-stage.js'), 'utf8'), ctx, {
+    filename: 'engine/video-stage.js',
+  });
+  videoStageVmCtx = ctx;
+  return ctx;
+}
+
+function computeEpisodeTimelineMeta(episode, cues = null, sceneId = null) {
+  try {
+    const ctx = loadVideoStageVm();
+    const tl = ctx.Ink.video.compileTimeline(episode, cues || null, { sceneId: sceneId || null });
+    const durSec = Math.max(0.5, Number(tl?.dur) || 0.5);
+    const chapters = Array.isArray(tl?.sceneRanges)
+      ? tl.sceneRanges.map((s) => ({ id: s.id, start: s.start, end: s.end }))
+      : [];
+    return { durSec, chapters };
+  } catch {
+    const allScenes = Array.isArray(episode?.scenes)
+      ? episode.scenes
+      : (Array.isArray(episode?.beats) ? [{ id: episode.id || 's01', beats: episode.beats }] : []);
+    const scenes = sceneId ? allScenes.filter((sc) => sc && sc.id === sceneId) : allScenes;
+    let cursor = 0;
+    const chapters = [];
+    for (let si = 0; si < scenes.length; si++) {
+      const sc = scenes[si];
+      const scId = sc?.id || `s${String(si + 1).padStart(2, '0')}`;
+      const scStart = cursor;
+      const beats = Array.isArray(sc?.beats) ? sc.beats : [];
+      for (let bi = 0; bi < beats.length; bi++) {
+        const b = beats[bi];
+        const bId = String((b && b.id) || `${scId}.b${bi + 1}`);
+        const d = Number(cues?.beats?.[bId]?.durSec ?? b?.durSec ?? b?.dur ?? 4.0);
+        cursor += Number.isFinite(d) && d > 0 ? d : 4.0;
+      }
+      chapters.push({ id: scId, start: Number(scStart.toFixed(4)), end: Number(cursor.toFixed(4)) });
+    }
+    return { durSec: Math.max(0.5, Number(cursor.toFixed(4))), chapters };
+  }
+}
+
+/**
+ * Stage an isolated temporary project folder (`stage.html` outside `out/` + `timings.json` + silent `audio.wav` if needed)
+ * compatible with `viz-vid/tools/render-cloud.mjs` and `packProjectBundle()`.
+ */
+export function stageCloudRenderDir({
+  episode,
+  assetsSrc,
+  cues = null,
+  numbers = {},
+  sceneId = null,
+  look = 'plate',
+  pal = 'rose',
+  fps = 30,
+  audioWavPath = null,
+} = {}) {
+  const effFps = Math.max(1, Number(fps) || 30);
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-cloud-stage-'));
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try { fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
+  };
+
+  try {
+    const stageHtmlPath = path.join(stageDir, 'stage.html');
+    fs.writeFileSync(stageHtmlPath, buildVideoStageHtml({
+      episode,
+      assetsSrc,
+      cues,
+      numbers,
+      sceneId,
+      look,
+      pal,
+      fps: effFps,
+    }), 'utf8');
+
+    const { durSec, chapters } = computeEpisodeTimelineMeta(episode, cues, sceneId);
+    const totalFrames = computeTotalFrames(durSec, effFps);
+
+    let resolvedAudioPath = audioWavPath ? path.resolve(audioWavPath) : null;
+    let generatedSilentAudio = false;
+    if (!resolvedAudioPath || !fs.existsSync(resolvedAudioPath)) {
+      resolvedAudioPath = path.join(stageDir, 'audio.wav');
+      const silence = createSilenceSamples(Math.max(0.5, durSec), 48000);
+      fs.writeFileSync(resolvedAudioPath, encodeWav(silence, 48000));
+      generatedSilentAudio = true;
+    }
+
+    const timings = {
+      draft: false,
+      fps: effFps,
+      duration: durSec,
+      totalFrames,
+      audio: { path: 'audio.wav' },
+      chapters,
+    };
+    const timingsPath = path.join(stageDir, 'timings.json');
+    fs.writeFileSync(timingsPath, JSON.stringify(timings, null, 2) + '\n', 'utf8');
+
+    return {
+      stageDir,
+      stageHtmlPath,
+      timingsPath,
+      timings,
+      audioWavPath: resolvedAudioPath,
+      generatedSilentAudio,
+      durSec,
+      totalFrames,
+      fps: effFps,
+      chapters,
+      cleanup,
+    };
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+}
+
+function runNodeScriptCapture(scriptPath, args, env = process.env) {
+  return new Promise((resolve) => {
+    const child = cp.spawn(process.execPath, [scriptPath, ...args], {
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d.toString(); });
+    child.stderr.on('data', (d) => { stderr += d.toString(); });
+    child.on('error', (error) => resolve({ code: null, signal: null, stdout, stderr, error }));
+    child.on('close', (code, signal) => resolve({ code, signal, stdout, stderr, error: null }));
+  });
+}
+
+/** Offload rendering + muxing to Cloud Run / Colab with clean fallback ladder to `renderFramesAndMux`. */
+export async function renderFramesViaCloud({
+  episode,
+  assetsSrc,
+  cues = null,
+  numbers = {},
+  sceneId = null,
+  look = 'plate',
+  pal = 'rose',
+  fps = 30,
+  audioWavPath = null,
+  outPath,
+  workers = null,
+  dedup = true,
+  tasks = null,
+  taskTimeout = null,
+  cloudFormat = 'png',
+  cloudWorkers = 4,
+  dryRun = false,
+  renderMode = 'cloud',
+  env = process.env,
+  localFallback = renderFramesAndMux,
+} = {}) {
+  const mode = String(renderMode || 'cloud').toLowerCase();
+  if (!['cloud', 'colab', 'auto'].includes(mode)) {
+    throw new Error(`Invalid cloud render mode ${JSON.stringify(renderMode)} (expected cloud|colab|auto)`);
+  }
+  const effFormat = String(cloudFormat || 'png').toLowerCase();
+  if (!ALLOWED_CLOUD_FORMATS.includes(effFormat)) {
+    throw new Error(`Invalid --cloud-format ${JSON.stringify(cloudFormat)} (expected png|jpeg)`);
+  }
+  const effCloudWorkers = cloudWorkers != null && String(cloudWorkers).trim() !== '' ? Number(cloudWorkers) : 4;
+  if (!Number.isInteger(effCloudWorkers) || effCloudWorkers < 1 || effCloudWorkers > 16) {
+    throw new Error(`Invalid --cloud-workers ${JSON.stringify(cloudWorkers)} (expected integer 1..16)`);
+  }
+  if (!outPath) throw new Error('outPath is required for renderFramesViaCloud');
+  const effFps = Math.max(1, Number(fps) || 30);
+  const absOutPath = path.resolve(outPath);
+
+  const buildRemoteArgs = (backend, staged) => {
+    const args = [
+      '--project', staged.stageDir,
+      '--stage', 'stage.html',
+      '--audio', staged.audioWavPath,
+      '--out', absOutPath,
+      '--fps', String(staged.fps),
+      '--format', effFormat,
+      '--target-bytes', String(CLOUD_TARGET_BYTES),
+      '--workers', String(effCloudWorkers),
+    ];
+    if (backend === 'cloud') {
+      if (tasks != null && String(tasks).trim() !== '') {
+        args.push('--tasks', String(tasks).trim());
+      }
+      if (taskTimeout != null && String(taskTimeout).trim() !== '') {
+        args.push('--task-timeout', String(taskTimeout).trim());
+      }
+    }
+    if (dedup === false) {
+      args.push('--stage-query', 'dedup=0');
+    }
+    if (dryRun) {
+      args.push('--dry-run');
+    }
+    return args;
+  };
+
+  let fallbackReason = null;
+  const staged = stageCloudRenderDir({
+    episode,
+    assetsSrc,
+    cues,
+    numbers,
+    sceneId,
+    look,
+    pal,
+    fps: effFps,
+    audioWavPath,
+  });
+
+  try {
+    const tryBackend = async (backend, scriptPath) => {
+      const label = backend === 'cloud' ? 'Cloud Run' : 'Colab';
+      if (!scriptPath) {
+        return { ok: false, kind: 'missing', reason: `${label} render script not found` };
+      }
+      const run = await runNodeScriptCapture(scriptPath, buildRemoteArgs(backend, staged), env);
+      if (run.error) {
+        return { ok: false, kind: 'error', reason: `${label} render spawn failed: ${run.error.message}`, run };
+      }
+      if (run.code === 0) {
+        return { ok: true, backend, run };
+      }
+      if (run.code === 2) {
+        return { ok: false, kind: 'unconfigured', reason: `${label} render not configured (exit 2)`, run };
+      }
+      const detail = (run.stderr || run.stdout || '').trim();
+      return {
+        ok: false,
+        kind: 'error',
+        reason: `${label} render exited ${run.code != null ? `with code ${run.code}` : `by signal ${run.signal}`}${detail ? `: ${detail}` : ''}`,
+        run,
+      };
+    };
+
+    const finishSuccess = (attempt) => {
+      const { backend, run } = attempt;
+      if (dryRun) {
+        return {
+          outPath: absOutPath,
+          durSec: staged.durSec,
+          totalFrames: staged.totalFrames,
+          fps: staged.fps,
+          bytes: 0,
+          dryRun: true,
+          stdout: run.stdout,
+          renderBackend: backend,
+        };
+      }
+      if (!fs.existsSync(absOutPath)) {
+        throw new Error(`${backend} render exited 0 without creating ${absOutPath}`);
+      }
+      const bytes = fs.statSync(absOutPath).size;
+      if (bytes <= 0 || bytes > VIDEO_MAX_BYTES) {
+        throw new Error(`${backend} render output size (${bytes} bytes) out of range (1..${VIDEO_MAX_BYTES})`);
+      }
+      return {
+        outPath: absOutPath,
+        durSec: staged.durSec,
+        totalFrames: staged.totalFrames,
+        fps: staged.fps,
+        bytes,
+        stdout: run.stdout,
+        renderBackend: backend,
+      };
+    };
+
+    if (mode === 'cloud' || mode === 'colab') {
+      const scriptPath = mode === 'cloud' ? resolveCloudRenderScript(env) : resolveColabRenderScript(env);
+      const attempt = await tryBackend(mode, scriptPath);
+      if (attempt.ok) return finishSuccess(attempt);
+      if (dryRun || attempt.kind === 'error') {
+        throw new Error(attempt.reason);
+      }
+      fallbackReason = attempt.reason;
+    } else {
+      const cloudAttempt = await tryBackend('cloud', resolveCloudRenderScript(env));
+      if (cloudAttempt.ok) return finishSuccess(cloudAttempt);
+      process.stderr.write(`[ink-video] WARN ${cloudAttempt.reason}; checking Colab fallback\n`);
+
+      const colabAttempt = await tryBackend('colab', resolveColabRenderScript(env));
+      if (colabAttempt.ok) return finishSuccess(colabAttempt);
+      if (dryRun) {
+        throw new Error(`${cloudAttempt.reason}; ${colabAttempt.reason}`);
+      }
+      fallbackReason = `${cloudAttempt.reason}; ${colabAttempt.reason}`;
+    }
+  } finally {
+    staged.cleanup();
+  }
+
+  process.stderr.write(`[ink-video] WARN ${fallbackReason}; falling back to local renderer\n`);
+  const localRes = await localFallback({
+    episode,
+    assetsSrc,
+    cues,
+    numbers,
+    sceneId,
+    look,
+    pal,
+    fps: effFps,
+    audioWavPath,
+    outPath: absOutPath,
+    workers,
+    dedup,
+  });
+  return {
+    ...localRes,
+    renderBackend: 'local',
+    fallbackReason,
+  };
+}
+
+function toBoolFlag(val) {
+  return val === true || val === 'true' || val === '1';
+}
+
+function resolveRenderMode(opts = {}) {
+  const raw = opts.renderMode ?? opts.render;
+  if (raw != null && String(raw).trim() !== '') {
+    const mode = String(raw).trim().toLowerCase();
+    if (!ALLOWED_RENDER_MODES.includes(mode)) {
+      throw new Error(`Invalid --render ${JSON.stringify(raw)} (expected ${ALLOWED_RENDER_MODES.join('|')})`);
+    }
+    return mode;
+  }
+  return toBoolFlag(opts.cloud) ? 'cloud' : 'local';
+}
+
+async function dispatchRenderTarget(params, opts = {}) {
+  const renderMode = resolveRenderMode(opts);
+  const dedup = opts.dedup !== undefined ? Boolean(opts.dedup) : !toBoolFlag(opts.noDedup ?? opts['no-dedup']);
+  if (renderMode === 'local') {
+    if (toBoolFlag(opts.dryRun ?? opts['dry-run'])) {
+      throw new Error('--dry-run requires --cloud or --render cloud|colab|auto');
+    }
+    const localRes = await renderFramesAndMux({ ...params, dedup });
+    return { ...localRes, renderBackend: 'local' };
+  }
+  return renderFramesViaCloud({
+    ...params,
+    dedup,
+    renderMode,
+    tasks: opts.tasks,
+    taskTimeout: opts.taskTimeout ?? opts['task-timeout'],
+    cloudFormat: opts.cloudFormat ?? opts['cloud-format'] ?? 'png',
+    cloudWorkers: opts.cloudWorkers ?? opts['cloud-workers'] ?? 4,
+    dryRun: toBoolFlag(opts.dryRun ?? opts['dry-run']),
+    env: opts.env || process.env,
+  });
 }
 
 /** Render Stop 2 first `--first N` scene(s) or `--scene <id>` preview clip into `out/clip.mp4`. */
@@ -1576,7 +2061,7 @@ export async function buildVideoClip(epInput, opts = {}) {
       throw new Error(`narration/episode.wav not found in ${bundle.epDir} | fix: run \`ink video narrate\` first or pass --draft`);
     }
 
-    const res = await renderFramesAndMux({
+    const res = await dispatchRenderTarget({
       episode: subsetEpisode,
       assetsSrc: bundle.assetsSrc,
       cues: opts.draft ? null : bundle.cues,
@@ -1588,7 +2073,7 @@ export async function buildVideoClip(epInput, opts = {}) {
       audioWavPath,
       outPath,
       workers: opts.workers,
-    });
+    }, opts);
 
     return { epDir: bundle.epDir, ...res };
   } finally {
@@ -1622,7 +2107,7 @@ export async function buildVideoMp4(epInput, opts = {}) {
     throw new Error(`narration/episode.wav not found in ${bundle.epDir} | fix: run \`ink video narrate\` first or pass --draft`);
   }
 
-  const res = await renderFramesAndMux({
+  const res = await dispatchRenderTarget({
     episode: bundle.episode,
     assetsSrc: bundle.assetsSrc,
     cues: opts.draft ? null : bundle.cues,
@@ -1634,7 +2119,15 @@ export async function buildVideoMp4(epInput, opts = {}) {
     audioWavPath: opts.draft ? null : epWav,
     outPath,
     workers: opts.workers,
-  });
+  }, opts);
+
+  if (res.dryRun) {
+    return {
+      epDir: bundle.epDir,
+      captionsPath: null,
+      ...res,
+    };
+  }
 
   // Ensure clean captions.vtt exists alongside out/episode.mp4
   const vttOutPath = path.join(path.dirname(outPath), 'captions.vtt');
@@ -2013,7 +2506,10 @@ ${escapeScriptBody(boot)}
 }
 
 function parseFlagsArray(argv) {
-  const BOOL = new Set(['help', 'force', 'draft', 'adaptive-wpm', 'check-gate6', 'skip-audit', 'json', 'compact', 'offline']);
+  const BOOL = new Set([
+    'help', 'force', 'draft', 'adaptive-wpm', 'check-gate6', 'skip-audit',
+    'json', 'compact', 'offline', 'visual', 'cloud', 'dry-run', 'no-dedup',
+  ]);
   const MULTI = new Set([]);
   const pos = [];
   const flags = {};
@@ -2045,7 +2541,7 @@ const VIDEO_USAGE = [
   '  ink video init <slug> [--part 1] [--shape build-by-hand|follow-the-data|ground-up] [--style side-by-side|trace-one|break-first|zoom|build-and-break] [--out DIR] [--force]',
   '  ink video lint <ep-dir> [--draft] [--json] [--check-gate6]',
   '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.92] [--adaptive-wpm] [--offline]',
-  '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--workers N] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
+  '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--workers N] [--cloud] [--render local|cloud|colab|auto] [--tasks N|auto] [--task-timeout DUR] [--cloud-format png|jpeg] [--cloud-workers N] [--dry-run] [--no-dedup] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
   '  ink video audit <ep-dir> [--check-gate6] [--json]',
 ].join('\n');
 
@@ -2174,7 +2670,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
       const epDir = rest[0];
       const format = String(flags.format || '').toLowerCase();
       if (!epDir || !VIDEO_FORMATS.includes(format)) {
-        console.log(`usage: ink video build <ep-dir> --format ${VIDEO_FORMATS.join('|')} [--scene s01] [--first 1] [--workers N] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]`);
+        console.log(`usage: ink video build <ep-dir> --format ${VIDEO_FORMATS.join('|')} [--scene s01] [--first 1] [--workers N] [--cloud] [--render local|cloud|colab|auto] [--tasks N|auto] [--task-timeout DUR] [--cloud-format png|jpeg] [--cloud-workers N] [--dry-run] [--no-dedup] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]`);
         return 1;
       }
 
@@ -2197,6 +2693,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
       }
       for (const w of lintRes.warns) console.log(`WARN ${w.field} | ${w.msg} | fix: ${w.fix}`);
 
+      const noDedup = toBoolFlag(flags['no-dedup'] || flags.noDedup);
       const common = {
         look: flags.look,
         pal: flags.pal,
@@ -2204,6 +2701,15 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         first: flags.first,
         fps: flags.fps,
         workers: flags.workers,
+        dedup: !noDedup,
+        noDedup,
+        cloud: toBoolFlag(flags.cloud),
+        renderMode: flags.render,
+        tasks: flags.tasks,
+        taskTimeout: flags['task-timeout'] ?? flags.taskTimeout,
+        cloudFormat: flags['cloud-format'] ?? flags.cloudFormat,
+        cloudWorkers: flags['cloud-workers'] ?? flags.cloudWorkers,
+        dryRun: toBoolFlag(flags['dry-run'] || flags.dryRun),
         draft,
         skipAudit,
         out: flags.out,
@@ -2216,11 +2722,21 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
       }
       if (format === 'clip') {
         const r = await buildVideoClip(epDir, common);
+        if (r.dryRun) {
+          if (r.stdout && r.stdout.trim()) console.log(r.stdout.trim());
+          console.log(`OK   video clip dry-run (${r.renderBackend}, ${r.totalFrames} frames @ ${r.fps} fps)`);
+          return 0;
+        }
         console.log(`OK   video clip ${relDisplay(r.outPath)} (${r.durSec.toFixed(1)}s, ${(r.bytes / (1024 * 1024)).toFixed(2)} MB)`);
         return 0;
       }
       if (format === 'video') {
         const r = await buildVideoMp4(epDir, common);
+        if (r.dryRun) {
+          if (r.stdout && r.stdout.trim()) console.log(r.stdout.trim());
+          console.log(`OK   video mp4 dry-run (${r.renderBackend}, ${r.totalFrames} frames @ ${r.fps} fps)`);
+          return 0;
+        }
         console.log(`OK   video mp4 ${relDisplay(r.outPath)} (${r.durSec.toFixed(1)}s, ${(r.bytes / (1024 * 1024)).toFixed(2)} MB)`);
         return 0;
       }
@@ -2236,6 +2752,11 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         ...common,
         out: outDir ? path.join(outDir, 'episode.mp4') : undefined,
       });
+      if (vidRes.dryRun) {
+        if (vidRes.stdout && vidRes.stdout.trim()) console.log(vidRes.stdout.trim());
+        console.log(`OK   video all dry-run (${vidRes.renderBackend}, ${vidRes.totalFrames} frames @ ${vidRes.fps} fps)`);
+        return 0;
+      }
       const clsRes = buildVideoClass(epDir, {
         ...common,
         out: outDir ? path.join(outDir, 'class.html') : undefined,

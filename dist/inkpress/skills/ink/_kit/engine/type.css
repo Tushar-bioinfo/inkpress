@@ -156,3 +156,99 @@
   font-style: italic;
   -webkit-text-stroke: var(--ink-island-stem, 0.027em) currentColor;
 }
+
+/* Sprint 3: Night G4/G3 KaTeX clone glow layers & Rose flipped duotone print clones */
+.ink-math-fx {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  pointer-events: none;
+}
+
+.ink-glow-clone,
+.ink-glow-clone * {
+  color: var(--ink-gc) !important;
+  -webkit-text-stroke: var(--ink-gsw, 0px) var(--ink-gc) !important;
+  text-shadow: none !important;
+  --ink-glow: none !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+.ink-glow-clone * {
+  filter: none !important;
+  opacity: 1 !important;
+}
+
+.ink-glow-clone {
+  pointer-events: none;
+}
+
+.ink-glow-clone.ink-lvonly * {
+  color: transparent !important;
+  -webkit-text-stroke-color: transparent !important;
+}
+
+.ink-glow-clone.ink-lvonly .ink-math-lv,
+.ink-glow-clone.ink-lvonly .ink-math-lv * {
+  color: var(--ink-gc) !important;
+  -webkit-text-stroke-color: var(--ink-gc) !important;
+}
+
+.ink-duotone-clone,
+.ink-duotone-clone * {
+  color: var(--ink-dc) !important;
+  -webkit-text-stroke-color: var(--ink-dc) !important;
+  text-shadow: none !important;
+  --ink-glow: none !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+.ink-duotone-clone * {
+  filter: none !important;
+  opacity: 1 !important;
+}
+
+.ink-duotone-clone {
+  pointer-events: none;
+}
+
+.ink-duotone-clone.ink-lvonly * {
+  color: transparent !important;
+  -webkit-text-stroke-color: transparent !important;
+}
+
+.ink-duotone-clone.ink-lvonly .ink-math-lv,
+.ink-duotone-clone.ink-lvonly .ink-math-lv * {
+  color: var(--ink-dc) !important;
+  -webkit-text-stroke-color: var(--ink-dc) !important;
+}
+
+.ink-duotone-clone.ink-nonlvonly .ink-math-lv,
+.ink-duotone-clone.ink-nonlvonly .ink-math-lv * {
+  color: transparent !important;
+  -webkit-text-stroke-color: transparent !important;
+}
+
+.ink-math-item.ink-duotone-primary,
+.ink-math-item.ink-duotone-primary * {
+  color: var(--ink-dp) !important;
+}
+
+.ink-math-item.ink-duotone-lv .ink-math-dimq {
+  opacity: 1 !important;
+}
+
+.ink-math-item.ink-duotone-lv,
+.ink-math-item.ink-duotone-lv * {
+  color: var(--ink-drest) !important;
+}
+
+.ink-math-item.ink-duotone-lv .ink-math-lv,
+.ink-math-item.ink-duotone-lv .ink-math-lv * {
+  color: var(--ink-dp) !important;
+  opacity: 1 !important;
+}

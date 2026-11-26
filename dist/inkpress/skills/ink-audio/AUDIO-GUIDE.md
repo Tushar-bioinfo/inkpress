@@ -1,6 +1,6 @@
 # Inkpress Audio Guide
 
-Reference for multi-speaker JSON scripts, custom pronunciation maps, beat overrides, procedural SFX, and BYOK cloud TTS engines.
+Reference for multi-speaker JSON scripts, custom pronunciation maps, lesson beat overrides, and opt-in cloud TTS engines.
 
 ## 1. Structured JSON Script (`--in script.json`)
 
@@ -17,17 +17,17 @@ Reference for multi-speaker JSON scripts, custom pronunciation maps, beat overri
   ]
 }
 ```
-Run in 1 call: `ink audio speak --in script.json --format card --captions --out out/softmax-card.html`.
+Run: `ink audio speak --in script.json --format card --captions --out out/softmax-card.html`.
 
-Plain-text `.txt` scripts also auto-detect dialogue when lines start with `Name: ...` (or pass `--dialogue`):
+Plain-text `.txt` scripts auto-detect dialogue when lines start with `Name: ...` (or pass `--dialogue`):
 ```text
 Host: Why normalize vectors before taking a dot product?
 Guest: Otherwise a longer vector looks more similar even at the same angle.
 ```
 
-## 2. Lesson Narration & Pronunciation (`lessons/<id>.js`)
+## 2. Lesson `pronounce` & Beat Overrides (`lessons/<id>.js`)
 
-Optional top-level `pronounce` and beat-level audio fields pass `ink lesson lint` cleanly:
+Optional top-level `pronounce` and beat-level audio fields pass `ink lesson lint`:
 ```js
 Ink.lesson({
   id: 'softmax',
@@ -44,20 +44,14 @@ Ink.lesson({
   ],
 });
 ```
-Build any narrated format directly:
-- Video MP4: `ink lesson build lessons/softmax.js --format video --audio --sfx subtle --captions --out out/softmax.mp4`
-- Interactive Step / Play / Class HTML: `ink lesson build lessons/softmax.js --format page --audio --out out/softmax.html`
 
-## 3. Procedural Earcons (`--sfx subtle|off`)
+## 3. Opt-in Online & BYOK Cloud Engines
 
-Zero external audio files: `cli/audio-sfx.mjs` synthesizes soft Riso cues (`tick` at beat cuts, `ponder` at think stops, `chime` on completion, `pop` on card start) strictly bounded below `-16 dBFS`. Default is **`subtle`** (pass `--sfx off` for dry voice).
-
-## 4. BYOK Cloud Engines & Profile Defaults
-
-Set an env var to unlock expressive LLM-native or studio cloud voices:
-- `GEMINI_API_KEY`: `--engine gemini` (`gemini-2.5-flash-preview-tts`, ~$0.015/min)
-- `OPENAI_API_KEY`: `--engine openai` (`gpt-4o-mini-tts`, ~$0.015/min)
-- `ELEVENLABS_API_KEY`: `--engine elevenlabs` (`eleven_flash_v2_5`, ~$0.04/min)
+Pass `--engine <name>` (or persist via `ink profile`) to use online neural voices:
+- `edge` (free online neural, `$0`)
+- `gemini` (`GEMINI_API_KEY` — `gemini-2.5-flash-preview-tts`, ~$0.015/min)
+- `openai` (`OPENAI_API_KEY` — `gpt-4o-mini-tts`, ~$0.015/min)
+- `elevenlabs` (`ELEVENLABS_API_KEY` — `eleven_flash_v2_5`, ~$0.04/min)
 
 Persist defaults in `~/.inkpress/profile.json`:
 ```bash

@@ -167,7 +167,8 @@ test('check-delegator allows messaging tools and flags shell, edits, subagents, 
     items: [
       { position: 1, type: 'reasoning', text: 'routing' },
       { position: 2, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'mcp_t3-code_t3_thread_send', input: {} }) },
-      { position: 3, type: 'assistant_message', text: 'Done' },
+      { position: 3, type: 'dynamic_tool', text: '{\n  "toolName": "t3-code.t3_thread_send",\n  "input": {\n    "message": "truncated mid-string...' },
+      { position: 4, type: 'assistant_message', text: 'Done' },
     ],
   }));
   assert.equal(runGuard(['check-delegator', '--activity-json', cleanJson], { root: dir, statePath }).status, 0);
@@ -180,11 +181,12 @@ test('check-delegator allows messaging tools and flags shell, edits, subagents, 
       { position: 3, type: 'subagent', title: 'leaf worker' },
       { position: 4, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'Read', input: { Path: 'engine/ink.js' } }) },
       { position: 5, type: 'dynamic_tool', text: JSON.stringify({ toolName: 'read_file', input: { Path: '/tmp/contact-sheet.png' } }) },
+      { position: 6, type: 'dynamic_tool', text: '{\n  "toolName": "t3-code.create_threads",\n  "input": {\n    "threads": [{"prompt": "truncated...' },
     ],
   }));
   const bad = runGuard(['check-delegator', '--activity-json', badJson], { root: dir, statePath });
   assert.equal(bad.status, 1);
-  assert.equal(bad.json.violations.length, 5);
+  assert.equal(bad.json.violations.length, 6);
   assert.deepEqual(
     bad.json.violations.map((v) => v.code),
     [
@@ -193,8 +195,10 @@ test('check-delegator allows messaging tools and flags shell, edits, subagents, 
       'DELEGATOR_DELEGATE_FORBIDDEN',
       'DELEGATOR_TOOL_FORBIDDEN',
       'DELEGATOR_TOOL_FORBIDDEN',
+      'DELEGATOR_TOOL_FORBIDDEN',
     ],
   );
+  assert.equal(bad.json.violations[5].toolName, 't3-code.create_threads');
 });
 
 test('check-orchestrator allows state file edits, blocks self-edits, respects --since/auditSincePosition, and gates pre-dispatch', () => {
@@ -269,6 +273,8 @@ test('rotate-payload enforces <=60-line state file limit and injects delegate-fi
   assert.match(ok.json.prompt, /workerRouting/);
   assert.match(ok.json.prompt, /create_threads/);
   assert.match(ok.json.prompt, /INKPRESS_MAX_BROWSERS=3/);
+  assert.match(ok.json.prompt, /Standing Plugin Optimal-Writing Standard/);
+  assert.match(ok.json.prompt, /zero quality\/signal loss/);
 
   const integFile = path.join(dir, 'docs/branch1/state/integration.md');
   fs.writeFileSync(integFile, '# Integration\n');
@@ -278,6 +284,7 @@ test('rotate-payload enforces <=60-line state file limit and injects delegate-fi
   assert.match(integOk.json.prompt, /gemini-4-hydrogen/);
   assert.match(integOk.json.prompt, /computeBudget/);
   assert.match(integOk.json.prompt, /check-orchestrator/);
+  assert.match(integOk.json.prompt, /Standing Plugin Optimal-Writing Standard/);
 
   fs.writeFileSync(stateFile, Array.from({ length: 61 }, (_, i) => `row ${i + 1}`).join('\n') + '\n');
   const fail = runGuard(['rotate-payload', 'team1'], { root: dir, statePath });

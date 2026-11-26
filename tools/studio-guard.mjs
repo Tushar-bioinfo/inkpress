@@ -408,7 +408,7 @@ function cmdCheckScope(root, positionals, flags, state) {
 
 function normalizeToolName(rawName) {
   if (!rawName || typeof rawName !== 'string') return '';
-  return rawName.replace(/^mcp_t3-code_/, '');
+  return rawName.replace(/^(?:mcp_)?t3-code[_.]/, '');
 }
 
 function inspectDelegatorItems(items) {
@@ -441,6 +441,10 @@ function inspectDelegatorItems(items) {
         toolName = parsed.toolName || parsed.name || '';
       } catch {
         toolName = '';
+      }
+      if (!toolName && typeof item.text === 'string') {
+        const m = item.text.match(/"(?:toolName|name)"\s*:\s*"([^"]+)"/);
+        if (m) toolName = m[1];
       }
       if (!toolName && typeof item.title === 'string') {
         toolName = item.title.split(/\s+/)[0];
@@ -860,6 +864,7 @@ function cmdRotatePayload(root, positionals, flags, state) {
   } else {
     roleRules = 'Stay strictly within your ownership globs in STUDIO-STATE.json and run node tools/studio-guard.mjs pre-dispatch/check-scope around worker runs.';
   }
+  const writingStandard = 'Standing Plugin Optimal-Writing Standard (ALL plugin files, old & new): single-source, tight, generalizing prose — update by replacing/tightening in place (NEVER pile new instructions onto stale fluff) with zero quality/signal loss.';
   const prompt = [
     `Fresh-context rotation for role "${role}".`,
     `Read ONLY these compact governance files first:`,
@@ -867,6 +872,7 @@ function cmdRotatePayload(root, positionals, flags, state) {
     `2. docs/branch1/STUDIO-STATE.json`,
     `3. ${relState}`,
     roleRules,
+    writingStandard,
   ].join('\n');
   return {
     ok: true,

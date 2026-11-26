@@ -1,26 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+import {
+  CALM_TUTOR_HOLDS as AUDIO_HOLDS,
+  CALM_TUTOR_WPM_BOUNDS as AUDIO_WPM_BOUNDS,
+} from '../cli/audio.mjs';
 import {
   BEAT_PACING_BOUNDS,
   CALM_PACING_BOUNDS,
+  CALM_TUTOR_HOLDS,
+  CALM_TUTOR_WPM_BOUNDS,
   CAUSAL_GEOMETRIC_CLAIM_RE,
   GATE6_PILLARS,
   GATE6_STORY_CHECKS,
   GEOMETRY_PART_KINDS,
   MATH_TRANSFORM_RE,
+  PAUSE_BREATH_RANGE_SEC,
+  PAUSE_BREATH_SEC,
+  PAUSE_DEFAULT_SEC,
   REQUIRED_ANGLES,
+  VIDEO_LINT_USAGE,
   countPhraseTokenMatches,
+  estimateBeatDuration,
   estimateBeatMaxSec,
+  estimateEpisodeDuration,
   extractVttCueText,
   formatVideoLintLines,
   formatVisualLintLines,
   lintVideoEpisode,
+  runVideoLint,
   validateGate6Audit,
 } from '../cli/video-lint.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function makeTempEpisode({ assets = {}, assetsSrc = null, episode, cues = null, gate6 = null, vtt = null, numbers = null }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-story-lint-'));
@@ -618,19 +635,58 @@ test('5. Gate 6 audit: enforces Zero-Imagination watch audit & 4-angle intuition
   }
 });
 
-// ---------- 6. calmPacing locked thresholds & estimateBeatMaxSec ----------
-test('6. calmPacing: passes [120, 162], warns [110..119] & [163..175], fails <110 or >175 with --rate 0.92 fix hint', () => {
+// ---------- 6. calmPacing W5 synced thresholds & estimateBeatMaxSec ----------
+test('6. calmPacing (W5 sync): passes [112, 155], warns [102..111] & [159..168], fails <102 or >168 with --rate 0.87 fix hint', () => {
+  assert.equal(CALM_TUTOR_WPM_BOUNDS, AUDIO_WPM_BOUNDS);
+  assert.equal(CALM_TUTOR_HOLDS, AUDIO_HOLDS);
+  assert.deepEqual(CALM_TUTOR_WPM_BOUNDS, {
+    min: 112,
+    max: 155,
+    target: 135,
+    warnAbove: 158,
+    failAbove: 168,
+  });
+  assert.deepEqual(CALM_TUTOR_HOLDS, {
+    leadSec: 0.3,
+    holdSec: 1.5,
+    resultHoldSec: 1.7,
+    predictHoldSec: 5.5,
+    computeHoldSec: 6.5,
+  });
+  assert.equal(CALM_PACING_BOUNDS.rate, 0.87);
   assert.equal(CALM_PACING_BOUNDS.leadSec, 0.30);
-  assert.equal(CALM_PACING_BOUNDS.resultHoldSec, 1.60);
+  assert.equal(CALM_PACING_BOUNDS.holdSec, 1.50);
+  assert.equal(CALM_PACING_BOUNDS.resultHoldSec, 1.70);
+  assert.equal(CALM_PACING_BOUNDS.predictHoldSec, 5.50);
+  assert.equal(CALM_PACING_BOUNDS.computeHoldSec, 6.50);
+  assert.equal(CALM_PACING_BOUNDS.passMin, 112);
+  assert.equal(CALM_PACING_BOUNDS.passMax, 155);
+  assert.equal(CALM_PACING_BOUNDS.targetWpm, 135);
+  assert.equal(CALM_PACING_BOUNDS.warnAbove, 158);
+  assert.equal(CALM_PACING_BOUNDS.failAbove, 168);
+  assert.equal(CALM_PACING_BOUNDS.failMin, 102);
+  assert.equal(CALM_PACING_BOUNDS.failMax, 168);
+  assert.equal(BEAT_PACING_BOUNDS.draftTargetWpm, 135);
+  assert.equal(PAUSE_DEFAULT_SEC, 0.7);
+  assert.equal(PAUSE_BREATH_SEC, 1.7);
+  assert.deepEqual(PAUSE_BREATH_RANGE_SEC, { min: 1.5, max: 2.0 });
 
-  // Verify estimateBeatMaxSec default lead (0.30) and non-stop post (1.60)
-  // 14 words / 1.4 = 10 + 0.30 + 1.60 + 4 = 15.9 -> ceil = 16
+  // Verify estimateBeatMaxSec default lead (0.30), non-stop post (1.70), compute post (6.50), and breath pauses
+  // 14 words / 1.4 = 10 + 0.30 + 1.70 + 4 = 16
   assert.equal(estimateBeatMaxSec({ narration: Array.from({ length: 14 }, () => 'word').join(' ') }), 16);
+  // 14 words / 1.4 = 10 + [pause breath](1.7) + 0.30 + 6.50 + 4 = 22.5 -> ceil = 23
+  assert.equal(
+    estimateBeatMaxSec({
+      stop: 'compute',
+      narration: `${Array.from({ length: 7 }, () => 'word').join(' ')} [pause breath] ${Array.from({ length: 7 }, () => 'word').join(' ')}`,
+    }),
+    23,
+  );
 
   const assets = { parts: { heroPlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } } } };
   const episode = {
     meta: { id: 'wpm-bounds', title: 'WPM bounds', angles: fullAngles('s01.a') },
-    audio: { preset: 'calm-tutor', rate: 0.92 },
+    audio: { preset: 'calm-tutor', rate: 0.87 },
     scenes: [{
       id: 's01',
       beats: [{
@@ -644,15 +700,16 @@ test('6. calmPacing: passes [120, 162], warns [110..119] & [163..175], fails <11
   };
 
   const cases = [
-    { wpm: 109.5, expectOk: false, expectWarn: false },
-    { wpm: 110.0, expectOk: true, expectWarn: true },
-    { wpm: 119.9, expectOk: true, expectWarn: true },
-    { wpm: 120.0, expectOk: true, expectWarn: false },
-    { wpm: 147.1, expectOk: true, expectWarn: false },
-    { wpm: 162.0, expectOk: true, expectWarn: false },
-    { wpm: 162.5, expectOk: true, expectWarn: true },
-    { wpm: 175.0, expectOk: true, expectWarn: true },
-    { wpm: 175.5, expectOk: false, expectWarn: false },
+    { wpm: 101.5, expectOk: false, expectWarn: false },
+    { wpm: 102.0, expectOk: true, expectWarn: true },
+    { wpm: 111.9, expectOk: true, expectWarn: true },
+    { wpm: 112.0, expectOk: true, expectWarn: false },
+    { wpm: 135.0, expectOk: true, expectWarn: false },
+    { wpm: 155.0, expectOk: true, expectWarn: false },
+    { wpm: 158.0, expectOk: true, expectWarn: false },
+    { wpm: 158.5, expectOk: true, expectWarn: true },
+    { wpm: 168.0, expectOk: true, expectWarn: true },
+    { wpm: 168.5, expectOk: false, expectWarn: false },
   ];
 
   for (const tc of cases) {
@@ -671,7 +728,11 @@ test('6. calmPacing: passes [120, 162], warns [110..119] & [163..175], fails <11
       assert.equal(hasWpmWarn, tc.expectWarn, `wpm=${tc.wpm}: expected warn=${tc.expectWarn}, warns=${JSON.stringify(res.warns)}`);
       if (!tc.expectOk) {
         const fail = res.fails.find((f) => f.rule === 'calmPacing');
-        assert.ok(fail && fail.fix.includes('--rate 0.92'), `wpm=${tc.wpm}: expected --rate 0.92 fix hint, got ${JSON.stringify(fail)}`);
+        assert.ok(fail && fail.fix.includes('--rate 0.87'), `wpm=${tc.wpm}: expected --rate 0.87 fix hint, got ${JSON.stringify(fail)}`);
+      }
+      if (tc.expectWarn) {
+        const warn = res.warns.find((w) => w.rule === 'calmPacing' && w.field.includes('spokenWpm'));
+        assert.ok(warn && warn.fix.includes('--rate 0.87'), `wpm=${tc.wpm}: expected --rate 0.87 warn fix hint, got ${JSON.stringify(warn)}`);
       }
     } finally {
       ep.cleanup();
@@ -2261,5 +2322,285 @@ test('15. Text-mode visual & video lint formatting (zero "undefined") and genera
     assert.ok(res.fails.some((f) => f.rule === 'mechanism-cutaway-present'));
   } finally {
     epFTable.cleanup();
+  }
+});
+
+// ---------- 16. W5 breath pause tags & hold contract sync ----------
+test('16. W5 breath pauses ([pause breath], [pause 1.5]..[pause 2.0], [pause short]) parse, bind pause:i cues, and cite 1.50/1.70s holds', () => {
+  const assets = {
+    parts: {
+      membranePlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } },
+      fluxOverlay: { kind: 'tag', box: { x: 640, y: 200, w: 280, h: 60 } },
+    },
+  };
+
+  // Valid breath/short pause bindings and [pause 1.5]..[pause 2.0] tags
+  const validBreath = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'osmosis-breath', title: 'Osmotic breath pauses', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          narration: 'Water molecules move steadily across the selective membrane [pause short] toward higher solute density [pause breath] raising hydrostatic column height until crossing rates match cleanly [pause 1.5] at balance.',
+          shows: [
+            { claim: 'membrane plot', target: 'membranePlot', at: 'clause:0' },
+            { claim: 'flux balance tag', target: 'fluxOverlay', at: 'pause:1' },
+          ],
+          subCues: [
+            { at: 'clause:0', solo: ['membranePlot'] },
+            { at: 'pause:1', reveal: ['fluxOverlay'] },
+            { at: 'pause:2:end', focus: ['membranePlot'] },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(validBreath.dir, { draft: false });
+    assert.equal(res.ok, true, JSON.stringify(res.fails));
+    assert.equal(res.warns.length, 0, JSON.stringify(res.warns));
+  } finally {
+    validBreath.cleanup();
+  }
+
+  // Out-of-range pause:3 reference & raw [pause breath] leak into captions.vtt + short holds.postSec citing 1.50s / 1.70s
+  const badBreath = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'osmosis-bad-breath', title: 'Bad breath pause', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          narration: 'Water molecules drift across a thin selective membrane [pause breath] toward higher dissolved solute density cleanly across the pore.',
+          shows: [{ claim: 'membrane plot', target: 'membranePlot', at: 'pause:3' }],
+          subCues: [{ at: 'clause:0', solo: ['membranePlot'] }],
+          holds: { leadSec: 0.3, postSec: 0.4 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+    vtt: 'WEBVTT\n\n1\n00:00:00.300 --> 00:00:08.000\nWater molecules drift across a thin selective membrane [pause breath] toward higher dissolved solute density.\n',
+  });
+  try {
+    const res = lintVideoEpisode(badBreath.dir, { draft: false });
+    assert.equal(res.ok, false);
+    assert.ok(res.fails.some((f) => f.field.includes('shows[0].at') && /only 1 \[pause X\]/.test(f.msg)));
+    assert.ok(res.fails.some((f) => f.field === 'captions.vtt' && /\[pause/.test(f.msg)));
+    const holdFail = res.fails.find((f) => f.rule === 'beat-state-dwell' && f.field.endsWith('.holds.postSec'));
+    assert.ok(holdFail && holdFail.msg.includes('1.50s') && holdFail.msg.includes('1.70s'), `expected 1.50s/1.70s in hold fail: ${JSON.stringify(holdFail)}`);
+  } finally {
+    badBreath.cleanup();
+  }
+});
+
+// ---------- 17. W6 Pre-TTS estDurSec in --draft JSON & formatted text ----------
+test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pauses, holds, overrides, profile target WPM, and --draft text/JSON output', () => {
+  const assets = {
+    parts: {
+      osmosisPlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } },
+    },
+  };
+  const episode = {
+    meta: { id: 'osmosis-est', title: 'Osmotic pressure balance', angles: fullAngles('s01.a') },
+    scenes: [{
+      id: 's01',
+      layout: 'solo',
+      beats: [
+        {
+          id: 's01.a',
+          // 27 words after {sample.radius} interpolation @ 135 WPM = 12.0s + 0.7s pause + 0.30 lead + 1.50 hold = 14.5s
+          narration: 'Water molecules drift across a thin selective membrane [pause 0.7] carrying solvent steadily toward solute concentration equal to {sample.radius} millimolar while larger dissolved ions stay safely blocked outside today.',
+          shows: [{ claim: 'osmosis plot', target: 'osmosisPlot', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['osmosisPlot'] }],
+        },
+        {
+          id: 's01.b',
+          result: true,
+          // 27 words @ 135 WPM = 12.0s + 1.7s [pause breath] + 0.30 lead + 1.70 resultHold = 15.7s
+          narration: 'Notice how net solvent influx slows smoothly [pause breath] until rising fluid column pressure balances concentration push exactly at steady osmotic equilibrium inside the vertical glass tube chamber now.',
+          shows: [{ claim: 'equilibrium height', target: 'osmosisPlot', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['osmosisPlot'] }],
+        },
+        {
+          id: 's01.c',
+          stop: 'predict',
+          // 21 words @ 135 WPM = 9.3333..s (9.33) + 1.5s pause + 0.30 lead + 5.50 predictHold = 16.6333..s (16.63)
+          narration: 'Before doubling external salt solute concentration outside [pause 1.5] predict whether equilibrium column height rises drops or stays completely unchanged right away here.',
+          shows: [{ claim: 'predict height', target: 'osmosisPlot', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['osmosisPlot'] }],
+        },
+        {
+          id: 's01.d',
+          stop: 'compute',
+          // 20 words @ 135 WPM = 8.8888..s (8.89) + 0.7s [pause short] + 0.30 lead + 6.50 computeHold = 16.3888..s (16.39)
+          narration: 'Compute the new balancing pressure head directly [pause short] using our doubled concentration difference across the semipermeable membrane wall surface right now.',
+          shows: [{ claim: 'compute pressure head', target: 'osmosisPlot', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['osmosisPlot'] }],
+        },
+        {
+          id: 's01.e',
+          // 27 words @ 135 WPM = 12.0s + 2.0s pause + 0.25 explicit lead + 2.00 explicit post = 16.25s
+          narration: 'Raising dissolved solute count reduces free solvent escapes [pause 2.0] forcing hydrostatic column pressure twice as high to restore equal crossing rates across every open pore along the barrier.',
+          shows: [{ claim: 'doubled equilibrium pressure', target: 'osmosisPlot', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['osmosisPlot'] }],
+          holds: { leadSec: 0.25, postSec: 2.0 },
+        },
+      ],
+    }],
+    class: { cover: {}, knobs: [], moves: [], l3: {} },
+  };
+  const numbers = { sample: { radius: 4 } };
+
+  const ep = makeTempEpisode({ assets, episode, numbers });
+  try {
+    const draftRes = lintVideoEpisode(ep.dir, { draft: true });
+    assert.equal(draftRes.ok, true, JSON.stringify(draftRes.fails));
+    assert.equal(draftRes.warns.length, 0, JSON.stringify(draftRes.warns));
+    assert.equal(draftRes.estPreset, 'calm-tutor');
+    assert.equal(draftRes.estTargetWpm, 135);
+    assert.equal(draftRes.estDurSec, 79.47);
+    assert.equal(draftRes.beatEstDurSec.length, 5);
+
+    assert.deepEqual(draftRes.beatEstDurSec[0], {
+      beatId: 's01.a',
+      sceneId: 's01',
+      words: 27,
+      spokenSec: 12,
+      pauseSec: 0.7,
+      leadSec: 0.3,
+      holdSec: 1.5,
+      estDurSec: 14.5,
+    });
+    assert.deepEqual(draftRes.beatEstDurSec[1], {
+      beatId: 's01.b',
+      sceneId: 's01',
+      words: 27,
+      spokenSec: 12,
+      pauseSec: 1.7,
+      leadSec: 0.3,
+      holdSec: 1.7,
+      estDurSec: 15.7,
+    });
+    assert.deepEqual(draftRes.beatEstDurSec[2], {
+      beatId: 's01.c',
+      sceneId: 's01',
+      words: 21,
+      spokenSec: 9.33,
+      pauseSec: 1.5,
+      leadSec: 0.3,
+      holdSec: 5.5,
+      estDurSec: 16.63,
+    });
+    assert.deepEqual(draftRes.beatEstDurSec[3], {
+      beatId: 's01.d',
+      sceneId: 's01',
+      words: 20,
+      spokenSec: 8.89,
+      pauseSec: 0.7,
+      leadSec: 0.3,
+      holdSec: 6.5,
+      estDurSec: 16.39,
+    });
+    assert.deepEqual(draftRes.beatEstDurSec[4], {
+      beatId: 's01.e',
+      sceneId: 's01',
+      words: 27,
+      spokenSec: 12,
+      pauseSec: 2,
+      leadSec: 0.25,
+      holdSec: 2,
+      estDurSec: 16.25,
+    });
+
+    // Formatted --draft text output includes crisp total & per-beat estDurSec without breaking OK line
+    const lines = formatVideoLintLines(draftRes);
+    const text = lines.join('\n');
+    assert.ok(!/\bundefined\b/i.test(text), `must not print undefined: ${text}`);
+    assert.equal(lines[0], 'OK   osmosis-est (0 warns)');
+    assert.equal(
+      lines[1],
+      'EST  estDurSec=79.5s (135 WPM, calm-tutor) | s01.a=14.5s, s01.b=15.7s, s01.c=16.6s, s01.d=16.4s, s01.e=16.3s',
+    );
+
+    // runVideoLint --draft --json emits estDurSec + beatEstDurSec
+    const logs = [];
+    const origLog = console.log;
+    let jsonExit;
+    try {
+      console.log = (msg) => logs.push(String(msg));
+      jsonExit = runVideoLint(ep.dir, { draft: true, json: true });
+    } finally {
+      console.log = origLog;
+    }
+    assert.equal(jsonExit, 0);
+    const parsedJson = JSON.parse(logs.join('\n'));
+    assert.equal(parsedJson.estDurSec, 79.47);
+    assert.equal(parsedJson.beatEstDurSec.length, 5);
+
+    // Profile-derived targetWpm override and single-beat helper + standard-clip preset
+    const slowRes = lintVideoEpisode(ep.dir, { draft: true, profile: { wpmTarget: 120 } });
+    assert.equal(slowRes.estTargetWpm, 120);
+    assert.equal(slowRes.beatEstDurSec[0].spokenSec, 13.5);
+    assert.equal(slowRes.beatEstDurSec[0].estDurSec, 16);
+
+    const stdEst = estimateEpisodeDuration({
+      audio: { preset: 'standard-clip' },
+      scenes: [{ id: 's01', beats: [episode.scenes[0].beats[0]] }],
+    }, { numbers });
+    assert.equal(stdEst.preset, 'standard-clip');
+    assert.equal(stdEst.targetWpm, 155);
+    assert.equal(stdEst.beats[0].leadSec, 0.35);
+    assert.equal(stdEst.beats[0].holdSec, 0.65);
+
+    const singleBeatEst = estimateBeatDuration({
+      id: 's02.a',
+      narration: 'Silence only [pause breath]',
+    });
+    assert.equal(singleBeatEst.words, 2);
+    assert.equal(singleBeatEst.pauseSec, 1.7);
+    assert.equal(singleBeatEst.estDurSec, 4.39);
+  } finally {
+    ep.cleanup();
+  }
+});
+
+// ---------- 18. W6 --help usage flags ----------
+test('18. W6 --help usage documents --visual, --look, --pal alongside --draft, --json, --scene, --check-gate6', () => {
+  for (const flag of ['--visual', '--look', '--pal', '--draft', '--json', '--scene', '--check-gate6']) {
+    assert.ok(VIDEO_LINT_USAGE.includes(flag), `VIDEO_LINT_USAGE missing ${flag}: ${VIDEO_LINT_USAGE}`);
+  }
+
+  const origLog = console.log;
+  const helpLogs = [];
+  let helpExit;
+  let missingExit;
+  try {
+    console.log = (msg) => helpLogs.push(String(msg));
+    helpExit = runVideoLint(null, { help: true });
+    missingExit = runVideoLint('', {});
+  } finally {
+    console.log = origLog;
+  }
+  assert.equal(helpExit, 0);
+  assert.equal(missingExit, 1);
+  assert.equal(helpLogs.length, 2);
+  for (const out of helpLogs) {
+    for (const flag of ['--visual', '--look', '--pal', '--draft', '--json', '--scene']) {
+      assert.ok(out.includes(flag), `runVideoLint help output missing ${flag}: ${out}`);
+    }
+  }
+
+  const cliHelp = execFileSync(process.execPath, ['cli/video-lint.mjs', '--help'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  for (const flag of ['--visual', '--look', '--pal', '--draft', '--json', '--scene']) {
+    assert.ok(cliHelp.includes(flag), `CLI --help missing ${flag}: ${cliHelp}`);
   }
 });

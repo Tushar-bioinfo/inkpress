@@ -1,7 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { countSpokenWords, parsePauseSegments, stripPauseTags } from './audio-text.mjs';
+import {
+  AUDIO_PRESETS,
+  CALM_TUTOR_HOLDS,
+  CALM_TUTOR_WPM_BOUNDS,
+} from './audio.mjs';
+import {
+  PAUSE_BREATH_RANGE_SEC,
+  PAUSE_BREATH_SEC,
+  PAUSE_DEFAULT_RANGE_SEC,
+  PAUSE_DEFAULT_SEC,
+  countSpokenWords,
+  parsePauseSegments,
+  stripPauseTags,
+} from './audio-text.mjs';
+import { loadProfile } from './kit.mjs';
 import { TEX_FIELD_KEYS, findInlineSlashFractions } from './lesson-lint.mjs';
 import {
   MAX_NEW_IDEAS_PER_PART,
@@ -9,6 +24,15 @@ import {
   validateSeriesPlan,
   validateVisualsRepetition,
 } from './series.mjs';
+
+export {
+  CALM_TUTOR_HOLDS,
+  CALM_TUTOR_WPM_BOUNDS,
+  PAUSE_BREATH_RANGE_SEC,
+  PAUSE_BREATH_SEC,
+  PAUSE_DEFAULT_RANGE_SEC,
+  PAUSE_DEFAULT_SEC,
+};
 
 export const GATE6_PILLARS = Object.freeze([
   'sayItShowIt',
@@ -30,7 +54,7 @@ export const GATE6_RUBRICS = Object.freeze({
   firstPrinciples: 'Concrete study/toy first; Formula-First Named Recipe -> Operand-by-Operand Provenance (waived only if prereqKnows >= 2); <= 3 new ideas; explicit break beat; reachBack in scenes 1-3 for part >= 2.',
   fourAngleIntuition: 'All 4 transfer intuition angles (Logical, Mathematical, Visual, Geometrical) organically proven and mapped via meta.angles or beat angles[].',
   qualifiedNaming: 'Keep real technical terms and unpack generously; exact "of what" qualifiers across speech, bare L3 plate labels (S1), and Symbol Ledger.',
-  calmPacing: 'Warm friend-over-coffee voice, divided breathing beats (30-65 words), [pause 0.7] (0.60-0.80s) inline pauses, 0.30/1.20/1.60s holds, [120, 162] spoken WPM (rate 0.92), clean captions.vtt.',
+  calmPacing: 'Warm friend-over-coffee voice, divided breathing beats (30-65 words), [pause 0.7] short + [pause 1.5]-[pause 2.0] / [pause breath] (1.7s) breathing pauses, 0.30/1.50/1.70s holds (1.80s/2.00s inter-beat gaps), [112, 155] spoken WPM (target 135, warn >158, fail >168, rate 0.87), clean captions.vtt.',
   fullPlateCraft: 'paintPastelBg oil-pastel ground, engine-automatic live:1 1.0x focus (zero expansion/containers: Rose flipped duotone no glow, Night soft theme glow, dim 0.38/0.42), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera.',
   l3ClassFidelity: 'All 9 L3+ sections complete in offline class.html, live toy.compute sliders, per-move Kokoro Listen .mk sync, mobile Expand >= 820px, zero stretching.',
 });
@@ -42,19 +66,29 @@ export const REQUIRED_ANGLES = Object.freeze([
   'geometrical',
 ]);
 
+const CALM_PRESET = AUDIO_PRESETS['calm-tutor'];
+
 export const CALM_PACING_BOUNDS = Object.freeze({
-  passMin: 120,
-  passMax: 162,
-  failMin: 110,
-  failMax: 175,
-  rate: 0.92,
-  leadSec: 0.30,
-  holdSec: 1.20,
-  resultHoldSec: 1.60,
+  passMin: CALM_TUTOR_WPM_BOUNDS.min,
+  passMax: CALM_TUTOR_WPM_BOUNDS.max,
+  targetWpm: CALM_TUTOR_WPM_BOUNDS.target,
+  warnAbove: CALM_TUTOR_WPM_BOUNDS.warnAbove,
+  failAbove: CALM_TUTOR_WPM_BOUNDS.failAbove,
+  failMin: CALM_TUTOR_WPM_BOUNDS.min - 10,
+  failMax: CALM_TUTOR_WPM_BOUNDS.failAbove,
+  rate: CALM_PRESET.rate,
+  leadSec: CALM_TUTOR_HOLDS.leadSec,
+  holdSec: CALM_TUTOR_HOLDS.holdSec,
+  resultHoldSec: CALM_TUTOR_HOLDS.resultHoldSec,
+  predictHoldSec: CALM_TUTOR_HOLDS.predictHoldSec,
+  computeHoldSec: CALM_TUTOR_HOLDS.computeHoldSec,
+  pauseDefaultSec: PAUSE_DEFAULT_SEC,
+  pauseBreathSec: PAUSE_BREATH_SEC,
+  pauseBreathRangeSec: PAUSE_BREATH_RANGE_SEC,
 });
 
 export const BEAT_PACING_BOUNDS = Object.freeze({
-  draftTargetWpm: 145,
+  draftTargetWpm: CALM_TUTOR_WPM_BOUNDS.target,
   maxMajorTransitionsPerBeat: 2,
   minAvgMultiStateSettledSec: 3.0,
   minStateSettledSec: 1.50,
@@ -637,21 +671,36 @@ function getBeatSpeechAndPauseCounts(beat) {
   };
 }
 
+function toFiniteNumber(v) {
+  if (v == null || v === '' || typeof v === 'boolean') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function estimateBeatMaxSec(beat, beatCue) {
-  if (beatCue && Number.isFinite(Number(beatCue.durSec)) && Number(beatCue.durSec) > 0) {
-    return Number(beatCue.durSec) + 0.5;
+  const cueDur = toFiniteNumber(beatCue?.durSec);
+  if (cueDur != null && cueDur > 0) {
+    return cueDur + 0.5;
   }
-  if (beat && Number.isFinite(Number(beat.dur)) && Number(beat.dur) > 0) {
-    return Number(beat.dur) + 0.5;
+  const beatDur = toFiniteNumber(beat?.durSec) ?? toFiniteNumber(beat?.dur);
+  if (beatDur != null && beatDur > 0) {
+    return beatDur + 0.5;
   }
-  const text = typeof beat?.narration === 'string' && beat.narration.trim() ? beat.narration : String(beat?.say || '');
+  const text = collectBeatNarrationText(beat);
   const segs = parsePauseSegments(text);
   const words = countSpokenWords(text);
   const pauseSum = segs.reduce((s, x) => s + (x.kind === 'pause' ? x.sec : 0), 0);
-  const lead = Number(beat?.holds?.leadSec ?? CALM_PACING_BOUNDS.leadSec);
-  const post = Number(beat?.holds?.postSec ?? (beat?.think || beat?.predict ? 5.5 : CALM_PACING_BOUNDS.resultHoldSec));
+  const lead = toFiniteNumber(beat?.holds?.leadSec) ?? toFiniteNumber(beat?.audioLead) ?? CALM_PACING_BOUNDS.leadSec;
+  const explicitPost = toFiniteNumber(beat?.holds?.postSec) ?? toFiniteNumber(beat?.audioHold) ?? toFiniteNumber(beat?.holdSec);
+  const post = explicitPost != null
+    ? Math.max(0, explicitPost)
+    : (beat?.stop === 'compute'
+      ? CALM_PACING_BOUNDS.computeHoldSec
+      : (beat?.think || beat?.predict || beat?.stop
+        ? CALM_PACING_BOUNDS.predictHoldSec
+        : CALM_PACING_BOUNDS.resultHoldSec));
   // Generous ceiling for draft beats (down to ~85 WPM spoken + pauses + holds), while rejecting absurd offsets like 999s
-  return Math.max(12, Math.ceil((words / 1.4) + pauseSum + lead + post + 4));
+  return Math.max(12, Math.ceil(Number(((words / 1.4) + pauseSum + Math.max(0, lead) + post + 4).toFixed(6))));
 }
 
 function validateCueAt(atSpec, beat, fieldPath, fails, beatCue = null) {
@@ -701,8 +750,8 @@ function validateCueAt(atSpec, beat, fieldPath, fails, beatCue = null) {
     if (idx >= pauseCount) {
       fails.push({
         field: fieldPath,
-        msg: `${raw} references pause ${idx}, but beat has only ${pauseCount} [pause X] tag(s)`,
-        fix: `add [pause X] tag(s) in narration or adjust ${fieldPath}`,
+        msg: `${raw} references pause ${idx}, but beat has only ${pauseCount} [pause X] / [pause breath] tag(s)`,
+        fix: `add [pause X] or [pause breath] tag(s) in narration or adjust ${fieldPath}`,
       });
     }
     return;
@@ -1579,6 +1628,169 @@ function roundLintSec(v) {
   return Number(Number(v || 0).toFixed(4));
 }
 
+function roundEstSec(v) {
+  return Number(Number(v || 0).toFixed(2));
+}
+
+function resolveLintAudioPreset(episode, opts = {}) {
+  const rawName = String(opts.preset || episode?.audio?.preset || 'calm-tutor').trim();
+  const presetName = AUDIO_PRESETS[rawName] ? rawName : 'calm-tutor';
+  return {
+    presetName,
+    preset: AUDIO_PRESETS[presetName],
+  };
+}
+
+function resolveDraftTargetWpm(episode, presetName, preset, opts = {}) {
+  const optTarget = toFiniteNumber(opts.targetWpm);
+  if (optTarget != null && optTarget > 0) return Math.max(60, optTarget);
+
+  const epAdaptiveTarget = toFiniteNumber(episode?.audio?.adaptiveWpm?.target);
+  if (epAdaptiveTarget != null && epAdaptiveTarget > 0) return Math.max(60, epAdaptiveTarget);
+
+  const epWpmTarget = toFiniteNumber(episode?.audio?.wpmTarget);
+  if (epWpmTarget != null && epWpmTarget > 0) return Math.max(60, epWpmTarget);
+
+  const optProfileWpm = toFiniteNumber(opts.profile?.wpmTarget);
+  if (optProfileWpm != null && optProfileWpm > 0) return Math.max(60, optProfileWpm);
+
+  if (presetName === 'calm-tutor') {
+    let baseWpm = CALM_TUTOR_WPM_BOUNDS.target;
+    try {
+      const prof = loadProfile();
+      const profWpm = toFiniteNumber(prof?.wpmTarget);
+      if (profWpm != null && profWpm > 0) baseWpm = profWpm;
+    } catch {
+      // Fallback cleanly to CALM_TUTOR_WPM_BOUNDS.target if profile is unreadable
+    }
+    if (episode?.audio?.adaptiveWpm === false) {
+      const rate = toFiniteNumber(opts.rate) ?? toFiniteNumber(episode?.audio?.rate);
+      if (rate != null && rate > 0) {
+        return Math.max(60, Math.round(baseWpm * (rate / CALM_PRESET.rate)));
+      }
+    }
+    return Math.max(60, baseWpm);
+  }
+
+  const rate = toFiniteNumber(opts.rate) ?? toFiniteNumber(episode?.audio?.rate) ?? preset.rate ?? 1.0;
+  const scaled = Math.round(CALM_TUTOR_WPM_BOUNDS.target * (rate / CALM_PRESET.rate));
+  return Math.max(60, scaled);
+}
+
+function resolveLintLeadSec(beat, preset = CALM_PRESET, hasAudioContent = true) {
+  const explicit = toFiniteNumber(beat?.holds?.leadSec)
+    ?? toFiniteNumber(beat?.audioLead)
+    ?? toFiniteNumber(beat?.leadSec);
+  if (explicit != null) return Math.max(0, explicit);
+  return hasAudioContent ? (preset.leadSec ?? CALM_PACING_BOUNDS.leadSec) : 0;
+}
+
+function resolveLintPostHoldSec(beat, preset = CALM_PRESET) {
+  const explicit = toFiniteNumber(beat?.holds?.postSec)
+    ?? toFiniteNumber(beat?.audioHold)
+    ?? toFiniteNumber(beat?.holdSec);
+  if (explicit != null) return Math.max(0, explicit);
+  if (beat && beat.stop === 'compute') {
+    return preset.computeHoldSec ?? preset.predictHoldSec ?? preset.holdSec ?? CALM_PACING_BOUNDS.computeHoldSec;
+  }
+  if (beat && (beat.think || beat.predict || beat.stop)) {
+    return preset.predictHoldSec ?? preset.holdSec ?? CALM_PACING_BOUNDS.predictHoldSec;
+  }
+  if (beat && beat.result) {
+    return preset.resultHoldSec ?? preset.holdSec ?? CALM_PACING_BOUNDS.resultHoldSec;
+  }
+  return preset.holdSec ?? CALM_PACING_BOUNDS.holdSec;
+}
+
+function computeBeatDurationEstimate(beat, { sceneId = 's01', beatIndex = 0, preset = CALM_PRESET, targetWpm = CALM_TUTOR_WPM_BOUNDS.target, numbers = null } = {}) {
+  const beatId = String(beat?.id || beat?.name || `${sceneId}.${String.fromCharCode(97 + beatIndex)}`);
+  const rawText = collectBeatNarrationText(beat);
+  const text = isPlainObject(numbers) ? interpolateNumbersInText(rawText, numbers) : rawText;
+  const segs = parsePauseSegments(text);
+  const words = countSpokenWords(text);
+  const spokenSecRaw = words > 0 ? (words * 60) / targetWpm : 0;
+  const pauseSecRaw = segs.reduce((sum, s) => sum + (s.kind === 'pause' ? s.sec : 0), 0);
+  const hasAudio = words > 0 || pauseSecRaw > 0;
+  const leadSecRaw = resolveLintLeadSec(beat, preset, hasAudio);
+  const holdSecRaw = resolveLintPostHoldSec(beat, preset);
+  const minBeatDurRaw = hasAudio ? (leadSecRaw + spokenSecRaw + pauseSecRaw + holdSecRaw) : holdSecRaw;
+  const explicitDur = toFiniteNumber(beat?.durSec) ?? toFiniteNumber(beat?.dur);
+  const estDurSecRaw = explicitDur != null && explicitDur > minBeatDurRaw ? explicitDur : minBeatDurRaw;
+
+  return {
+    rawDurSec: estDurSecRaw,
+    entry: {
+      beatId,
+      sceneId,
+      words,
+      spokenSec: roundEstSec(spokenSecRaw),
+      pauseSec: roundEstSec(pauseSecRaw),
+      leadSec: roundEstSec(leadSecRaw),
+      holdSec: roundEstSec(holdSecRaw),
+      estDurSec: roundEstSec(estDurSecRaw),
+    },
+  };
+}
+
+/**
+ * Estimate pre-TTS duration (`estDurSec`) for a single beat using target WPM,
+ * parsed inline `[pause ...]` tags, and preset/override holds.
+ */
+export function estimateBeatDuration(beat, opts = {}) {
+  const episode = opts.episode || null;
+  const resolved = resolveLintAudioPreset(episode, opts);
+  const targetWpm = resolveDraftTargetWpm(episode, resolved.presetName, resolved.preset, opts);
+  const { entry } = computeBeatDurationEstimate(beat, {
+    sceneId: String(opts.sceneId || beat?.sceneId || 's01'),
+    beatIndex: Number.isInteger(opts.beatIndex) ? opts.beatIndex : 0,
+    preset: resolved.preset,
+    targetWpm,
+    numbers: opts.numbers || null,
+  });
+  return entry;
+}
+
+/**
+ * Estimate pre-TTS total and per-beat durations (`estDurSec`) for an entire episode
+ * before Kokoro TTS synthesis.
+ */
+export function estimateEpisodeDuration(episode, opts = {}) {
+  const resolved = resolveLintAudioPreset(episode, opts);
+  const targetWpm = resolveDraftTargetWpm(episode, resolved.presetName, resolved.preset, opts);
+  const scenes = Array.isArray(episode?.scenes)
+    ? episode.scenes
+    : (Array.isArray(episode?.beats) ? [{ id: 's01', beats: episode.beats }] : []);
+
+  const beats = [];
+  let totalDurRaw = 0;
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc)) continue;
+    const sceneId = String(sc.id || `s${String(si + 1).padStart(2, '0')}`);
+    const scBeats = Array.isArray(sc.beats) ? sc.beats : [];
+    for (let bi = 0; bi < scBeats.length; bi++) {
+      const beat = scBeats[bi];
+      if (!isPlainObject(beat)) continue;
+      const { rawDurSec, entry } = computeBeatDurationEstimate(beat, {
+        sceneId,
+        beatIndex: bi,
+        preset: resolved.preset,
+        targetWpm,
+        numbers: opts.numbers || null,
+      });
+      beats.push(entry);
+      totalDurRaw += rawDurSec;
+    }
+  }
+
+  return {
+    preset: resolved.presetName,
+    targetWpm: Number(Number(targetWpm).toFixed(1)),
+    estDurSec: roundEstSec(totalDurRaw),
+    beats,
+  };
+}
+
 function lookupLintBeatCue(cues, beatId) {
   if (!cues || !beatId) return null;
   if (isPlainObject(cues.beats) && cues.beats[beatId]) return cues.beats[beatId];
@@ -1591,18 +1803,7 @@ function lookupLintBeatCue(cues, beatId) {
   return null;
 }
 
-function resolveLintPostHoldSec(beat) {
-  const h = beat && beat.holds;
-  if (h && Number.isFinite(Number(h.postSec))) return Math.max(0, Number(h.postSec));
-  if (beat && Number.isFinite(Number(beat.audioHold))) return Math.max(0, Number(beat.audioHold));
-  if (beat && Number.isFinite(Number(beat.holdSec))) return Math.max(0, Number(beat.holdSec));
-  if (beat && beat.stop === 'compute') return 6.5;
-  if (beat && (beat.think || beat.predict || beat.stop)) return 5.5;
-  if (beat && beat.result) return CALM_PACING_BOUNDS.resultHoldSec;
-  return CALM_PACING_BOUNDS.holdSec;
-}
-
-function buildLintBeatTiming(beat, beatCue, startCursor) {
+function buildLintBeatTiming(beat, beatCue, startCursor, timingOpts = {}) {
   const bStart = roundLintSec(startCursor);
   if (
     beatCue
@@ -1644,17 +1845,18 @@ function buildLintBeatTiming(beat, beatCue, startCursor) {
     };
   }
 
-  const narration = collectBeatNarrationText(beat);
+  const preset = timingOpts.preset || CALM_PRESET;
+  const wpm = toFiniteNumber(timingOpts.targetWpm) || BEAT_PACING_BOUNDS.draftTargetWpm;
+  const rawNarration = collectBeatNarrationText(beat);
+  const narration = isPlainObject(timingOpts.numbers)
+    ? interpolateNumbersInText(rawNarration, timingOpts.numbers)
+    : rawNarration;
   const segs = parsePauseSegments(narration);
   const hasSpeech = segs.some((s) => s.kind === 'speech');
   const hasAnySeg = segs.length > 0;
-  const explicitLead = beat?.holds?.leadSec != null ? Number(beat.holds.leadSec) : null;
-  const leadSec = explicitLead != null && Number.isFinite(explicitLead)
-    ? Math.max(0, explicitLead)
-    : (hasAnySeg ? CALM_PACING_BOUNDS.leadSec : 0);
-  const holdSec = resolveLintPostHoldSec(beat);
+  const leadSec = resolveLintLeadSec(beat, preset, hasAnySeg);
+  const holdSec = resolveLintPostHoldSec(beat, preset);
 
-  const wpm = BEAT_PACING_BOUNDS.draftTargetWpm;
   let cursor = 0;
   const clauses = [];
   const pauses = [];
@@ -1664,8 +1866,8 @@ function buildLintBeatTiming(beat, beatCue, startCursor) {
 
   for (const seg of segs) {
     if (seg.kind === 'speech') {
-      const w = Math.max(1, countSpokenWords(seg.text));
-      const dur = roundLintSec(Math.max(0.35, (w * 60) / wpm));
+      const w = countSpokenWords(seg.text);
+      const dur = w > 0 ? roundLintSec(Math.max(0.35, (w * 60) / wpm)) : 0;
       clauses.push({
         index: ci++,
         start: roundLintSec(vStart + cursor),
@@ -1684,9 +1886,9 @@ function buildLintBeatTiming(beat, beatCue, startCursor) {
   }
 
   const clipDurSec = roundLintSec(cursor);
-  const explicitDur = beat?.durSec != null ? Number(beat.durSec) : (beat?.dur != null ? Number(beat.dur) : NaN);
+  const explicitDur = toFiniteNumber(beat?.durSec) ?? toFiniteNumber(beat?.dur);
   const minDur = (hasSpeech || clipDurSec > 0) ? (leadSec + clipDurSec + holdSec) : Math.max(2.0, holdSec);
-  const durSec = roundLintSec(Number.isFinite(explicitDur) && explicitDur > minDur ? explicitDur : minDur);
+  const durSec = roundLintSec(explicitDur != null && explicitDur > minDur ? explicitDur : minDur);
   const bEnd = roundLintSec(bStart + durSec);
   const lastAudio = Math.max(
     vStart,
@@ -1817,7 +2019,7 @@ function isMajorVisualPart(partId, scParts, scAnchors, beat) {
   return Boolean(box && box.w >= 260 && box.h >= 200 && (def.draw || def.layers));
 }
 
-function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns) {
+function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns, timingOpts = {}) {
   const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
   const active = new Set();
   const docked = new Set();
@@ -1825,6 +2027,13 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns) {
   const cutawayStack = [];
   const openSpans = new Map();
   const allSpans = [];
+  const resolvedPreset = resolveLintAudioPreset(episode, timingOpts);
+  const resolvedTargetWpm = resolveDraftTargetWpm(episode, resolvedPreset.presetName, resolvedPreset.preset, timingOpts);
+  const beatTimingOpts = {
+    preset: resolvedPreset.preset,
+    targetWpm: resolvedTargetWpm,
+    numbers: timingOpts.numbers || null,
+  };
 
   const partsForScene = (sceneId) => {
     const sc = assetsInfo.byScene?.[sceneId];
@@ -1851,7 +2060,7 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns) {
       const bp = `scenes[${si}].beats[${bi}]`;
       const beatId = String(beat.id || `${sc.id || 's'}.b${bi + 1}`);
       const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
-      const bt = buildLintBeatTiming(beat, beatCue, cursorSec);
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, beatTimingOpts);
       cursorSec = bt.end;
 
       const curBeatIdx = flatBeatIdx++;
@@ -2324,15 +2533,15 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns) {
           fails.push({
             rule: 'beat-state-dwell',
             field: `${bm.bp}.holds.postSec`,
-            msg: `beat "${bm.id}" holds.postSec ${ps}s < ${BEAT_PACING_BOUNDS.minPostHoldSec.toFixed(2)}s (calm-tutor target 1.20s standard / 1.60s result)`,
-            fix: `set ${bm.bp}.holds.postSec to 1.20 (or 1.60 on result beats)`,
+            msg: `beat "${bm.id}" holds.postSec ${ps}s < ${BEAT_PACING_BOUNDS.minPostHoldSec.toFixed(2)}s (calm-tutor target ${CALM_PACING_BOUNDS.holdSec.toFixed(2)}s standard / ${CALM_PACING_BOUNDS.resultHoldSec.toFixed(2)}s result)`,
+            fix: `set ${bm.bp}.holds.postSec to ${CALM_PACING_BOUNDS.holdSec.toFixed(2)} (or ${CALM_PACING_BOUNDS.resultHoldSec.toFixed(2)} on result beats)`,
           });
         } else if (ps < BEAT_PACING_BOUNDS.warnPostHoldSec) {
           warns.push({
             rule: 'beat-state-dwell',
             field: `${bm.bp}.holds.postSec`,
-            msg: `beat "${bm.id}" holds.postSec ${ps}s < ${BEAT_PACING_BOUNDS.warnPostHoldSec.toFixed(2)}s (calm-tutor target 1.20s)`,
-            fix: `raise ${bm.bp}.holds.postSec toward 1.20`,
+            msg: `beat "${bm.id}" holds.postSec ${ps}s < ${BEAT_PACING_BOUNDS.warnPostHoldSec.toFixed(2)}s (calm-tutor target ${CALM_PACING_BOUNDS.holdSec.toFixed(2)}s)`,
+            fix: `raise ${bm.bp}.holds.postSec toward ${CALM_PACING_BOUNDS.holdSec.toFixed(2)}`,
           });
         }
       }
@@ -2913,19 +3122,19 @@ export function lintVideoEpisode(epInput, opts = {}) {
         if (!bc || !(bc.words > 0) || !(bc.spokenWpm > 0)) continue;
         const bid = bc.beatId || 'beat';
         const wpm = Number(bc.spokenWpm);
-        if (wpm > CALM_PACING_BOUNDS.failMax || wpm < CALM_PACING_BOUNDS.failMin) {
+        if (wpm > CALM_PACING_BOUNDS.failAbove || wpm < CALM_PACING_BOUNDS.failMin) {
           fails.push({
             rule: 'calmPacing',
             field: `cues.${bid}.spokenWpm`,
-            msg: `beat "${bid}" spokenWpm ${wpm} outside calm-tutor required range [${CALM_PACING_BOUNDS.failMin}, ${CALM_PACING_BOUNDS.failMax}]`,
-            fix: 're-narrate with --preset calm-tutor --rate 0.92 --adaptive-wpm',
+            msg: `beat "${bid}" spokenWpm ${wpm} outside calm-tutor required range [${CALM_PACING_BOUNDS.failMin}, ${CALM_PACING_BOUNDS.failAbove}]`,
+            fix: `re-narrate with --preset calm-tutor --rate ${CALM_PACING_BOUNDS.rate} --adaptive-wpm`,
           });
-        } else if (wpm > CALM_PACING_BOUNDS.passMax || wpm < CALM_PACING_BOUNDS.passMin) {
+        } else if (wpm > CALM_PACING_BOUNDS.warnAbove || wpm < CALM_PACING_BOUNDS.passMin) {
           warns.push({
             rule: 'calmPacing',
             field: `cues.${bid}.spokenWpm`,
-            msg: `beat "${bid}" spokenWpm ${wpm} outside calm-tutor target [${CALM_PACING_BOUNDS.passMin}, ${CALM_PACING_BOUNDS.passMax}]`,
-            fix: 'adjust narration rate toward --rate 0.92 or enable --adaptive-wpm',
+            msg: `beat "${bid}" spokenWpm ${wpm} outside calm-tutor target [${CALM_PACING_BOUNDS.passMin}, ${CALM_PACING_BOUNDS.passMax}] (warn above ${CALM_PACING_BOUNDS.warnAbove})`,
+            fix: `adjust narration rate toward --rate ${CALM_PACING_BOUNDS.rate} or enable --adaptive-wpm`,
           });
         }
       }
@@ -3006,7 +3215,12 @@ export function lintVideoEpisode(epInput, opts = {}) {
   if (assetsInfo.ok && Array.isArray(episode.scenes)) {
     runStaticTableCausalClaimCheck(episode, assetsInfo, fails);
     runFormulaProvenanceCheck(episode, assetsInfo, fails);
-    runBeatPacingAndDwellCheck(episode, assetsInfo, draft ? null : cues, fails, warns);
+    runBeatPacingAndDwellCheck(episode, assetsInfo, draft ? null : cues, fails, warns, {
+      numbers,
+      profile: opts.profile,
+      preset: opts.preset,
+      targetWpm: opts.targetWpm,
+    });
   }
   if (!draft && Array.isArray(episode.scenes)) {
     const cut = evaluateMechanismCutaway(episode, assetsInfo);
@@ -3028,11 +3242,27 @@ export function lintVideoEpisode(epInput, opts = {}) {
     collectPlaceholderViolations(episode, numbers, '', fails);
   }
 
+  const durationEst = Array.isArray(episode.scenes)
+    ? estimateEpisodeDuration(episode, {
+      numbers,
+      profile: opts.profile,
+      preset: opts.preset,
+      targetWpm: opts.targetWpm,
+    })
+    : null;
+
   return {
     ok: fails.length === 0,
     id,
     epDir,
     episodePath,
+    draft,
+    ...(durationEst ? {
+      estDurSec: durationEst.estDurSec,
+      estTargetWpm: durationEst.targetWpm,
+      estPreset: durationEst.preset,
+      beatEstDurSec: durationEst.beats,
+    } : {}),
     fails,
     warns,
   };
@@ -3101,15 +3331,32 @@ export function formatVideoLintLines(res) {
     ? Boolean(res.ok)
     : (res.pass !== undefined ? Boolean(res.pass) : fails.length === 0);
   if (ok) lines.push(`OK   ${res.id || 'episode'} (${warns.length} warns)`);
+  if (res.estDurSec != null && Number.isFinite(Number(res.estDurSec))) {
+    const total = Number(res.estDurSec).toFixed(1);
+    const metaBits = [];
+    if (res.estTargetWpm != null && Number.isFinite(Number(res.estTargetWpm))) {
+      metaBits.push(`${Number(res.estTargetWpm)} WPM`);
+    }
+    if (res.estPreset) metaBits.push(String(res.estPreset));
+    const metaSuffix = metaBits.length ? ` (${metaBits.join(', ')})` : '';
+    const beatList = Array.isArray(res.beatEstDurSec) ? res.beatEstDurSec : [];
+    const beatParts = beatList
+      .filter((b) => b && b.beatId && Number.isFinite(Number(b.estDurSec)))
+      .map((b) => `${b.beatId}=${Number(b.estDurSec).toFixed(1)}s`);
+    const beatSuffix = beatParts.length ? ` | ${beatParts.join(', ')}` : '';
+    lines.push(`EST  estDurSec=${total}s${metaSuffix}${beatSuffix}`);
+  }
   if (res.visual !== undefined) {
     lines.push(...formatVisualLintLines(res.visual, res.visualLabel || ''));
   }
   return lines;
 }
 
+export const VIDEO_LINT_USAGE = 'usage: ink video lint <ep-dir> [--draft] [--visual] [--look plate|poster] [--pal rose|night] [--scene s01] [--json] [--compact] [--check-gate6]';
+
 export function runVideoLint(epInput, flags = {}) {
   if (!epInput || flags.help) {
-    console.log('usage: ink video lint <ep-dir> [--draft] [--visual] [--json] [--check-gate6]');
+    console.log(VIDEO_LINT_USAGE);
     return flags.help ? 0 : 1;
   }
   const res = lintVideoEpisode(epInput, { draft: Boolean(flags.draft) });
@@ -3125,4 +3372,33 @@ export function runVideoLint(epInput, flags = {}) {
     for (const line of formatVideoLintLines(res)) console.log(line);
   }
   return res.ok ? 0 : 1;
+}
+
+function parseDirectLintArgv(argv) {
+  const BOOL = new Set(['help', 'draft', 'visual', 'json', 'compact', 'check-gate6']);
+  const pos = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-h' || a === '--help') { flags.help = true; continue; }
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq > 2) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1);
+        continue;
+      }
+      const k = a.slice(2);
+      if (BOOL.has(k)) { flags[k] = true; continue; }
+      if (i + 1 < argv.length) { flags[k] = argv[++i]; continue; }
+      flags[k] = true;
+      continue;
+    }
+    pos.push(a);
+  }
+  return { pos, flags };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { pos, flags } = parseDirectLintArgv(process.argv.slice(2));
+  process.exitCode = runVideoLint(pos[0], flags);
 }

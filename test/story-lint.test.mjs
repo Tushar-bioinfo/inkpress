@@ -33,6 +33,7 @@ import {
   formatVideoLintLines,
   formatVisualLintLines,
   lintVideoEpisode,
+  parseFocusTarget,
   runVideoLint,
   validateGate6Audit,
 } from '../cli/video-lint.mjs';
@@ -2602,5 +2603,163 @@ test('18. W6 --help usage documents --visual, --look, --pal alongside --draft, -
   });
   for (const flag of ['--visual', '--look', '--pal', '--draft', '--json', '--scene']) {
     assert.ok(cliHelp.includes(flag), `CLI --help missing ${flag}: ${cliHelp}`);
+  }
+});
+
+// ---------- 19. Team 2 W2 Attention Choreography (partId:subKey, @tag, spotlight, release) ----------
+test('19. W2 attention choreography: accepts partId:subKey, @tag, spotlight (zoom: true | partId | "wide", dim), and release: true while rejecting bad targets', () => {
+  assert.deepEqual(parseFocusTarget('eq'), { raw: 'eq', kind: 'part', partId: 'eq', subKey: null, tag: null });
+  assert.deepEqual(parseFocusTarget('eq:num'), { raw: 'eq:num', kind: 'scoped', partId: 'eq', subKey: 'num', tag: null });
+  assert.deepEqual(parseFocusTarget('@tp'), { raw: '@tp', kind: 'tag', partId: null, subKey: '@tp', tag: '@tp' });
+  assert.equal(parseFocusTarget('eq:').kind, 'invalid');
+  assert.equal(parseFocusTarget(':num').kind, 'invalid');
+  assert.equal(parseFocusTarget('@').kind, 'invalid');
+
+  const assets = {
+    parts: {
+      eq: { kind: 'equation', box: { x: 120, y: 180, w: 620, h: 240 }, math: '\\dfrac{\\focus{num}{9}}{\\focus{den}{59}}' },
+      dots: { kind: 'dots', box: { x: 840, y: 180, w: 780, h: 480 } },
+      bars: { kind: 'bars', box: { x: 200, y: 520, w: 640, h: 320 } },
+    },
+  };
+
+  const fullAngles = (id) => ({ logical: [id], mathematical: [id], visual: [id], geometrical: [id] });
+  const good = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'w2-attention-ok', title: 'Attention choreography sync', prereqKnows: 2, angles: fullAngles('s01.a') },
+      audio: { preset: 'calm-tutor', rate: 0.87 },
+      scenes: [{
+        id: 's01',
+        initialParts: ['eq', 'dots'],
+        beats: [
+          {
+            id: 's01.a',
+            narration: 'Look closely at the true positives in our fraction numerator right now [pause 0.7] then notice how false alarms separate across the dot grid [pause 0.7] before pulling back wide.',
+            shows: [{ claim: 'highlight true and false positives across twins', kind: 'cutaway', cutaway: true, target: 'dots', at: 'clause:0' }],
+            subCues: [
+              { at: 'clause:0', focus: ['eq:num', '@tp'] },
+              { at: 'clause:1', spotlight: { targets: ['dots:fp', '@fp'], zoom: true, dim: 0.4 } },
+              { at: 'clause:2', release: true },
+            ],
+            holds: { leadSec: 0.3, postSec: 1.5 },
+          },
+          {
+            id: 's01.b',
+            narration: 'Now zoom directly onto the dot grid false alarms [pause 0.7] compare back to our tagged positives at wide view [pause 0.7] and release every dim.',
+            shows: [{ claim: 'zoom dot grid and wide compare', kind: 'contrast', target: 'dots', at: 'clause:0' }],
+            subCues: [
+              { at: 'clause:0', spotlight: { targets: ['dots:fp', '@fp'], zoom: 'dots', dim: 0.38 } },
+              { at: 'clause:1', spotlight: { targets: '@tp', zoom: 'wide' } },
+              { at: 'post', release: true },
+            ],
+            holds: { leadSec: 0.3, postSec: 1.5 },
+          },
+          {
+            id: 's01.c',
+            narration: 'Keep the denominator steady across the beat [pause 0.7] while tagging the matching bar cells cleanly.',
+            focus: 'eq:den',
+            shows: [{ claim: 'denominator and bars match', target: 'bars', at: 'clause:0' }],
+            subCues: [
+              { at: 'clause:0', reveal: ['bars'], focus: '@tp' },
+              { at: 'post', spotlight: false },
+            ],
+            holds: { leadSec: 0.3, postSec: 1.7 },
+          },
+        ],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  try {
+    const res = lintVideoEpisode(good.dir, { draft: true });
+    assert.equal(res.ok, true, `expected valid W2 choreography to pass, got fails=${JSON.stringify(res.fails)}`);
+    assert.ok(!res.fails.some((f) => f.rule === 'beat-visual-cramming'), 'spotlight/focus/release subCues must not inflate panel transition count');
+    assert.ok(!res.fails.some((f) => f.field?.includes('antiCollage')), 'multi-beat scoped/@tag focus must not false-fail antiCollage dimmed streak');
+  } finally {
+    good.cleanup();
+  }
+
+  const badCases = [
+    {
+      name: 'missingPart:subKey in focus',
+      subCues: [{ at: 'clause:0', focus: ['missingPart:subKey'] }],
+      expectField: 'scenes[0].beats[0].subCues[0].focus[0]',
+      expectMsg: 'missingPart',
+    },
+    {
+      name: 'malformed eq: and :num and @ in focus',
+      subCues: [{ at: 'clause:0', focus: ['eq:', ':num', '@'] }],
+      expectField: 'scenes[0].beats[0].subCues[0].focus[0]',
+      expectCount: 3,
+    },
+    {
+      name: 'missing part prefix in spotlight.targets',
+      subCues: [{ at: 'clause:0', spotlight: { targets: ['ghost:fp', '@fp'], zoom: 'dots' } }],
+      expectField: 'scenes[0].beats[0].subCues[0].spotlight.targets[0]',
+      expectMsg: 'ghost',
+    },
+    {
+      name: 'unknown part id in spotlight.zoom',
+      subCues: [{ at: 'clause:0', spotlight: { targets: ['dots:fp'], zoom: 'missingZoomPart' } }],
+      expectField: 'scenes[0].beats[0].subCues[0].spotlight.zoom',
+      expectMsg: 'missingZoomPart',
+    },
+    {
+      name: '@tag used in spotlight.zoom',
+      subCues: [{ at: 'clause:0', spotlight: { targets: ['dots:fp'], zoom: '@fp' } }],
+      expectField: 'scenes[0].beats[0].subCues[0].spotlight.zoom',
+      expectMsg: '@fp',
+    },
+    {
+      name: 'out-of-range spotlight.dim',
+      subCues: [{ at: 'clause:0', spotlight: { targets: ['dots:fp'], dim: 1.5 } }],
+      expectField: 'scenes[0].beats[0].subCues[0].spotlight.dim',
+      expectMsg: '[0, 1]',
+    },
+    {
+      name: 'non-boolean release',
+      subCues: [{ at: 'clause:0', release: 'yes' }],
+      expectField: 'scenes[0].beats[0].subCues[0].release',
+      expectMsg: 'boolean',
+    },
+  ];
+
+  for (const bc of badCases) {
+    const ep = makeTempEpisode({
+      assets,
+      episode: {
+        meta: { id: 'w2-attention-bad', title: bc.name, prereqKnows: 2, angles: fullAngles('s01.a') },
+        audio: { preset: 'calm-tutor', rate: 0.87 },
+        scenes: [{
+          id: 's01',
+          initialParts: ['eq', 'dots'],
+          beats: [{
+            id: 's01.a',
+            narration: 'Look closely at the true positives in our fraction numerator right now [pause 0.7] and check the dot grid.',
+            shows: [{ claim: 'dot grid cutaway', kind: 'cutaway', cutaway: true, target: 'dots', at: 'clause:0' }],
+            subCues: bc.subCues,
+            holds: { leadSec: 0.3, postSec: 1.5 },
+          }],
+        }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: true });
+      assert.equal(res.ok, false, `${bc.name}: expected lint failure`);
+      const matching = res.fails.filter((f) => f.field === bc.expectField);
+      assert.ok(matching.length > 0, `${bc.name}: expected fail at ${bc.expectField}, got ${JSON.stringify(res.fails)}`);
+      if (bc.expectMsg) {
+        assert.ok(matching[0].msg.includes(bc.expectMsg), `${bc.name}: expected msg containing ${bc.expectMsg}, got ${matching[0].msg}`);
+      }
+      if (bc.expectCount != null) {
+        const focusFails = res.fails.filter((f) => f.field?.startsWith('scenes[0].beats[0].subCues[0].focus['));
+        assert.equal(focusFails.length, bc.expectCount, `${bc.name}: expected ${bc.expectCount} focus fails, got ${JSON.stringify(focusFails)}`);
+      }
+    } finally {
+      ep.cleanup();
+    }
   }
 });

@@ -920,11 +920,69 @@ function countDistinctActivePanels(activeSet, parts, anchors, landmarksSet, isSo
   };
 }
 
+export function parseFocusTarget(raw) {
+  const val = isPlainObject(raw) ? (raw.target ?? raw.id) : raw;
+  if (typeof val !== 'string') {
+    return { raw: val, kind: 'invalid', partId: null, subKey: null, tag: null, reason: 'focus target must be a non-empty string' };
+  }
+  const s = val.trim();
+  if (!s) {
+    return { raw: s, kind: 'invalid', partId: null, subKey: null, tag: null, reason: 'focus target must be a non-empty string' };
+  }
+  if (s === '*') {
+    return { raw: s, kind: 'wildcard', partId: null, subKey: null, tag: null };
+  }
+  if (s.startsWith('@')) {
+    if (s.length < 2 || /\s/.test(s)) {
+      return { raw: s, kind: 'invalid', partId: null, subKey: null, tag: null, reason: `invalid shared focus tag "${s}" (expected "@tag")` };
+    }
+    return { raw: s, kind: 'tag', partId: null, subKey: s, tag: s };
+  }
+  const col = s.indexOf(':');
+  if (col !== -1) {
+    const partId = s.slice(0, col).trim();
+    const subKey = s.slice(col + 1).trim();
+    if (!partId || !subKey || /\s/.test(partId)) {
+      return { raw: s, kind: 'invalid', partId: null, subKey: null, tag: null, reason: `malformed scoped focus target "${s}" (expected "partId:subKey")` };
+    }
+    return { raw: s, kind: 'scoped', partId, subKey, tag: null };
+  }
+  return { raw: s, kind: 'part', partId: s, subKey: null, tag: null };
+}
+
+function extractFocusEvent(ev) {
+  if (!isPlainObject(ev)) return { hasOp: false, isRelease: false, targets: [] };
+  const spObj = isPlainObject(ev.spotlight) ? ev.spotlight : null;
+  const rawFocusSpec = ev.focus !== undefined
+    ? ev.focus
+    : (spObj
+      ? (spObj.targets !== undefined ? spObj.targets : (spObj.focus !== undefined ? spObj.focus : spObj.target))
+      : ev.spotlight);
+  const isRelease = ev.release === true
+    || (spObj && spObj.release === true)
+    || ev.spotlight === false
+    || rawFocusSpec === '*'
+    || (Array.isArray(rawFocusSpec) && rawFocusSpec.length === 0);
+  if (isRelease) return { hasOp: true, isRelease: true, targets: [] };
+  if (rawFocusSpec != null) {
+    const items = Array.isArray(rawFocusSpec) ? rawFocusSpec : [rawFocusSpec];
+    const targets = items
+      .map((x) => (isPlainObject(x) ? String(x.target ?? x.id ?? '').trim() : String(x ?? '').trim()))
+      .filter(Boolean);
+    return { hasOp: true, isRelease: false, targets };
+  }
+  return { hasOp: false, isRelease: false, targets: [] };
+}
+
 function isFocusedTarget(partId, focusTargets) {
   if (!focusTargets || focusTargets.size === 0) return false;
   if (focusTargets.has(partId)) return true;
   for (const f of focusTargets) {
-    if (f.startsWith(`${partId}.`) || partId.startsWith(`${f}.`)) return true;
+    const parsed = parseFocusTarget(f);
+    if (parsed.kind === 'tag') return true;
+    if (parsed.partId && (parsed.partId === partId || parsed.partId.startsWith(`${partId}.`) || partId.startsWith(`${parsed.partId}.`))) {
+      return true;
+    }
   }
   return false;
 }
@@ -999,12 +1057,15 @@ function runAntiCollageCheck(episode, assetsInfo, fails) {
       docked.delete(id);
     }
 
-    if (ev.release === true || ev.focus === '*' || (Array.isArray(ev.focus) && ev.focus.length === 0)) {
-      activeFocus = new Set();
-      hasDimmedFocus = false;
-    } else if (ev.focus != null) {
-      activeFocus = new Set(toList(ev.focus));
-      hasDimmedFocus = activeFocus.size > 0;
+    const fEv = extractFocusEvent(ev);
+    if (fEv.hasOp) {
+      if (fEv.isRelease) {
+        activeFocus = new Set();
+        hasDimmedFocus = false;
+      } else {
+        activeFocus = new Set(fEv.targets);
+        hasDimmedFocus = activeFocus.size > 0;
+      }
     }
   };
 
@@ -1033,6 +1094,7 @@ function runAntiCollageCheck(episode, assetsInfo, fails) {
         reveal: beat.reveal,
         show: beat.show,
         unknown: beat.unknown,
+        spotlight: beat.spotlight,
         focus: beat.focus,
         release: beat.release,
       }, scParts, scAnchors);
@@ -2910,6 +2972,89 @@ export function lintVideoEpisode(epInput, opts = {}) {
         }
       };
 
+      const checkFocusTarget = (rawRef, fieldPath) => {
+        if (!assetsInfo.ok) return;
+        const parsed = parseFocusTarget(rawRef);
+        if (parsed.kind === 'wildcard' || parsed.kind === 'tag') return;
+        if (parsed.kind === 'invalid') {
+          fails.push({
+            field: fieldPath,
+            msg: parsed.reason,
+            fix: `pass a declared partId, "partId:subKey", or "@tag" at ${fieldPath}`,
+          });
+          return;
+        }
+        if (parsed.kind === 'scoped') {
+          if (!scTargets.has(parsed.raw) && !scTargets.has(parsed.partId)) {
+            fails.push({
+              field: fieldPath,
+              msg: `unresolved focus target "${parsed.raw}" (part "${parsed.partId}" not declared in assets.js parts/anchors)`,
+              fix: `declare "${parsed.partId}" in assets.js parts/anchors or fix ${fieldPath}`,
+            });
+          }
+          return;
+        }
+        checkTarget(parsed.partId, fieldPath);
+      };
+
+      const checkCameraTarget = (camSpec, fieldPath, { allowBool = false } = {}) => {
+        if (camSpec == null || camSpec === 'wide' || camSpec === '*') return;
+        if (typeof camSpec === 'boolean') {
+          if (allowBool) return;
+          fails.push({
+            field: fieldPath,
+            msg: `invalid boolean camera target at ${fieldPath}`,
+            fix: `set ${fieldPath} to "wide", a declared partId, or { target, zoom }`,
+          });
+          return;
+        }
+        if (typeof camSpec === 'string') {
+          const s = camSpec.trim();
+          if (!s) {
+            checkTarget(s, fieldPath);
+            return;
+          }
+          if (s.includes(':')) {
+            const parsed = parseFocusTarget(s);
+            if (parsed.kind !== 'scoped') {
+              fails.push({
+                field: fieldPath,
+                msg: `malformed camera/zoom target "${s}"`,
+                fix: `use a declared partId or "wide" at ${fieldPath}`,
+              });
+            } else if (assetsInfo.ok && !scTargets.has(s) && !scTargets.has(parsed.partId)) {
+              fails.push({
+                field: fieldPath,
+                msg: `unresolved camera/zoom target "${s}" (part "${parsed.partId}" not declared in assets.js parts/anchors)`,
+                fix: `declare "${parsed.partId}" in assets.js parts/anchors or fix ${fieldPath}`,
+              });
+            }
+            return;
+          }
+          checkTarget(s, fieldPath);
+          return;
+        }
+        if (isPlainObject(camSpec)) {
+          if (camSpec.wide) return;
+          const tId = camSpec.target !== undefined ? camSpec.target : camSpec.to;
+          if (tId != null) {
+            checkCameraTarget(tId, `${fieldPath}.target`, { allowBool: false });
+          } else if (!isPlainObject(camSpec.box)) {
+            fails.push({
+              field: fieldPath,
+              msg: 'camera move missing target or box',
+              fix: `set ${fieldPath}.target to a declared part/anchor`,
+            });
+          }
+          return;
+        }
+        fails.push({
+          field: fieldPath,
+          msg: `invalid camera/zoom value (${typeof camSpec})`,
+          fix: `set ${fieldPath} to "wide", a declared partId${allowBool ? ', true' : ''}, or { target, zoom }`,
+        });
+      };
+
       const checkRefContainer = (obj, basePath, beatObj) => {
         if (!isPlainObject(obj)) return;
         for (const key of ['reveal', 'show', 'retire', 'unknown', 'chosen', 'settled', 'landmarks']) {
@@ -2947,21 +3092,77 @@ export function lintVideoEpisode(epInput, opts = {}) {
           const soloList = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : obj.solo);
           soloList.forEach((idRef, idx) => checkTarget(idRef, `${basePath}.solo[${idx}]`));
         }
+        if (obj.release !== undefined && typeof obj.release !== 'boolean') {
+          fails.push({
+            field: `${basePath}.release`,
+            msg: 'release must be a boolean',
+            fix: `set ${basePath}.release to true or false`,
+          });
+        }
         if (obj.focus != null && obj.focus !== '*') {
-          const fList = toList(obj.focus);
-          fList.forEach((idRef, idx) => checkTarget(idRef, `${basePath}.focus${Array.isArray(obj.focus) ? `[${idx}]` : ''}`));
+          if (Array.isArray(obj.focus)) {
+            obj.focus.forEach((idRef, idx) => checkFocusTarget(idRef, `${basePath}.focus[${idx}]`));
+          } else {
+            checkFocusTarget(obj.focus, `${basePath}.focus`);
+          }
+        }
+        if (obj.spotlight !== undefined && obj.spotlight !== null && obj.spotlight !== false && obj.spotlight !== '*') {
+          if (typeof obj.spotlight === 'string') {
+            checkFocusTarget(obj.spotlight, `${basePath}.spotlight`);
+          } else if (Array.isArray(obj.spotlight)) {
+            obj.spotlight.forEach((idRef, idx) => checkFocusTarget(idRef, `${basePath}.spotlight[${idx}]`));
+          } else if (isPlainObject(obj.spotlight)) {
+            const sp = obj.spotlight;
+            if (sp.release !== undefined && typeof sp.release !== 'boolean') {
+              fails.push({
+                field: `${basePath}.spotlight.release`,
+                msg: 'spotlight.release must be a boolean',
+                fix: `set ${basePath}.spotlight.release to true or false`,
+              });
+            }
+            for (const tk of ['targets', 'focus', 'target']) {
+              if (sp[tk] === undefined || sp[tk] === null || sp[tk] === '*') continue;
+              if (Array.isArray(sp[tk])) {
+                sp[tk].forEach((r, idx) => checkFocusTarget(r, `${basePath}.spotlight.${tk}[${idx}]`));
+              } else {
+                checkFocusTarget(sp[tk], `${basePath}.spotlight.${tk}`);
+              }
+            }
+            if (sp.zoom !== undefined && sp.zoom !== null) {
+              checkCameraTarget(sp.zoom, `${basePath}.spotlight.zoom`, { allowBool: true });
+            }
+            if (sp.camera !== undefined && sp.camera !== null) {
+              checkCameraTarget(sp.camera, `${basePath}.spotlight.camera`, { allowBool: true });
+            }
+            if (sp.cam !== undefined && sp.cam !== null) {
+              checkCameraTarget(sp.cam, `${basePath}.spotlight.cam`, { allowBool: true });
+            }
+            for (const dk of ['dim', 'spotDim']) {
+              if (sp[dk] !== undefined && sp[dk] !== null) {
+                const dv = toFiniteNumber(sp[dk]);
+                if (dv === null || dv < 0 || dv > 1) {
+                  fails.push({
+                    field: `${basePath}.spotlight.${dk}`,
+                    msg: `spotlight.${dk} must be a number in [0, 1]`,
+                    fix: `set ${basePath}.spotlight.${dk} to a number between 0 and 1`,
+                  });
+                }
+              }
+            }
+          } else {
+            fails.push({
+              field: `${basePath}.spotlight`,
+              msg: 'invalid spotlight spec',
+              fix: `set ${basePath}.spotlight to { targets, zoom, dim } or false`,
+            });
+          }
+        }
+        if (obj.zoom !== undefined && obj.zoom !== null) {
+          checkCameraTarget(obj.zoom, `${basePath}.zoom`, { allowBool: true });
         }
         const camSpec = obj.camera !== undefined ? obj.camera : obj.cam;
-        if (camSpec != null && camSpec !== 'wide' && camSpec !== '*') {
-          if (typeof camSpec === 'string') {
-            checkTarget(camSpec, `${basePath}.camera`);
-          } else if (isPlainObject(camSpec) && !camSpec.wide) {
-            const tId = camSpec.target || camSpec.to;
-            if (tId != null) checkTarget(tId, `${basePath}.camera.target`);
-            else if (!isPlainObject(camSpec.box)) {
-              fails.push({ field: `${basePath}.camera`, msg: 'camera move missing target or box', fix: `set ${basePath}.camera.target to a declared part/anchor` });
-            }
-          }
+        if (camSpec !== undefined && camSpec !== null) {
+          checkCameraTarget(camSpec, `${basePath}.camera`, { allowBool: false });
         }
         if (isPlainObject(obj.think) && obj.think.target != null) {
           checkTarget(obj.think.target, `${basePath}.think.target`);

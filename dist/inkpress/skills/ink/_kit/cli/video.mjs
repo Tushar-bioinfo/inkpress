@@ -11,11 +11,11 @@ import { wavSamplesToMp3DataUri } from './audio-engines.mjs';
 import { createSilenceSamples, encodeWav, readWav } from './audio-sfx.mjs';
 import { formatVtt, stripPauseTags } from './audio-text.mjs';
 import { CLASS_FONT_FAMILIES, VIDEO_FONT_FAMILIES, buildSharedHead } from './bundle.mjs';
-import { ALLOWED_LOOKS, ALLOWED_PALS, ROOT, loadProfile } from './kit.mjs';
-import { formatVideoLintLines, lintVideoEpisode, resolveEpisodePaths, runVideoLint, validateGate6Audit } from './video-lint.mjs';
+import { ALLOWED_LOOKS, ALLOWED_PALS, ROOT, loadProfile, loadTokensFast } from './kit.mjs';
+import { formatVideoLintLines, formatVisualLintLines, lintVideoEpisode, resolveEpisodePaths, runVideoLint, validateGate6Audit } from './video-lint.mjs';
 
-export const VIDEO_MAX_BYTES = Math.floor(19.8 * 1024 * 1024);
-const CLOUD_TARGET_BYTES = Math.min(VIDEO_MAX_BYTES, 19_800_000);
+export const VIDEO_MAX_BYTES = 19_800_000;
+export const CLOUD_TARGET_BYTES = 19_300_000;
 
 const ALLOWED_SHAPES = Object.freeze(['build-by-hand', 'follow-the-data', 'ground-up']);
 const ALLOWED_STYLES = Object.freeze(['side-by-side', 'trace-one', 'break-first', 'zoom', 'build-and-break']);
@@ -114,6 +114,20 @@ function writeAtomic(filePath, data) {
   fs.renameSync(tmp, filePath);
 }
 
+function writeFileIfChanged(filePath, data) {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data ?? ''), 'utf8');
+  try {
+    if (fs.existsSync(filePath)) {
+      const stat = fs.statSync(filePath);
+      if (stat.size === buf.length && Buffer.compare(fs.readFileSync(filePath), buf) === 0) {
+        return false;
+      }
+    }
+  } catch {}
+  writeAtomic(filePath, buf);
+  return true;
+}
+
 /**
  * Compute initial target H.264 video bitrate cap to keep full episodes safely under 19.8 MB.
  * Formula: `maxVkbps = Math.max(400, Math.floor((19.0 * 8192) / durSec) - 96)`.
@@ -139,9 +153,9 @@ export function computeVideoBitrateCap(durSec, opts = {}) {
 export function tightenBitrateCap(durSec, attempt = 1) {
   const d = Math.max(1, Number(durSec) || 1);
   const plans = [
-    { crf: 21, budgetMb: 18.5, audioKbps: 96, minVkbps: 150 },
-    { crf: 24, budgetMb: 17.5, audioKbps: 96, minVkbps: 110 },
-    { crf: 28, budgetMb: 16.5, audioKbps: 64, minVkbps: 80 },
+    { crf: 21, budgetMb: 18.0, audioKbps: 96, minVkbps: 150 },
+    { crf: 24, budgetMb: 17.0, audioKbps: 96, minVkbps: 110 },
+    { crf: 28, budgetMb: 16.0, audioKbps: 64, minVkbps: 80 },
   ];
   const cfg = plans[Math.min(plans.length - 1, Math.max(0, attempt - 1))];
   const maxVkbps = Math.max(cfg.minVkbps, Math.floor((cfg.budgetMb * 8192) / d) - cfg.audioKbps);
@@ -474,7 +488,8 @@ function resolveFfmpegOrThrow() {
 }
 
 function buildContactSheetHtml(shots, palTokens) {
-  const cols = Math.min(3, Math.max(1, shots.length));
+  const hasMidPairs = shots.length >= 2 && shots.length % 2 === 0 && shots.some((s) => s && s.kind === 'mid');
+  const cols = hasMidPairs ? 2 : Math.min(3, Math.max(1, shots.length));
   const rows = Math.ceil(shots.length / cols);
   const tileW = 640;
   const tileH = 360;
@@ -523,16 +538,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function compute(knobs = {}) {
-  const n = Math.max(4, Math.round(Number(knobs.n ?? 16)));
-  const s = Math.max(1, Number(knobs.s ?? 8));
-  const xbar = Number(knobs.xbar ?? 64);
-  const se = Number((s / Math.sqrt(n)).toFixed(3));
-  const df = n - 1;
-  const tStar = df <= 12 ? 2.179 : (df <= 18 ? 2.131 : 2.086);
-  const me = Number((tStar * se).toFixed(2));
+  const count = Math.max(2, Math.min(12, Math.round(Number(knobs.count ?? 6))));
+  const step = Math.max(1, Number(knobs.step ?? 4));
+  const offset = Number(knobs.offset ?? 2);
+  const total = Number((count * step).toFixed(2));
+  const shifted = Number((total + offset).toFixed(2));
+  const average = Number((shifted / count).toFixed(2));
   return {
-    sample: { n, s, xbar, df },
-    calc: { se, tStar, me },
+    input: { count, step, offset },
+    calc: { total, shifted, average },
   };
 }
 
@@ -551,56 +565,100 @@ if (isMain) {
 
   function drawHeroStage(S, pState, ctx) {
     var nums = (ctx && ctx.numbers) || {};
-    var n = (nums.sample && nums.sample.n) || 16;
-    var s = (nums.sample && nums.sample.s) || 8;
-    var se = (nums.calc && nums.calc.se) || 2;
-    S.plotBox(180, 140, 1560, 760, { edges: true, seed: 11 });
-    S.label(960, 210, 'Sample spread to standard error (n = ' + n + ')', {
-      size: 42, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, live: pState.live, a: pState.effA,
-    });
-    var dots = Math.min(20, Math.max(4, Math.round(n)));
-    for (var i = 0; i < dots; i++) {
-      var px = 300 + (i / Math.max(1, dots - 1)) * 1320;
-      var py = 540 + Math.sin(i * 1.7) * 95;
-      S.dot(px, py, 14, { c: 'c1', a: pState.effA });
+    var count = (nums.input && nums.input.count) || 6;
+    var step = (nums.input && nums.input.step) || 4;
+    var total = (nums.calc && nums.calc.total) || (count * step);
+    var speechP = ctx && ctx.speechP != null ? ctx.speechP : 1;
+    var growP = Math.max(0.25, Math.min(1, 0.25 + 0.75 * speechP));
+
+    S.plotBox(100, 110, 1720, 800, { seed: 11 });
+    S.label(960, 175, 'Equal groups of ' + step + ' units (n = ' + count + ')', Object.assign({
+      size: 42, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+    }, ctx.spot('blocks')));
+
+    var cols = Math.min(12, Math.max(2, Math.round(count)));
+    var x0 = 160;
+    var spanW = 1600;
+    var gap = 26;
+    var barW = Math.max(60, Math.floor((spanW - gap * (cols - 1)) / cols));
+    var baseY = 780;
+    var barH = Math.round(480 * growP);
+
+    for (var i = 0; i < cols; i++) {
+      var bx = x0 + i * (barW + gap);
+      var by = baseY - barH;
+      var pts = [[bx, by], [bx + barW, by], [bx + barW, baseY], [bx, baseY]];
+      S.crayon(pts, Object.assign({
+        c: i % 2 === 0 ? 'c1' : 'c2', seed: 30 + i, a: pState.effA,
+      }, ctx.spot('blocks')));
     }
-    S.line(300, 680, 1620, 680, { c: 'ink', w: 4, a: pState.effA });
-    S.label(960, 760, 's = ' + s + '   |   SE = ' + se, {
-      size: 38, c: 'c3', font: 'tabular', preserveCase: true, live: pState.live, a: pState.effA,
-    });
+
+    S.line(150, baseY, 1770, baseY, Object.assign({
+      c: 'ink', pen: '4b', w: 4, axis: true, a: pState.effA,
+    }, ctx.spot('summary')));
+    S.label(960, 860, 'n = ' + count + '   |   total = ' + total, Object.assign({
+      size: 40, c: 'c3', font: 'tabular', preserveCase: true, a: pState.effA,
+    }, ctx.spot('summary')));
+  }
+
+  function drawSummaryCard(S, pState, ctx) {
+    var nums = (ctx && ctx.numbers) || {};
+    var count = (nums.input && nums.input.count) || 6;
+    var step = (nums.input && nums.input.step) || 4;
+    var total = (nums.calc && nums.calc.total) || (count * step);
+    var speechP = ctx && ctx.speechP != null ? ctx.speechP : 1;
+    var growP = Math.max(0.25, Math.min(1, 0.25 + 0.75 * speechP));
+
+    S.plotBox(100, 110, 1720, 800, { seed: 22 });
+
+    var cols = Math.min(12, Math.max(2, Math.round(count)));
+    var x0 = 160;
+    var spanW = 1600;
+    var gap = 24;
+    var cellW = Math.max(60, Math.floor((spanW - gap * (cols - 1)) / cols));
+    var baseY = 815;
+    var stripH = Math.round(415 * growP);
+    var stripY = baseY - stripH;
+
+    for (var i = 0; i < cols; i++) {
+      var bx = x0 + i * (cellW + gap);
+      var pts = [[bx, stripY], [bx + cellW, stripY], [bx + cellW, baseY], [bx, baseY]];
+      S.crayon(pts, Object.assign({
+        c: 'c1', seed: 60 + i, a: pState.effA,
+      }, ctx.spot('n')));
+    }
+    S.line(150, baseY + 12, 1770, baseY + 12, Object.assign({
+      c: 'ink', pen: '4b', w: 4, axis: true, a: pState.effA,
+    }, ctx.spot('k')));
+
+    S.label(960, 882, count + ' groups x ' + step + ' = ' + total, Object.assign({
+      size: 38, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+    }, ctx.spot('out')));
   }
 
   function createAssets() {
     return {
-      order: ['heroPlot', 'formulaCard'],
+      order: ['heroPlot', 'summaryCard'],
       anchors: {
-        heroPlot: { x: 180, y: 140, w: 1560, h: 760 },
-        formulaCard: { x: 420, y: 240, w: 1080, h: 520 },
+        heroPlot: { x: 100, y: 110, w: 1720, h: 800 },
+        summaryCard: { x: 100, y: 110, w: 1720, h: 800 },
       },
       parts: {
         heroPlot: {
           kind: 'figure',
-          box: { x: 180, y: 140, w: 1560, h: 760 },
+          box: { x: 100, y: 110, w: 1720, h: 800 },
           draw: drawHeroStage,
         },
-        formulaCard: {
-          kind: 'card',
-          box: { x: 420, y: 240, w: 1080, h: 520 },
-          plotBox: { x: 420, y: 240, w: 1080, h: 520, edges: true },
+        summaryCard: {
+          kind: 'figure',
+          box: { x: 100, y: 110, w: 1720, h: 800 },
+          draw: drawSummaryCard,
           math: {
             x: 960,
-            y: 480,
-            tex: '\\\\mathrm{SE} = \\\\dfrac{s}{\\\\sqrt{n}} = \\\\dfrac{ {sample.s} }{ \\\\sqrt{ {sample.n} } } = {calc.se}',
+            y: 255,
+            tex: 'T = \\\\focus{n}{n} \\\\times \\\\focus{k}{k} = \\\\focus{n}{{input.count}} \\\\times \\\\focus{k}{{input.step}} = \\\\focus{out}{{calc.total}}',
             size: 70,
             c: 'c3',
-          },
-          label: {
-            x: 960,
-            y: 650,
-            text: 'Standard error shrinks with square root of n',
-            size: 36,
-            c: 'mathInk',
-            qual: true,
           },
         },
       },
@@ -623,8 +681,8 @@ if (isMain) {
   const s02BeatThink = part >= 2
     ? {
         reachBack: true,
-        q: 'Remember from Part 1: why does sample spread s change from sample to sample?',
-        prompt: 'Recall Part 1 before dividing by square root of n.',
+        q: 'Remember from Part 1: what happens to the total when each equal step doubles?',
+        prompt: 'Recall Part 1 before multiplying count by step.',
       }
     : undefined;
 
@@ -636,6 +694,12 @@ if (isMain) {
       part,
       shape,
       style,
+      angles: {
+        logical: ['s01.a'],
+        mathematical: ['s01.b'],
+        visual: ['s01.a'],
+        geometrical: ['s01.b'],
+      },
       createdAt: new Date().toISOString().slice(0, 10),
     },
     series: {
@@ -647,7 +711,7 @@ if (isMain) {
       preset: 'calm-tutor',
       engine: 'kokoro',
       voice: 'tutor',
-      rate: 0.92,
+      rate: 0.87,
       adaptiveWpm: true,
     },
     pronounce: {},
@@ -659,30 +723,31 @@ if (isMain) {
         beats: [
           {
             id: 's01.a',
-            narration: 'Start with a concrete sample of {sample.n} measurements [pause 0.7] whose individual spread is {sample.s} around a mean of {sample.xbar}, so we can watch the uncertainty shrink cleanly.',
+            narration: 'Start by laying out {input.count} equal blocks across the page, each one standing {input.step} units tall [pause 0.7] so you can see the whole pattern at a glance before we touch any formula or shortcut.',
             shows: [
-              { claim: 'individual sample points on the plate', target: 'heroPlot', at: 'clause:0' },
-              { claim: 'sample spread s and standard error summary', target: 'heroPlot', at: 'clause:1' },
+              { claim: 'concrete blocks sized by step', target: 'heroPlot', at: 'clause:0' },
+              { claim: 'baseline summary across blocks', target: 'heroPlot', at: 'clause:1' },
             ],
             subCues: [
-              { at: 'clause:0', solo: ['heroPlot'], focus: ['heroPlot'], glowClass: 'container' },
-              { at: 'clause:1', focus: ['heroPlot'], release: true },
+              { at: 'clause:0', solo: ['heroPlot'], spotlight: { targets: ['heroPlot:blocks'] } },
+              { at: 'clause:1', spotlight: { targets: ['heroPlot:summary'] } },
             ],
-            holds: { leadSec: 0.3, postSec: 1.2 },
+            holds: { leadSec: 0.3, postSec: 1.5 },
           },
           {
             id: 's01.b',
             ...(s02BeatThink ? { think: s02BeatThink, stop: true } : {}),
-            narration: 'Now retire the raw scatter plate [pause 0.7] and replace it with one clean formula card showing standard error equals sample spread {sample.s} divided by square root of {sample.n}, giving {calc.se}.',
+            narration: 'Put those two pieces together in one clear relationship: [pause 0.7] multiplying {input.count} equal groups by a step of {input.step} units [pause 1.6] lands right on a combined total of {calc.total}, which gives us a clean baseline to build on.',
             shows: [
-              { claim: 'stacked fraction formula card for standard error', target: 'formulaCard', at: 'clause:1' },
+              { claim: 'combined total paired with visual blocks', target: 'summaryCard', at: 'clause:1' },
             ],
             subCues: [
-              { at: 'clause:0', replace: { out: ['heroPlot'], in: ['formulaCard'], breathSec: 0.3 } },
-              { at: 'clause:1', focus: ['formulaCard'], glowClass: 'container' },
+              { at: 'clause:0', replace: { out: ['heroPlot'], in: ['summaryCard'], breathSec: 0.3 }, spotlight: { targets: ['summaryCard:n'] } },
+              { at: 'clause:1', spotlight: { targets: ['summaryCard:n', 'summaryCard:k'] }, provenance: { symbol: 'n', meaning: 'count of equal groups', color: 'c1' } },
+              { at: 'clause:2', spotlight: { targets: ['summaryCard:out'] }, provenance: { symbol: 'k', meaning: 'size of each step', color: 'c2' } },
             ],
             result: true,
-            holds: { leadSec: 0.3, postSec: 1.6 },
+            holds: { leadSec: 0.3, postSec: 1.7 },
           },
         ],
       },
@@ -691,16 +756,16 @@ if (isMain) {
       cover: {
         kick: `Part ${part}`,
         title,
-        lead: 'See how individual spread turns into standard error of the sample mean as sample size grows.',
+        lead: 'See how concrete inputs combine step by step into the full result.',
         legend: [
-          ['c1', 'n', 'sample size (individuals)', 'n'],
-          ['c2', 's', 'sample SD of individuals', 's'],
-          ['c3', 'SE', 'standard error of the sample mean', 'se'],
+          ['c1', 'n', 'count of equal groups', 'count'],
+          ['c2', 'k', 'step size per group', 'step'],
+          ['c3', 'T', 'combined total across groups', 'total'],
         ],
       },
       knobs: [
-        { id: 'n', tex: 'n', min: 4, max: 40, step: 1, value: 16, color: 'c1', digits: 0 },
-        { id: 's', tex: 's', min: 2, max: 20, step: 0.5, value: 8, color: 'c2', digits: 1 },
+        { id: 'count', tex: 'n', min: 2, max: 12, step: 1, value: 6, color: 'c1', digits: 0 },
+        { id: 'step', tex: 'k', min: 1, max: 12, step: 1, value: 4, color: 'c2', digits: 0 },
       ],
       moves: [
         {
@@ -709,10 +774,10 @@ if (isMain) {
           beatId: 's01.a',
           audioBeat: 's01.a',
           cueAt: 'end',
-          say: 'With n = {sample.n} observations and sample spread s = {sample.s}, individual points span widely around x-bar = {sample.xbar}.',
+          say: 'With n = {input.count} groups and step k = {input.step}, each block stands cleanly side by side.',
           formulaOrigin: {
-            title: 'Why individual spread stays roughly stable',
-            body: 'Adding more people reveals the underlying spread more accurately without shrinking individual variation.',
+            title: 'Why each block stays the same height',
+            body: 'Adding more groups repeats the same step size without changing individual group height.',
           },
         },
         {
@@ -721,22 +786,22 @@ if (isMain) {
           beatId: 's01.b',
           audioBeat: 's01.b',
           cueAt: 'end',
-          say: 'Dividing s = {sample.s} by the square root of {sample.n} yields standard error {calc.se} for the sample mean.',
+          say: 'Multiplying {input.count} equal groups by step {input.step} yields total {calc.total}.',
         },
       ],
       l3: {
         knows: 1,
         answer: {
           title: 'Short answer',
-          say: 'Standard error shrinks by \\(\\sqrt{n}\\) because averaging {sample.n} independent measurements cancels random individual noise.',
+          say: 'Combining {input.count} equal groups of size {input.step} produces {calc.total} because repeated steps add linearly.',
         },
         refreshers: [
           {
-            id: 'ref-sd',
-            concept: 'sample-sd',
-            title: 'What is sample standard deviation s?',
-            body: 'Sample SD measures typical distance of one individual from the sample mean.',
-            tex: 's = {sample.s}',
+            id: 'ref-step',
+            concept: 'step-size',
+            title: 'What does step size k measure?',
+            body: 'Step size k measures the exact amount carried by each equal group.',
+            tex: 'k = {input.step}',
           },
         ],
         worked: {
@@ -744,37 +809,37 @@ if (isMain) {
           fig: 2,
           rows: [
             {
-              id: 'se',
-              step: 'SE',
-              prefix: 'SE =',
+              id: 'total',
+              step: 'Total',
+              prefix: 'T =',
               color: 'c3',
-              pluggedTex: '\\dfrac{ {sample.s} }{ \\sqrt{ {sample.n} } }',
-              result: '{calc.se}',
+              pluggedTex: '{input.count} \\times {input.step}',
+              result: '{calc.total}',
             },
             {
-              id: 'me',
-              step: 'ME',
-              prefix: 'ME =',
+              id: 'avg',
+              step: 'Shifted average',
+              prefix: 'A =',
               color: 'c1',
-              pluggedTex: '{calc.tStar} \\times {calc.se}',
-              result: '{calc.me}',
+              pluggedTex: '\\dfrac{ {calc.shifted} }{ {input.count} }',
+              result: '{calc.average}',
             },
           ],
         },
         breaks: {
-          title: 'Where standard error breaks',
-          say: 'Dividing by square root of n assumes independent observations; clustered samples carry less independent information.',
+          title: 'Where equal-group scaling breaks',
+          say: 'Multiplying count by a single step assumes every group shares the same size; uneven groups must be summed piece by piece.',
           moveId: 'move-2',
           errata: [
-            { courseSays: 'Use SE for sample means', convention: 'Independent draws', whatWeUse: 'SE = s divided by √n = {calc.se}' },
+            { courseSays: 'Assume constant step k', convention: 'Uniform groups', whatWeUse: 'T = n × k = {calc.total}' },
           ],
         },
         doNotConfuse: {
-          leftHeader: 'Standard error (SE)',
-          rightHeader: 'Sample SD (s)',
+          leftHeader: 'Group count (n)',
+          rightHeader: 'Step size (k)',
           rows: [
-            { this: 'Spread of sample means', that: 'Spread of individuals' },
-            { this: 'Shrinks as n increases', that: 'Stays near population spread' },
+            { this: 'How many equal groups', that: 'Size inside one group' },
+            { this: 'Unitless count', that: 'Measured in units per group' },
           ],
         },
         examAngles: [
@@ -783,24 +848,24 @@ if (isMain) {
             kind: 'reversed',
             fig: 2,
             hold: true,
-            q: 'If sample size n quadruples while sample SD stays at {sample.s}, what happens to standard error (?)',
-            a: 'Standard error drops by half because the denominator grows by square root of 4.',
+            q: 'If group count n doubles while step size stays at {input.step}, what happens to the total (?)',
+            a: 'The combined total doubles because twice as many equal groups contribute.',
           },
         ],
         ruleSentence: {
-          text: 'Keep individual spread s for one measurement, and divide by root n when tracking averages.',
+          text: 'Check each single step first, then scale by group count to reach the total.',
         },
         symbolLedger: [
-          { key: 'n', tex: 'n', name: 'sample size of individuals', now: '{sample.n}', unit: 'count', color: 'c1' },
-          { key: 's', tex: 's', name: 'sample SD of individuals', now: '{sample.s}', unit: 'bpm', color: 'c2' },
-          { key: 'se', tex: '\\mathrm{SE}', name: 'standard error of the sample mean', now: '{calc.se}', unit: 'bpm', color: 'c3' },
+          { key: 'n', tex: 'n', name: 'count of equal groups', now: '{input.count}', unit: 'groups', color: 'c1' },
+          { key: 'k', tex: 'k', name: 'size of each step', now: '{input.step}', unit: 'units', color: 'c2' },
+          { key: 'T', tex: 'T', name: 'combined total', now: '{calc.total}', unit: 'units', color: 'c3' },
         ],
-        readNext: '<b>Read next →</b> Confidence intervals combine SE with the t critical cutoff.',
+        readNext: '<b>Read next →</b> Replace this baseline scaffold with your topic spine and numbers.',
         provenance: {
-          claim: 'Standard error scales inversely with square root of n under independence.',
-          evidence: 'Computed directly from toy.mjs for n = {sample.n}, s = {sample.s}.',
-          uncertainty: 'Depends on independence and finite variance.',
-          unknown: 'True population mean and sigma.',
+          claim: 'Uniform groups combine linearly with group count.',
+          evidence: 'Computed directly from toy.mjs for count = {input.count}, step = {input.step}.',
+          uncertainty: 'Depends on each group carrying the same step.',
+          unknown: 'External offsets beyond the baseline.',
         },
         sources: [
           { title: `${title} Spine`, where: 'SPINE.md' },
@@ -819,7 +884,7 @@ if (isMain) {
 
 ## 1. Anchor & Core Idea
 - Start with concrete toy values generated by \`toy.mjs\` into \`numbers.json\`.
-- Keep one primary visual active per beat; retire or replace finished cards before introducing the next.
+- Keep one primary visual active per beat; transition cleanly before introducing the next view.
 
 ## 2–12. Scene & Class Parity
 - Every narrated claim in \`episode.json\` binds to a declared part/anchor in \`assets.js\`.
@@ -828,7 +893,7 @@ if (isMain) {
 
   const factsJson = {
     claims: [
-      { id: 'se-scaling', claim: 'Standard error scales by 1 / sqrt(n) for independent observations.', source: 'toy.mjs' },
+      { id: 'linear-groups', claim: 'Uniform groups combine linearly as count times step size.', source: 'toy.mjs' },
     ],
     errata: [],
   };
@@ -927,6 +992,18 @@ export function auditVideoEpisode(epInput) {
   return validateGate6Audit(epInput);
 }
 
+async function capturePngWithRetry(page, pngOpts) {
+  const capture = () => (pngOpts === undefined ? page.png() : page.png(pngOpts));
+  try {
+    return await capture();
+  } catch (err) {
+    if ((Array.isArray(page?.errors) && page.errors.length > 0) || !isRecoverableCdpError(err)) {
+      throw err;
+    }
+    return capture();
+  }
+}
+
 /** Render settled per-beat PNG stills and `contact-sheet.png` into `out/stills/` via headless Chrome. */
 export async function buildVideoStills(epInput, opts = {}) {
   const bundle = readEpisodeBundle(epInput);
@@ -936,6 +1013,8 @@ export async function buildVideoStills(epInput, opts = {}) {
   if (!ALLOWED_LOOKS.includes(look)) throw new Error(`Invalid --look ${JSON.stringify(look)}`);
   if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
 
+  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs(opts);
+  const withBrowserFn = typeof opts.withBrowserFn === 'function' ? opts.withBrowserFn : withBrowser;
   const slug = bundle.episode.meta?.id || bundle.episode.id || path.basename(bundle.epDir);
   const stillsDir = opts.out ? path.resolve(opts.out) : path.join(bundle.epDir, 'out', 'stills');
   fs.mkdirSync(stillsDir, { recursive: true });
@@ -954,14 +1033,14 @@ export async function buildVideoStills(epInput, opts = {}) {
     const outDir = path.join(bundle.epDir, 'out');
     fs.mkdirSync(outDir, { recursive: true });
     const stageHtmlPath = path.join(outDir, 'stage.html');
-    writeAtomic(stageHtmlPath, stageHtml);
+    writeFileIfChanged(stageHtmlPath, stageHtml);
 
-    const kit = await import('./kit.mjs').then((m) => m.loadKit());
-    const palTokens = kit.Ink.tokens?.palettes?.[pal] || kit.Ink.tokens?.palettes?.rose || {};
+    const tokens = loadTokensFast();
+    const palTokens = tokens?.palettes?.[pal] || tokens?.palettes?.rose || {};
     const shots = [];
 
-    await withBrowser(async (browser) => {
-      const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
+    await withBrowserFn(async (browser) => {
+      const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
       try {
         const beats = await page.eval(`(window.__inkVideo && window.__inkVideo.timeline && window.__inkVideo.timeline.beats)
           ? window.__inkVideo.timeline.beats.map(function (b) { return { id: b.id, start: b.start, end: b.end }; })
@@ -976,7 +1055,7 @@ export async function buildVideoStills(epInput, opts = {}) {
           const safeId = String(b.id || `b${i + 1}`).replace(/[^a-z0-9._-]+/gi, '_');
           const fileName = `${slug}_${look}_${pal}_b${String(i + 1).padStart(2, '0')}_${safeId}.png`;
           const pngPath = path.join(stillsDir, fileName);
-          fs.writeFileSync(pngPath, await page.png({ skipRaf: true }));
+          fs.writeFileSync(pngPath, await capturePngWithRetry(page, { skipRaf: true }));
           shots.push({ label: `${b.id || `b${i + 1}`} (${sampleT.toFixed(1)}s)`, file: pngPath });
         }
         if (page.errors.length > 0) {
@@ -992,14 +1071,14 @@ export async function buildVideoStills(epInput, opts = {}) {
       const sheetPage = await browser.page(pathToFileURL(sheetHtmlPath), {
         width: sheet.width,
         height: sheet.height,
-        cdpTimeoutMs: 120000,
+        cdpTimeoutMs: effCdpTimeoutMs,
       });
       try {
-        fs.writeFileSync(path.join(stillsDir, 'contact-sheet.png'), await sheetPage.png());
+        fs.writeFileSync(path.join(stillsDir, 'contact-sheet.png'), await capturePngWithRetry(sheetPage));
       } finally {
         await sheetPage.close();
       }
-    }, { cdpTimeoutMs: 120000 });
+    }, { cdpTimeoutMs: effCdpTimeoutMs });
 
     return {
       epDir: bundle.epDir,
@@ -1012,12 +1091,208 @@ export async function buildVideoStills(epInput, opts = {}) {
   }
 }
 
-function runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath, outPath, durSec, cap, isSilent = false }) {
-  const tmpOut = `${outPath}.enc.${process.pid}.${cap.crf}.mp4`;
+/**
+ * Single-pass video episode verification:
+ * 1) Static lint (`--draft`, `--check-gate6`) failing fast without launching Chrome unless `--force-visual`.
+ * 2) Compile `out/stage.html` once (skipping write if byte-identical).
+ * 3) ONE Chrome session: Tab 1 runs `runLint(sample='keyframes', comp='motion')` and captures beat `mid`+`end`
+ *    (or `end`-only with `--no-mid`) PNG stills into `out/stills/`; Tab 2 renders `contact-sheet.png`.
+ */
+export async function verifyVideoEpisode(epInput, opts = {}) {
+  const profile = loadProfile();
+  const look = opts.look || profile.look || 'plate';
+  const pal = opts.pal || profile.pal || 'rose';
+  if (!ALLOWED_LOOKS.includes(look)) throw new Error(`Invalid --look ${JSON.stringify(look)}`);
+  if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
+
+  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs(opts);
+  const draft = Boolean(opts.draft);
+  const checkGate6 = Boolean(opts.checkGate6 ?? opts['check-gate6']);
+  const forceVisual = Boolean(opts.forceVisual ?? opts['force-visual']);
+  const includeMid = opts.mid === false || opts.noMid === true || opts['no-mid'] === true ? false : true;
+  const withBrowserFn = typeof opts.withBrowserFn === 'function' ? opts.withBrowserFn : withBrowser;
+
+  const staticRes = lintVideoEpisode(epInput, { draft });
+  if (checkGate6) {
+    const g6 = validateGate6Audit(staticRes.epDir);
+    if (!g6.ok) staticRes.fails.push(...g6.fails);
+    staticRes.ok = staticRes.fails.length === 0;
+    staticRes.gate6 = g6;
+  }
+
+  const outDir = path.join(staticRes.epDir, 'out');
+  const stageHtmlPath = path.join(outDir, 'stage.html');
+  const stillsDir = opts.out ? path.resolve(opts.out) : path.join(outDir, 'stills');
+  const contactSheetPath = path.join(stillsDir, 'contact-sheet.png');
+
+  if (!staticRes.ok && !forceVisual) {
+    return {
+      ok: false,
+      epDir: staticRes.epDir,
+      stageHtmlPath: fs.existsSync(stageHtmlPath) ? stageHtmlPath : null,
+      stillsDir,
+      contactSheetPath: null,
+      shots: [],
+      static: staticRes,
+      visual: null,
+      skippedVisual: true,
+    };
+  }
+
+  const bundle = readEpisodeBundle(epInput);
+  const slug = bundle.episode.meta?.id || bundle.episode.id || path.basename(bundle.epDir);
+  const stageHtml = buildVideoStageHtml({
+    episode: bundle.episode,
+    assetsSrc: bundle.assetsSrc,
+    cues: draft ? null : bundle.cues,
+    numbers: bundle.numbers,
+    sceneId: opts.scene || null,
+    look,
+    pal,
+  });
+  fs.mkdirSync(outDir, { recursive: true });
+  writeFileIfChanged(stageHtmlPath, stageHtml);
+  fs.mkdirSync(stillsDir, { recursive: true });
+
+  const tokens = loadTokensFast();
+  const palTokens = tokens?.palettes?.[pal] || tokens?.palettes?.rose || {};
+  const shots = [];
+  let visualRes = null;
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-verify-'));
+  try {
+    await withBrowserFn(async (browser) => {
+      const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
+      try {
+        visualRes = await runLint(page, {
+          id: slug,
+          sample: 'keyframes',
+          look,
+          pal,
+          comp: 'motion',
+        });
+
+        const beats = await page.eval(`(window.__inkVideo && window.__inkVideo.timeline && window.__inkVideo.timeline.beats)
+          ? window.__inkVideo.timeline.beats.map(function (b) {
+              return { id: b.id, start: b.start, end: b.end, voiceStart: b.voiceStart, voiceEnd: b.voiceEnd };
+            })
+          : []`);
+        if (!Array.isArray(beats) || beats.length === 0) {
+          throw new Error('Video stage runtime did not expose timeline beats');
+        }
+
+        for (let i = 0; i < beats.length; i++) {
+          const b = beats[i];
+          const bId = b.id || `b${i + 1}`;
+          const bNum = String(i + 1).padStart(2, '0');
+          const safeId = String(bId).replace(/[^a-z0-9._-]+/gi, '_');
+          const endT = Math.max(b.start, b.end - 0.12);
+
+          if (includeMid) {
+            const hasSpeechSpan = Number.isFinite(b.voiceStart)
+              && Number.isFinite(b.voiceEnd)
+              && b.voiceEnd > b.voiceStart + 0.05;
+            const rawMid = hasSpeechSpan
+              ? (b.voiceStart + b.voiceEnd) * 0.5
+              : b.start + (b.end - b.start) * 0.5;
+            const midT = Math.max(b.start, Math.min(endT, rawMid));
+            await page.seek(midT);
+            const midFile = `${slug}_${look}_${pal}_b${bNum}_${safeId}_mid.png`;
+            const midPath = path.join(stillsDir, midFile);
+            fs.writeFileSync(midPath, await capturePngWithRetry(page, { skipRaf: true }));
+            shots.push({
+              beatId: bId,
+              kind: 'mid',
+              t: Number(midT.toFixed(3)),
+              label: `${bId} mid (${midT.toFixed(1)}s)`,
+              file: midPath,
+            });
+          }
+
+          await page.seek(endT);
+          const endFile = `${slug}_${look}_${pal}_b${bNum}_${safeId}.png`;
+          const endPath = path.join(stillsDir, endFile);
+          fs.writeFileSync(endPath, await capturePngWithRetry(page, { skipRaf: true }));
+          shots.push({
+            beatId: bId,
+            kind: 'end',
+            t: Number(endT.toFixed(3)),
+            label: `${bId} (${endT.toFixed(1)}s)`,
+            file: endPath,
+          });
+        }
+
+        if (page.errors.length > 0) {
+          throw new Error(`Console/page errors during verify: ${page.errors.join('; ')}`);
+        }
+      } finally {
+        await page.close();
+      }
+
+      const sheet = buildContactSheetHtml(shots, palTokens);
+      const sheetHtmlPath = path.join(tmpDir, 'contact-sheet.html');
+      fs.writeFileSync(sheetHtmlPath, sheet.html, 'utf8');
+      const sheetPage = await browser.page(pathToFileURL(sheetHtmlPath), {
+        width: sheet.width,
+        height: sheet.height,
+        cdpTimeoutMs: effCdpTimeoutMs,
+      });
+      try {
+        fs.writeFileSync(contactSheetPath, await capturePngWithRetry(sheetPage));
+      } finally {
+        await sheetPage.close();
+      }
+    }, { cdpTimeoutMs: effCdpTimeoutMs });
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
+  }
+
+  return {
+    ok: Boolean(staticRes.ok && visualRes && visualRes.pass),
+    epDir: bundle.epDir,
+    stageHtmlPath,
+    stillsDir,
+    contactSheetPath,
+    shots,
+    static: staticRes,
+    visual: visualRes,
+    skippedVisual: false,
+  };
+}
+
+function validateAndRenameFfmpegOut(tmpOut, outPath, maxBytes = null) {
+  let bytes = 0;
+  try {
+    bytes = fs.statSync(tmpOut).size;
+  } catch (err) {
+    try { fs.rmSync(tmpOut, { force: true }); } catch {}
+    throw err;
+  }
+  const limit = (maxBytes != null && Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0)
+    ? Number(maxBytes)
+    : null;
+  if (bytes <= 0 || (limit != null && bytes > limit)) {
+    try { fs.rmSync(tmpOut, { force: true }); } catch {}
+    return bytes;
+  }
+  try {
+    fs.renameSync(tmpOut, outPath);
+  } catch (err) {
+    try { fs.rmSync(tmpOut, { force: true }); } catch {}
+    throw err;
+  }
+  return bytes;
+}
+
+function runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath, outPath, durSec, cap, isSilent = false, maxBytes = null }) {
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const tmpOut = `${outPath}.enc.${process.pid}.${Date.now()}.${cap.crf}.mp4`;
   const args = [
     '-y', '-loglevel', 'error',
     '-i', rawVideoPath,
     '-i', audioWavPath,
+    '-map', '0:v:0',
+    '-map', '1:a:0',
     '-c:v', 'libx264',
     '-profile:v', 'high',
     '-crf', String(cap.crf),
@@ -1039,24 +1314,80 @@ function runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath, outPath, durSec, c
     tmpOut,
   );
   const res = cp.spawnSync('ffmpeg', args, { encoding: 'utf8' });
-  if (res.status !== 0) {
+  if (res.error || res.status !== 0) {
     try { fs.rmSync(tmpOut, { force: true }); } catch {}
-    throw new Error(`ffmpeg encode failed (crf ${cap.crf}): ${res.stderr || res.status}`);
+    throw new Error(`ffmpeg encode failed (crf ${cap.crf}): ${res.error?.message || res.stderr || res.status}`);
   }
-  fs.renameSync(tmpOut, outPath);
-  return fs.statSync(outPath).size;
+  return validateAndRenameFfmpegOut(tmpOut, outPath, maxBytes);
+}
+
+/** Stream-copy H.264 video with mono 48 kHz AAC audio (with optional loudnorm) and `+faststart`. */
+export function runFfmpegDirectMux({ rawVideoPath, audioWavPath, outPath, durSec, audioKbps = 96, isSilent = false, maxBytes = null }) {
+  resolveFfmpegOrThrow();
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const tmpOut = `${outPath}.dmux.${process.pid}.${Date.now()}.mp4`;
+  const args = [
+    '-y', '-loglevel', 'error',
+    '-i', rawVideoPath,
+    '-i', audioWavPath,
+    '-map', '0:v:0',
+    '-map', '1:a:0',
+    '-c:v', 'copy',
+  ];
+  if (Number(durSec) >= 0.6 && !isSilent) {
+    args.push('-af', 'loudnorm=I=-16:TP=-1.5:LRA=11');
+  }
+  args.push(
+    '-c:a', 'aac',
+    '-ar', '48000',
+    '-ac', '1',
+    '-b:a', `${Number(audioKbps) || 96}k`,
+    '-shortest',
+    '-movflags', '+faststart',
+    tmpOut,
+  );
+  const res = cp.spawnSync('ffmpeg', args, { encoding: 'utf8' });
+  if (res.error || res.status !== 0) {
+    try { fs.rmSync(tmpOut, { force: true }); } catch {}
+    throw new Error(`ffmpeg direct mux failed: ${res.error?.message || res.stderr || res.status}`);
+  }
+  return validateAndRenameFfmpegOut(tmpOut, outPath, maxBytes);
 }
 
 const RENDER_RAM_FLOOR_MB = 2048;
 const RENDER_BURST_RAM_THRESHOLD_MB = 4608;
 const RENDER_PER_WORKER_RAM_MB = 450;
+const RENDER_PER_TAB_RAM_MB = 200;
 const RENDER_RUNTIME_SHED_HEADROOM_MB = 128;
 const RENDER_DEFAULT_WORKERS = 3;
 const RENDER_BURST_WORKERS = 4;
 const RENDER_SMALL_CLIP_MIN_FRAMES = 24;
 const RENDER_MAX_BUFFERED_FRAMES_MIN = 64;
 const RENDER_MAX_BUFFERED_BYTES = 48 * 1024 * 1024;
-const RENDER_EXTRA_LOCK_TIMEOUT_MS = 2500;
+export const RENDER_DEFAULT_CDP_TIMEOUT_MS = 180_000;
+const RENDER_WORKER_STAGGER_MS = 200;
+const RENDER_MAX_BATCH_RETRIES = 3;
+const RENDER_MAX_WORKER0_RECOVERIES = 2;
+
+const NON_RECOVERABLE_CDP_RE = /Page JS error|Console\/page errors|Navigation error|\b(?:ReferenceError|TypeError|SyntaxError|RangeError)\b/i;
+const RECOVERABLE_CDP_RE = /CDP command .* timed out|CDP WebSocket|Chrome startup timeout|Chrome failed to start|Chrome connection closed|Chrome exited \(|Timed out waiting for Chrome browser lock slot|window\.__ink\.ready timed out|Target closed|Session closed|Inspected target navigated or closed|Execution context was destroyed|Protocol error/i;
+
+/** Resolve CDP command timeout for video rendering (`opts.cdpTimeoutMs` > `INKPRESS_CDP_TIMEOUT_MS` > 180,000 ms). */
+export function resolveRenderCdpTimeoutMs(opts = {}, env = process.env) {
+  const optVal = opts && opts.cdpTimeoutMs != null ? Number(opts.cdpTimeoutMs) : NaN;
+  if (Number.isFinite(optVal) && optVal > 0) return optVal;
+  const envVal = env && env.INKPRESS_CDP_TIMEOUT_MS ? Number(env.INKPRESS_CDP_TIMEOUT_MS) : NaN;
+  if (Number.isFinite(envVal) && envVal > 0) return envVal;
+  return RENDER_DEFAULT_CDP_TIMEOUT_MS;
+}
+
+/** Return true only for transient CDP / Chrome startup / lock / WebSocket timeout errors (never JS page exceptions). */
+export function isRecoverableCdpError(err) {
+  if (!err || err.nonRecoverable === true) return false;
+  const msg = String(err?.message || err || '');
+  if (!msg || NON_RECOVERABLE_CDP_RE.test(msg)) return false;
+  return RECOVERABLE_CDP_RE.test(msg);
+}
 
 /** Read Linux MemAvailable in MiB from /proc/meminfo (falling back to os.freemem elsewhere). */
 export function readLinuxMemAvailableMb({ platform = process.platform, meminfoText = null } = {}) {
@@ -1179,6 +1510,252 @@ export function planRenderWorkers({
   };
 }
 
+export function createRenderCoordinator({
+  totalFrames,
+  workers,
+  batchSize,
+  maxBufferedFrames = null,
+  maxBufferedBytes = null,
+  memAvailableMb = undefined,
+  onAbort = null,
+} = {}) {
+  const safeTotalFrames = Math.max(1, Math.floor(Number(totalFrames) || 1));
+  const safeWorkers = Math.max(1, Math.floor(Number(workers) || 1));
+  const safeBatchSize = Math.max(1, Math.floor(Number(batchSize) || 1));
+  const effMaxBufferedFrames = (maxBufferedFrames != null && Number.isFinite(Number(maxBufferedFrames)) && Number(maxBufferedFrames) >= 1)
+    ? Math.floor(Number(maxBufferedFrames))
+    : Math.max(RENDER_MAX_BUFFERED_FRAMES_MIN, safeWorkers * safeBatchSize * 2);
+  const effMaxBufferedBytes = (maxBufferedBytes != null && Number.isFinite(Number(maxBufferedBytes)) && Number(maxBufferedBytes) >= 1)
+    ? Math.floor(Number(maxBufferedBytes))
+    : RENDER_MAX_BUFFERED_BYTES;
+
+  const retryBatches = [];
+  let nextBatchStart = 0;
+  let nextWriteFrame = 0;
+  let inFlightBatches = 0;
+  let activeWorkerCount = 1;
+  let allWorkersDone = false;
+  let bufferedBytes = 0;
+  const pendingFrames = new Map();
+  const workerRenderedCounts = new Array(safeWorkers).fill(0);
+  let aborted = false;
+  let abortError = null;
+  let lastShedAtMs = 0;
+  let writerWake = null;
+  const producerWaiters = new Set();
+  const workWaiters = new Set();
+  const staggerWaiters = new Set();
+
+  const wakeWriter = () => {
+    if (writerWake) {
+      const w = writerWake;
+      writerWake = null;
+      w();
+    }
+  };
+
+  const wakeProducers = () => {
+    for (const w of Array.from(producerWaiters)) {
+      producerWaiters.delete(w);
+      w();
+    }
+  };
+
+  const wakeWorkWaiters = () => {
+    for (const w of Array.from(workWaiters)) {
+      workWaiters.delete(w);
+      w();
+    }
+  };
+
+  const wakeStaggers = () => {
+    for (const w of Array.from(staggerWaiters)) {
+      staggerWaiters.delete(w);
+      w();
+    }
+  };
+
+  const hasUnclaimedWork = () => retryBatches.length > 0 || nextBatchStart < safeTotalFrames;
+
+  const sleepAbortable = (ms, isSessionEnded = () => false) => {
+    if (ms <= 0 || aborted || isSessionEnded() || !hasUnclaimedWork()) return Promise.resolve();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        staggerWaiters.delete(finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
+      timer.unref?.();
+      staggerWaiters.add(finish);
+      if (aborted || isSessionEnded() || !hasUnclaimedWork()) finish();
+    });
+  };
+
+  const abortAll = (err) => {
+    if (!abortError && err) abortError = err;
+    if (aborted) return;
+    aborted = true;
+    wakeWriter();
+    wakeProducers();
+    wakeWorkWaiters();
+    wakeStaggers();
+    if (typeof onAbort === 'function') {
+      try { onAbort(err); } catch {}
+    }
+  };
+
+  const hasUrgentRetry = (frameIndex) => (
+    retryBatches.length > 0
+    && retryBatches[0].start < frameIndex
+    && (retryBatches[0].start <= nextWriteFrame || activeWorkerCount <= 1)
+  );
+
+  const waitForBufferSpace = async (frameIndex, isSessionEnded = () => false) => {
+    while (
+      !aborted
+      && !isSessionEnded()
+      && frameIndex > nextWriteFrame
+      && (pendingFrames.size >= effMaxBufferedFrames || bufferedBytes >= effMaxBufferedBytes)
+    ) {
+      if (hasUrgentRetry(frameIndex)) return 'yield';
+      await new Promise((resolve) => {
+        if (
+          aborted
+          || isSessionEnded()
+          || frameIndex <= nextWriteFrame
+          || hasUrgentRetry(frameIndex)
+          || (pendingFrames.size < effMaxBufferedFrames && bufferedBytes < effMaxBufferedBytes)
+        ) {
+          resolve();
+          return;
+        }
+        producerWaiters.add(resolve);
+      });
+    }
+    if (aborted) return 'aborted';
+    if (isSessionEnded()) return 'session-ended';
+    return 'ok';
+  };
+
+  const waitForWorkOrDone = () => new Promise((resolve) => {
+    if (aborted || hasUnclaimedWork() || inFlightBatches === 0) {
+      resolve();
+      return;
+    }
+    workWaiters.add(resolve);
+  });
+
+  const claimNextBatch = (workerId) => {
+    if (aborted || !hasUnclaimedWork()) return null;
+    if (workerId > 0) {
+      const liveMb = memAvailableMb !== undefined ? memAvailableMb : readLinuxMemAvailableMb();
+      const now = Date.now();
+      if (
+        liveMb != null
+        && liveMb < RENDER_RAM_FLOOR_MB + RENDER_RUNTIME_SHED_HEADROOM_MB
+        && (now - lastShedAtMs) >= 2000
+      ) {
+        lastShedAtMs = now;
+        return null;
+      }
+    }
+    let batch;
+    if (retryBatches.length > 0) {
+      batch = retryBatches.shift();
+    } else {
+      const start = nextBatchStart;
+      const end = Math.min(safeTotalFrames, start + safeBatchSize);
+      nextBatchStart = end;
+      batch = { start, end, attempts: 0 };
+    }
+    inFlightBatches++;
+    if (!hasUnclaimedWork()) wakeStaggers();
+    return batch;
+  };
+
+  const releaseBatch = (batch, requeueFromFrame = null, incrementAttempt = false) => {
+    if (!batch) return;
+    inFlightBatches = Math.max(0, inFlightBatches - 1);
+    if (requeueFromFrame != null && requeueFromFrame < batch.end && !aborted) {
+      const attempts = batch.attempts + (incrementAttempt ? 1 : 0);
+      retryBatches.push({ start: requeueFromFrame, end: batch.end, attempts });
+      retryBatches.sort((a, b) => a.start - b.start);
+    }
+    wakeProducers();
+    wakeWorkWaiters();
+  };
+
+  const pushFrame = (workerId, frameIndex, jpg) => {
+    if (aborted || frameIndex < nextWriteFrame || pendingFrames.has(frameIndex)) return false;
+    pendingFrames.set(frameIndex, jpg);
+    bufferedBytes += jpg.length;
+    if (workerId >= 0 && workerId < workerRenderedCounts.length) {
+      workerRenderedCounts[workerId]++;
+    }
+    wakeWriter();
+    return true;
+  };
+
+  const takeNextFrame = () => {
+    if (!pendingFrames.has(nextWriteFrame)) return null;
+    const jpg = pendingFrames.get(nextWriteFrame);
+    pendingFrames.delete(nextWriteFrame);
+    bufferedBytes = Math.max(0, bufferedBytes - jpg.length);
+    nextWriteFrame++;
+    wakeProducers();
+    return jpg;
+  };
+
+  const waitForNextFrame = () => new Promise((resolve) => {
+    if (pendingFrames.has(nextWriteFrame) || aborted || allWorkersDone) {
+      resolve();
+      return;
+    }
+    writerWake = resolve;
+  });
+
+  return {
+    isAborted: () => aborted,
+    getAbortError: () => abortError,
+    isAllWorkersDone: () => allWorkersDone,
+    hasRemainingWork: hasUnclaimedWork,
+    getInFlightBatches: () => inFlightBatches,
+    getNextWriteFrame: () => nextWriteFrame,
+    getWorkersUsed: () => Math.max(1, workerRenderedCounts.filter((c) => c > 0).length),
+    getWorkerRenderedCount: (workerId) => workerRenderedCounts[workerId] || 0,
+    getPendingCount: () => pendingFrames.size,
+    getBufferedBytes: () => bufferedBytes,
+    getRetryBatchesCount: () => retryBatches.length,
+    markAllWorkersDone: () => {
+      allWorkersDone = true;
+      wakeWriter();
+    },
+    wakeStaggers,
+    wakeProducers,
+    wakeWriter,
+    wakeWorkWaiters,
+    sleepAbortable,
+    abortAll,
+    waitForBufferSpace,
+    waitForWorkOrDone,
+    claimNextBatch,
+    releaseBatch,
+    pushFrame,
+    takeNextFrame,
+    waitForNextFrame,
+    enterExtraWorker: () => { activeWorkerCount++; },
+    leaveExtraWorker: () => {
+      activeWorkerCount = Math.max(1, activeWorkerCount - 1);
+      wakeProducers();
+      wakeWorkWaiters();
+    },
+  };
+}
+
 export async function renderFramesAndMux({
   episode,
   assetsSrc,
@@ -1192,6 +1769,11 @@ export async function renderFramesAndMux({
   outPath,
   workers = null,
   dedup = true,
+  cdpTimeoutMs = null,
+  maxBytes = null,
+  workerStaggerMs = RENDER_WORKER_STAGGER_MS,
+  withBrowserFn = withBrowser,
+  memAvailableMb = undefined,
 }) {
   resolveFfmpegOrThrow();
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -1199,6 +1781,14 @@ export async function renderFramesAndMux({
   const stageHtmlPath = path.join(tmpDir, 'video-stage.html');
   const rawVideoPath = path.join(tmpDir, 'raw-video.mp4');
   const useDedup = dedup !== false;
+  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs({ cdpTimeoutMs });
+  const capLimit = (maxBytes != null && Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0)
+    ? Math.min(VIDEO_MAX_BYTES, Number(maxBytes))
+    : VIDEO_MAX_BYTES;
+  const effStaggerMs = Number.isFinite(Number(workerStaggerMs)) && Number(workerStaggerMs) >= 0
+    ? Number(workerStaggerMs)
+    : RENDER_WORKER_STAGGER_MS;
+  const startedAt = Date.now();
 
   try {
     fs.writeFileSync(stageHtmlPath, buildVideoStageHtml({
@@ -1212,387 +1802,492 @@ export async function renderFramesAndMux({
       fps,
     }), 'utf8');
 
-    const preMemAvailableMb = readLinuxMemAvailableMb();
-    const prePlan = planRenderWorkers({
-      totalFrames: 1000,
-      requestedWorkers: workers,
-      memAvailableMb: preMemAvailableMb,
-      alreadyRunningWorkers: 0,
-    });
-    const initialLockMax = prePlan.lockMaxBrowsers;
+    const preMemAvailableMb = memAvailableMb !== undefined ? memAvailableMb : readLinuxMemAvailableMb();
 
+    let initialized = false;
     let dur = 0;
     let totalFrames = 0;
+    let plan = null;
     let workersUsed = 1;
     const dedupStats = { captured: 0, reused: 0, total: 0 };
 
-    await withBrowser(async (browser) => {
-      const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
+    let ff = null;
+    let ffDone = null;
+    let ffEnded = false;
+    let finishFf = async () => {};
+    let nextSingleFrame = 0;
+    let multi = null;
+    const extraWorkerSettled = [];
+    let writerLoopPromise = null;
+    let worker0Recoveries = 0;
+
+    const captureFrameOnPage = async (workerPage, tt, cacheState, frameIndex) => {
+      const allowDedup = Boolean(useDedup && cacheState.lastJpg != null);
+      const needsCapture = await workerPage.eval(`(async () => {
+        if (window.Ink && Ink._activeCtrl && typeof Ink._activeCtrl.pause === "function") Ink._activeCtrl.pause();
+        window.__ink.seek(${Number(tt)});
+        const root = document.getElementById('stage-root');
+        const fp = window.__inkDomFingerprint(root);
+        const prev = window.__inkRenderPrevParts;
+        const matchesPrev = Boolean(fp.canDedup && prev && window.__inkDomFingerprintsEqual(prev, fp.parts));
+        if (${allowDedup} && matchesPrev) return false;
+        window.__inkRenderPrevParts = (${useDedup} && fp.canDedup) ? fp.parts : null;
+        if (window.__ink && window.__ink.frameReady) await window.__ink.frameReady;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
+        return true;
+      })()`, { timeoutMs: effCdpTimeoutMs });
+      if (!needsCapture && allowDedup && cacheState.lastJpg != null) {
+        cacheState.lastFrameIndex = frameIndex;
+        dedupStats.reused++;
+        return cacheState.lastJpg;
+      }
+      const jpg = await workerPage.jpeg({ skipRaf: true, quality: 92, timeoutMs: effCdpTimeoutMs });
+      cacheState.lastFrameIndex = frameIndex;
+      cacheState.lastJpg = useDedup ? jpg : null;
+      dedupStats.captured++;
+      return jpg;
+    };
+
+    const captureFrameWithRetry = async (workerPage, tt, cacheState, frameIndex) => {
       try {
-        dur = await page.eval('(window.__inkVideo && window.__inkVideo.dur) || (window.__ink && window.__ink.dur) || 1');
-        totalFrames = computeTotalFrames(dur, fps);
-        dedupStats.total = totalFrames;
+        return await captureFrameOnPage(workerPage, tt, cacheState, frameIndex);
+      } catch (err) {
+        if (workerPage.errors.length > 0 || !isRecoverableCdpError(err)) {
+          throw err;
+        }
+        cacheState.lastJpg = null;
+        cacheState.lastFrameIndex = -1;
+        await workerPage.eval('window.__inkRenderPrevParts = null; true', { timeoutMs: effCdpTimeoutMs }).catch(() => {});
+        return captureFrameOnPage(workerPage, tt, cacheState, frameIndex);
+      }
+    };
 
-        const postMemAvailableMb = readLinuxMemAvailableMb();
-        const plan = planRenderWorkers({
-          totalFrames,
-          requestedWorkers: workers,
-          memAvailableMb: postMemAvailableMb,
-          burstMemAvailableMb: preMemAvailableMb,
-          alreadyRunningWorkers: 1,
+    const spawnFfmpeg = () => {
+      ff = cp.spawn('ffmpeg', [
+        '-y', '-loglevel', 'error',
+        '-f', 'image2pipe',
+        '-vcodec', 'mjpeg',
+        '-r', String(fps),
+        '-i', 'pipe:0',
+        '-c:v', 'libx264',
+        '-crf', '14',
+        '-preset', 'ultrafast',
+        '-threads', '1',
+        '-pix_fmt', 'yuv420p',
+        rawVideoPath,
+      ], { stdio: ['pipe', 'ignore', 'pipe'] });
+
+      let ffErr = '';
+      ff.stderr.on('data', (d) => { ffErr += d.toString(); });
+      ffDone = new Promise((res, rej) => {
+        ff.once('error', rej);
+        ff.once('exit', (code, signal) => {
+          if (code === 0) res();
+          else rej(new Error(`ffmpeg pipe exited ${code != null ? code : signal}: ${ffErr.trim()}`));
         });
-        const effectiveLockMax = plan.envMaxBrowsers != null
-          ? plan.envMaxBrowsers
-          : Math.max(initialLockMax, plan.lockMaxBrowsers);
+      });
 
-        const ff = cp.spawn('ffmpeg', [
-          '-y', '-loglevel', 'error',
-          '-f', 'image2pipe',
-          '-vcodec', 'mjpeg',
-          '-r', String(fps),
-          '-i', 'pipe:0',
-          '-c:v', 'libx264',
-          '-crf', '14',
-          '-preset', 'ultrafast',
-          '-threads', '1',
-          '-pix_fmt', 'yuv420p',
-          rawVideoPath,
-        ], { stdio: ['pipe', 'ignore', 'pipe'] });
-
-        let ffErr = '';
-        ff.stderr.on('data', (d) => { ffErr += d.toString(); });
-        const ffDone = new Promise((res, rej) => {
-          ff.once('error', rej);
-          ff.once('exit', (code, signal) => {
-            if (code === 0) res();
-            else rej(new Error(`ffmpeg pipe exited ${code != null ? code : signal}: ${ffErr.trim()}`));
-          });
-        });
-
-        let ffEnded = false;
-        const finishFf = async ({ kill = false } = {}) => {
-          if (ffEnded) {
-            await ffDone.catch(() => {});
-            return;
-          }
-          ffEnded = true;
-          try {
-            if (kill) ff.stdin.destroy();
-            else ff.stdin.end();
-          } catch {}
-          if (kill && ff.exitCode === null && ff.signalCode === null) {
-            let killer = null;
-            try {
-              ff.kill('SIGTERM');
-              killer = setTimeout(() => {
-                try { ff.kill('SIGKILL'); } catch {}
-              }, 1000);
-              killer.unref?.();
-            } catch {}
-            await ffDone.catch(() => {});
-            if (killer) clearTimeout(killer);
-            return;
-          }
+      finishFf = async ({ kill = false } = {}) => {
+        if (ffEnded) {
           await ffDone.catch(() => {});
-        };
-
-        const captureFrameOnPage = async (workerPage, tt, cacheState, frameIndex) => {
-          const allowDedup = Boolean(useDedup && cacheState.lastJpg != null);
-          const needsCapture = await workerPage.eval(`(async () => {
-            if (window.Ink && Ink._activeCtrl && typeof Ink._activeCtrl.pause === "function") Ink._activeCtrl.pause();
-            window.__ink.seek(${Number(tt)});
-            const root = document.getElementById('stage-root');
-            const fp = window.__inkDomFingerprint(root);
-            const prev = window.__inkRenderPrevParts;
-            const matchesPrev = Boolean(fp.canDedup && prev && window.__inkDomFingerprintsEqual(prev, fp.parts));
-            if (${allowDedup} && matchesPrev) return false;
-            window.__inkRenderPrevParts = (${useDedup} && fp.canDedup) ? fp.parts : null;
-            if (window.__ink && window.__ink.frameReady) await window.__ink.frameReady;
-            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
-            return true;
-          })()`, { timeoutMs: 120000 });
-          cacheState.lastFrameIndex = frameIndex;
-          if (!needsCapture && allowDedup && cacheState.lastJpg != null) {
-            dedupStats.reused++;
-            return cacheState.lastJpg;
-          }
-          const jpg = await workerPage.jpeg({ skipRaf: true, quality: 92, timeoutMs: 120000 });
-          cacheState.lastJpg = useDedup ? jpg : null;
-          dedupStats.captured++;
-          return jpg;
-        };
-
-        if (plan.workers <= 1) {
-          ff.stdin.on('error', () => {});
-          const cacheState = { lastJpg: null, lastFrameIndex: -1 };
+          return;
+        }
+        ffEnded = true;
+        try {
+          if (kill) ff.stdin.destroy();
+          else ff.stdin.end();
+        } catch {}
+        if (kill && ff.exitCode === null && ff.signalCode === null) {
+          let killer = null;
           try {
-            for (let f = 0; f < totalFrames; f++) {
-              const tt = f / fps;
-              const jpg = await captureFrameOnPage(page, tt, cacheState, f);
-              if (!ff.stdin.write(jpg)) {
-                await new Promise((r) => {
-                  const onDone = () => {
-                    ff.stdin.off('drain', onDone);
-                    ff.stdin.off('close', onDone);
-                    ff.stdin.off('error', onDone);
-                    r();
-                  };
-                  ff.stdin.on('drain', onDone);
-                  ff.stdin.on('close', onDone);
-                  ff.stdin.on('error', onDone);
-                });
-              }
+            ff.kill('SIGTERM');
+            killer = setTimeout(() => {
+              try { ff.kill('SIGKILL'); } catch {}
+            }, 1000);
+            killer.unref?.();
+          } catch {}
+          await ffDone.catch(() => {});
+          if (killer) clearTimeout(killer);
+          return;
+        }
+        await ffDone.catch(() => {});
+      };
+    };
+
+    const createMultiPipeline = () => {
+      const coord = createRenderCoordinator({
+        totalFrames,
+        workers: plan.workers,
+        batchSize: plan.batchSize,
+        memAvailableMb,
+        onAbort: () => {
+          try { ff.stdin.destroy(); } catch {}
+          try {
+            if (ff.exitCode === null && ff.signalCode === null) ff.kill('SIGTERM');
+          } catch {}
+        },
+      });
+
+      ff.stdin.on('error', (err) => {
+        if (!coord.isAborted() && !ffEnded) coord.abortAll(new Error(`ffmpeg stdin error: ${err.message}`));
+      });
+      ffDone.catch((err) => {
+        if (!coord.isAborted()) coord.abortAll(err);
+      });
+
+      const writeToFfmpeg = (chunk) => new Promise((resolve, reject) => {
+        if (coord.isAborted()) {
+          reject(coord.getAbortError() || new Error('Render aborted'));
+          return;
+        }
+        let ok;
+        try {
+          ok = ff.stdin.write(chunk);
+        } catch (err) {
+          reject(err);
+          return;
+        }
+        if (ok) {
+          resolve();
+          return;
+        }
+        const cleanup = () => {
+          ff.stdin.off('drain', onDrain);
+          ff.stdin.off('close', onClose);
+          ff.stdin.off('error', onErr);
+        };
+        const onDrain = () => { cleanup(); resolve(); };
+        const onClose = () => { cleanup(); reject(coord.getAbortError() || new Error('ffmpeg stdin closed unexpectedly')); };
+        const onErr = (err) => { cleanup(); reject(err); };
+        ff.stdin.on('drain', onDrain);
+        ff.stdin.on('close', onClose);
+        ff.stdin.on('error', onErr);
+      });
+
+      writerLoopPromise = (async () => {
+        try {
+          while (coord.getNextWriteFrame() < totalFrames && !coord.isAborted()) {
+            const jpg = coord.takeNextFrame();
+            if (jpg == null) {
+              if (coord.isAllWorkersDone()) break;
+              await coord.waitForNextFrame();
+              continue;
             }
-            if (page.errors.length > 0) {
-              await finishFf({ kill: true });
-              throw new Error(`Console/page errors during video render: ${page.errors.join('; ')}`);
-            }
-            ffEnded = true;
-            ff.stdin.end();
-            await ffDone;
-            workersUsed = 1;
-          } catch (err) {
-            await finishFf({ kill: true });
-            throw err;
+            await writeToFfmpeg(jpg);
           }
-        } else {
-          let nextBatchStart = 0;
-          let nextWriteFrame = 0;
-          let bufferedBytes = 0;
-          const pendingFrames = new Map();
-          const maxBufferedFrames = Math.max(RENDER_MAX_BUFFERED_FRAMES_MIN, plan.workers * plan.batchSize * 2);
-          const maxBufferedBytes = RENDER_MAX_BUFFERED_BYTES;
-          let aborted = false;
-          let abortError = null;
-          let lastShedAtMs = 0;
-          let writerWake = null;
-          const producerWaiters = new Set();
+        } catch (err) {
+          coord.abortAll(err);
+          throw err;
+        }
+      })();
+      writerLoopPromise.catch(() => {}); // Prevent unhandledRejection before Worker 0 finishes cleanup
 
-          const wakeWriter = () => {
-            if (writerWake) {
-              const w = writerWake;
-              writerWake = null;
-              w();
+      const runExtraTab = async (browser, workerId, isSessionEnded = () => false) => {
+        coord.enterExtraWorker();
+        try {
+          if (effStaggerMs > 0) {
+            await coord.sleepAbortable(workerId * effStaggerMs, isSessionEnded);
+          }
+          if (coord.isAborted() || isSessionEnded() || !coord.hasRemainingWork()) return false;
+          const liveMb = memAvailableMb !== undefined ? memAvailableMb : readLinuxMemAvailableMb();
+          if (liveMb != null && liveMb < RENDER_RAM_FLOOR_MB + workerId * RENDER_PER_TAB_RAM_MB) {
+            return false;
+          }
+          let extraPage = null;
+          let activeBatch = null;
+          let currentFrame = 0;
+          try {
+            extraPage = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
+            if (coord.isAborted() || isSessionEnded()) {
+              return coord.getWorkerRenderedCount(workerId) > 0;
             }
-          };
-
-          const wakeProducers = () => {
-            for (const w of Array.from(producerWaiters)) {
-              producerWaiters.delete(w);
-              w();
-            }
-          };
-
-          const abortAll = (err) => {
-            if (!abortError && err) abortError = err;
-            if (aborted) return;
-            aborted = true;
-            wakeWriter();
-            wakeProducers();
-            try { ff.stdin.destroy(); } catch {}
-            try {
-              if (ff.exitCode === null && ff.signalCode === null) ff.kill('SIGTERM');
-            } catch {}
-          };
-
-          ff.stdin.on('error', (err) => {
-            if (!aborted && !ffEnded) abortAll(new Error(`ffmpeg stdin error: ${err.message}`));
-          });
-          ffDone.catch((err) => {
-            if (!aborted) abortAll(err);
-          });
-
-          const writeToFfmpeg = (chunk) => new Promise((resolve, reject) => {
-            if (aborted) {
-              reject(abortError || new Error('Render aborted'));
-              return;
-            }
-            let ok;
-            try {
-              ok = ff.stdin.write(chunk);
-            } catch (err) {
-              reject(err);
-              return;
-            }
-            if (ok) {
-              resolve();
-              return;
-            }
-            const cleanup = () => {
-              ff.stdin.off('drain', onDrain);
-              ff.stdin.off('close', onClose);
-              ff.stdin.off('error', onErr);
-            };
-            const onDrain = () => { cleanup(); resolve(); };
-            const onClose = () => { cleanup(); reject(abortError || new Error('ffmpeg stdin closed unexpectedly')); };
-            const onErr = (err) => { cleanup(); reject(err); };
-            ff.stdin.on('drain', onDrain);
-            ff.stdin.on('close', onClose);
-            ff.stdin.on('error', onErr);
-          });
-
-          const writerLoop = (async () => {
-            try {
-              while (nextWriteFrame < totalFrames && !aborted) {
-                if (!pendingFrames.has(nextWriteFrame)) {
-                  await new Promise((resolve) => {
-                    if (pendingFrames.has(nextWriteFrame) || aborted) {
-                      resolve();
-                      return;
-                    }
-                    writerWake = resolve;
-                  });
-                  continue;
-                }
-                const jpg = pendingFrames.get(nextWriteFrame);
-                pendingFrames.delete(nextWriteFrame);
-                bufferedBytes = Math.max(0, bufferedBytes - jpg.length);
-                nextWriteFrame++;
-                wakeProducers();
-                await writeToFfmpeg(jpg);
-              }
-            } catch (err) {
-              abortAll(err);
-              throw err;
-            }
-          })();
-
-          const waitForBufferSpace = async (frameIndex) => {
-            while (
-              !aborted
-              && frameIndex > nextWriteFrame
-              && (pendingFrames.size >= maxBufferedFrames || bufferedBytes >= maxBufferedBytes)
-            ) {
-              await new Promise((resolve) => {
-                if (
-                  aborted
-                  || frameIndex <= nextWriteFrame
-                  || (pendingFrames.size < maxBufferedFrames && bufferedBytes < maxBufferedBytes)
-                ) {
-                  resolve();
-                  return;
-                }
-                producerWaiters.add(resolve);
-              });
-            }
-          };
-
-          const claimNextBatch = (workerId) => {
-            if (aborted || nextBatchStart >= totalFrames) return null;
-            if (workerId > 0) {
-              const liveMb = readLinuxMemAvailableMb();
-              const now = Date.now();
-              if (
-                liveMb != null
-                && liveMb < RENDER_RAM_FLOOR_MB + RENDER_RUNTIME_SHED_HEADROOM_MB
-                && (now - lastShedAtMs) >= 2000
-              ) {
-                lastShedAtMs = now;
-                return null;
-              }
-            }
-            const start = nextBatchStart;
-            const end = Math.min(totalFrames, start + plan.batchSize);
-            nextBatchStart = end;
-            return { start, end };
-          };
-
-          const runWorkerOnPage = async (workerId, workerPage) => {
-            let renderedCount = 0;
             const cacheState = { lastJpg: null, lastFrameIndex: -1 };
-            while (!aborted) {
-              const batch = claimNextBatch(workerId);
+            while (!coord.isAborted() && !isSessionEnded()) {
+              const batch = coord.claimNextBatch(workerId);
               if (!batch) break;
+              activeBatch = batch;
+              currentFrame = batch.start;
               if (!isBatchContiguous(batch.start, cacheState)) {
                 cacheState.lastJpg = null;
                 cacheState.lastFrameIndex = -1;
-                await workerPage.eval('window.__inkRenderPrevParts = null; true', { timeoutMs: 120000 });
+                await extraPage.eval('window.__inkRenderPrevParts = null; true', { timeoutMs: effCdpTimeoutMs });
               }
               for (let f = batch.start; f < batch.end; f++) {
-                if (aborted) break;
-                await waitForBufferSpace(f);
-                if (aborted) break;
+                currentFrame = f;
+                if (coord.isAborted() || isSessionEnded()) break;
+                const space = await coord.waitForBufferSpace(f, isSessionEnded);
+                if (space === 'aborted' || space === 'session-ended' || coord.isAborted() || isSessionEnded()) break;
+                if (space === 'yield') {
+                  coord.releaseBatch(activeBatch, f, false);
+                  activeBatch = null;
+                  break;
+                }
                 const tt = f / fps;
-                const jpg = await captureFrameOnPage(workerPage, tt, cacheState, f);
-                if (workerPage.errors.length > 0) {
-                  const err = new Error(`Console/page errors during video render (worker ${workerId}): ${workerPage.errors.join('; ')}`);
-                  abortAll(err);
+                const jpg = await captureFrameWithRetry(extraPage, tt, cacheState, f);
+                if (extraPage.errors.length > 0) {
+                  const err = new Error(`Console/page errors during video render (worker ${workerId}): ${extraPage.errors.join('; ')}`);
+                  err.nonRecoverable = true;
                   throw err;
                 }
-                if (aborted) break;
-                pendingFrames.set(f, jpg);
-                bufferedBytes += jpg.length;
-                renderedCount++;
-                wakeWriter();
+                if (coord.isAborted() || isSessionEnded()) break;
+                coord.pushFrame(workerId, f, jpg);
+                currentFrame = f + 1;
+              }
+              if (activeBatch) {
+                const unfinished = coord.isAborted() || isSessionEnded();
+                coord.releaseBatch(activeBatch, unfinished ? currentFrame : null, false);
+                activeBatch = null;
               }
             }
-            if (workerPage.errors.length > 0) {
-              const err = new Error(`Console/page errors during video render (worker ${workerId}): ${workerPage.errors.join('; ')}`);
-              abortAll(err);
+            if (extraPage.errors.length > 0) {
+              const err = new Error(`Console/page errors during video render (worker ${workerId}): ${extraPage.errors.join('; ')}`);
+              err.nonRecoverable = true;
               throw err;
             }
-            return renderedCount > 0;
-          };
-
-          const runExtraWorker = async (workerId) => {
-            if (aborted || nextBatchStart >= totalFrames) return false;
-            const liveMb = readLinuxMemAvailableMb();
-            if (liveMb != null && liveMb < RENDER_RAM_FLOOR_MB + workerId * RENDER_PER_WORKER_RAM_MB) {
-              return false;
+            return coord.getWorkerRenderedCount(workerId) > 0;
+          } catch (err) {
+            if (activeBatch) {
+              const exhausted = activeBatch.attempts >= RENDER_MAX_BATCH_RETRIES;
+              coord.releaseBatch(activeBatch, currentFrame, true);
+              activeBatch = null;
+              if (exhausted && err && typeof err === 'object') err.nonRecoverable = true;
             }
-            try {
-              return await withBrowser(async (extraBrowser) => {
-                if (aborted || nextBatchStart >= totalFrames) return false;
-                const extraPage = await extraBrowser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
-                try {
-                  return await runWorkerOnPage(workerId, extraPage);
-                } finally {
-                  await extraPage.close();
-                }
-              }, {
-                cdpTimeoutMs: 120000,
-                maxBrowsers: effectiveLockMax,
-                lockTimeoutMs: RENDER_EXTRA_LOCK_TIMEOUT_MS,
-              });
-            } catch (err) {
-              if (!aborted && /Timed out waiting for Chrome browser lock slot/i.test(String(err?.message || ''))) {
-                return false;
-              }
-              abortAll(err);
-              throw err;
+            if (!coord.isAborted() && (!extraPage || extraPage.errors.length === 0) && isRecoverableCdpError(err)) {
+              process.stderr.write(`[ink-video] WARN worker ${workerId} tab shed after recoverable CDP error: ${err?.message || err}\n`);
+              return coord.getWorkerRenderedCount(workerId) > 0;
             }
-          };
-
-          const workerPromises = [
-            runWorkerOnPage(0, page).catch((err) => {
-              abortAll(err);
-              throw err;
-            }),
-          ];
-          for (let w = 1; w < plan.workers; w++) {
-            workerPromises.push(runExtraWorker(w));
+            coord.abortAll(err);
+            throw err;
+          } finally {
+            try { await extraPage?.close(); } catch {}
           }
-
-          const settled = await Promise.allSettled([...workerPromises, writerLoop]);
-          const workerSettled = settled.slice(0, workerPromises.length);
-          const firstRejected = settled.find((s) => s.status === 'rejected');
-          if (aborted || firstRejected) {
-            await finishFf({ kill: true });
-            throw abortError || firstRejected?.reason || new Error('Parallel video render failed');
-          }
-          if (nextWriteFrame !== totalFrames) {
-            await finishFf({ kill: true });
-            throw new Error(`Parallel video render frame mismatch: wrote ${nextWriteFrame} of ${totalFrames} frames`);
-          }
-          workersUsed = Math.max(1, workerSettled.filter((s) => s.status === 'fulfilled' && s.value === true).length);
-          ffEnded = true;
-          ff.stdin.end();
-          await ffDone;
+        } finally {
+          coord.leaveExtraWorker();
         }
-      } finally {
-        await page.close();
+      };
+
+      return {
+        ...coord,
+        runExtraTab,
+      };
+    };
+
+    for (;;) {
+      let w0Result = 'done';
+      try {
+        w0Result = await withBrowserFn(async (browser) => {
+          let page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
+          let sessionEnded = false;
+          const sessionExtraPromises = [];
+          try {
+            if (!initialized) {
+              dur = await page.eval(
+                '(window.__inkVideo && window.__inkVideo.dur) || (window.__ink && window.__ink.dur) || 1',
+                { timeoutMs: effCdpTimeoutMs },
+              );
+              totalFrames = computeTotalFrames(dur, fps);
+              dedupStats.total = totalFrames;
+
+              const postMemAvailableMb = memAvailableMb !== undefined ? memAvailableMb : readLinuxMemAvailableMb();
+              plan = planRenderWorkers({
+                totalFrames,
+                requestedWorkers: workers,
+                memAvailableMb: postMemAvailableMb,
+                burstMemAvailableMb: preMemAvailableMb,
+                alreadyRunningWorkers: 1,
+              });
+
+              spawnFfmpeg();
+              initialized = true;
+
+              if (plan.workers <= 1) {
+                ff.stdin.on('error', () => {});
+              } else {
+                multi = createMultiPipeline();
+              }
+            }
+
+            if (plan.workers > 1 && multi && !multi.isAborted() && multi.hasRemainingWork()) {
+              for (let w = 1; w < plan.workers; w++) {
+                const wp = multi.runExtraTab(browser, w, () => sessionEnded);
+                wp.catch(() => {}); // Prevent unhandledRejection before Worker 0 finishes cleanup
+                sessionExtraPromises.push(wp);
+              }
+            }
+
+            if (plan.workers <= 1) {
+              const cacheState = { lastJpg: null, lastFrameIndex: -1 };
+              while (nextSingleFrame < totalFrames) {
+                try {
+                  const tt = nextSingleFrame / fps;
+                  const jpg = await captureFrameWithRetry(page, tt, cacheState, nextSingleFrame);
+                  if (page.errors.length > 0) {
+                    throw new Error(`Console/page errors during video render: ${page.errors.join('; ')}`);
+                  }
+                  if (!ff.stdin.write(jpg)) {
+                    await new Promise((r) => {
+                      const onDone = () => {
+                        ff.stdin.off('drain', onDone);
+                        ff.stdin.off('close', onDone);
+                        ff.stdin.off('error', onDone);
+                        r();
+                      };
+                      ff.stdin.on('drain', onDone);
+                      ff.stdin.on('close', onDone);
+                      ff.stdin.on('error', onDone);
+                    });
+                  }
+                  nextSingleFrame++;
+                } catch (err) {
+                  if (page.errors.length > 0 || !isRecoverableCdpError(err) || worker0Recoveries >= RENDER_MAX_WORKER0_RECOVERIES) {
+                    throw err;
+                  }
+                  worker0Recoveries++;
+                  process.stderr.write(`[ink-video] WARN worker 0 CDP timeout at frame ${nextSingleFrame}; recovering (${worker0Recoveries}/${RENDER_MAX_WORKER0_RECOVERIES})\n`);
+                  cacheState.lastJpg = null;
+                  cacheState.lastFrameIndex = -1;
+                  try { await page.close(); } catch {}
+                  try {
+                    page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
+                  } catch (reopenErr) {
+                    if (isRecoverableCdpError(reopenErr)) return 'restart-browser';
+                    throw reopenErr;
+                  }
+                }
+              }
+              if (page.errors.length > 0) {
+                throw new Error(`Console/page errors during video render: ${page.errors.join('; ')}`);
+              }
+              ffEnded = true;
+              ff.stdin.end();
+              await ffDone;
+              workersUsed = 1;
+              return 'done';
+            }
+
+            const cacheState = { lastJpg: null, lastFrameIndex: -1 };
+            while (!multi.isAborted()) {
+              const batch = multi.claimNextBatch(0);
+              if (!batch) {
+                if (!multi.isAborted() && multi.getInFlightBatches() > 0) {
+                  await multi.waitForWorkOrDone();
+                  continue;
+                }
+                break;
+              }
+              let activeBatch = batch;
+              let currentFrame = batch.start;
+              try {
+                if (!isBatchContiguous(batch.start, cacheState)) {
+                  cacheState.lastJpg = null;
+                  cacheState.lastFrameIndex = -1;
+                  await page.eval('window.__inkRenderPrevParts = null; true', { timeoutMs: effCdpTimeoutMs });
+                }
+                for (let f = batch.start; f < batch.end; f++) {
+                  currentFrame = f;
+                  if (multi.isAborted()) break;
+                  const space = await multi.waitForBufferSpace(f);
+                  if (space === 'aborted' || space === 'session-ended' || multi.isAborted()) break;
+                  if (space === 'yield') {
+                    multi.releaseBatch(activeBatch, f, false);
+                    activeBatch = null;
+                    break;
+                  }
+                  const tt = f / fps;
+                  const jpg = await captureFrameWithRetry(page, tt, cacheState, f);
+                  if (page.errors.length > 0) {
+                    const err = new Error(`Console/page errors during video render (worker 0): ${page.errors.join('; ')}`);
+                    err.nonRecoverable = true;
+                    throw err;
+                  }
+                  if (multi.isAborted()) break;
+                  multi.pushFrame(0, f, jpg);
+                  currentFrame = f + 1;
+                }
+                if (activeBatch) {
+                  multi.releaseBatch(activeBatch, multi.isAborted() ? currentFrame : null, false);
+                  activeBatch = null;
+                }
+              } catch (err) {
+                if (activeBatch) {
+                  const exhausted = activeBatch.attempts >= RENDER_MAX_BATCH_RETRIES;
+                  multi.releaseBatch(activeBatch, currentFrame, true);
+                  activeBatch = null;
+                  if (exhausted && err && typeof err === 'object') err.nonRecoverable = true;
+                }
+                if (
+                  page.errors.length > 0
+                  || multi.isAborted()
+                  || !isRecoverableCdpError(err)
+                  || worker0Recoveries >= RENDER_MAX_WORKER0_RECOVERIES
+                ) {
+                  multi.abortAll(err);
+                  throw err;
+                }
+                worker0Recoveries++;
+                process.stderr.write(`[ink-video] WARN worker 0 CDP timeout at frame ${currentFrame}; recovering (${worker0Recoveries}/${RENDER_MAX_WORKER0_RECOVERIES})\n`);
+                cacheState.lastJpg = null;
+                cacheState.lastFrameIndex = -1;
+                try { await page.close(); } catch {}
+                try {
+                  page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
+                } catch (reopenErr) {
+                  if (isRecoverableCdpError(reopenErr)) return 'restart-browser';
+                  multi.abortAll(reopenErr);
+                  throw reopenErr;
+                }
+              }
+            }
+            if (page.errors.length > 0) {
+              const err = new Error(`Console/page errors during video render (worker 0): ${page.errors.join('; ')}`);
+              multi.abortAll(err);
+              throw err;
+            }
+            return 'done';
+          } finally {
+            sessionEnded = true;
+            if (multi) {
+              multi.wakeStaggers();
+              multi.wakeProducers();
+            }
+            try { await page?.close(); } catch {}
+            if (sessionExtraPromises.length > 0) {
+              const settled = await Promise.allSettled(sessionExtraPromises);
+              extraWorkerSettled.push(...settled);
+            }
+          }
+        }, { cdpTimeoutMs: effCdpTimeoutMs });
+      } catch (outerErr) {
+        if ((!multi || !multi.isAborted()) && isRecoverableCdpError(outerErr) && worker0Recoveries < RENDER_MAX_WORKER0_RECOVERIES) {
+          worker0Recoveries++;
+          process.stderr.write(`[ink-video] WARN worker 0 browser session error; restarting (${worker0Recoveries}/${RENDER_MAX_WORKER0_RECOVERIES}): ${outerErr?.message || outerErr}\n`);
+          continue;
+        }
+        if (multi) multi.abortAll(outerErr);
+        await finishFf({ kill: true });
+        throw outerErr;
       }
-    }, { cdpTimeoutMs: 120000, maxBrowsers: initialLockMax });
+      if (w0Result === 'restart-browser' && (!multi || !multi.isAborted())) continue;
+      break;
+    }
+
+    if (multi) {
+      multi.markAllWorkersDone();
+      const [writerSettled] = await Promise.allSettled([writerLoopPromise]);
+      const firstRejected = [...extraWorkerSettled, writerSettled].find((s) => s.status === 'rejected');
+      if (multi.isAborted() || firstRejected) {
+        await finishFf({ kill: true });
+        throw multi.getAbortError() || firstRejected?.reason || new Error('Parallel video render failed');
+      }
+      if (multi.getNextWriteFrame() !== totalFrames) {
+        await finishFf({ kill: true });
+        throw new Error(`Parallel video render frame mismatch: wrote ${multi.getNextWriteFrame()} of ${totalFrames} frames`);
+      }
+      workersUsed = multi.getWorkersUsed();
+      ffEnded = true;
+      ff.stdin.end();
+      await ffDone;
+    }
 
     let wavToMux = audioWavPath;
     const isSilent = !wavToMux || !fs.existsSync(wavToMux);
@@ -1602,15 +2297,18 @@ export async function renderFramesAndMux({
       fs.writeFileSync(wavToMux, encodeWav(silence, 48000));
     }
 
-    let cap = computeVideoBitrateCap(dur);
-    let bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap, isSilent });
-    for (let attempt = 1; bytes > VIDEO_MAX_BYTES && attempt <= 3; attempt++) {
+    let cap = computeVideoBitrateCap(dur, { budgetMb: 18.4 });
+    let bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap, isSilent, maxBytes: capLimit });
+    for (let attempt = 1; (bytes <= 0 || bytes > capLimit) && attempt <= 3; attempt++) {
       cap = tightenBitrateCap(dur, attempt);
-      bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap, isSilent });
+      bytes = runFfmpegEncodeFromRaw({ rawVideoPath, audioWavPath: wavToMux, outPath, durSec: dur, cap, isSilent, maxBytes: capLimit });
     }
-    if (bytes > VIDEO_MAX_BYTES) {
-      throw new Error(`Encoded MP4 (${bytes} bytes) still exceeds 19.8 MB cap (${VIDEO_MAX_BYTES} bytes)`);
+    if (bytes <= 0 || bytes > capLimit) {
+      throw new Error(`Encoded MP4 (${bytes} bytes) still exceeds cap (${capLimit} bytes)`);
     }
+
+    const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+    process.stderr.write(`[render] backend=local tasks=${workersUsed} frames=${totalFrames} bytes=${bytes} elapsed=${elapsedSec}s\n`);
 
     return {
       outPath,
@@ -1794,7 +2492,7 @@ function runNodeScriptCapture(scriptPath, args, env = process.env) {
   });
 }
 
-/** Offload rendering + muxing to Cloud Run / Colab with clean fallback ladder to `renderFramesAndMux`. */
+/** Offload rendering + muxing to Cloud Run / Colab with direct local segment mux when < 19.8 MB and clean fallback ladder. */
 export async function renderFramesViaCloud({
   episode,
   assetsSrc,
@@ -1813,6 +2511,10 @@ export async function renderFramesViaCloud({
   cloudFormat = 'png',
   cloudWorkers = 4,
   dryRun = false,
+  directMux = true,
+  maxBytes = null,
+  directMuxMaxBytes = null,
+  cdpTimeoutMs = null,
   renderMode = 'cloud',
   env = process.env,
   localFallback = renderFramesAndMux,
@@ -1832,18 +2534,51 @@ export async function renderFramesViaCloud({
   if (!outPath) throw new Error('outPath is required for renderFramesViaCloud');
   const effFps = Math.max(1, Number(fps) || 30);
   const absOutPath = path.resolve(outPath);
+  const useDirectMux = directMux !== false;
+  const capLimit = (maxBytes != null && Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0)
+    ? Math.min(VIDEO_MAX_BYTES, Number(maxBytes))
+    : VIDEO_MAX_BYTES;
+  const directMuxLimit = (directMuxMaxBytes != null && Number.isFinite(Number(directMuxMaxBytes)) && Number(directMuxMaxBytes) > 0)
+    ? Math.min(capLimit, Number(directMuxMaxBytes))
+    : capLimit;
+  const startedAt = Date.now();
 
-  const buildRemoteArgs = (backend, staged) => {
+  let fallbackReason = null;
+  const staged = stageCloudRenderDir({
+    episode,
+    assetsSrc,
+    cues,
+    numbers,
+    sceneId,
+    look,
+    pal,
+    fps: effFps,
+    audioWavPath,
+  });
+  const cloudVideoPath = path.join(staged.stageDir, 'cloud-video.mp4');
+
+  const tasksLabelFor = (backend) => (
+    backend === 'cloud'
+      ? (tasks != null && String(tasks).trim() !== '' ? String(tasks).trim() : 'auto')
+      : '1'
+  );
+
+  const buildRemoteArgs = (backend) => {
     const args = [
       '--project', staged.stageDir,
       '--stage', 'stage.html',
-      '--audio', staged.audioWavPath,
-      '--out', absOutPath,
+    ];
+    if (useDirectMux) {
+      args.push('--out', cloudVideoPath, '--video-only');
+    } else {
+      args.push('--audio', staged.audioWavPath, '--out', absOutPath);
+    }
+    args.push(
       '--fps', String(staged.fps),
       '--format', effFormat,
       '--target-bytes', String(CLOUD_TARGET_BYTES),
       '--workers', String(effCloudWorkers),
-    ];
+    );
     if (backend === 'cloud') {
       if (tasks != null && String(tasks).trim() !== '') {
         args.push('--tasks', String(tasks).trim());
@@ -1861,26 +2596,15 @@ export async function renderFramesViaCloud({
     return args;
   };
 
-  let fallbackReason = null;
-  const staged = stageCloudRenderDir({
-    episode,
-    assetsSrc,
-    cues,
-    numbers,
-    sceneId,
-    look,
-    pal,
-    fps: effFps,
-    audioWavPath,
-  });
-
   try {
     const tryBackend = async (backend, scriptPath) => {
       const label = backend === 'cloud' ? 'Cloud Run' : 'Colab';
       if (!scriptPath) {
         return { ok: false, kind: 'missing', reason: `${label} render script not found` };
       }
-      const run = await runNodeScriptCapture(scriptPath, buildRemoteArgs(backend, staged), env);
+      const startBackend = useDirectMux ? `${backend}-video-only` : backend;
+      process.stderr.write(`[render] start backend=${startBackend} format=${effFormat} tasks=${tasksLabelFor(backend)} frames=${staged.totalFrames}\n`);
+      const run = await runNodeScriptCapture(scriptPath, buildRemoteArgs(backend), env);
       if (run.error) {
         return { ok: false, kind: 'error', reason: `${label} render spawn failed: ${run.error.message}`, run };
       }
@@ -1901,34 +2625,128 @@ export async function renderFramesViaCloud({
 
     const finishSuccess = (attempt) => {
       const { backend, run } = attempt;
+      const emitCloudFinish = (resObj) => {
+        const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+        const tag = resObj.dryRun
+          ? `${backend}-dry-run`
+          : (resObj.directMux ? `${backend}-direct-mux` : (resObj.reencoded ? `${backend}-reencoded` : backend));
+        process.stderr.write(`[render] backend=${tag} tasks=${tasksLabelFor(backend)} frames=${staged.totalFrames} bytes=${resObj.bytes} elapsed=${elapsedSec}s\n`);
+        return resObj;
+      };
+
       if (dryRun) {
-        return {
+        return emitCloudFinish({
           outPath: absOutPath,
           durSec: staged.durSec,
           totalFrames: staged.totalFrames,
           fps: staged.fps,
           bytes: 0,
           dryRun: true,
+          directMux: useDirectMux,
           stdout: run.stdout,
           renderBackend: backend,
-        };
+        });
       }
-      if (!fs.existsSync(absOutPath)) {
-        throw new Error(`${backend} render exited 0 without creating ${absOutPath}`);
+      if (!useDirectMux) {
+        if (!fs.existsSync(absOutPath)) {
+          throw new Error(`${backend} render exited 0 without creating ${absOutPath}`);
+        }
+        const bytes = fs.statSync(absOutPath).size;
+        if (bytes <= 0 || bytes > capLimit) {
+          throw new Error(`${backend} render output size (${bytes} bytes) out of range (1..${capLimit})`);
+        }
+        return emitCloudFinish({
+          outPath: absOutPath,
+          durSec: staged.durSec,
+          totalFrames: staged.totalFrames,
+          fps: staged.fps,
+          bytes,
+          stdout: run.stdout,
+          renderBackend: backend,
+          directMux: false,
+          reencoded: false,
+        });
       }
-      const bytes = fs.statSync(absOutPath).size;
-      if (bytes <= 0 || bytes > VIDEO_MAX_BYTES) {
-        throw new Error(`${backend} render output size (${bytes} bytes) out of range (1..${VIDEO_MAX_BYTES})`);
+
+      if (!fs.existsSync(cloudVideoPath)) {
+        throw new Error(`${backend} --video-only render exited 0 without creating ${cloudVideoPath}`);
       }
-      return {
+      const cloudVideoBytes = fs.statSync(cloudVideoPath).size;
+      if (cloudVideoBytes <= 0) {
+        throw new Error(`${backend} --video-only render created empty file ${cloudVideoPath}`);
+      }
+
+      resolveFfmpegOrThrow();
+      const audioKbps = 96;
+      const estAudioBytes = Math.ceil(((audioKbps * 1000) / 8) * staged.durSec) + 256 * 1024;
+
+      if (cloudVideoBytes + estAudioBytes < directMuxLimit) {
+        try {
+          const muxedBytes = runFfmpegDirectMux({
+            rawVideoPath: cloudVideoPath,
+            audioWavPath: staged.audioWavPath,
+            outPath: absOutPath,
+            durSec: staged.durSec,
+            audioKbps,
+            isSilent: staged.generatedSilentAudio,
+            maxBytes: directMuxLimit,
+          });
+          if (muxedBytes > 0 && muxedBytes <= directMuxLimit) {
+            return emitCloudFinish({
+              outPath: absOutPath,
+              durSec: staged.durSec,
+              totalFrames: staged.totalFrames,
+              fps: staged.fps,
+              bytes: muxedBytes,
+              stdout: run.stdout,
+              renderBackend: backend,
+              directMux: true,
+              reencoded: false,
+            });
+          }
+          process.stderr.write(`[ink-video] WARN direct mux (${muxedBytes} bytes) exceeded cap (${directMuxLimit}); re-encoding locally\n`);
+        } catch (muxErr) {
+          process.stderr.write(`[ink-video] WARN direct mux failed (${muxErr?.message || muxErr}); re-encoding locally\n`);
+        }
+      }
+
+      let cap = computeVideoBitrateCap(staged.durSec, { budgetMb: 18.4 });
+      let bytes = runFfmpegEncodeFromRaw({
+        rawVideoPath: cloudVideoPath,
+        audioWavPath: staged.audioWavPath,
+        outPath: absOutPath,
+        durSec: staged.durSec,
+        cap,
+        isSilent: staged.generatedSilentAudio,
+        maxBytes: capLimit,
+      });
+      for (let attemptIdx = 1; (bytes <= 0 || bytes > capLimit) && attemptIdx <= 3; attemptIdx++) {
+        cap = tightenBitrateCap(staged.durSec, attemptIdx);
+        bytes = runFfmpegEncodeFromRaw({
+          rawVideoPath: cloudVideoPath,
+          audioWavPath: staged.audioWavPath,
+          outPath: absOutPath,
+          durSec: staged.durSec,
+          cap,
+          isSilent: staged.generatedSilentAudio,
+          maxBytes: capLimit,
+        });
+      }
+      if (bytes <= 0 || bytes > capLimit) {
+        throw new Error(`Re-encoded ${backend} MP4 (${bytes} bytes) out of range (1..${capLimit})`);
+      }
+      return emitCloudFinish({
         outPath: absOutPath,
         durSec: staged.durSec,
         totalFrames: staged.totalFrames,
         fps: staged.fps,
         bytes,
+        cap,
         stdout: run.stdout,
         renderBackend: backend,
-      };
+        directMux: false,
+        reencoded: true,
+      });
     };
 
     if (mode === 'cloud' || mode === 'colab') {
@@ -1941,15 +2759,40 @@ export async function renderFramesViaCloud({
       fallbackReason = attempt.reason;
     } else {
       const cloudAttempt = await tryBackend('cloud', resolveCloudRenderScript(env));
-      if (cloudAttempt.ok) return finishSuccess(cloudAttempt);
-      process.stderr.write(`[ink-video] WARN ${cloudAttempt.reason}; checking Colab fallback\n`);
-
-      const colabAttempt = await tryBackend('colab', resolveColabRenderScript(env));
-      if (colabAttempt.ok) return finishSuccess(colabAttempt);
-      if (dryRun) {
-        throw new Error(`${cloudAttempt.reason}; ${colabAttempt.reason}`);
+      if (cloudAttempt.ok) {
+        if (dryRun) return finishSuccess(cloudAttempt);
+        try {
+          return finishSuccess(cloudAttempt);
+        } catch (finErr) {
+          const reason = `Cloud Run finalization failed: ${finErr?.message || finErr}`;
+          process.stderr.write(`[ink-video] WARN ${reason}; skipping Colab fallback\n`);
+          fallbackReason = reason;
+        }
+      } else if (cloudAttempt.kind === 'error') {
+        if (dryRun) {
+          throw new Error(cloudAttempt.reason);
+        }
+        process.stderr.write(`[ink-video] WARN ${cloudAttempt.reason}; skipping Colab fallback\n`);
+        fallbackReason = cloudAttempt.reason;
+      } else {
+        process.stderr.write(`[ink-video] WARN ${cloudAttempt.reason}; checking Colab fallback\n`);
+        const colabAttempt = await tryBackend('colab', resolveColabRenderScript(env));
+        if (colabAttempt.ok) {
+          if (dryRun) return finishSuccess(colabAttempt);
+          try {
+            return finishSuccess(colabAttempt);
+          } catch (finErr) {
+            const reason = `Colab finalization failed: ${finErr?.message || finErr}`;
+            process.stderr.write(`[ink-video] WARN ${reason}\n`);
+            fallbackReason = `${cloudAttempt.reason}; ${reason}`;
+          }
+        } else {
+          if (dryRun) {
+            throw new Error(`${cloudAttempt.reason}; ${colabAttempt.reason}`);
+          }
+          fallbackReason = `${cloudAttempt.reason}; ${colabAttempt.reason}`;
+        }
       }
-      fallbackReason = `${cloudAttempt.reason}; ${colabAttempt.reason}`;
     }
   } finally {
     staged.cleanup();
@@ -1969,6 +2812,7 @@ export async function renderFramesViaCloud({
     outPath: absOutPath,
     workers,
     dedup,
+    cdpTimeoutMs,
   });
   return {
     ...localRes,
@@ -1996,13 +2840,17 @@ function resolveRenderMode(opts = {}) {
 async function dispatchRenderTarget(params, opts = {}) {
   const renderMode = resolveRenderMode(opts);
   const dedup = opts.dedup !== undefined ? Boolean(opts.dedup) : !toBoolFlag(opts.noDedup ?? opts['no-dedup']);
+  const cdpTimeoutMs = opts.cdpTimeoutMs ?? opts['cdp-timeout'];
   if (renderMode === 'local') {
     if (toBoolFlag(opts.dryRun ?? opts['dry-run'])) {
       throw new Error('--dry-run requires --cloud or --render cloud|colab|auto');
     }
-    const localRes = await renderFramesAndMux({ ...params, dedup });
+    const localRes = await renderFramesAndMux({ ...params, dedup, cdpTimeoutMs });
     return { ...localRes, renderBackend: 'local' };
   }
+  const directMux = opts.directMux !== undefined
+    ? Boolean(opts.directMux)
+    : !toBoolFlag(opts.noDirectMux ?? opts['no-direct-mux']);
   return renderFramesViaCloud({
     ...params,
     dedup,
@@ -2012,6 +2860,10 @@ async function dispatchRenderTarget(params, opts = {}) {
     cloudFormat: opts.cloudFormat ?? opts['cloud-format'] ?? 'png',
     cloudWorkers: opts.cloudWorkers ?? opts['cloud-workers'] ?? 4,
     dryRun: toBoolFlag(opts.dryRun ?? opts['dry-run']),
+    directMux,
+    maxBytes: opts.maxBytes,
+    directMuxMaxBytes: opts.directMuxMaxBytes,
+    cdpTimeoutMs,
     env: opts.env || process.env,
   });
 }
@@ -2061,6 +2913,11 @@ export async function buildVideoClip(epInput, opts = {}) {
       throw new Error(`narration/episode.wav not found in ${bundle.epDir} | fix: run \`ink video narrate\` first or pass --draft`);
     }
 
+    const explicitCloudFormat = opts.cloudFormat ?? opts['cloud-format'];
+    const clipRenderOpts = explicitCloudFormat != null && String(explicitCloudFormat).trim() !== ''
+      ? opts
+      : { ...opts, cloudFormat: 'jpeg' };
+
     const res = await dispatchRenderTarget({
       episode: subsetEpisode,
       assetsSrc: bundle.assetsSrc,
@@ -2073,7 +2930,7 @@ export async function buildVideoClip(epInput, opts = {}) {
       audioWavPath,
       outPath,
       workers: opts.workers,
-    }, opts);
+    }, clipRenderOpts);
 
     return { epDir: bundle.epDir, ...res };
   } finally {
@@ -2508,7 +3365,8 @@ ${escapeScriptBody(boot)}
 function parseFlagsArray(argv) {
   const BOOL = new Set([
     'help', 'force', 'draft', 'adaptive-wpm', 'check-gate6', 'skip-audit',
-    'json', 'compact', 'offline', 'visual', 'cloud', 'dry-run', 'no-dedup',
+    'json', 'compact', 'offline', 'visual', 'cloud', 'dry-run', 'no-dedup', 'no-direct-mux',
+    'mid', 'no-mid', 'force-visual', 'video-only',
   ]);
   const MULTI = new Set([]);
   const pos = [];
@@ -2537,28 +3395,59 @@ function parseFlagsArray(argv) {
 }
 
 const VIDEO_USAGE = [
-  'usage: ink video <init|lint|narrate|build|audit> ...',
+  'usage: ink video <init|lint|verify|narrate|build|audit> ...',
   '  ink video init <slug> [--part 1] [--shape build-by-hand|follow-the-data|ground-up] [--style side-by-side|trace-one|break-first|zoom|build-and-break] [--out DIR] [--force]',
-  '  ink video lint <ep-dir> [--draft] [--json] [--check-gate6]',
-  '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.92] [--adaptive-wpm] [--offline]',
-  '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--workers N] [--cloud] [--render local|cloud|colab|auto] [--tasks N|auto] [--task-timeout DUR] [--cloud-format png|jpeg] [--cloud-workers N] [--dry-run] [--no-dedup] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
+  '  ink video lint <ep-dir> [--draft] [--visual] [--look plate|poster] [--pal rose|night] [--scene s01] [--cdp-timeout MS] [--json] [--compact] [--check-gate6]',
+  '  ink video verify <ep-dir> [--draft] [--look plate|poster] [--pal rose|night] [--scene s01] [--mid] [--no-mid] [--force-visual] [--check-gate6] [--cdp-timeout MS] [--json] [--compact]',
+  '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--adaptive-wpm] [--offline]',
+  '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--workers N] [--cloud] [--render local|cloud|colab|auto] [--tasks N|auto] [--task-timeout DUR] [--cloud-format png|jpeg] [--cloud-workers N] [--dry-run] [--no-dedup] [--no-direct-mux] [--cdp-timeout MS] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
   '  ink video audit <ep-dir> [--check-gate6] [--json]',
 ].join('\n');
+
+function hasJsonIntent(posOrArgv, flags = null) {
+  if (flags && (flags.json || flags.compact)) {
+    return { json: Boolean(flags.json), compact: Boolean(flags.compact) };
+  }
+  if (!Array.isArray(posOrArgv)) return { json: false, compact: false };
+  return {
+    json: posOrArgv.some((a) => a === '--json' || a === '--json=true'),
+    compact: posOrArgv.some((a) => a === '--compact' || a === '--compact=true'),
+  };
+}
+
+function emitVideoError(flags, msg, textFallback = null) {
+  const errText = String(msg || 'unknown error');
+  if (flags && (flags.json || flags.compact)) {
+    const payload = { ok: false, error: errText };
+    console.log(flags.compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
+  } else {
+    console.log(textFallback != null ? String(textFallback) : `FAIL video | ${errText}`);
+  }
+}
 
 export async function runVideo(posOrArgv = [], maybeFlags = null) {
   let pos;
   let flags;
-  if (maybeFlags && typeof maybeFlags === 'object' && !Array.isArray(maybeFlags)) {
-    pos = posOrArgv;
-    flags = maybeFlags;
-  } else {
-    ({ pos, flags } = parseFlagsArray(Array.isArray(posOrArgv) ? posOrArgv : []));
+  try {
+    if (maybeFlags && typeof maybeFlags === 'object' && !Array.isArray(maybeFlags)) {
+      pos = posOrArgv;
+      flags = maybeFlags;
+    } else {
+      ({ pos, flags } = parseFlagsArray(Array.isArray(posOrArgv) ? posOrArgv : []));
+    }
+  } catch (err) {
+    emitVideoError(hasJsonIntent(posOrArgv, maybeFlags), err?.message || String(err));
+    return 1;
   }
 
   const [sub, ...rest] = pos;
-  if (!sub || flags.help) {
+  if (flags.help) {
     console.log(VIDEO_USAGE);
-    return flags.help ? 0 : 1;
+    return 0;
+  }
+  if (!sub) {
+    emitVideoError(flags, 'missing video subcommand', VIDEO_USAGE);
+    return 1;
   }
 
   try {
@@ -2577,28 +3466,48 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
     }
 
     if (sub === 'lint') {
-      const staticExit = runVideoLint(rest[0], flags);
-      if (!flags.visual) return staticExit;
-      if (!rest[0]) return staticExit;
+      if (!rest[0]) {
+        emitVideoError(
+          flags,
+          'missing <ep-dir> for ink video lint',
+          'usage: ink video lint <ep-dir> [--draft] [--visual] [--look plate|poster] [--pal rose|night] [--scene s01] [--cdp-timeout MS] [--json] [--compact] [--check-gate6]',
+        );
+        return 1;
+      }
+      if (!flags.visual) {
+        return runVideoLint(rest[0], flags);
+      }
+      const draft = Boolean(flags.draft);
+      const staticRes = lintVideoEpisode(rest[0], { draft });
+      if (flags['check-gate6'] || flags.checkGate6) {
+        const g6 = validateGate6Audit(staticRes.epDir);
+        if (!g6.ok) staticRes.fails.push(...g6.fails);
+        staticRes.ok = staticRes.fails.length === 0;
+        staticRes.gate6 = g6;
+      }
+
       const bundle = readEpisodeBundle(rest[0]);
       const profile = loadProfile();
       const look = flags.look || profile.look || 'plate';
       const pal = flags.pal || profile.pal || 'rose';
+      if (!ALLOWED_LOOKS.includes(look)) throw new Error(`Invalid --look ${JSON.stringify(look)}`);
+      if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
+      const effCdpTimeoutMs = resolveRenderCdpTimeoutMs({ cdpTimeoutMs: flags['cdp-timeout'] ?? flags.cdpTimeoutMs });
       const outDir = path.join(bundle.epDir, 'out');
       fs.mkdirSync(outDir, { recursive: true });
       const stageHtmlPath = path.join(outDir, 'stage.html');
       const stageHtml = buildVideoStageHtml({
         episode: bundle.episode,
         assetsSrc: bundle.assetsSrc,
-        cues: flags.draft ? null : bundle.cues,
+        cues: draft ? null : bundle.cues,
         numbers: bundle.numbers,
         sceneId: flags.scene || null,
         look,
         pal,
       });
-      writeAtomic(stageHtmlPath, stageHtml);
+      writeFileIfChanged(stageHtmlPath, stageHtml);
       const visualRes = await withBrowser(async (browser) => {
-        const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: 120000 });
+        const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
         try {
           return await runLint(page, {
             id: bundle.episode.meta?.id || path.basename(bundle.epDir),
@@ -2610,23 +3519,65 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         } finally {
           await page.close();
         }
-      }, { cdpTimeoutMs: 120000 });
+      }, { cdpTimeoutMs: effCdpTimeoutMs });
+
+      const combinedOk = Boolean(staticRes.ok && visualRes && visualRes.pass);
       if (flags.json || flags.compact) {
-        console.log(flags.compact ? JSON.stringify(visualRes) : JSON.stringify(visualRes, null, 2));
+        const payload = { ok: combinedOk, static: staticRes, visual: visualRes };
+        console.log(flags.compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
       } else {
-        const tag = visualRes.pass ? 'OK  ' : 'FAIL';
-        const gf = visualRes.checks?.graphicFill != null ? ` graphicFill=${visualRes.checks.graphicFill}` : '';
-        console.log(`${tag} visual lint ${relDisplay(stageHtmlPath)} (fails=${visualRes.fails.length}, warns=${visualRes.warns.length}${gf})`);
-        for (const f of visualRes.fails) console.log(`FAIL ${f.check} | ${f.detail} | fix: ${f.fix}`);
-        for (const w of visualRes.warns) console.log(`WARN ${w.check} | ${w.detail} | fix: ${w.fix}`);
+        for (const line of formatVideoLintLines(staticRes)) console.log(line);
+        for (const line of formatVisualLintLines(visualRes, relDisplay(stageHtmlPath))) console.log(line);
       }
-      return (staticExit === 0 && visualRes.pass) ? 0 : 1;
+      return combinedOk ? 0 : 1;
+    }
+
+    if (sub === 'verify') {
+      const epDir = rest[0];
+      if (!epDir) {
+        emitVideoError(
+          flags,
+          'missing <ep-dir> for ink video verify',
+          'usage: ink video verify <ep-dir> [--draft] [--look plate|poster] [--pal rose|night] [--scene s01] [--mid] [--no-mid] [--force-visual] [--check-gate6] [--cdp-timeout MS] [--json] [--compact]',
+        );
+        return 1;
+      }
+      const noMid = toBoolFlag(flags['no-mid'] || flags.noMid);
+      const midOpt = noMid ? false : (flags.mid !== undefined ? toBoolFlag(flags.mid) : true);
+      const res = await verifyVideoEpisode(epDir, {
+        draft: Boolean(flags.draft),
+        look: flags.look,
+        pal: flags.pal,
+        scene: flags.scene,
+        mid: midOpt,
+        forceVisual: toBoolFlag(flags['force-visual'] || flags.forceVisual),
+        checkGate6: Boolean(flags['check-gate6'] || flags.checkGate6),
+        cdpTimeoutMs: flags['cdp-timeout'] ?? flags.cdpTimeoutMs,
+        out: flags.out,
+      });
+      if (flags.json || flags.compact) {
+        console.log(flags.compact ? JSON.stringify(res) : JSON.stringify(res, null, 2));
+      } else {
+        for (const line of formatVideoLintLines(res.static)) console.log(line);
+        const stageLabel = res.stageHtmlPath ? relDisplay(res.stageHtmlPath) : '';
+        if (res.skippedVisual) {
+          for (const line of formatVisualLintLines(null, stageLabel)) console.log(line);
+        } else {
+          for (const line of formatVisualLintLines(res.visual, stageLabel)) console.log(line);
+          console.log(`OK   video stills ${relDisplay(res.stillsDir)} (${res.shots.length} shots + contact-sheet.png)`);
+        }
+      }
+      return res.ok ? 0 : 1;
     }
 
     if (sub === 'narrate') {
       const epDir = rest[0];
       if (!epDir) {
-        console.log('usage: ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.92] [--adaptive-wpm]');
+        emitVideoError(
+          flags,
+          'missing <ep-dir> for ink video narrate',
+          'usage: ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--adaptive-wpm]',
+        );
         return 1;
       }
       const res = await narrateVideoEpisode(epDir, {
@@ -2650,7 +3601,11 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
     if (sub === 'audit') {
       const epDir = rest[0];
       if (!epDir) {
-        console.log('usage: ink video audit <ep-dir> [--check-gate6] [--json]');
+        emitVideoError(
+          flags,
+          'missing <ep-dir> for ink video audit',
+          'usage: ink video audit <ep-dir> [--check-gate6] [--json]',
+        );
         return 1;
       }
       const res = auditVideoEpisode(epDir);
@@ -2670,7 +3625,11 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
       const epDir = rest[0];
       const format = String(flags.format || '').toLowerCase();
       if (!epDir || !VIDEO_FORMATS.includes(format)) {
-        console.log(`usage: ink video build <ep-dir> --format ${VIDEO_FORMATS.join('|')} [--scene s01] [--first 1] [--workers N] [--cloud] [--render local|cloud|colab|auto] [--tasks N|auto] [--task-timeout DUR] [--cloud-format png|jpeg] [--cloud-workers N] [--dry-run] [--no-dedup] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]`);
+        emitVideoError(
+          flags,
+          !epDir ? 'missing <ep-dir> for ink video build' : `invalid or missing --format ${JSON.stringify(flags.format || '')}`,
+          `usage: ink video build <ep-dir> --format ${VIDEO_FORMATS.join('|')} [--scene s01] [--first 1] [--workers N] [--cloud] [--render local|cloud|colab|auto] [--tasks N|auto] [--task-timeout DUR] [--cloud-format png|jpeg] [--cloud-workers N] [--dry-run] [--no-dedup] [--no-direct-mux] [--cdp-timeout MS] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]`,
+        );
         return 1;
       }
 
@@ -2694,6 +3653,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
       for (const w of lintRes.warns) console.log(`WARN ${w.field} | ${w.msg} | fix: ${w.fix}`);
 
       const noDedup = toBoolFlag(flags['no-dedup'] || flags.noDedup);
+      const noDirectMux = toBoolFlag(flags['no-direct-mux'] || flags.noDirectMux);
       const common = {
         look: flags.look,
         pal: flags.pal,
@@ -2703,6 +3663,9 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         workers: flags.workers,
         dedup: !noDedup,
         noDedup,
+        directMux: !noDirectMux,
+        noDirectMux,
+        cdpTimeoutMs: flags['cdp-timeout'] ?? flags.cdpTimeoutMs,
         cloud: toBoolFlag(flags.cloud),
         renderMode: flags.render,
         tasks: flags.tasks,
@@ -2765,10 +3728,14 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
       return 0;
     }
 
-    console.log(`unknown video subcommand ${JSON.stringify(sub)} | fix: ${VIDEO_USAGE.split('\n')[0]}`);
+    emitVideoError(
+      flags,
+      `unknown video subcommand ${JSON.stringify(sub)}`,
+      `unknown video subcommand ${JSON.stringify(sub)} | fix: ${VIDEO_USAGE.split('\n')[0]}`,
+    );
     return 1;
   } catch (err) {
-    console.log(`FAIL video | ${err.message}`);
+    emitVideoError(flags, err?.message || String(err));
     return 1;
   }
 }

@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSharedHead } from '../cli/bundle.mjs';
+import { validatePackedSkillLinks } from '../tools/pack.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -278,6 +280,8 @@ test('rotate-payload enforces <=60-line state file limit and injects delegate-fi
   assert.match(ok.json.prompt, /INKPRESS_MAX_BROWSERS=3/);
   assert.match(ok.json.prompt, /Standing Plugin Optimal-Writing Standard/);
   assert.match(ok.json.prompt, /zero quality\/signal loss/);
+  assert.match(ok.json.prompt, /Independent Review Team/);
+  assert.match(ok.json.prompt, /maxMidRounds: 2/);
 
   const integFile = path.join(dir, 'docs/branch1/state/integration.md');
   fs.writeFileSync(integFile, '# Integration\n');
@@ -288,11 +292,81 @@ test('rotate-payload enforces <=60-line state file limit and injects delegate-fi
   assert.match(integOk.json.prompt, /computeBudget/);
   assert.match(integOk.json.prompt, /check-orchestrator/);
   assert.match(integOk.json.prompt, /Standing Plugin Optimal-Writing Standard/);
+  assert.match(integOk.json.prompt, /Review Orchestrator/);
 
   fs.writeFileSync(stateFile, Array.from({ length: 61 }, (_, i) => `row ${i + 1}`).join('\n') + '\n');
   const fail = runGuard(['rotate-payload', 'team1'], { root: dir, statePath });
   assert.equal(fail.status, 1);
   assert.equal(fail.json.code, 'STATE_FILE_TOO_LONG');
+});
+
+test('check-review enforces hard maxMidRounds=2 ceiling, strict flags, verdict gates, and Sprint 4 all-teams approval', () => {
+  const { dir, statePath } = makeFixture();
+  assert.equal(runGuard(['check-review', 'integration', '--tier', 'eco', '--verdict', 'APPROVE'], { root: dir, statePath }).status, 0);
+  assert.equal(runGuard(['check-review', 'team2', '--tier', 'mid', '--mid-rounds', '1', '--verdict', 'APPROVE'], { root: dir, statePath }).status, 0);
+  assert.equal(runGuard(['check-review', 'team2', '--tier', 'mid', '--mid-rounds', '2', '--verdict', 'APPROVE'], { root: dir, statePath }).status, 0);
+  assert.equal(runGuard(['check-review', 'team1', '--tier', 'eco', '--precheck'], { root: dir, statePath }).status, 0);
+
+  // Hard ceiling: callers cannot raise or disable maxMidRounds via CLI or state
+  const raiseCap = runGuard(['check-review', 'team2', '--tier', 'mid', '--mid-rounds', '3', '--max-mid-rounds', '5', '--verdict', 'APPROVE'], { root: dir, statePath });
+  assert.equal(raiseCap.status, 1);
+  assert.equal(raiseCap.json.code, 'INVALID_POLICY');
+
+  const nanCap = runGuard(['check-review', 'team2', '--tier', 'mid', '--mid-rounds', '99', '--max-mid-rounds', 'abc', '--verdict', 'APPROVE'], { root: dir, statePath });
+  assert.equal(nanCap.status, 1);
+  assert.equal(nanCap.json.code, 'INVALID_POLICY');
+
+  // Missing or bare value flags fail closed
+  const missingVerdict = runGuard(['check-review', 'team1', '--tier', 'eco'], { root: dir, statePath });
+  assert.equal(missingVerdict.status, 1);
+  assert.equal(missingVerdict.json.code, 'VERDICT_MISSING');
+
+  const bareVerdict = runGuard(['check-review', 'team1', '--tier', 'eco', '--verdict'], { root: dir, statePath });
+  assert.equal(bareVerdict.status, 1);
+  assert.equal(bareVerdict.json.code, 'USAGE_ERROR');
+
+  const fracMid = runGuard(['check-review', 'team2', '--tier', 'mid', '--mid-rounds', '0.5', '--verdict', 'APPROVE'], { root: dir, statePath });
+  assert.equal(fracMid.status, 1);
+  assert.equal(fracMid.json.code, 'USAGE_ERROR');
+
+  const midExceeded = runGuard(['check-review', 'team2', '--tier', 'mid', '--mid-rounds', '3', '--verdict', 'APPROVE'], { root: dir, statePath });
+  assert.equal(midExceeded.status, 1);
+  assert.equal(midExceeded.json.code, 'MID_ROUNDS_EXCEEDED');
+
+  const reqChanges = runGuard(['check-review', 'team1', '--tier', 'eco', '--verdict', 'REQUEST_CHANGES'], { root: dir, statePath });
+  assert.equal(reqChanges.status, 1);
+  assert.equal(reqChanges.json.code, 'REVIEW_REQUEST_CHANGES');
+
+  // Sprint 4 aggregate check rejects malformed midRounds/tier, truncated mandatoryFor, and incomplete teams
+  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  state.independentReview = {
+    mandatoryFor: ['team1'], // truncated; guard must still enforce all 4 canonical teams
+    maxMidRounds: 2,
+    sprint4Reviews: {
+      team1: { tier: 'mid', midRounds: 'not-a-number', verdict: 'APPROVE' },
+      team2: { tier: 'bogus', midRounds: 0, verdict: 'APPROVE' },
+      team3: { tier: 'eco', midRounds: 0, verdict: 'APPROVE' },
+      integration: null,
+    },
+  };
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+  const incomplete = runGuard(['check-review', '--sprint4'], { root: dir, statePath });
+  assert.equal(incomplete.status, 1);
+  assert.equal(incomplete.json.code, 'REVIEWS_INCOMPLETE');
+  assert.deepEqual(incomplete.json.missing, ['integration']);
+  assert.ok(incomplete.json.violations.some((v) => v.team === 'team1' && v.code === 'INVALID_MID_ROUNDS'));
+  assert.ok(incomplete.json.violations.some((v) => v.team === 'team2' && v.code === 'INVALID_REVIEW_TIER'));
+
+  state.independentReview.sprint4Reviews = {
+    team1: { tier: 'mid', midRounds: 1, verdict: 'APPROVE' },
+    team2: { tier: 'mid', midRounds: 2, verdict: 'APPROVE' },
+    team3: { tier: 'eco', midRounds: 0, verdict: 'APPROVE' },
+    integration: { tier: 'eco', midRounds: 0, verdict: 'APPROVE' },
+  };
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+  const allOk = runGuard(['check-review', '--sprint4'], { root: dir, statePath });
+  assert.equal(allOk.status, 0);
+  assert.equal(allOk.json.code, 'ALL_REVIEWS_APPROVED');
 });
 
 test('status and pre-dispatch subtract rotatedAtItemCount/rotatedAtRunCount baselines after freshContext rotation', () => {
@@ -324,4 +398,37 @@ test('status and pre-dispatch subtract rotatedAtItemCount/rotatedAtRunCount base
   const pre = runGuard(['pre-dispatch', 'team1', '--threads-json', threadsJson], { root: dir, statePath });
   assert.equal(pre.status, 0);
   assert.equal(pre.json.code, 'ALLOW');
+});
+
+test('validatePackedSkillLinks ignores external URLs, checks nested docs & #anchors, and blocks dist escapes', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-pack-links-'));
+  const dist = path.join(root, 'dist');
+  fs.mkdirSync(path.join(dist, 'skills', 'ink-video'), { recursive: true });
+  fs.mkdirSync(path.join(dist, 'skills', 'ink-motion', 'lesson'), { recursive: true });
+  fs.mkdirSync(path.join(dist, 'skills', 'ink', '_kit', 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'OUTSIDE.md'), '# outside dist\n');
+  fs.writeFileSync(path.join(dist, 'skills', 'ink-motion', 'SKILL.md'), '# Motion\n');
+  fs.writeFileSync(path.join(dist, 'skills', 'ink', '_kit', 'docs', 'INTERNAL.md'), 'See plugin-video/SKILL.md\n');
+  fs.writeFileSync(path.join(dist, 'skills', 'ink-video', 'SKILL.md'), [
+    'Valid external URL: https://example.org/plugin-video/SKILL.md',
+    'Valid sibling: [Motion](../ink-motion/SKILL.md#section)',
+    'Broken anchor link: [Missing](missing.md#top)',
+    'Escaping link: [Escape](../../../OUTSIDE.md)',
+  ].join('\n'));
+  fs.writeFileSync(path.join(dist, 'skills', 'ink-motion', 'lesson', 'README.md'), 'Nested leak: `plugin-audio/SKILL.md`\n');
+
+  const broken = validatePackedSkillLinks(dist);
+  assert.equal(broken.some((m) => m.includes('example.org')), false, 'must not flag external https URLs');
+  assert.equal(broken.some((m) => m.includes('INTERNAL.md')), false, 'must skip _kit internals');
+  assert.equal(broken.some((m) => m.includes('missing.md#top')), true, 'must flag broken #anchor markdown link');
+  assert.equal(broken.some((m) => m.includes('escapes dist root') && m.includes('OUTSIDE.md')), true, 'must flag links escaping dist root');
+  assert.equal(broken.some((m) => m.includes('lesson/README.md') && m.includes('plugin-audio/SKILL.md')), true, 'must scan nested skill docs');
+  assert.equal(broken.length, 3, JSON.stringify(broken));
+});
+
+test('buildSharedHead memoization does not collide null fontFamilies with literal ["*"]', () => {
+  const allFonts = buildSharedHead({ looks: ['custom'], includeTypeCss: false });
+  const starFont = buildSharedHead({ looks: ['custom'], fontFamilies: ['*'], includeTypeCss: false });
+  assert.ok(allFonts.fontsCss.length > 10_000, 'all-fonts CSS should include font faces');
+  assert.ok(starFont.fontsCss.length < allFonts.fontsCss.length, 'literal ["*"] must not collide with null sentinel');
 });

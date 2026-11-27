@@ -274,21 +274,30 @@ export function analyzeBundleAssets(items, kitFiles = []) {
   };
 }
 
+const sharedHeadCache = new Map();
+
 export function buildSharedHead({ looks = [], fontFamilies = null, includeTypeCss = true } = {}) {
   const allLockedLooks = looks.every((l) => !l || LOCKED_LOOKS.has(l));
   const allowedFamilies = fontFamilies
     ? new Set(fontFamilies)
     : (allLockedLooks ? LOCKED_LOOK_FONTS : null);
+  const incType = includeTypeCss !== false;
+  const cacheKey = JSON.stringify([incType, allowedFamilies ? [...allowedFamilies].sort() : null]);
+  if (sharedHeadCache.has(cacheKey)) {
+    return { ...sharedHeadCache.get(cacheKey) };
+  }
   const fontsCss = inlineCssAssets(
     path.join(ROOT, 'engine', 'vendor', 'fonts.css'),
     { allowedFamilies },
   );
   const katexCss = inlineCssAssets(path.join(ROOT, 'engine', 'vendor', 'katex', 'katex.min.css'));
   const typeCssPath = path.join(ROOT, 'engine', 'type.css');
-  const typeCss = includeTypeCss !== false && fs.existsSync(typeCssPath)
+  const typeCss = incType && fs.existsSync(typeCssPath)
     ? inlineCssAssets(typeCssPath)
     : '';
-  return { fontsCss, katexCss, typeCss };
+  const result = { fontsCss, katexCss, typeCss };
+  sharedHeadCache.set(cacheKey, result);
+  return { ...result };
 }
 
 function buildCoreScripts(items, kitFiles) {

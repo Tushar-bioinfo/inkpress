@@ -296,6 +296,17 @@ export function createCdpSender(ws, { timeoutMs = DEFAULT_CDP_TIMEOUT_MS, onTime
     sessionListeners.clear();
   };
 
+  const closeSessionPending = (targetSessionId, reason = 'CDP session closed') => {
+    if (!targetSessionId) return;
+    for (const [id, entry] of pending.entries()) {
+      if (entry.sessionId !== targetSessionId) continue;
+      clearTimeout(entry.timer);
+      pending.delete(id);
+      entry.rej(new Error(reason));
+    }
+    sessionListeners.delete(targetSessionId);
+  };
+
   ws.onmessage = (ev) => {
     let msg;
     try {
@@ -333,11 +344,11 @@ export function createCdpSender(ws, { timeoutMs = DEFAULT_CDP_TIMEOUT_MS, onTime
       pending.delete(id);
       const err = new Error(`CDP command "${method}" timed out after ${ms} ms`);
       Promise.resolve()
-        .then(() => (onTimeout ? onTimeout(err) : undefined))
+        .then(() => (onTimeout ? onTimeout(err, { sessionId, method, ms }) : undefined))
         .catch(() => {})
         .finally(() => rej(err));
     }, ms);
-    pending.set(id, { res, rej, timer, method });
+    pending.set(id, { res, rej, timer, method, sessionId });
     const payload = sessionId ? { id, sessionId, method, params } : { id, method, params };
     try {
       ws.send(JSON.stringify(payload));
@@ -348,7 +359,7 @@ export function createCdpSender(ws, { timeoutMs = DEFAULT_CDP_TIMEOUT_MS, onTime
     }
   });
 
-  return { send, closePending };
+  return { send, closePending, closeSessionPending };
 }
 
 function formatConsoleArg(arg) {
@@ -389,6 +400,9 @@ async function launchChrome({ cdpTimeoutMs = DEFAULT_CDP_TIMEOUT_MS } = {}) {
     '--mute-audio',
     '--allow-file-access-from-files',
     '--run-all-compositor-stages-before-draw',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
     '--remote-debugging-port=0',
     'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'], env: chromeSpawnEnv() });
@@ -398,10 +412,12 @@ async function launchChrome({ cdpTimeoutMs = DEFAULT_CDP_TIMEOUT_MS } = {}) {
   let cdp = null;
   let cleanupPromise = null;
   const sessionListeners = new Map();
+  const sessionTimeoutHandlers = new Map();
 
   const cleanup = () => {
     if (cleanupPromise) return cleanupPromise;
     cleanupPromise = (async () => {
+      sessionTimeoutHandlers.clear();
       if (cdp) cdp.closePending('Chrome connection closed');
       else sessionListeners.clear();
       try { ws?.close(); } catch {}
@@ -468,11 +484,25 @@ async function launchChrome({ cdpTimeoutMs = DEFAULT_CDP_TIMEOUT_MS } = {}) {
 
     cdp = createCdpSender(ws, {
       timeoutMs: cdpTimeoutMs,
-      onTimeout: cleanup,
+      onTimeout: (err, ctx) => {
+        if (ctx && ctx.sessionId) {
+          const fn = sessionTimeoutHandlers.get(ctx.sessionId);
+          if (fn) return fn(err);
+          cdp?.closeSessionPending(ctx.sessionId, err.message);
+          return undefined;
+        }
+        return cleanup();
+      },
       sessionListeners,
     });
 
-    return { send: cdp.send, sessionListeners, cleanup };
+    return {
+      send: cdp.send,
+      closeSessionPending: cdp.closeSessionPending,
+      sessionListeners,
+      sessionTimeoutHandlers,
+      cleanup,
+    };
   } catch (err) {
     await cleanup();
     throw err;
@@ -510,7 +540,7 @@ export async function withBrowser(fn, opts = {}) {
           ? resolveCdpTimeoutMs({ cdpTimeoutMs: pageCdpTimeoutMs })
           : cdpTimeoutMs;
         const targetUrl = resolvePageUrl(url);
-        const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank' }, undefined, cmdTimeout);
+        const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank', newWindow: true }, undefined, cmdTimeout);
         let sessionId;
         let pageClosed = false;
         const errors = [];
@@ -519,9 +549,12 @@ export async function withBrowser(fn, opts = {}) {
           if (pageClosed) return;
           pageClosed = true;
           openPages.delete(closePage);
-          if (sessionId) conn.sessionListeners.delete(sessionId);
+          if (sessionId) {
+            conn.sessionTimeoutHandlers.delete(sessionId);
+            conn.closeSessionPending(sessionId, 'Page closed');
+          }
           try {
-            await conn.send('Target.closeTarget', { targetId }, undefined, cmdTimeout);
+            await conn.send('Target.closeTarget', { targetId }, undefined, Math.min(cmdTimeout, 5000));
           } catch {}
         };
         openPages.add(closePage);
@@ -529,6 +562,10 @@ export async function withBrowser(fn, opts = {}) {
         try {
           const attached = await conn.send('Target.attachToTarget', { targetId, flatten: true }, undefined, cmdTimeout);
           sessionId = attached.sessionId;
+          conn.sessionTimeoutHandlers.set(sessionId, (err) => {
+            conn.closeSessionPending(sessionId, err.message);
+            return closePage();
+          });
 
           conn.sessionListeners.set(sessionId, (method, params) => {
             if (method === 'Runtime.consoleAPICalled' && params?.type === 'error') {

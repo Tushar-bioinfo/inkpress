@@ -1,6 +1,6 @@
 # Lessons: v8 Motion Film Schema (Single Source of Truth)
 
-A lesson = toy `data` + `ops` + named `objects` + camera `shot` beats on the v3 oil-pastel plate (nothing behind text, 4B crayon pen + fills, engine-automatic `live: 1` `1.0×` focus: Rose flipped duotone no glow / Night soft theme glow, siblings `0.38`/`0.42`, bare `L3` labels). Runtime places objects, moves camera, and animates.
+A lesson = toy `data` + `ops` + named `objects` + camera `shot` beats on the v3 oil-pastel plate (nothing behind text, 4B crayon pen/fills, bare `L3` labels). Focus: `live: 1`. Rose keeps every colour and prints the focused notation in the scene's next focus palette; Night glows it (`1.0×`, `P1`-`P4`, slow fade `0.20`/`0.42`).
 
 - **Scaffold & pre-check:** `bin/ink catalog --scaffold film --name <id> --ops map,sum,div --out lessons/<id>.js` | `bin/ink catalog --budget-check lessons/<id>.js --compact`
 - **Build & inspect:** `bin/ink lesson lint lessons/<id>.js --strict-v8` | `bin/ink lesson build lessons/<id>.js --format class|page|play|still|video` | `node lesson/shots.mjs <id> plate rose <outDir> [--mode play|step|class] [--beats 1,4]` | `lesson.html?lesson=<id>&look=plate|poster&pal=rose|night&mode=play|step`

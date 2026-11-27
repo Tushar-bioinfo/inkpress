@@ -1,4 +1,4 @@
-<!-- APPROVED_BY_USER: 2026-11-26T19:45:53.513Z sha256=86a06462203afe1d3460dab7ea387cb16cc37b587efb2c12ff156cf50aa1a6d2 -->
+<!-- APPROVED_BY_USER: 2026-11-27T05:12:02.831Z sha256=d9e361a5ba9d7f887ef0834d68830109a81e259ed2a2bebe325658aba7e31aba -->
 # Branch 1 · Team 2 · User-Locked Visual Rules (Sprint 1, APPROVED 2026-11-26)
 
 > The user approved these in a direct workshop. They are **engine-wide rules**, not fixes for one episode.
@@ -9,11 +9,15 @@
 ## 1. Core principle
 **Nothing sits behind text.** Text, numbers and equations go straight onto the textured paper. Focus is shown by the type itself (scale, colour, a second print pass, a crayon underline or band), never by a container.
 
-## 2. Focus → Theme-Keyed Default (Sprint 3 Approved, Scale 1.0 — Retires F4-C)
-- Authors write only `live: 1` (scale `1.0` — `1.08×` F4-C expansion & `heroPatch` retired; `focusStyle` ignored).
-- **Rose (light) — Flipped duotone print, zero glow/blur:** resting items print `mathInk` (`#3A2766`) over `c3` (`#D4276F`) under-pass (`0.55` multiply, sibling dim `0.38`); focused items flip to `c3` over wine shadow `#8A1948` (`0.85` multiply). Native Rose-only `duotone` engine option covers text, KaTeX (incl. `\lv` symbol flips), shapes, bars, cards (outline-only under-pass), and stroke-layer lines.
-- **Night (dark) — Glow + `N3b` hero (never duotone):** `N3b` hero keeps scale `1.0`, navy wax band (`#303078`, op `1.0`, `0.07·H` below to `0.72·H` above baseline, `≤ 0.8·H`), `#5059C8` offset pass, `c3` digits, sibling dim `0.42`. Glow recipes behind item: **G4** (numbers, labels, equations; no shimmer on tags), **G2** (curves, arrows, dots, ball), **G3** (bars, table cells/rows, cards, pips).
-- Lint: `focusMaxScale: 1.0`; `focusNoBlur` is Rose-only (Rose bans blur/glow; Night allows `G2`/`G3`/`G4`). Paper `pi = 0.42` memoized in-memory per theme.
+## 2. Focus → Theme-Keyed Default (Sprint 4 W1 Approved 2026-11-27, Scale 1.0 — Retires Dark Resting Flip & Stadium Ring)
+- **Approved Spec & Evidence:** `/tmp/inkpress-sprint4-glow/glow-v2-locked-spec.md` (`approved/rose-lock-H-t3.png`, `night-ring-before-after.png`, `glow-picks-t3.png`, 5 s timing/breathing clips `glow-P1..P4`, `glow-H-primary-secondary.mp4`).
+- Authors write only `live: 1` (scale `1.0` — `1.08×` F4-C expansion & `heroPatch` retired; `focusStyle` / `duotone` kept for backwards compat, never required).
+- **Rose (light) — Always-on hue-preserving duotone + 4 ranked focus palettes, zero glow/blur:**
+  - **Resting (always on, never switched by focus; retired `restPrimary` `mathInk` override):** hue items (`c1`–`c4`, `cat*`, data colours) print **own hue** over `mix(hue, #000000, 0.35)` @ `0.50` multiply; ink-family (`ink`/`mathInk`) prints own ink over `c3 #D4276F` @ `0.55` multiply. Structure stays single-print and never fades (axes, plot box, plate frame, table rules, washes, strikes, knockouts).
+  - **Focused (`live: 1`, 4 ranked palettes cycled per notation group inside a scene):** `P1` Hot pink/oxblood (`#FF5FA2` / `#6B0F2E`), `P2` Lavender/magenta (`#D9C2FF` / `#C2187E`), `P3` Lilac/deep violet (`#C9A0FF` / `#3D1E7A`), `P4` Heliotrope/grape (`#DF73FF` / `#4A1670`).
+  - **Timing & offsets:** under-print breathes `0.50..1.00` over `2.2 s` (`0.75 - 0.25·cos(2π·t/2.2)`); non-focused siblings slow smoothstep fade to **`0.20`** over `2.1 s` (frame/plotBox/axes never fade); misprint offsets `0.75×` Sprint 3 (`max(3, 0.053·size)` / `max(2.63, 0.045·size)` text, `4.5/3.75` eq@84, `3.75/3` curves/bars, `2.25/1.88` dots<=24px, `5.25/4.5` card outlines).
+- **Night (dark) — Glow + `N3b` hero (never duotone), zero container rings:** `N3b` hero keeps scale `1.0`, navy wax band (`#303078`, op `1.0`, `0.07·H` below to `0.72·H` above baseline, `≤ 0.8·H`), `#5059C8` offset pass, `c3` digits, sibling dim `0.42`. Glow recipes behind item: **G4** (numbers, labels, equations; no shimmer on tags), **G2** (curves, arrows, dots, ball), **G3** (bars, table cells/rows, cards, pips). **Ring kill:** `video-stage.js` auto-glow uses only declared geometry (`defObj.glowD` / `defObj.glowPts`, NEVER `pState.box`); `S.focusGlow` rect default radius `min(14, w/2, h/2)` (no stadium default) and `MAX_GLOW_BOX_AREA` (`8%` stage cap) enforced on `'glow'` items too.
+- **Lint (`tools/lint.mjs`):** `focusMaxScale: 1.0`, Rose-only `focusNoBlur`, `roseHueKept`, `roseNoFlip`, `focusPaletteOnlyLive`, `noContainerGlow` (Night `>8%` stage area or rounded-rect enclosing `>=2` items). Paper `pi = 0.42` memoized in-memory per theme.
 
 ## 3. Labels → L3 (open type + partial pencil rule)
 - Every label or tag is **bare crayon type in its hue**, plus at most one partial 4B underline (about 62% of the text width, 3.4 px).
@@ -40,13 +44,13 @@
 - On Night, **large solid crayon fills** (bars, blocks, slabs, card shadows: anything that is not a wash) use **0.5× their Rose fill strength at about 0.72 opacity**. Card plate shadows go lower still (about 0.43). The user flagged the beam and SE blocks as "too dark/strong".
 
 ## 7. Fade
-- Siblings at rest: 0.38 (Rose) / 0.42 (Night), unchanged. On a textured background, check that faded text stays legible. If not, raise the fade before strengthening the paper.
+- Siblings at rest: **0.20** (Rose, slow smoothstep over `2.1 s`; frame/plotBox/axes never fade) / **0.42** (Night). On a textured background, check that faded text stays legible. If not, raise the fade before strengthening the paper.
 
 ## 8. Implementation map (for the Team 2 Orchestrator)
 | Rule | Where |
 |---|---|
 | `pi 0.42`, no calm band; crayon-pen frame | `engine/looks.js` `plate.bg` / `plate.ornament` (`pen: 'crayon'`) |
-| Theme-keyed focus (`live: 1`, scale `1.0`: Rose flipped duotone, Night `N3b` + `G4`/`G2`/`G3`) replaces F4-C & `heroPatch` | `engine/ink.js`, `engine/looks.js`, `tools/lint.mjs` |
+| Theme-keyed focus (`live: 1`, scale `1.0`: Rose always-on hue-preserving duotone + P1–P4, Night `N3b` + `G4`/`G2`/`G3` + ring kill) replaces F4-C & `heroPatch` | `engine/ink.js`, `engine/riso.js`, `engine/looks.js`, `engine/video-stage.js`, `tools/lint.mjs` |
 | L3 replaces the `S.tag` pill and the live-label pill | `engine/ink.js` `S.tag`, `S.label` (`highlightBlock` on live / hero) |
 | Greek → KaTeX islands in labels; crayon filter on all text | `engine/ink.js` `S.label` text items; `type.css` |
 | No plot-box edges; invisible lint region | `engine/ink.js` `S.plotBox`; `engine/video-stage.js:1446` |

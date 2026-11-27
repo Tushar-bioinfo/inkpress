@@ -168,11 +168,12 @@
         const es = supS(sz), ew = 0.56 * es * numStr(valObj).length;
         return { x0: x - ew / 2 - 2 - 0.56 * sz * 2.1, x1: x + ew / 2 + 2 };
       };
-      const sciAt = (id, valObj, x, y, size, col, a) => {
-        if (!g.log) return S.val(id, x, y, { size, c: col, a });
+      const sciAt = (id, valObj, x, y, size, col, a, spotDimmed) => {
+        const sd = spotDimmed ? { spotDimmed: true } : null;
+        if (!g.log) return S.val(id, x, y, { size, c: col, a, ...sd });
         const es = supS(size), ew = 0.56 * es * numStr(valObj).length;
-        S.label(x - ew / 2 - 2, y, '10', { size, c: col, a, font: 'num', anchor: 'end', preserveCase: true });
-        S.val(id, x - ew / 2 + 2, y - size * 0.42, { size: es, c: col, a, anchor: 'start' });
+        S.label(x - ew / 2 - 2, y, '10', { size, c: col, a, font: 'num', anchor: 'end', preserveCase: true, ...sd });
+        S.val(id, x - ew / 2 + 2, y - size * 0.42, { size: es, c: col, a, anchor: 'start', ...sd });
       };
       const r0 = Math.min(1, state.reveal * 4);
 
@@ -312,14 +313,15 @@
         S.arrow(ax, yArrowBot, ax, yLine + 8, { c: ar.c, w: ar.isMain ? 'hero' : 'mark', head: 'fill', a: ar.a });
 
         const totalW = arrowWs[k];
+        const isTrail = !ar.isMain;
         if (ar.label) {
-          const lb = S.label(vx - totalW / 2, yVal, ar.label, { size: L, anchor: 'start', c: ar.c, a: ar.a });
+          const lb = S.label(vx - totalW / 2, yVal, ar.label, { size: L, anchor: 'start', c: ar.c, a: ar.a, ...(isTrail ? { spotDimmed: true } : {}) });
           const valX = (lb ? lb.x + lb.w : vx - totalW / 2 + tw(ar.label, L)) + L * 0.45 + sciW(ar.valObj, L) / 2;
-          if (ar.isMain) sciAt('value', ar.valObj, valX, yVal, L, ar.c, ar.a);
-          else S.withNums({ ns: ar.id, nums: { v: ar.valObj } }, () => sciAt('v', ar.valObj, valX, yVal, L, ar.c, ar.a));
+          if (ar.isMain) sciAt('value', ar.valObj, valX, yVal, L, ar.c, ar.a, false);
+          else S.withNums({ ns: ar.id, nums: { v: ar.valObj } }, () => sciAt('v', ar.valObj, valX, yVal, L, ar.c, ar.a, true));
         } else {
-          if (ar.isMain) sciAt('value', ar.valObj, vx, yVal, L, ar.c, ar.a);
-          else S.withNums({ ns: ar.id, nums: { v: ar.valObj } }, () => sciAt('v', ar.valObj, vx, yVal, L, ar.c, ar.a));
+          if (ar.isMain) sciAt('value', ar.valObj, vx, yVal, L, ar.c, ar.a, false);
+          else S.withNums({ ns: ar.id, nums: { v: ar.valObj } }, () => sciAt('v', ar.valObj, vx, yVal, L, ar.c, ar.a, true));
         }
       });
 

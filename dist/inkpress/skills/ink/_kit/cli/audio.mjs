@@ -37,17 +37,17 @@ import {
 import { buildAudioCardHtml } from './audio-card.mjs';
 
 export const CALM_TUTOR_WPM_BOUNDS = Object.freeze({
-  min: 120,
-  max: 162,
-  target: 145,
-  warnAbove: 165,
-  failAbove: 175,
+  min: 112,
+  max: 155,
+  target: 135,
+  warnAbove: 158,
+  failAbove: 168,
 });
 
 export const CALM_TUTOR_HOLDS = Object.freeze({
   leadSec: 0.3,
-  holdSec: 1.2,
-  resultHoldSec: 1.6,
+  holdSec: 1.5,
+  resultHoldSec: 1.7,
   predictHoldSec: 5.5,
   computeHoldSec: 6.5,
 });
@@ -56,7 +56,7 @@ export const AUDIO_PRESETS = Object.freeze({
   'calm-tutor': Object.freeze({
     engine: 'kokoro',
     voice: 'tutor',
-    rate: 0.92,
+    rate: 0.87,
     adaptiveWpm: CALM_TUTOR_WPM_BOUNDS,
     ...CALM_TUTOR_HOLDS,
     sfx: 'subtle',
@@ -77,8 +77,8 @@ export const AUDIO_PRESETS = Object.freeze({
 
 export const ADAPTIVE_WPM_RATE_CONFIG = Object.freeze({
   step: 0.04,
-  minRate: 0.76,
-  maxRate: 1.08,
+  minRate: 0.72,
+  maxRate: 1.04,
 });
 
 function roundSec(v) {
@@ -102,7 +102,7 @@ export function resolveAudioPreset(name = 'calm-tutor') {
   return preset;
 }
 
-/** Quantize adaptive speaking rate onto `0.04` steps clamped inside `[0.76, 1.08]` when spoken WPM leaves target bounds. */
+/** Quantize adaptive speaking rate onto `0.04` steps clamped inside `[0.72, 1.04]` when spoken WPM leaves target bounds. */
 export function quantizeAdaptiveRate(currentRate, spokenWpm, cfg = {}) {
   const minWpm = Number.isFinite(Number(cfg.min)) ? Number(cfg.min) : CALM_TUTOR_WPM_BOUNDS.min;
   const maxWpm = Number.isFinite(Number(cfg.max)) ? Number(cfg.max) : CALM_TUTOR_WPM_BOUNDS.max;
@@ -437,19 +437,20 @@ export async function buildEpisodeNarration(episode, opts = {}) {
   let epSampleRate = targetSampleRate;
   let passes = 0;
 
-  async function synthEntryGroup(entries, rate) {
+  async function synthEntryPlan(planEntries, fallbackRate) {
     const items = [];
     const spans = [];
-    for (const ent of entries) {
+    for (const { ent, rate } of planEntries) {
       const start = items.length;
-      for (const cl of ent.speechClauses) items.push(cl);
-      spans.push({ ent, start, count: items.length - start });
+      for (const cl of ent.speechClauses) items.push({ ...cl, rate });
+      spans.push({ ent, rate, start, count: items.length - start });
     }
     if (items.length === 0) return;
+    const uniqueRates = new Set(planEntries.map((p) => p.rate));
     const batch = await batchFn(items, {
       engine: reqEngine,
       voice: reqVoice,
-      rate,
+      rate: uniqueRates.size === 1 ? [...uniqueRates][0] : fallbackRate,
       offline,
       profile,
       cacheDir,
@@ -459,7 +460,7 @@ export async function buildEpisodeNarration(episode, opts = {}) {
     usedEngine = batch.engine || usedEngine;
     for (const sp of spans) {
       const slice = batch.items.slice(sp.start, sp.start + sp.count);
-      sp.ent.rateUsed = rate;
+      sp.ent.rateUsed = sp.rate;
       sp.ent.spliced = splicePauseSegments(sp.ent.segments, slice, targetSampleRate);
       sp.ent.cachedFlags = slice.map((x) => Boolean(x.cached));
       epSampleRate = sp.ent.spliced.sampleRate;
@@ -467,12 +468,12 @@ export async function buildEpisodeNarration(episode, opts = {}) {
   }
 
   if (speakingEntries.length > 0) {
-    await synthEntryGroup(speakingEntries, baseRate);
+    await synthEntryPlan(speakingEntries.map((ent) => ({ ent, rate: baseRate })), baseRate);
     passes = 1;
 
     for (let pass = 1; pass < maxPasses; pass++) {
       if (!adaptiveCfg) break;
-      const byRate = new Map();
+      const retryPlan = [];
       for (const ent of speakingEntries) {
         const sp = ent.spliced;
         if (!sp || ent.words <= 0 || sp.spokenSamples <= 0) continue;
@@ -480,14 +481,11 @@ export async function buildEpisodeNarration(episode, opts = {}) {
         if (rawSpokenWpm >= adaptiveCfg.min && rawSpokenWpm <= adaptiveCfg.max) continue;
         const nextRate = quantizeAdaptiveRate(ent.rateUsed, rawSpokenWpm, adaptiveCfg);
         if (Math.abs(nextRate - ent.rateUsed) < 0.005) continue;
-        if (!byRate.has(nextRate)) byRate.set(nextRate, []);
-        byRate.get(nextRate).push(ent);
+        retryPlan.push({ ent, rate: nextRate });
       }
-      if (byRate.size === 0) break;
+      if (retryPlan.length === 0) break;
       passes++;
-      for (const [nextRate, group] of byRate.entries()) {
-        await synthEntryGroup(group, nextRate);
-      }
+      await synthEntryPlan(retryPlan, baseRate);
     }
   }
 

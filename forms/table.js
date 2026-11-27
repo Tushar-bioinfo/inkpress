@@ -116,33 +116,33 @@
     return out;
   }
   function cell(S, type, v, id, x, y, w, h, L, cg, o) {
-    const a = o.a, live = o.live;
+    const a = o.a, live = o.live, _focusGroup = o._focusGroup, sd = o.spotDimmed ? { spotDimmed: true } : null;
     if (type === 'number') {
       const VL = Math.min(72, Math.round(L * 1.15)), bh = Math.max(10, h * 0.09);
-      S.val(id, x, y - h * 0.1, { size: VL, anchor: 'start', a, live, c: o.c || 'ink', _kind: 'cell' });
+      S.val(id, x, y - h * 0.1, { size: VL, anchor: 'start', a, live, _focusGroup, c: o.c || 'ink', _kind: 'cell', ...sd });
       const bw = Math.max(0, w - L * 0.6) * Math.abs(v) / cg.max;
       // V5: a wax bar sized by the value (no track); a negative value is a c2 bar.
-      if (bw > 2 && has(S, 'bar')) S.bar(x, y + h * 0.26 - bh / 2, Math.max(8, bw), Math.max(14, Math.min(20, h * 0.14)), 1, { c: v < 0 ? 'c2' : (o.c || 'c1'), ticks: false, a: a * o.p });
-      else if (bw > 2) S.rect(x, y + h * 0.26 - bh / 2, bw, bh, { c: 'ink', fc: o.c || 'c1', fill: v < 0 ? 'hatch' : 'crayon', w: 'guide', r: 4, a: a * o.p });
+      if (bw > 2 && has(S, 'bar')) S.bar(x, y + h * 0.26 - bh / 2, Math.max(8, bw), Math.max(14, Math.min(20, h * 0.14)), 1, { c: v < 0 ? 'c2' : (o.c || 'c1'), ticks: false, a: a * o.p, live, _focusGroup });
+      else if (bw > 2) S.rect(x, y + h * 0.26 - bh / 2, bw, bh, { c: 'ink', fc: o.c || 'c1', fill: v < 0 ? 'hatch' : 'crayon', w: 'guide', r: 4, a: a * o.p, live, _focusGroup });
     } else if (type === 'category') {
       const k = cg.cat[v], s = o.chipS != null ? o.chipS : Math.min(L * 0.78, h * 0.28);
       // V5: the category chip is a riso pip (hollow ink past the 4 shades), never a flat square.
-      if (has(S, 'pip')) S.pip(x + s / 2, y, s * 0.46, { c: k < 4 ? CHIP[k] : 'ink', filled: k < 4, a, seed: 200 + k });
-      else S.rect(x, y - s / 2, s, s, { c: 'ink', fc: k < 4 ? CHIP[k] : 'ink', fill: k < 4 ? 'crayon' : 'hatch', w: 3, r: 6, a, id: `chip${k}-${id}` });
-      if (o.catName(id, v) && o.fit(v, w - s - 12 - L * 0.4)) S.label(x + s + 12, y, v, { size: L, anchor: 'start', a, live, _kind: 'cell' });
+      if (has(S, 'pip')) S.pip(x + s / 2, y, s * 0.46, { c: k < 4 ? CHIP[k] : 'ink', filled: k < 4, a, live, _focusGroup, seed: 200 + k });
+      else S.rect(x, y - s / 2, s, s, { c: 'ink', fc: k < 4 ? CHIP[k] : 'ink', fill: k < 4 ? 'crayon' : 'hatch', w: 3, r: 6, a, live, _focusGroup, id: `chip${k}-${id}` });
+      if (o.catName(id, v) && o.fit(v, w - s - 12 - L * 0.4)) S.label(x + s + 12, y, v, { size: L, anchor: 'start', a, live, _focusGroup, _kind: 'cell', ...sd });
     } else if (type === 'text') {
       // V4 lock: never an inline slash fraction; "3/4" is stacked as \dfrac{3}{4}.
       const fr = /^\s*(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(v);
-      if (fr && typeof S.math === 'function') S.math(x, y, `\\dfrac{${fr[1]}}{${fr[2]}}`, { size: Math.round(L * 0.9), anchor: 'start', a, live, isCell: true });
-      else if (o.fit(v, w - L * 0.4)) S.label(x, y, v, { size: L, anchor: 'start', a, live, font: 'hand', _kind: 'cell' });
+      if (fr && typeof S.math === 'function') S.math(x, y, `\\dfrac{${fr[1]}}{${fr[2]}}`, { size: Math.round(L * 0.9), anchor: 'start', a, live, _focusGroup, isCell: true, ...sd });
+      else if (o.fit(v, w - L * 0.4)) S.label(x, y, v, { size: L, anchor: 'start', a, live, _focusGroup, font: 'hand', _kind: 'cell', ...sd });
     } else if (type === 'bool') {
       const r = Math.min(L * 0.65, h * 0.22), cx = x + r;
-      if (v) S.path([[cx - r, y], [cx - r * 0.25, y + r * 0.7], [cx + r, y - r * 0.85]], { c: 'c3', w: 'hero', a, draw: o.p, live });
+      if (v) S.path([[cx - r, y], [cx - r * 0.25, y + r * 0.7], [cx + r, y - r * 0.85]], { c: 'c3', w: 'hero', a, draw: o.p, live, _focusGroup });
       else {
         // V5: false is a quiet two-stroke mute cross (no hatched body).
         const q = r * 0.7;
-        S.line(cx - q, y - q, cx + q, y + q, { c: 'mute', w: 'mark', a, live });
-        S.line(cx - q, y + q, cx + q, y - q, { c: 'mute', w: 'mark', a, live });
+        S.line(cx - q, y - q, cx + q, y + q, { c: 'mute', w: 'mark', a, live, _focusGroup });
+        S.line(cx - q, y + q, cx + q, y - q, { c: 'mute', w: 'mark', a, live, _focusGroup });
       }
     } else {
       // V4 series (Set 8 PRICE): each row's sparkline is centred on its own start value v0 on a dashed start
@@ -158,19 +158,19 @@
       const r0 = Math.max(6, h * 0.045), e = pts[pts.length - 1];
       S.line(x - 10, y, x + sw + 10, y, { c: 'ink', w: 'guide', dash: true, wobble: 0, a: a * 0.4 });
       if (o.p > 0.6 && dev > 1e-9 && typeof S.crayon === 'function') {
-        S.crayon(pts.concat([[x + sw, y], [x, y]]), { c: hue, fa: 0.24, op: 0.34, gap: 4, mis: 2, a: a * Math.min(1, (o.p - 0.6) / 0.4), n: 'delta' });
+        S.crayon(pts.concat([[x + sw, y], [x, y]]), { c: hue, fa: 0.24, op: 0.34, gap: 4, mis: 2, a: a * Math.min(1, (o.p - 0.6) / 0.4), live, _focusGroup, n: 'delta' });
       }
-      S.path(pts, { c: hue, w: 'mark', draw: o.p, a, live });
+      S.path(pts, { c: hue, w: 'mark', draw: o.p, a, live, _focusGroup });
       const pip = (px, py, r, filled) => (typeof S.pip === 'function'
-        ? S.pip(px, py, r, { c: hue, filled, a })
-        : S.circle(px, py, r, { c: 'ink', fc: filled ? hue : 'paper', fill: filled ? 'crayon' : 'solid', w: 2, a }));
+        ? S.pip(px, py, r, { c: hue, filled, a, live, _focusGroup })
+        : S.circle(px, py, r, { c: 'ink', fc: filled ? hue : 'paper', fill: filled ? 'crayon' : 'solid', w: 2, a, live, _focusGroup }));
       pip(pts[0][0], pts[0][1], r0, false);
       if (o.p > 0.9) {
         pip(e[0], e[1], r0 * 1.2, true);
         const cx = x + sw + L * 0.55, cw = L * 0.22, ch = L * 0.13;
-        if (dir === 'up') S.path([[cx - cw, e[1] + ch], [cx, e[1] - ch], [cx + cw, e[1] + ch]], { c: hue, w: 'mark', a, wobble: 0 });
-        else if (dir === 'down') S.path([[cx - cw, e[1] - ch], [cx, e[1] + ch], [cx + cw, e[1] - ch]], { c: hue, w: 'mark', a, wobble: 0 });
-        else { S.line(cx - cw, e[1] - ch * 0.7, cx + cw, e[1] - ch * 0.7, { c: hue, w: 'mark', a, wobble: 0 }); S.line(cx - cw, e[1] + ch * 0.7, cx + cw, e[1] + ch * 0.7, { c: hue, w: 'mark', a, wobble: 0 }); }
+        if (dir === 'up') S.path([[cx - cw, e[1] + ch], [cx, e[1] - ch], [cx + cw, e[1] + ch]], { c: hue, w: 'mark', a, live, _focusGroup, wobble: 0 });
+        else if (dir === 'down') S.path([[cx - cw, e[1] - ch], [cx, e[1] + ch], [cx + cw, e[1] - ch]], { c: hue, w: 'mark', a, live, _focusGroup, wobble: 0 });
+        else { S.line(cx - cw, e[1] - ch * 0.7, cx + cw, e[1] - ch * 0.7, { c: hue, w: 'mark', a, live, _focusGroup, wobble: 0 }); S.line(cx - cw, e[1] + ch * 0.7, cx + cw, e[1] + ch * 0.7, { c: hue, w: 'mark', a, live, _focusGroup, wobble: 0 }); }
       }
     }
   }
@@ -278,26 +278,47 @@
           }
         }
       });
+      const focusCfg = has(S, 'focus') ? S.focus() : null;
+      const defaultDim = (S && S.pal && S.pal.dark)
+        ? 0.42
+        : ((Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.dim != null) ? Ink.riso.ROSE_FOCUS.dim : 0.20);
+      const targetDim = focusCfg && focusCfg.dim != null && Number.isFinite(Number(focusCfg.dim))
+        ? Math.max(0, Math.min(1, Number(focusCfg.dim)))
+        : defaultDim;
+      let formSpot = 0;
+      if (focusRow >= 0 && focusRow < n && Ink.itemP(state.reveal, focusRow, n) > 0.002) {
+        const flp = state.liveP != null ? state.liveP : 1;
+        if (flp > 0) {
+          const hasLitCell = state.variant !== 'lookup' || d.rows[focusRow].some((_, j) => lit(focusRow, j));
+          if (hasLitCell) formSpot = Math.max(0, Math.min(1, flp));
+        }
+      }
+      const spot = Math.max(0, Math.min(1, Math.max(formSpot, focusCfg && focusCfg.spotActive ? 1 : 0)));
+      const dimPeerAlpha = Math.min(0.45, spot > 0 ? 1 - spot * (1 - targetDim) : 1);
       d.rows.forEach((r, i) => {
         const p = Ink.itemP(state.reveal, i, n);
         if (p <= 0.002) return;
         const y = yRow(i), focused = focusRow === i, lp = focused ? (state.liveP != null ? state.liveP : 1) : undefined;
         const drawRow = () => {
           r.forEach((v, j) => {
-            const a = Math.min(1, p * 1.6) * (state.variant === 'lookup' && !lit(i, j) ? 0.45 : 1);
+            const isDimPeer = state.variant === 'lookup' && !lit(i, j);
+            const a = Math.min(1, p * 1.6) * (isDimPeer ? dimPeerAlpha : 1);
             const isHit = hit[0] === i && hit[1] === j && state.variant === 'lookup';
-            if (isHit) {
-              // the crossing: one paper-stock tile with a c3 rim (C1 glow while its row is the live focus)
-              const tb = { x: Lo.xs[j] - 14, y: y - Lo.rowH * 0.4, w: Math.max(40, Lo.w[j] - Lo.gapMin * 0.3 + 8), h: Lo.rowH * 0.8 };
-              if (Ink.micro && typeof Ink.micro.cell === 'function' && has(S, 'cell')) Ink.micro.cell(S, tb, 0, { signed: false, showVal: false, borderC: 'c3', a });
-              if (lp > 0 && has(S, 'focusGlow')) S.focusGlow({ ...tb, r: 14 }, { tok: 'c3', live: lp });
-            }
-            cell(S, d.cols[j].type, v, `n${i}${j}`, Lo.xs[j], y, Lo.w[j], Lo.rowH, L, g.cols[j],
-              { a, p, fit, catName, chipS: Lo.chipS, live: j === 0 ? lp : undefined, hit: d.cols[j].type === 'series' && hit[1] === j && state.variant === 'lookup', c: d.cols[j].type === 'series' ? main : 'c1' });
+            const drawCell = () => {
+              if (isHit) {
+                // the crossing: one paper-stock tile with a c3 rim (C1 glow while its row is the live focus)
+                const tb = { x: Lo.xs[j] - 14, y: y - Lo.rowH * 0.4, w: Math.max(40, Lo.w[j] - Lo.gapMin * 0.3 + 8), h: Lo.rowH * 0.8 };
+                if (Ink.micro && typeof Ink.micro.cell === 'function' && has(S, 'cell')) Ink.micro.cell(S, tb, 0, { signed: false, showVal: false, borderC: 'c3', a });
+                if (lp > 0 && has(S, 'focusGlow')) S.focusGlow({ ...tb, r: 14 }, { tok: 'c3', live: lp });
+              }
+              cell(S, d.cols[j].type, v, `n${i}${j}`, Lo.xs[j], y, Lo.w[j], Lo.rowH, L, g.cols[j],
+                { a, p, fit, catName, chipS: Lo.chipS, live: isDimPeer ? undefined : lp, spotDimmed: isDimPeer, _focusGroup: focused && !isDimPeer ? ('tblrow:' + i) : undefined, hit: d.cols[j].type === 'series' && hit[1] === j && state.variant === 'lookup', c: d.cols[j].type === 'series' ? main : 'c1' });
+            };
+            if (isDimPeer) keepLit(drawCell); else drawCell();
           });
           if (i < n - 1 && !has(S, 'table')) S.line(Lo.x0, y + Lo.rowH / 2, Lo.x0 + (Lo.x1 - Lo.x0) * p, y + Lo.rowH / 2, { c: 'mute', w: 'guide', a: 0.55 });
         };
-        if (focused) S.dim(false, drawRow); else drawRow();
+        if (focused && has(S, 'dim')) S.dim(false, drawRow); else drawRow();
       });
       if (state.variant === 'calc' && hit[1] != null && rowsReach >= n - 0.02) {
         // ledger double rule under the column: the total is drawn under it by the pattern's readout

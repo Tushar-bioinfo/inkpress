@@ -20,9 +20,9 @@
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
       "title": "Team 1 Orchestrator — Story / Teaching / Docs",
-      "auditSincePosition": 168,
-      "rotatedAtItemCount": 168,
-      "rotatedAtRunCount": 14
+      "auditSincePosition": 270,
+      "rotatedAtItemCount": 271,
+      "rotatedAtRunCount": 26
     },
     "team2": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:1",
@@ -31,9 +31,9 @@
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
       "title": "Team 2 Orchestrator — Visuals / Engine / Visual Lint",
-      "auditSincePosition": 48,
-      "rotatedAtItemCount": 70,
-      "rotatedAtRunCount": 8
+      "auditSincePosition": 392,
+      "rotatedAtItemCount": 393,
+      "rotatedAtRunCount": 38
     },
     "team3": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:2",
@@ -42,9 +42,9 @@
       "model": "gemini-4-neon",
       "options": { "thought_level": "high" },
       "title": "Team 3 Orchestrator — Audio / Video CLI",
-      "auditSincePosition": 8,
-      "rotatedAtItemCount": 73,
-      "rotatedAtRunCount": 8
+      "auditSincePosition": 155,
+      "rotatedAtItemCount": 156,
+      "rotatedAtRunCount": 10
     },
     "integration": {
       "threadId": "thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:3",
@@ -53,8 +53,8 @@
       "model": "gemini-pro-orchestrator-neon",
       "options": { "thought_level": "high" },
       "title": "Integration & Pack Orchestrator — Pack / Tests / Proof Clip",
-      "rotatedAtItemCount": 389,
-      "rotatedAtRunCount": 16
+      "rotatedAtItemCount": 664,
+      "rotatedAtRunCount": 31
     },
     "legacyDelegator": {
       "threadId": "thread:mcp:3051d7ec-173c-4b1a-bf9f-79c4b8348965:inkpress-top-level-delegator-v1:0",
@@ -65,15 +65,20 @@
       "title": "Inkpress /ink-video Delegator (Neon High)"
     },
     "legacyInFlight": [],
-    "workshops": [
+    "workshops": [],
+    "completedWorkshops": [
+      {
+        "team": "team2",
+        "kind": "sprint4-w1-glow-workshop",
+        "threadId": "thread:mcp:aa8e9665-d032-4213-babd-da98636af356:team2-sprint4-w1-glow-workshop-v1:0",
+        "link": "[Team 2 Visual Workshop (Sprint 4 W1) — Rose Multi-Color Duotone & Night Glow ...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:aa8e9665-d032-4213-babd-da98636af356:team2-sprint4-w1-glow-workshop-v1:0)"
+      },
       {
         "team": "integration",
         "kind": "regate-b-signoff",
         "threadId": "thread:mcp:cc08a8c4-f9ec-4888-b0f7-4cbc911c6ff9:integ-regate-b-user-review-v1:0",
         "link": "[Re-Gate B Sign-Off Review — Cold Hydrogen vs Opus 5.5 (Gradient Descent Rose ...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:cc08a8c4-f9ec-4888-b0f7-4cbc911c6ff9:integ-regate-b-user-review-v1:0)"
-      }
-    ],
-    "completedWorkshops": [
+      },
       {
         "team": "integration",
         "kind": "gate-a-b-signoff",
@@ -93,6 +98,58 @@
     "delegateRequiredFor": ["team1", "team2", "team3"],
     "directUserDeliveryFor": ["team1", "team2", "team3", "integration"]
   },
+  "independentReview": {
+    "mandatoryFor": ["team1", "team2", "team3", "integration"],
+    "reviewer": {
+      "providerInstanceId": "antigravity",
+      "model": "gemini-pro-orchestrator-neon",
+      "options": { "thought_level": "high" }
+    },
+    "requirePreFetchedPacket": true,
+    "allowSubdelegation": true,
+    "tiers": {
+      "routine": "eco",
+      "important": "mid"
+    },
+    "maxMidRounds": 2,
+    "followUpPolicy": {
+      "0_to_1_major": "deterministic-tests (orchestrator may upgrade to eco if subtle)",
+      "2_to_3_major": "fresh-eco (orchestrator may upgrade to mid if high-risk)",
+      "4_plus_or_critical": "fresh-mid (capped at maxMidRounds: 2; escalate to auditor/user after round 2)",
+      "alwaysFreshPanelists": true
+    },
+    "verdicts": ["APPROVE", "REQUEST_CHANGES"],
+    "sprint4Reviews": {
+      "team1": {
+        "tier": "mid",
+        "midRounds": 1,
+        "verdict": "APPROVE",
+        "note": "1-round mid -> all 3 P1s + 4 P2s fixed in efca1dc & verified 35/35 + pack --strict-links exit 0",
+        "reviewedAt": "2026-11-27T01:21:17Z"
+      },
+      "team2": {
+        "tier": "mid",
+        "midRounds": 2,
+        "verdict": "APPROVE",
+        "note": "W1-W3+W6 mid R1-R2 + Auditor APPROVE_WITH_MINOR; lint FP closeout eco R1-R3 + Auditor v2 APPROVE (0 defects, 13/13 suites + 40/40 golden)",
+        "reviewedAt": "2026-11-27T08:44:02Z"
+      },
+      "team3": {
+        "tier": "mid",
+        "midRounds": 1,
+        "verdict": "APPROVE",
+        "note": "1-round mid -> all 6 blockers fixed (incl. Integration chrome.mjs+main.mjs), verified 6/6 regressions + real-Chrome 2-tab 24/24 frames in 17s; 2 Rose restingContrast checks awaiting Team 2 W1",
+        "reviewedAt": "2026-11-27T01:32:12Z"
+      },
+      "integration": {
+        "tier": "eco",
+        "midRounds": 0,
+        "verdict": "APPROVE",
+        "threadId": "thread:delegated-task:command%3Amcp%3Aacf1929e-1e1b-400e-8faa-d1c2c640ec27%3Adelegate-task%3Ainteg-sprint4-w6-review-orchestrator-v2",
+        "reviewedAt": "2026-11-27T00:45:55Z"
+      }
+    }
+  },
   "pluginWritingStandard": {
     "appliesTo": "ALL plugin files (old & new: skills, docs, specs, prompts)",
     "rules": [
@@ -107,6 +164,7 @@
     "implementation": { "providerInstanceId": "antigravity", "model": "gemini-pro-orchestrator-neon", "options": { "thought_level": "medium" }, "complexThoughtLevel": "high" },
     "research": { "providerInstanceId": "antigravity", "model": "gemini-4-neon", "options": { "thought_level": "high" } },
     "advisor": { "providerInstanceId": "claudeAgent", "model": "claude-fable-5-2", "options": { "effort": "high" } },
+    "reviewOrchestrator": { "providerInstanceId": "antigravity", "model": "gemini-pro-orchestrator-neon", "options": { "thought_level": "high" } },
     "coldTest": { "providerInstanceId": "antigravity", "model": "gemini-4-hydrogen", "options": { "thought_level": "high" } },
     "auditor": { "providerInstanceId": "claudeAgent", "model": "claude-haiku-5-5", "options": { "effort": "xhigh" } },
     "committee": "mid"
@@ -173,6 +231,8 @@
     "integration": [
       "dist/inkpress/**",
       "cli/main.mjs",
+      "cli/bundle.mjs",
+      "tools/chrome.mjs",
       "tools/pack.mjs",
       "tools/studio-guard.mjs",
       "test/studio-guard.test.mjs",
@@ -183,6 +243,7 @@
       "docs/branch1/STUDIO-LEDGER.md",
       "docs/branch1/STUDIO-STATE.json",
       "docs/branch1/user-visuals-locked.md",
+      "docs/branch1/user-audio-locked.md",
       "docs/branch1/state/integration.md",
       "docs/branch1/state/delegator.md"
     ]

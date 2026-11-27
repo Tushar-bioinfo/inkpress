@@ -417,7 +417,7 @@ test('Dashed 4B/crayon/colour strokes emit compound paths (<= 24 <path> elements
     });
   });
   assert.equal(count(dashed.fgHtml, /data-riso="pen"/g), 3, 'all 3 dashed marks use data-riso="pen"');
-  const useIds = [...dashed.fgHtml.matchAll(/<use href="#([^"]+)"/g)].map((m) => m[1]);
+  const useIds = [...dashed.fgHtml.matchAll(/<g data-riso="pen"[^>]*><use href="#([^"]+)"/g)].map((m) => m[1]);
   assert.equal(useIds.length, 3);
   for (const id of useIds) {
     const defBody = extractDefBody(dashed.defsHtml, id);

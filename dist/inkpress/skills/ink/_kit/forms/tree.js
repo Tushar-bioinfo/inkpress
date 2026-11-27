@@ -289,7 +289,7 @@
         const yt = Y(Math.min(tc.cut, hTop));
         S.line(xAxis, yt, xRight + 16, yt, { c: tc.c, w: 'guide', dash: true, a: tc.a * a0 });
         S.withNums({ ns: tc.id, nums: { cut: { value: tc.cut, dec: tc.dec } } }, () => {
-          S.val('cut', xRight + 36, yt, { size: La, c: tc.c, anchor: 'start', a: tc.a * a0 });
+          S.val('cut', xRight + 36, yt, { size: La, c: tc.c, anchor: 'start', a: tc.a * a0, spotDimmed: true });
         });
       });
       const yc = Y(Math.min(g.cut, hTop));   // the hero cut, full strength

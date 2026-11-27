@@ -906,6 +906,19 @@
     });
     return s;
   }
+  const ROSE_FOCUS = Object.freeze({
+    rest: Object.freeze({ shade: 0.35, op: 0.50, inkUnder: 'c3', inkOp: 0.55 }),
+    pals: Object.freeze([
+      Object.freeze({ name: 'hotpink-oxblood', top: '#FF5FA2', under: '#6B0F2E' }),
+      Object.freeze({ name: 'lavender-magenta', top: '#D9C2FF', under: '#C2187E' }),
+      Object.freeze({ name: 'lilac-deepviolet', top: '#C9A0FF', under: '#3D1E7A' }),
+      Object.freeze({ name: 'heliotrope-grape', top: '#DF73FF', under: '#4A1670' }),
+    ]),
+    breathe: Object.freeze({ lo: 0.50, hi: 1.00, period: 2.2 }),
+    dim: 0.20,
+    fadeSec: 2.1,
+    offsetScale: 0.75,
+  });
   function shadowPink(pal) {
     return mixHex((pal && pal.c3) || '#D4276F', '#000000', 0.35);
   }
@@ -1557,10 +1570,13 @@
     const def = o.withDef ? '<defs>' + glowFilterDef(3.5) + '</defs>' : '';
     const opK = o.op != null ? Math.max(0, Math.min(1, Number(o.op))) : 1;
     const opAttr = opK < 0.999 ? ' opacity="' + opK.toFixed(3) + '"' : '';
+    const breatheAttr = o.baseOp != null
+      ? ' data-ink-breathe="1" data-base-op="' + Math.max(0, Math.min(1, Number(o.baseOp))).toFixed(3) + '"'
+      : '';
     const soft = '<g opacity="0.55" filter="url(#' + glowFilterId(3.5) + ')" style="mix-blend-mode:screen"><path d="M'
       + f(x0) + ',' + f(y + 1) + 'L' + f(x1) + ',' + f(y + 1.6) + '" stroke="' + hue + '" stroke-width="9" stroke-linecap="round" fill="none"/></g>';
     const core = '<g opacity="0.9" filter="url(#crayon-c1-0)">' + taperLine(x0, x1, y, 3.4, 1.5, hue, pal, { seed: o.seed || 77 }) + '</g>';
-    return def + '<g data-riso="shimmer"' + opAttr + '>' + soft + core + '</g>';
+    return def + '<g data-riso="shimmer"' + breatheAttr + opAttr + '>' + soft + core + '</g>';
   }
   const GLOW_REACH_OF = {
     light: { disc: 0, text: 0, container: 0, wire: 0, body: 0, outline: 0 },
@@ -1618,6 +1634,8 @@
     const rec = GLOW_RECIPES[recName];
     const sc = o.scale != null ? Number(o.scale) : (CLASS_SCALE[group] || 1);
     const fill = cls === 'disc' ? true : cls === 'body' ? sh.fill !== false : false;
+    const hasBreathe = o.baseK != null && Number.isFinite(Number(o.baseK));
+    const baseK = hasBreathe ? Math.max(0, Math.min(1, Number(o.baseK))) : k;
     let behindBody = '';
     for (const L of rec.layers) {
       const c = L.col(hex, pal);
@@ -1630,14 +1648,16 @@
       }
       const trAttr = (L.dx || L.dy) ? ' transform="translate(' + f((L.dx || 0) * sc) + ' ' + f((L.dy || 0) * sc) + ')"' : '';
       const blendAttr = L.blend && L.blend !== 'normal' ? ' style="mix-blend-mode:' + L.blend + '"' : '';
-      behindBody += '<g opacity="' + opL.toFixed(3) + '"' + filtAttr + trAttr + blendAttr + '>'
+      const breatheAttr = hasBreathe ? ' data-ink-breathe="1" data-base-op="' + Math.min(1, L.op * baseK).toFixed(3) + '"' : '';
+      behindBody += '<g opacity="' + opL.toFixed(3) + '"' + breatheAttr + filtAttr + trAttr + blendAttr + '>'
         + '<path d="' + d + '" fill="' + (fill ? c : 'none') + '" stroke="' + c + '" stroke-width="' + f(base + L.w * sc)
         + '" stroke-linejoin="round" stroke-linecap="round"/></g>';
     }
     let frontBody = '';
     if (rec.wireCore && cls === 'wire' && base > 0) {
+      const baseStrokeAttr = hasBreathe ? ' data-ink-breathe="1" data-base-stroke-op="' + Math.min(1, 0.9 * baseK).toFixed(3) + '"' : '';
       frontBody = '<path d="' + d + '" fill="none" stroke="' + litInk(pal, hex) + '" stroke-opacity="' + Math.min(1, 0.9 * k).toFixed(3)
-        + '" stroke-width="' + f(base * 0.42) + '" stroke-linejoin="round" stroke-linecap="round"/>';
+        + '"' + baseStrokeAttr + ' stroke-width="' + f(base * 0.42) + '" stroke-linejoin="round" stroke-linecap="round"/>';
     }
     const wrap = (inner) => (inner ? '<g data-riso="glow" data-glow="' + cls + '" data-glow-recipe="' + recName + '"'
       + (sh.transform ? ' transform="' + sh.transform + '"' : '') + '>' + inner + '</g>' : '');
@@ -1767,7 +1787,7 @@
   }
 
   const API = {
-    DEEP, CREAM, SH_OFF, VARIANTS,
+    DEEP, CREAM, SH_OFF, VARIANTS, ROSE_FOCUS,
     rng, f, hex2rgb, mixHex, relLuminance, wcagContrast, bandContrast, smooth, hashStr, noiseFn, resample, arcLen, splitPolylineByDash, normals, displace, pathD, openLoop, extendEnds, ribbon, dashSeq, strands,
     draw, chalk, deepPaper, handPal, plateShadow, boxShadow, rrectD, plotFill, stockBase, stockTexture, stockPattern, stockRects, plotGround, edges,
     blobPts, cell, pip, crayon, dotPatch, rrectPts, GLOW_RUNGS, GLOW_REACH, GLOW_HYBRID, GLOW_REACH_OF, GLOW_RECIPES, CLASS_SCALE, textGlowScale, textGlowOp, glowFilterId, glowFilterDef, shimmerSvg, shadowPink, glowReach, glowRungs, litInk, glowLadder, focusMark, textBacking, tagBody, barBody, tableRules, waxBandPts, waxBand, taperLine, focusHeroTxt, heroTxt, fitHero, textWidth, pencilizeHandText, paintPastelBg, figWeight, spreadTicks, placeLabel,

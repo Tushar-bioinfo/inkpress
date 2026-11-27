@@ -218,15 +218,16 @@
 
         const cellA = (isCut ? 0.52 : 1) * rp;
         const cellC = 'ink';
+        const sd = isCut ? { spotDimmed: true } : null;
         row.forEach((v, j) => {
           if (isNum(v)) {
             const vx = colNumeric[j] ? colX[j] + colW[j] : colX[j];
             const anchor = colNumeric[j] ? 'end' : 'start';
-            val(`c${i}_${j}`, vx, ry, { size: fit.L, c: cellC, anchor, a: cellA });
+            val(`c${i}_${j}`, vx, ry, { size: fit.L, c: cellC, anchor, a: cellA, ...sd });
           } else {
             const anchor = colNumeric[j] ? 'end' : 'start';
             const vx = colNumeric[j] ? colX[j] + colW[j] : colX[j];
-            S.label(vx, ry, String(v), { size: fit.L, c: cellC, anchor, a: cellA });
+            S.label(vx, ry, String(v), { size: fit.L, c: cellC, anchor, a: cellA, ...sd });
           }
         });
 

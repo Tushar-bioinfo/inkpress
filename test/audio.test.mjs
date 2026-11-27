@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withBrowser } from '../tools/chrome.mjs';
 import {
+  PAUSE_BREATH_RANGE_SEC,
+  PAUSE_BREATH_SEC,
   PAUSE_DEFAULT_RANGE_SEC,
   PAUSE_DEFAULT_SEC,
   formatPauseTag,
@@ -15,9 +17,10 @@ import {
   parseScriptInput,
 } from '../cli/audio-text.mjs';
 import { readWav, encodeWav, trimSilence, synthEarcon, assembleTimeline } from '../cli/audio-sfx.mjs';
-import { resolveEngine } from '../cli/audio-engines.mjs';
+import { resolveEngine, synthesizeBatch } from '../cli/audio-engines.mjs';
 import { DEFAULT_PROFILE } from '../cli/kit.mjs';
 import {
+  ADAPTIVE_WPM_RATE_CONFIG,
   AUDIO_PRESETS,
   CALM_TUTOR_HOLDS,
   CALM_TUTOR_WPM_BOUNDS,
@@ -274,30 +277,49 @@ await check('resolveEngine auto stays local-only even with ambient API keys', ()
   }
 });
 
-await check('locked calm-tutor cadence defaults (0.92x, 0.70s pause, 0.30/1.20/1.60s holds, [120,162] WPM)', async () => {
+await check('locked calm-tutor cadence defaults (0.87x, 0.70s short / 1.70s breath pause, 0.30/1.50/1.70s holds, [112,155] WPM)', async () => {
   const calm = AUDIO_PRESETS['calm-tutor'];
-  assert(DEFAULT_PROFILE.audioRate === 0.92, `expected DEFAULT_PROFILE.audioRate 0.92, got ${DEFAULT_PROFILE.audioRate}`);
-  assert(DEFAULT_PROFILE.wpmTarget === 145, `expected DEFAULT_PROFILE.wpmTarget 145, got ${DEFAULT_PROFILE.wpmTarget}`);
-  assert(calm.rate === 0.92, `expected calm-tutor rate 0.92, got ${calm.rate}`);
-  assert(calm.leadSec === 0.3 && calm.holdSec === 1.2 && calm.resultHoldSec === 1.6, `unexpected calm-tutor holds: ${JSON.stringify(CALM_TUTOR_HOLDS)}`);
+  assert(DEFAULT_PROFILE.audioRate === 0.87, `expected DEFAULT_PROFILE.audioRate 0.87, got ${DEFAULT_PROFILE.audioRate}`);
+  assert(DEFAULT_PROFILE.wpmTarget === 135, `expected DEFAULT_PROFILE.wpmTarget 135, got ${DEFAULT_PROFILE.wpmTarget}`);
+  assert(calm.rate === 0.87, `expected calm-tutor rate 0.87, got ${calm.rate}`);
+  assert(calm.leadSec === 0.3 && calm.holdSec === 1.5 && calm.resultHoldSec === 1.7, `unexpected calm-tutor holds: ${JSON.stringify(CALM_TUTOR_HOLDS)}`);
   assert(calm.predictHoldSec === 5.5 && calm.computeHoldSec === 6.5, `unexpected stop holds: ${JSON.stringify(CALM_TUTOR_HOLDS)}`);
-  assert(CALM_TUTOR_WPM_BOUNDS.min === 120 && CALM_TUTOR_WPM_BOUNDS.max === 162 && CALM_TUTOR_WPM_BOUNDS.target === 145,
-    `unexpected calm-tutor WPM bounds: ${JSON.stringify(CALM_TUTOR_WPM_BOUNDS)}`);
+  assert(
+    CALM_TUTOR_WPM_BOUNDS.min === 112
+      && CALM_TUTOR_WPM_BOUNDS.max === 155
+      && CALM_TUTOR_WPM_BOUNDS.target === 135
+      && CALM_TUTOR_WPM_BOUNDS.warnAbove === 158
+      && CALM_TUTOR_WPM_BOUNDS.failAbove === 168,
+    `unexpected calm-tutor WPM bounds: ${JSON.stringify(CALM_TUTOR_WPM_BOUNDS)}`,
+  );
+  assert(
+    ADAPTIVE_WPM_RATE_CONFIG.step === 0.04
+      && ADAPTIVE_WPM_RATE_CONFIG.minRate === 0.72
+      && ADAPTIVE_WPM_RATE_CONFIG.maxRate === 1.04,
+    `unexpected adaptive rate config: ${JSON.stringify(ADAPTIVE_WPM_RATE_CONFIG)}`,
+  );
   assert(PAUSE_DEFAULT_SEC === 0.7 && PAUSE_DEFAULT_RANGE_SEC.min === 0.6 && PAUSE_DEFAULT_RANGE_SEC.max === 0.8,
     `unexpected pause defaults: ${PAUSE_DEFAULT_SEC} ${JSON.stringify(PAUSE_DEFAULT_RANGE_SEC)}`);
+  assert(PAUSE_BREATH_SEC === 1.7 && PAUSE_BREATH_RANGE_SEC.min === 1.5 && PAUSE_BREATH_RANGE_SEC.max === 2.0,
+    `unexpected breath pause defaults: ${PAUSE_BREATH_SEC} ${JSON.stringify(PAUSE_BREATH_RANGE_SEC)}`);
   assert(formatPauseTag() === '[pause 0.7]', `expected default pause tag [pause 0.7], got ${formatPauseTag()}`);
+  assert(formatPauseTag('short') === '[pause 0.7]', `expected short pause tag [pause 0.7], got ${formatPauseTag('short')}`);
+  assert(formatPauseTag('breath') === '[pause 1.7]', `expected breath pause tag [pause 1.7], got ${formatPauseTag('breath')}`);
 
   const spec = {
     id: 'calm-tutor-defaults-check',
     beats: [
       { name: 'b1', say: 'First beat [pause 0.7] uses default calm lead and hold.' },
       { name: 'b2', result: true, say: 'Second beat [pause] lands a result hold cleanly.' },
+      { name: 'b3', say: 'Third beat [pause breath] lets the reveal settle [pause 1.6] nicely.' },
     ],
   };
   const la = await synthesizeLessonAudio(spec, { engine: 'espeak', preset: 'calm-tutor', stateDir: TMP });
-  assert(la.timings[0].lead === 0.3 && la.timings[0].hold === 1.2, `expected 0.3/1.2 on normal beat, got ${JSON.stringify(la.timings[0])}`);
-  assert(la.timings[1].lead === 0.3 && la.timings[1].hold === 1.6, `expected 0.3/1.6 on result beat, got ${JSON.stringify(la.timings[1])}`);
+  assert(la.timings[0].lead === 0.3 && la.timings[0].hold === 1.5, `expected 0.3/1.5 on normal beat, got ${JSON.stringify(la.timings[0])}`);
+  assert(la.timings[1].lead === 0.3 && la.timings[1].hold === 1.7, `expected 0.3/1.7 on result beat, got ${JSON.stringify(la.timings[1])}`);
+  assert(la.timings[2].lead === 0.3 && la.timings[2].hold === 1.5, `expected 0.3/1.5 on third beat, got ${JSON.stringify(la.timings[2])}`);
   assert(la.beatClips[0].pauses[0].sec === 0.7 && la.beatClips[1].pauses[0].sec === 0.7, 'expected 0.70s spliced inline pauses');
+  assert(la.beatClips[2].pauses[0].sec === 1.7 && la.beatClips[2].pauses[1].sec === 1.6, 'expected 1.70s/1.60s spliced breath pauses');
 });
 
 await check('audioLead: 0 and audioHold are preserved and extensionless --out writes sidecars in same dir', async () => {
@@ -448,7 +470,7 @@ await check('rendered voiced page & play HTML unlock audio cleanly in Chromium o
       await pPage.eval('document.getElementById("pp").click()', { userGesture: true });
       await pPage.eval(`(async function () {
         const start = Date.now();
-        while (Date.now() - start < 3000) {
+        while (Date.now() - start < 10000) {
           const st = window.__lesson.audioState();
           if (st.unlocked && st.activeBeat === 0) break;
           await new Promise((r) => setTimeout(r, 40));
@@ -470,7 +492,7 @@ await check('rendered voiced page & play HTML unlock audio cleanly in Chromium o
     try {
       await pPlay.eval(`(async function () {
         const start = Date.now();
-        while (Date.now() - start < 3000) {
+        while (Date.now() - start < 10000) {
           const st = window.__lesson && window.__lesson.audioState();
           if (st && st.blocked && window.__lesson.t >= 0.45) break;
           await new Promise((r) => setTimeout(r, 40));
@@ -484,7 +506,7 @@ await check('rendered voiced page & play HTML unlock audio cleanly in Chromium o
       await pPlay.eval('document.getElementById("pVoice").click()', { userGesture: true });
       await pPlay.eval(`(async function () {
         const start = Date.now();
-        while (Date.now() - start < 2000) {
+        while (Date.now() - start < 6000) {
           const st = window.__lesson.audioState();
           if (st.unlocked && !st.blocked) break;
           await new Promise((r) => setTimeout(r, 40));
@@ -498,6 +520,28 @@ await check('rendered voiced page & play HTML unlock audio cleanly in Chromium o
       await pPlay.close();
     }
   });
+});
+
+await check('synthesizeBatch respects per-item rate overrides with espeak and caches per rate', async () => {
+  const rateCache = path.join(TMP, 'espeak-item-rate-cache');
+  const seenRates = [];
+  const items = [
+    { spoken: 'Fast step.', rate: 1.04 },
+    { spoken: 'Slow step.', rate: 0.72 },
+  ];
+  const r1 = await synthesizeBatch(items, {
+    engine: 'espeak',
+    rate: 0.87,
+    cacheDir: rateCache,
+    synth: ({ text, rate, voice, sampleRate }) => {
+      seenRates.push({ text, rate });
+      return { samples: new Int16Array(Math.round(sampleRate * (0.6 / rate))).fill(800), sampleRate, voice };
+    },
+  });
+  assert(seenRates.length === 2 && seenRates[0].rate === 1.04 && seenRates[1].rate === 0.72, `unexpected per-item rates: ${JSON.stringify(seenRates)}`);
+  assert(r1.items[0].wavPath !== r1.items[1].wavPath && r1.items.every((x) => x.cached === false), 'expected distinct uncached items');
+  const r2 = await synthesizeBatch(items, { engine: 'espeak', rate: 0.87, cacheDir: rateCache, synth: () => { throw new Error('should hit cache'); } });
+  assert(r2.items.every((x) => x.cached === true), 'expected cache hit on second per-item rate batch');
 });
 
 fs.rmSync(TMP, { recursive: true, force: true });

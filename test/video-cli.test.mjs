@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { withBrowser } from '../tools/chrome.mjs';
+import { createCdpSender, withBrowser } from '../tools/chrome.mjs';
 import { parseArgs } from '../cli/main.mjs';
 import { buildClassHtml } from '../cli/lesson.mjs';
 import { lintLesson, loadLessonInput } from '../cli/lesson-lint.mjs';
@@ -217,7 +217,7 @@ if (isMain) {
       preset: 'calm-tutor',
       engine: 'espeak',
       voice: 'tutor',
-      rate: 0.92,
+      rate: 0.87,
       adaptiveWpm: true,
     },
     pronounce: {
@@ -243,7 +243,7 @@ if (isMain) {
               { at: 'clause:1', reveal: ['meanMarker'], focus: ['meanMarker'], glowClass: 'wire' },
               { at: 'clause:2', reveal: ['sdBracket'], focus: ['sdBracket'], glowClass: 'container' },
             ],
-            holds: { leadSec: 0.3, postSec: 1.2 },
+            holds: { leadSec: 0.3, postSec: 1.5 },
           },
           {
             id: 's01.b',
@@ -257,7 +257,7 @@ if (isMain) {
               { at: 'clause:1', focus: ['formulaCard'], glowClass: 'container' },
             ],
             result: true,
-            holds: { leadSec: 0.3, postSec: 1.6 },
+            holds: { leadSec: 0.3, postSec: 1.7 },
           },
         ],
       },
@@ -505,6 +505,54 @@ describe('cli/main.mjs flag registration & command dispatch', () => {
     assert.equal(parsed.flags.first, '1');
     assert.equal(parsed.flags.part, '2');
     assert.equal(parsed.flags.rate, '0.92');
+
+    // W6 bare BOOL_FLAGS preserve following positional args
+    const w6 = parseArgs(['verify', 'ep-dir', '--mid', '--no-mid', '--force-visual', '--video-only', '--no-direct-mux', 'extra-pos']);
+    assert.deepEqual(w6.pos, ['verify', 'ep-dir', 'extra-pos']);
+    assert.equal(w6.flags.mid, true);
+    assert.equal(w6.flags['no-mid'], true);
+    assert.equal(w6.flags['force-visual'], true);
+    assert.equal(w6.flags['video-only'], true);
+    assert.equal(w6.flags['no-direct-mux'], true);
+  });
+
+  test('tools/chrome.mjs: multi-window tabs stay visible and session CDP timeout never kills shared browser', async () => {
+    // 1. Unit check: session-scoped timeout passes sessionId and closeSessionPending leaves other sessions intact
+    const seen = [];
+    const fakeWs = { readyState: 1, send() {} };
+    const cdp = createCdpSender(fakeWs, {
+      timeoutMs: 30,
+      onTimeout: (_err, ctx) => {
+        seen.push(ctx);
+        if (ctx?.sessionId) cdp.closeSessionPending(ctx.sessionId, 'session timed out');
+      },
+    });
+    const pOther = cdp.send('Page.captureScreenshot', {}, 'sess-B', 5000);
+    await assert.rejects(() => cdp.send('Page.captureScreenshot', {}, 'sess-A', 25), /timed out/);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].sessionId, 'sess-A');
+    // Session B is still live and resolves when a message arrives for id=1
+    fakeWs.onmessage({ data: JSON.stringify({ id: 1, result: { data: 'ok-B' } }) });
+    assert.deepEqual(await pOther, { data: 'ok-B' });
+
+    // 2. Real Chromium check: 2 concurrent pages both report visibilityState === 'visible'
+    const dummyHtml = path.join(TMP, 'vis-check.html');
+    fs.writeFileSync(dummyHtml, '<!doctype html><html><body><script>window.__ink={ready:Promise.resolve()};</script></body></html>', 'utf8');
+    await withBrowser(async (browser) => {
+      const p1 = await browser.page(pathToFileURL(dummyHtml), { width: 640, height: 360 });
+      const p2 = await browser.page(pathToFileURL(dummyHtml), { width: 640, height: 360 });
+      try {
+        const [v1, v2] = await Promise.all([
+          p1.eval('document.visibilityState'),
+          p2.eval('document.visibilityState'),
+        ]);
+        assert.equal(v1, 'visible', 'Tab 1 must stay visible when Tab 2 opens (newWindow: true)');
+        assert.equal(v2, 'visible', 'Tab 2 must stay visible');
+      } finally {
+        await p1.close();
+        await p2.close();
+      }
+    });
   });
 
   test('bin/ink dispatches learner, series, profile, lesson profile/series, and video --help', () => {
@@ -515,8 +563,8 @@ describe('cli/main.mjs flag registration & command dispatch', () => {
     assert.equal(runInk(['lesson', 'series', 'show', 'demo-series']).status, 0);
     const vh = runInk(['video', '--help']);
     assert.equal(vh.status, 0);
-    assert.match(vh.stdout, /ink video <init\|lint\|narrate\|build\|audit>/);
-    assert.match(vh.stdout, /--rate 0\.92/);
+    assert.match(vh.stdout, /ink video <init\|lint\|verify\|narrate\|build\|audit>/);
+    assert.match(vh.stdout, /--rate 0\.87/);
   });
 
   test('bin/ink video build accepts bare --cloud --dry-run --no-dedup flags cleanly', () => {
@@ -635,15 +683,26 @@ describe('Bitrate cap math & init scaffolding', () => {
     }
     const scaffoldEp = JSON.parse(fs.readFileSync(path.join(initDir, 'episode.json'), 'utf8'));
     assert.equal(scaffoldEp.audio.preset, 'calm-tutor');
-    assert.equal(scaffoldEp.audio.rate, 0.92);
-    assert.deepEqual(scaffoldEp.scenes[0].beats[0].holds, { leadSec: 0.3, postSec: 1.2 });
-    assert.deepEqual(scaffoldEp.scenes[0].beats[1].holds, { leadSec: 0.3, postSec: 1.6 });
+    assert.equal(scaffoldEp.audio.rate, 0.87);
+    assert.deepEqual(scaffoldEp.scenes[0].beats[0].holds, { leadSec: 0.3, postSec: 1.5 });
+    assert.deepEqual(scaffoldEp.scenes[0].beats[1].holds, { leadSec: 0.3, postSec: 1.7 });
     assert.ok(scaffoldEp.scenes[0].beats[0].narration.includes('[pause 0.7]'));
     assert.ok(scaffoldEp.scenes[0].beats[1].narration.includes('[pause 0.7]'));
 
     const lintRes = runInk(['video', 'lint', initDir, '--draft']);
     assert.equal(lintRes.status, 0, lintRes.stdout + lintRes.stderr);
     assert.match(lintRes.stdout, /^OK   demo-se \(0 warns\)/m);
+
+    const verifyJson = runInk(['video', 'verify', initDir, '--draft', '--json']);
+    assert.equal(verifyJson.status, 0, verifyJson.stdout + verifyJson.stderr);
+    const parsedVerify = JSON.parse(verifyJson.stdout);
+    assert.equal(parsedVerify.ok, true);
+    assert.equal(parsedVerify.static.ok, true);
+    assert.equal(parsedVerify.visual.pass, true);
+    assert.ok(Array.isArray(parsedVerify.shots) && parsedVerify.shots.length >= 4, 'verify captures mid+end stills');
+    assert.ok(parsedVerify.shots.some((s) => s.kind === 'mid') && parsedVerify.shots.some((s) => s.kind === 'end'));
+    assert.equal(fs.existsSync(parsedVerify.contactSheetPath), true, 'verify writes contact-sheet.png');
+    assert.ok(!/undefined/i.test(verifyJson.stdout), 'verify JSON contains zero undefined strings');
   });
 });
 
@@ -911,7 +970,7 @@ describe('Chromium + ffmpeg single-source builds (stills, class, narrate + all)'
     createTwoSceneParityFixture(epDir);
     writeValidGate6(epDir);
 
-    const nar = runInk(['video', 'narrate', epDir, '--engine', 'espeak', '--preset', 'calm-tutor', '--rate', '0.92']);
+    const nar = runInk(['video', 'narrate', epDir, '--engine', 'espeak', '--preset', 'calm-tutor', '--rate', '0.87']);
     assert.equal(nar.status, 0, nar.stdout + nar.stderr);
     assert.equal(fs.existsSync(path.join(epDir, 'narration', 'cues.json')), true);
     assert.equal(fs.existsSync(path.join(epDir, 'narration', 'episode.wav')), true);
@@ -920,8 +979,8 @@ describe('Chromium + ffmpeg single-source builds (stills, class, narrate + all)'
 
     const cuesDoc = JSON.parse(fs.readFileSync(path.join(epDir, 'narration', 'cues.json'), 'utf8'));
     assert.equal(cuesDoc.beats['s01.a'].leadSec, 0.3);
-    assert.equal(cuesDoc.beats['s01.a'].holdSec, 1.2);
-    assert.equal(cuesDoc.beats['s01.b'].holdSec, 1.6);
+    assert.equal(cuesDoc.beats['s01.a'].holdSec, 1.5);
+    assert.equal(cuesDoc.beats['s01.b'].holdSec, 1.7);
     assert.equal(cuesDoc.beats['s01.a'].pauses[0].sec, 0.7);
 
     const vtt = fs.readFileSync(path.join(epDir, 'out', 'captions.vtt'), 'utf8');

@@ -5,15 +5,22 @@ export const PAUSE_MIN_SEC = 0.1;
 export const PAUSE_MAX_SEC = 8.0;
 export const PAUSE_DEFAULT_SEC = 0.7;
 export const PAUSE_DEFAULT_RANGE_SEC = Object.freeze({ min: 0.6, max: 0.8 });
+export const PAUSE_BREATH_SEC = 1.7;
+export const PAUSE_BREATH_RANGE_SEC = Object.freeze({ min: 1.5, max: 2.0 });
 
-const PAUSE_TAG_SOURCE = '\\[\\s*pause(?:\\s+([+-]?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:secs?|s)?)?\\s*\\]';
+const PAUSE_TAG_SOURCE = '\\[\\s*pause(?:\\s+(?:(breath|short)|([+-]?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:secs?|s)?))?\\s*\\]';
 
 function makePauseRe() {
   return new RegExp(PAUSE_TAG_SOURCE, 'gi');
 }
 
-/** Format an inline `[pause Xs]` tag, defaulting to `0.7s` (`0.60–0.80 s` calm-tutor range). */
+/** Format an inline `[pause Xs]` tag (`0.7s` short break or `'breath'` -> `1.7s` breathing pause, clamped to `[0.1, 8.0]`). */
 export function formatPauseTag(sec = PAUSE_DEFAULT_SEC) {
+  if (typeof sec === 'string') {
+    const token = sec.trim().toLowerCase();
+    if (token === 'breath') return `[pause ${PAUSE_BREATH_SEC}]`;
+    if (token === 'short') return `[pause ${PAUSE_DEFAULT_SEC}]`;
+  }
   const raw = Number(sec);
   const clamped = Number.isFinite(raw)
     ? Number(Math.min(PAUSE_MAX_SEC, Math.max(PAUSE_MIN_SEC, raw)).toFixed(4))
@@ -76,7 +83,7 @@ const UNICODE_GREEK_WORDS = {
 
 const UNICODE_GREEK_RE = /([αβγδεθλμστφωπ])/g;
 
-/** Parse inline `[pause Xs]` tags into ordered `{ kind: 'speech', text }` and `{ kind: 'pause', sec }` segments. */
+/** Parse inline `[pause Xs]`, `[pause short]` (`0.7s`), and `[pause breath]` (`1.7s`) tags into ordered speech/pause segments. */
 export function parsePauseSegments(text) {
   const src = String(text ?? '');
   if (!src.trim()) return [];
@@ -87,7 +94,14 @@ export function parsePauseSegments(text) {
   while ((m = re.exec(src)) !== null) {
     const speech = src.slice(last, m.index).replace(/\s+/g, ' ').trim();
     if (speech) segs.push({ kind: 'speech', text: speech });
-    const rawSec = m[1] !== undefined ? Number(m[1]) : PAUSE_DEFAULT_SEC;
+    let rawSec;
+    if (m[1]) {
+      rawSec = m[1].toLowerCase() === 'breath' ? PAUSE_BREATH_SEC : PAUSE_DEFAULT_SEC;
+    } else if (m[2] !== undefined) {
+      rawSec = Number(m[2]);
+    } else {
+      rawSec = PAUSE_DEFAULT_SEC;
+    }
     if (Number.isFinite(rawSec)) {
       const sec = Number(Math.min(PAUSE_MAX_SEC, Math.max(PAUSE_MIN_SEC, rawSec)).toFixed(4));
       segs.push({ kind: 'pause', sec });
@@ -161,7 +175,7 @@ export function normalizeForSpeech(clauseText, pronounceMap = {}) {
   if (!out.trim()) return '';
 
   // Strip any inline [pause ...] tags so TTS never speaks pause syntax aloud.
-  out = out.replace(makePauseRe(), ' ');
+  out = out.replace(makePauseRe(), ' ').replace(/[ \t]+([,.;:!?])/g, '$1');
   if (!out.trim()) return '';
 
   // Strip markdown formatting while keeping spoken labels and preserving math asterisks (e.g. a * b * c).

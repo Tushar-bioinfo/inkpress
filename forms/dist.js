@@ -215,20 +215,21 @@
         muEntries.sort((a, b) => a.val - b.val);
         muEntries.forEach((m) => {
           const mx = px(m.val);
+          const sd = !m.isHero ? { spotDimmed: true } : null;
           S.line(mx, ay - 10, mx, ay + 10, { c: m.isHero && !m.label ? undefined : m.col, w: 'guide', a: m.a });
           if (m.label) {
             const dec = decOf([m.val]);
             const lw = 0.69 * L * m.label.length, vw = 0.56 * L * m.val.toFixed(dec).length, gap = L * 0.35;
             const xStart = mx - (lw + gap + vw) / 2;
-            const lb = S.label(xStart, ay + L * 1.2, m.label, { size: L, anchor: 'start', c: m.col, a: m.a });
+            const lb = S.label(xStart, ay + L * 1.2, m.label, { size: L, anchor: 'start', c: m.col, a: m.a, ...sd });
             const vx = (lb ? lb.x + lb.w : xStart + lw) + gap + vw / 2;
             if (m.isHero) S.val('mu', vx, ay + L * 1.2, { size: L, c: m.col, a: m.a });
-            else if (m.computed && m.computed.nums && m.computed.nums.mu) S.withNums(m.computed, () => S.val('mu', vx, ay + L * 1.2, { size: L, c: m.col, a: m.a }));
-            else S.withNums({ ns: m.id, nums: { v: { value: m.val, dec } } }, () => S.val('v', vx, ay + L * 1.2, { size: L, c: m.col, a: m.a }));
+            else if (m.computed && m.computed.nums && m.computed.nums.mu) S.withNums(m.computed, () => S.val('mu', vx, ay + L * 1.2, { size: L, c: m.col, a: m.a, ...sd }));
+            else S.withNums({ ns: m.id, nums: { v: { value: m.val, dec } } }, () => S.val('v', vx, ay + L * 1.2, { size: L, c: m.col, a: m.a, ...sd }));
           } else if (m.isHero) {
             S.val('mu', mx, ay + L * 1.2, { size: L, c: 'mute', a: m.a });
           } else {
-            S.withNums({ ns: m.id, nums: { v: { value: m.val, dec: decOf([m.val]) } } }, () => S.val('v', mx, ay + L * 1.2, { size: L, c: 'mute', a: m.a }));
+            S.withNums({ ns: m.id, nums: { v: { value: m.val, dec: decOf([m.val]) } } }, () => S.val('v', mx, ay + L * 1.2, { size: L, c: 'mute', a: m.a, ...sd }));
           }
         });
       });
@@ -243,15 +244,16 @@
         trStates.forEach((tr) => addCut(tr.cut, tr.id + '_cut', false, tr.cutA * p, tr.label ? tr.computed : null));
         cutEntries.forEach((c) => {
           const cx = px(c.val);
+          const sd = !c.isHero ? { spotDimmed: true } : null;
           S.line(cx, ay, cx, top, { c: 'c4', w: c.isHero ? 'mark' : 'guide', dash: !c.isHero, a: c.a });
           if (c.isHero && c.computed && c.computed.nums && c.computed.nums.cut) {
             S.withNums(c.computed, () => S.val('cut', cx, top - L * 0.96, { size: L, c: 'c4', a: c.a }));
           } else if (c.isHero) {
             S.val('cut', cx, top - L * 0.96, { size: L, c: 'c4', a: c.a });
           } else if (c.computed && c.computed.nums && c.computed.nums.cut) {
-            S.withNums(c.computed, () => S.val('cut', cx, top - L * 0.96, { size: L, c: 'c4', a: c.a }));
+            S.withNums(c.computed, () => S.val('cut', cx, top - L * 0.96, { size: L, c: 'c4', a: c.a, ...sd }));
           } else {
-            S.withNums({ ns: c.id, nums: { v: { value: c.val, dec: decOf([c.val]) } } }, () => S.val('v', cx, top - L * 0.96, { size: L, c: 'c4', a: c.a }));
+            S.withNums({ ns: c.id, nums: { v: { value: c.val, dec: decOf([c.val]) } } }, () => S.val('v', cx, top - L * 0.96, { size: L, c: 'c4', a: c.a, ...sd }));
           }
         });
       });

@@ -850,6 +850,152 @@ function cmdPreDispatch(root, positionals, flags, state) {
   };
 }
 
+const POLICY_MAX_MID_ROUNDS = 2;
+const CANONICAL_REVIEW_TEAMS = ['team1', 'team2', 'team3', 'integration'];
+
+function cmdCheckReview(positionals, flags, state) {
+  const cfg = state?.independentReview || {};
+
+  // Reject bare boolean flags or empty strings on value parameters
+  for (const key of ['max-mid-rounds', 'tier', 'mid-rounds', 'verdict']) {
+    if (flags[key] === true || (typeof flags[key] === 'string' && flags[key].trim() === '')) {
+      return {
+        ok: false,
+        code: 'USAGE_ERROR',
+        message: `Flag --${key} requires a non-empty value.`,
+      };
+    }
+  }
+
+  let stateCap = POLICY_MAX_MID_ROUNDS;
+  if (cfg.maxMidRounds !== undefined) {
+    const parsedStateCap = Number(cfg.maxMidRounds);
+    if (!Number.isInteger(parsedStateCap) || parsedStateCap < 0 || parsedStateCap > POLICY_MAX_MID_ROUNDS) {
+      return {
+        ok: false,
+        code: 'INVALID_POLICY',
+        maxMidRounds: cfg.maxMidRounds,
+        policyCeiling: POLICY_MAX_MID_ROUNDS,
+        message: `Invalid state maxMidRounds "${cfg.maxMidRounds}": must be an integer between 0 and ${POLICY_MAX_MID_ROUNDS}.`,
+      };
+    }
+    stateCap = parsedStateCap;
+  }
+
+  const rawMax = flags['max-mid-rounds'] !== undefined ? flags['max-mid-rounds'] : stateCap;
+  const maxMidRounds = Number(rawMax);
+  if (!Number.isInteger(maxMidRounds) || maxMidRounds < 0 || maxMidRounds > stateCap) {
+    return {
+      ok: false,
+      code: 'INVALID_POLICY',
+      maxMidRounds: rawMax,
+      policyCeiling: stateCap,
+      message: `Invalid maxMidRounds "${rawMax}": must be an integer between 0 and ${stateCap} (hard policy ceiling).`,
+    };
+  }
+
+  const configuredTeams = Array.isArray(cfg.mandatoryFor) ? cfg.mandatoryFor.filter((t) => typeof t === 'string' && t.trim()) : [];
+  const mandatoryTeams = [...new Set([...CANONICAL_REVIEW_TEAMS, ...configuredTeams])];
+
+  if (flags.sprint4 || positionals[0] === 'all') {
+    const reviews = cfg.sprint4Reviews || {};
+    const missing = [];
+    const violations = [];
+    for (const t of mandatoryTeams) {
+      const rec = reviews[t];
+      if (!rec || typeof rec !== 'object') {
+        missing.push(t);
+        continue;
+      }
+      const tier = typeof rec.tier === 'string' ? rec.tier.toLowerCase() : '';
+      if (tier !== 'eco' && tier !== 'mid') {
+        violations.push({ team: t, code: 'INVALID_REVIEW_TIER', tier: rec.tier ?? null });
+      }
+      const rawMid = rec.midRounds !== undefined ? rec.midRounds : (tier === 'mid' ? 1 : 0);
+      if (typeof rawMid !== 'number' || !Number.isInteger(rawMid) || rawMid < 0) {
+        violations.push({ team: t, code: 'INVALID_MID_ROUNDS', midRounds: rawMid ?? null });
+      } else if (tier === 'mid' && rawMid < 1) {
+        violations.push({ team: t, code: 'INVALID_MID_ROUNDS', midRounds: rawMid, message: 'tier "mid" must record midRounds >= 1' });
+      } else if (rawMid > maxMidRounds) {
+        violations.push({ team: t, code: 'MID_ROUNDS_EXCEEDED', midRounds: rawMid, maxMidRounds });
+      }
+      if (rec.verdict !== 'APPROVE') {
+        violations.push({ team: t, code: 'REVIEW_NOT_APPROVED', verdict: rec.verdict ?? null });
+      }
+    }
+    if (missing.length > 0 || violations.length > 0) {
+      return {
+        ok: false,
+        code: missing.length > 0 ? 'REVIEWS_INCOMPLETE' : 'REVIEW_GATE_FAILED',
+        missing,
+        violations,
+        maxMidRounds,
+      };
+    }
+    return { ok: true, code: 'ALL_REVIEWS_APPROVED', teams: mandatoryTeams, maxMidRounds };
+  }
+
+  const team = positionals[0];
+  if (!team) {
+    return {
+      ok: false,
+      code: 'USAGE_ERROR',
+      message: 'Usage: check-review <team|all> [--tier eco|mid] [--mid-rounds <n>] [--verdict APPROVE|REQUEST_CHANGES | --precheck] [--sprint4]',
+    };
+  }
+  const tier = flags.tier !== undefined ? String(flags.tier).toLowerCase() : 'eco';
+  if (tier !== 'eco' && tier !== 'mid') {
+    return { ok: false, code: 'INVALID_REVIEW_TIER', team, tier, message: `Invalid review tier "${tier}" (expected "eco" or "mid").` };
+  }
+  const rawMid = flags['mid-rounds'] !== undefined ? flags['mid-rounds'] : (tier === 'mid' ? 1 : 0);
+  const midRounds = Number(rawMid);
+  if (!Number.isInteger(midRounds) || midRounds < 0 || (tier === 'mid' && midRounds < 1)) {
+    return { ok: false, code: 'USAGE_ERROR', message: `Invalid --mid-rounds value: ${rawMid} (expected integer >= ${tier === 'mid' ? 1 : 0} for tier "${tier}").` };
+  }
+  if (midRounds > maxMidRounds) {
+    return {
+      ok: false,
+      code: 'MID_ROUNDS_EXCEEDED',
+      team,
+      tier,
+      midRounds,
+      maxMidRounds,
+      message: `Team "${team}" used ${midRounds} mid $committee rounds (max ${maxMidRounds}). Escalate to exception auditor or user.`,
+    };
+  }
+  if (flags.verdict === undefined) {
+    if (flags.precheck === true) {
+      return { ok: true, code: 'REVIEW_POLICY_OK', team, tier, midRounds, maxMidRounds };
+    }
+    return {
+      ok: false,
+      code: 'VERDICT_MISSING',
+      team,
+      tier,
+      midRounds,
+      maxMidRounds,
+      message: `Missing required --verdict APPROVE|REQUEST_CHANGES for "${team}" (pass --precheck only for pre-review policy checks).`,
+    };
+  }
+  const verdict = String(flags.verdict).toUpperCase();
+  if (verdict !== 'APPROVE' && verdict !== 'REQUEST_CHANGES') {
+    return { ok: false, code: 'INVALID_VERDICT', team, verdict, message: `Invalid verdict "${verdict}" (expected APPROVE or REQUEST_CHANGES).` };
+  }
+  if (verdict !== 'APPROVE') {
+    return {
+      ok: false,
+      code: 'REVIEW_REQUEST_CHANGES',
+      team,
+      tier,
+      midRounds,
+      maxMidRounds,
+      verdict,
+      message: `Independent review returned REQUEST_CHANGES for "${team}". Fix findings and verify per severity-scaled policy (0-1 major: tests; 2-3: fresh eco; 4+/critical: fresh mid up to maxMidRounds=${maxMidRounds}).`,
+    };
+  }
+  return { ok: true, code: 'REVIEW_APPROVED', team, tier, midRounds, maxMidRounds, verdict };
+}
+
 function cmdRotatePayload(root, positionals, flags, state) {
   const role = positionals[0];
   if (!role) {
@@ -874,20 +1020,23 @@ function cmdRotatePayload(root, positionals, flags, state) {
     };
   }
   const delegateTeams = new Set(state?.orchestratorPolicy?.delegateRequiredFor || [...DELEGATE_ONLY_ORCHESTRATORS]);
+  const reviewRule = 'Independent Review Team (Mandatory): after each worker batch, delegate an independent Review Orchestrator (antigravity/gemini-pro-orchestrator-neon high, explicitly authorized to spawn $committee panelists) to compile a self-contained Review Packet and run $committee eco (routine/fixes) or mid (complex/major). Severity-scaled follow-ups (always fresh panelists + orchestrator judgment): 0-1 major -> tests (eco if subtle); 2-3 -> fresh eco (mid if high-risk); 4+/critical -> fresh mid (hard cap maxMidRounds: 2, escalate after round 2). Verify with tools/studio-guard.mjs check-review.';
   let roleRules;
   if (role === 'delegator') {
-    roleRules = 'Strict rule: router-only. Talk ONLY to Team 1/2/3 & Integration Orchestrators via t3_thread_send (<=120-word receipts). Never run shell, tests, pack, read code/PNGs, edit files, open user workshops, or call delegate_task. Orchestrators deliver user workshops, short probes, and Gate A clips directly via create_threads.';
+    roleRules = 'Strict rule: router-only. Talk ONLY to Team 1/2/3 & Integration Orchestrators via t3_thread_send (<=120-word receipts). Never run shell, tests, pack, read code/PNGs, edit files, open user workshops, or call delegate_task. Orchestrators deliver user workshops, short probes, and Gate A clips directly via create_threads. Verify every team logged an Independent Review Team verdict (severity-scaled follow-ups, maxMidRounds: 2) before major gates.';
   } else if (role === 'integration') {
     roleRules = [
       'Sole owner of tools/pack.mjs, dist/inkpress/**, full test sweeps, cross-team tests (profile-rw, video-cli, class-shell-l3, studio-guard), STUDIO-LEDGER.md, STUDIO-STATE.json, tools/studio-guard.mjs, and Gate A/B.',
       'Parallel computeBudget: pure-Node --test-concurrency=6; Chromium/visual INKPRESS_MAX_BROWSERS=3 (burst 4 when MemAvailable >= 4.5 GiB) + --test-concurrency=3..4; keep >= 2 GiB RAM free.',
       'Delegate heavy renders and Gate B cold runs (antigravity/gemini-4-hydrogen high) via delegate_task.',
+      reviewRule,
       'Rule #3 Direct-to-User Delivery: open a dedicated create_threads review thread for Gate A proof clips/demos passing YOUR threadId as return address (NEVER Delegator); send ONLY <=120-word receipt + link + artifact path to Delegator v2.',
       'Audit check-delegator and check-orchestrator (team1/team2/team3) at major phase handoffs; reset auditSincePosition to -1 when rotating any team thread via freshContext: true.',
     ].join('\n');
   } else if (delegateTeams.has(role)) {
     roleRules = [
       `Delegate-first (team "${role}"): NEVER edit source/docs/tests directly (ONLY ${relState} and studio-guard.mjs CLI checks); spawn delegate_task workers strictly per workerRouting in STUDIO-STATE.json, running pre-dispatch / snapshot / check-scope around worker runs.`,
+      reviewRule,
       'Rule #3 Direct-to-User Delivery: open dedicated create_threads for user workshops & short probes passing YOUR threadId as return address (NEVER Delegator); send ONLY <=120-word receipt + link + artifact path to Delegator v2.',
       'Parallel computeBudget: pure-Node --test-concurrency=6; Chromium/visual INKPRESS_MAX_BROWSERS=3 (burst 4 when MemAvailable >= 4.5 GiB) + --test-concurrency=3..4; 3-4 parallel sharded renders keeping >= 2 GiB RAM free.',
     ].join('\n');
@@ -936,6 +1085,9 @@ function main() {
     case 'check-loop':
       result = cmdCheckLoop(rest, flags, state);
       break;
+    case 'check-review':
+      result = cmdCheckReview(rest, flags, state);
+      break;
     case 'snapshot':
       result = cmdSnapshot(root, rest, flags);
       break;
@@ -961,7 +1113,7 @@ function main() {
       result = {
         ok: false,
         code: 'USAGE_ERROR',
-        message: 'Subcommands: stamp-approval, check-approval, check-ledger, check-loop, snapshot, check-scope, check-delegator, check-orchestrator, status, pre-dispatch, rotate-payload',
+        message: 'Subcommands: stamp-approval, check-approval, check-ledger, check-loop, check-review, snapshot, check-scope, check-delegator, check-orchestrator, status, pre-dispatch, rotate-payload',
       };
   }
 

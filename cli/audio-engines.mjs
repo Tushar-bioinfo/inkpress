@@ -357,9 +357,12 @@ export async function synthesizeBatch(items, opts = {}) {
   }
   fs.mkdirSync(cacheDir, { recursive: true });
 
+  const fallbackRate = Number.isFinite(Number(defaultRate)) && Number(defaultRate) > 0 ? Number(defaultRate) : 1.0;
+
   const prepared = items.map((it, idx) => {
     const text = String(it.spoken || it.text || '').trim();
-    const rate = Number(it.rate != null ? it.rate : defaultRate) || 1.0;
+    const itemRateRaw = it.rate != null ? Number(it.rate) : NaN;
+    const rate = Number.isFinite(itemRateRaw) && itemRateRaw > 0 ? itemRateRaw : fallbackRate;
     const rawVoice = it.voice || defaultVoice;
     let voiceId = VOICE_PRESETS[engine] ? resolveVoice(rawVoice, engine) : resolveVoice(rawVoice, 'kokoro');
     if (engine === 'piper' && detected && Array.isArray(detected.piper.models) && detected.piper.models.length > 0 && !detected.piper.models.includes(voiceId)) {

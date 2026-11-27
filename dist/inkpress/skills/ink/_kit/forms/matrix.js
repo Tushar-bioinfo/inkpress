@@ -724,6 +724,23 @@
           if (has(S, 'cell')) S.cell(rrPts(fx, y + 4, fw, h - 8, 16), { hollow: true, fillAlpha: 0, lc: 'c4', w: 2.4, a: head, live: 0 });
           else S.rect(fx, y + 4, fw, h - 8, { c: 'c4', w: 'mark', r: 16, a: head, id: 'band-col' });
         }
+        const focusCfg = has(S, 'focus') ? S.focus() : null;
+        const defaultDim = (S && S.pal && S.pal.dark)
+          ? 0.42
+          : ((Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.dim != null) ? Ink.riso.ROSE_FOCUS.dim : 0.20);
+        const targetDim = focusCfg && focusCfg.dim != null && Number.isFinite(Number(focusCfg.dim))
+          ? Math.max(0, Math.min(1, Number(focusCfg.dim)))
+          : defaultDim;
+        let formSpot = 0;
+        for (let i = 0; i < g.m; i++) for (let j = 0; j < g.n; j++) {
+          const idx = i * g.n + j;
+          if (Ink.itemP(state.reveal, idx, ni) <= 0) continue;
+          const on = hit[0] === i || hit[1] === j;
+          const lp = focusOf(idx, `a${i}${j}`);
+          const effLive = on || lp > 0.05 ? lp : 0;
+          if (effLive > formSpot) formSpot = effLive;
+        }
+        const spot = Math.max(0, Math.min(1, Math.max(formSpot, focusCfg && focusCfg.spotActive ? 1 : 0)));
         for (let i = 0; i < g.m; i++) for (let j = 0; j < g.n; j++) {
           const idx = i * g.n + j, p = Ink.itemP(state.reveal, idx, ni);
           if (p <= 0) continue;
@@ -736,10 +753,19 @@
             S.val(id, cx, cy, { size, a, c: 'c3', live: lp > 0 ? lp : undefined });
             continue;
           }
-          const ta = a * (on ? 1 : 0.45);
-          tile(S, { x: cx - sw / 2 + ins, y: cy - s / 2 + ins, w: sw - 2 * ins, h: s - 2 * ins }, { a: ta });
-          glow(S, { x: cx - sw / 2 + ins, y: cy - s / 2 + ins, w: sw - 2 * ins, h: s - 2 * ins }, lp);
-          S.val(id, cx, cy, { size, a: ta, c: 'ink', live: lp > 0 ? lp : undefined });
+          const liveOff = !on && lp > 0.05;
+          const k = lp <= 0.05 ? 0 : Math.min(1, (lp - 0.05) / 0.95);
+          const cellLp = on || liveOff ? lp : 0;
+          const peerRestAlpha = on ? 1 : 0.45 + 0.55 * Math.pow(k, 0.7);
+          const spotDimFactor = spot > 0 ? 1 - Math.max(0, spot - cellLp) * (1 - targetDim) : 1;
+          const ta = a * (on ? 1 : Math.min(peerRestAlpha, spotDimFactor));
+          const isDimPeer = !on && !liveOff;
+          const drawCell = () => {
+            tile(S, { x: cx - sw / 2 + ins, y: cy - s / 2 + ins, w: sw - 2 * ins, h: s - 2 * ins }, { a: ta });
+            glow(S, { x: cx - sw / 2 + ins, y: cy - s / 2 + ins, w: sw - 2 * ins, h: s - 2 * ins }, cellLp);
+            S.val(id, cx, cy, { size, a: ta, c: 'ink', live: cellLp > 0 ? cellLp : undefined, ...(isDimPeer ? { spotDimmed: true } : {}) });
+          };
+          if (!on && has(S, 'dim')) S.dim(false, drawCell); else drawCell();
         }
       }
       drawAxisLabels(S, x, y, g.m, g.n, sw, s, s, mA, main, hit[0], hit[1], capS, head);

@@ -16,6 +16,10 @@
       const t = clamp(p, 0, 1);
       return 1 - Math.pow(1 - t, 3);
     },
+    smoothstep(p) {
+      const t = clamp(p, 0, 1);
+      return t * t * (3 - 2 * t);
+    },
     back1(p) {
       const t = clamp(p, 0, 1);
       const c1 = 1.70158;
@@ -24,19 +28,23 @@
     },
   };
 
+  function roseFocusDim() {
+    return (Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.dim != null) ? Ink.riso.ROSE_FOCUS.dim : 0.20;
+  }
+  function roseFocusFadeSec() {
+    return (Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.fadeSec != null) ? Ink.riso.ROSE_FOCUS.fadeSec : 2.1;
+  }
   const FOCUS_DIM = Object.freeze({
-    rose: 0.38,
+    get rose() { return roseFocusDim(); },
     night: 0.42,
     spotlight: 0.45,
     ponder: 0.30,
-    legacyRose: 0.22,
-    legacyNight: 0.20,
-    rampDur: 0.6,
-    rampEase: 'io',
+    get rampDur() { return roseFocusFadeSec(); },
+    rampEase: 'smoothstep',
   });
 
   function focusDimFor(dark) {
-    return dark ? FOCUS_DIM.night : FOCUS_DIM.rose;
+    return dark ? FOCUS_DIM.night : roseFocusDim();
   }
 
   const VERB_SPECS = {
@@ -46,7 +54,7 @@
     scale:     { dur: 0.7, ease: 'io',    focus: false, moving: true,  overlay: false },
     glow:      { dur: 0.4, ease: 'out',   focus: true,  moving: false, overlay: true },
     spotlight: { dur: 0.7, ease: 'io',    focus: true,  moving: true,  overlay: true },
-    focus:     { dur: FOCUS_DIM.rampDur, ease: FOCUS_DIM.rampEase, focus: true, moving: false, overlay: false },
+    focus:     { get dur() { return roseFocusFadeSec(); }, ease: FOCUS_DIM.rampEase, focus: true, moving: false, overlay: false },
     camera:    { dur: 1.3, ease: 'io',    focus: false, moving: true,  overlay: false },
     fx:        { dur: 0.9, ease: 'io',    focus: false, moving: true,  overlay: true },
     mark:      { dur: 0.5, ease: 'out',   focus: true,  moving: true,  overlay: true,  kinds: ['corners', 'circle', 'underline', 'bracket', 'box', 'highlight', 'tick'] },
@@ -142,7 +150,7 @@
 
     const ease = opts.ease || spec.ease;
     if (!EASINGS[ease]) {
-      throw new Error(`Ink.cue[${idx}]: invalid easing "${ease}" (allowed: io, out, back1)`);
+      throw new Error(`Ink.cue[${idx}]: invalid easing "${ease}" (allowed: io, out, smoothstep, back1)`);
     }
 
     const dur = Math.max(0.01, opts.dur != null ? Number(opts.dur) : spec.dur);
@@ -352,12 +360,26 @@
       ? Number(o.focusDim)
       : null;
 
+    const focusRanks = {};
+    let rankCount = 0;
+    const sortedFocusCues = compiled
+      .filter((c) => c.spec && c.spec.focus && c.target && c.target !== '*')
+      .slice()
+      .sort((a, b) => (a.start !== b.start ? a.start - b.start : a.index - b.index));
+    for (const fc of sortedFocusCues) {
+      if (!(fc.target in focusRanks)) {
+        focusRanks[fc.target] = rankCount % 4;
+        rankCount += 1;
+      }
+    }
+
     return Object.freeze({
       cues: compiled.map((c) => Object.freeze(c)),
       dur,
       endHold,
       unifiedDim,
       focusDim,
+      focusRanks: Object.freeze(focusRanks),
     });
   }
 
@@ -441,9 +463,7 @@
       ? Number(o.dim)
       : (plan && plan.focusDim != null)
         ? Number(plan.focusDim)
-        : ((plan && plan.unifiedDim) || o.unifiedDim || o.v5 || o.mode === 'video')
-          ? focusDimFor(dark)
-          : (dark ? FOCUS_DIM.legacyNight : FOCUS_DIM.legacyRose);
+        : focusDimFor(dark);
     let maxFocus = 0;
     let focusMatched = false;
     let focusAncestor = false;
@@ -553,12 +573,30 @@
       }
     }
 
+    let rank = null;
+    if ((live > 0.05 || focusMatched) && plan && plan.focusRanks && targetId) {
+      if (Object.prototype.hasOwnProperty.call(plan.focusRanks, targetId)) {
+        rank = plan.focusRanks[targetId];
+      } else {
+        let bestLen = -1;
+        for (const [k, rv] of Object.entries(plan.focusRanks)) {
+          if (targetMatches(targetId, k) && k.length > bestLen) {
+            bestLen = k.length;
+            rank = rv;
+          }
+        }
+      }
+    }
+
     return {
       a: clamp(a, 0, 1),
       scale: k,
       k,
       strokeScale: 1 / Math.max(0.1, k),
       live: clamp(live, 0, 1),
+      rank,
+      _focusRank: rank,
+      _focusGroup: targetId || null,
       dim: clamp(dim, 0, 1),
       draw: clamp(draw, 0, 1),
       fillA: clamp(fillA, 0, 1),
@@ -1034,8 +1072,33 @@
     const placedBoxes = [];
     const issues = [];
     const active = [];
+    if (S && typeof S.focus === 'function' && plan && plan.focusRanks && Object.keys(plan.focusRanks).length) {
+      S.focus({ ranks: Object.assign({}, plan.focusRanks), t });
+    }
+    const rankOf = (tid) => {
+      if (!plan || !plan.focusRanks || !tid) return undefined;
+      if (Object.prototype.hasOwnProperty.call(plan.focusRanks, tid)) return plan.focusRanks[tid];
+      let bestLen = -1;
+      let best = undefined;
+      for (const [k, rv] of Object.entries(plan.focusRanks)) {
+        if (targetMatches(tid, k) && k.length > bestLen) {
+          bestLen = k.length;
+          best = rv;
+        }
+      }
+      return best;
+    };
     // V5 (W2-A): every cue mark is the focus itself, so it never fades with the engine focus dim (0.45).
-    const keep = (fn) => (S && typeof S.g === 'function' ? S.g({ dim: false }, fn) : fn());
+    const keep = (fn, targetId) => {
+      if (!S || typeof S.g !== 'function') return fn();
+      const gOpts = { dim: false };
+      if (targetId) {
+        gOpts._focusGroup = targetId;
+        const rk = rankOf(targetId);
+        if (rk != null) gOpts._focusRank = rk;
+      }
+      return S.g(gOpts, fn);
+    };
     // Filter-free C1 rim glow around a target box (rose + night). Scenes that already light their own
     // S.plotBox({ live }) can pass { rim: false } on the cue.
     const rimGlow = (b, tok, live) => {
@@ -1091,7 +1154,7 @@
           if (c.opts.kind && Ink.micro && typeof Ink.micro.marker === 'function') {
             Ink.micro.marker(S, gb, { kind: c.opts.kind, c: tok, draw: p, a: p, within });
           }
-        });
+        }, c.target);
       } else if (c.verb === 'mark') {
         if (!tBox) continue;
         if (Ink.micro && typeof Ink.micro.marker === 'function') {
@@ -1102,7 +1165,7 @@
             draw: p,
             a: p,
             within,
-          }));
+          }), c.target);
         }
       } else if (c.verb === 'fx') {
         if (Ink.fx && typeof Ink.fx.run === 'function') {
@@ -1179,7 +1242,7 @@
           if (c.opts.accent !== false && typeof Ink.micro.marker === 'function') {
             Ink.micro.marker(S, tBox, { kind: 'underline', c: tok, draw: p, a: p, within });
           }
-        });
+        }, c.target);
       } else if (c.verb === 'travel') {
         // V5 (W2-A pick C + B flag, "lit wire + paper flag"): a 6 px mute wire between the facing box edges; the
         // travelled part turns the cue hue and glows (filter-free C1 ladder); the head is a crayon bead on a paper
@@ -1269,7 +1332,7 @@
               });
             }
           }
-        }));
+        }), c.target);
       }
     }
 

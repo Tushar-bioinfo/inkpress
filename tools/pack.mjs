@@ -16,8 +16,74 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runCards } from '../cli/cards.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2);
+const __packFile = fileURLToPath(import.meta.url);
+const ROOT = path.resolve(path.dirname(__packFile), '..');
+
+// Validate packed skill markdown links (catch leaked repo paths like plugin-motion/SKILL.md or broken/escaping relative links).
+export function validatePackedSkillLinks(distDir) {
+  const distRoot = path.resolve(distDir);
+  const skillsRoot = path.join(distRoot, 'skills');
+  const broken = [];
+  if (!fs.existsSync(skillsRoot)) return broken;
+
+  function collectMdFiles(dir, out = []) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '_kit' || entry.name === 'bin' || entry.name === 'node_modules') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) collectMdFiles(full, out);
+      else if (entry.isFile() && entry.name.endsWith('.md')) out.push(full);
+    }
+    return out;
+  }
+
+  for (const skillEntry of fs.readdirSync(skillsRoot, { withFileTypes: true })) {
+    if (!skillEntry.isDirectory()) continue;
+    const skillDir = path.join(skillsRoot, skillEntry.name);
+    for (const mdPath of collectMdFiles(skillDir)) {
+      const relMd = path.relative(distRoot, mdPath);
+      const mdDir = path.dirname(mdPath);
+      const rawText = fs.readFileSync(mdPath, 'utf8');
+      const textNoUrls = rawText.replace(/https?:\/\/[^\s)>\]"']+/gi, '');
+
+      const repoLeakRe = /\b(plugin(?:-[a-z]+)?\/[\w./-]+\.md)\b/g;
+      for (const m of textNoUrls.matchAll(repoLeakRe)) {
+        broken.push(`${relMd}: leaked repo path "${m[1]}" (use relative packed path under skills/)`);
+      }
+
+      const seenTargets = new Set();
+      const mdLinkRe = /\[[^\]]+\]\(([^)\s]+)\)/g;
+      for (const m of rawText.matchAll(mdLinkRe)) {
+        const rawTarget = m[1];
+        if (/^(?:https?:\/\/|mailto:|#)/i.test(rawTarget)) continue;
+        const target = rawTarget.split(/[?#]/)[0];
+        if (!target || !target.endsWith('.md')) continue;
+        seenTargets.add(rawTarget);
+        const resolved = path.resolve(mdDir, target);
+        if (!resolved.startsWith(distRoot + path.sep)) {
+          broken.push(`${relMd}: markdown link escapes dist root "${rawTarget}"`);
+        } else if (!fs.existsSync(resolved)) {
+          broken.push(`${relMd}: broken markdown link "${rawTarget}"`);
+        }
+      }
+
+      const relPathRe = /(?<![A-Za-z0-9_.:/-])(\.\.?\/[\w./-]+\.md(?:[?#][^\s`'")\]]*)?)/g;
+      for (const m of textNoUrls.matchAll(relPathRe)) {
+        const rawTarget = m[1];
+        if (seenTargets.has(rawTarget)) continue;
+        const target = rawTarget.split(/[?#]/)[0];
+        const resolved = path.resolve(mdDir, target);
+        if (!resolved.startsWith(distRoot + path.sep)) {
+          broken.push(`${relMd}: relative path escapes dist root "${rawTarget}"`);
+        } else if (!fs.existsSync(resolved)) {
+          broken.push(`${relMd}: broken relative path "${rawTarget}"`);
+        }
+      }
+    }
+  }
+  return [...new Set(broken)];
+}
+
+export function runPack(args = process.argv.slice(2)) {
 const DIST = args[0] === '--out' ? path.resolve(args[1]) : path.join(ROOT, 'dist', 'inkpress');
 const SKILL = path.join(DIST, 'skills', 'ink'), KIT = path.join(SKILL, '_kit');
 const MARKER = path.join(DIST, '.packed-by-inkpress');
@@ -177,6 +243,15 @@ if (!/^name: ink-video$/m.test(videoSkill) || !videoDesc || videoDesc.length >= 
 
 if (!foreign) fs.writeFileSync(MARKER, `packed by tools/pack.mjs, inkpress ${version}. Files here that a pack did not write are removed by the next pack.\n`);
 const removed = canPrune ? prune(DIST) : 0;
+
+const brokenSkillLinks = validatePackedSkillLinks(DIST);
+if (brokenSkillLinks.length > 0) {
+  const detail = `packed skill doc link check found ${brokenSkillLinks.length} broken ref(s):\n  - ${brokenSkillLinks.join('\n  - ')}`;
+  if (!args.includes('--no-strict-links')) {
+    throw new Error(detail);
+  }
+  console.warn(`WARN ${detail}`);
+}
 const rel = path.relative(ROOT, DIST);
 console.log(`packed inkpress ${version}: ${files} files, ${(bytes / 1e6).toFixed(1)} MB -> ${rel && !rel.startsWith('..') ? rel : DIST}`
   + (canPrune ? ` (removed ${removed} stale)` : foreign ? ' (folder had other files: not marked, never pruned)' : ' (first pack with a marker: nothing pruned)'));
@@ -185,3 +260,8 @@ console.log(`lesson skill folder (link this): ${LESSON_SKILL}`);
 console.log(`motion skill folder (link this): ${MOTION_SKILL}`);
 console.log(`audio skill folder (link this): ${AUDIO_SKILL}`);
 console.log(`video skill folder (link this): ${VIDEO_SKILL}`);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __packFile) {
+  runPack();
+}

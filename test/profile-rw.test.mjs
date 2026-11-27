@@ -445,8 +445,8 @@ test('~/.inkpress/profile.json media & depth prefs (kit.mjs + meta.mjs)', () => 
     const defaults = loadProfile();
     assert.equal(defaults.voiceDepth, 'L3+');
     assert.equal(defaults.audioPreset, 'calm-tutor');
-    assert.equal(defaults.audioRate, 0.92);
-    assert.equal(defaults.wpmTarget, 145);
+    assert.equal(defaults.audioRate, 0.87);
+    assert.equal(defaults.wpmTarget, 135);
     assert.equal(defaults.inlinePauses, true);
     assert.equal(defaults.mathFont, '1B+C1-0');
     assert.equal(DEFAULT_PROFILE.audioPreset, 'calm-tutor');

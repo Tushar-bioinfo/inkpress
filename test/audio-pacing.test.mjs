@@ -8,6 +8,8 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
+  PAUSE_BREATH_RANGE_SEC,
+  PAUSE_BREATH_SEC,
   PAUSE_DEFAULT_RANGE_SEC,
   PAUSE_DEFAULT_SEC,
   PAUSE_MAX_SEC,
@@ -78,16 +80,16 @@ function createMockSynth({ baseWpmAtRate1 = 140, sampleRate = AUDIO_SAMPLE_RATE 
 describe('AUDIO_PRESETS and voice alias resolution', () => {
   test('calm-tutor and standard-clip presets match locked spec defaults', () => {
     assert.deepEqual(CALM_TUTOR_WPM_BOUNDS, {
-      min: 120,
-      max: 162,
-      target: 145,
-      warnAbove: 165,
-      failAbove: 175,
+      min: 112,
+      max: 155,
+      target: 135,
+      warnAbove: 158,
+      failAbove: 168,
     });
     assert.deepEqual(CALM_TUTOR_HOLDS, {
       leadSec: 0.3,
-      holdSec: 1.2,
-      resultHoldSec: 1.6,
+      holdSec: 1.5,
+      resultHoldSec: 1.7,
       predictHoldSec: 5.5,
       computeHoldSec: 6.5,
     });
@@ -96,23 +98,24 @@ describe('AUDIO_PRESETS and voice alias resolution', () => {
     assert.deepEqual(calm, {
       engine: 'kokoro',
       voice: 'tutor',
-      rate: 0.92,
+      rate: 0.87,
       adaptiveWpm: {
-        min: 120,
-        max: 162,
-        target: 145,
-        warnAbove: 165,
-        failAbove: 175,
+        min: 112,
+        max: 155,
+        target: 135,
+        warnAbove: 158,
+        failAbove: 168,
       },
       leadSec: 0.3,
-      holdSec: 1.2,
-      resultHoldSec: 1.6,
+      holdSec: 1.5,
+      resultHoldSec: 1.7,
       predictHoldSec: 5.5,
       computeHoldSec: 6.5,
       sfx: 'subtle',
     });
     assert.equal(calm.adaptiveWpm, CALM_TUTOR_WPM_BOUNDS);
-    assert.equal(Number((calm.leadSec + calm.holdSec).toFixed(2)), 1.5);
+    assert.equal(Number((calm.leadSec + calm.holdSec).toFixed(2)), 1.8);
+    assert.equal(Number((calm.leadSec + calm.resultHoldSec).toFixed(2)), 2.0);
 
     const std = AUDIO_PRESETS['standard-clip'];
     assert.equal(std.rate, 1.0);
@@ -135,15 +138,33 @@ describe('AUDIO_PRESETS and voice alias resolution', () => {
 });
 
 describe('Inline [pause Xs] parser, word counter, and phonetic isolation', () => {
-  test('parsePauseSegments parses [pause Xs], defaults bare [pause] to 0.70s, clamps [0.1, 8.0], and handles edge cases', () => {
+  test('parsePauseSegments parses [pause Xs], [pause short], [pause breath], defaults bare [pause] to 0.70s, clamps [0.1, 8.0], and handles edge cases', () => {
     assert.equal(PAUSE_MIN_SEC, 0.1);
     assert.equal(PAUSE_MAX_SEC, 8.0);
     assert.equal(PAUSE_DEFAULT_SEC, 0.7);
     assert.deepEqual(PAUSE_DEFAULT_RANGE_SEC, { min: 0.6, max: 0.8 });
+    assert.equal(PAUSE_BREATH_SEC, 1.7);
+    assert.deepEqual(PAUSE_BREATH_RANGE_SEC, { min: 1.5, max: 2.0 });
     assert.equal(formatPauseTag(), '[pause 0.7]');
+    assert.equal(formatPauseTag('short'), '[pause 0.7]');
+    assert.equal(formatPauseTag('breath'), '[pause 1.7]');
     assert.equal(formatPauseTag(0.65), '[pause 0.65]');
     assert.equal(formatPauseTag(0.01), '[pause 0.1]');
     assert.equal(formatPauseTag(12), '[pause 8]');
+
+    const named = parsePauseSegments('First [pause short] reveal [pause breath] done [pause 1.6] tail.');
+    assert.deepEqual(named, [
+      { kind: 'speech', text: 'First' },
+      { kind: 'pause', sec: 0.7 },
+      { kind: 'speech', text: 'reveal' },
+      { kind: 'pause', sec: 1.7 },
+      { kind: 'speech', text: 'done' },
+      { kind: 'pause', sec: 1.6 },
+      { kind: 'speech', text: 'tail.' },
+    ]);
+    assert.equal(stripPauseTags('Reveal [pause breath], check [pause short]!'), 'Reveal, check!');
+    assert.equal(countSpokenWords('Reveal [pause breath] check [pause 1.8]!'), 2);
+    assert.equal(normalizeForSpeech('Step [pause breath] next [pause short].'), 'Step next.');
 
     const bare = parsePauseSegments('First clause [pause] second clause.');
     assert.deepEqual(bare, [
@@ -339,14 +360,14 @@ describe('PCM silence splicing, WAV integrity, and SHA-256 caching', () => {
         { spoken: 'Clause one.' }, // duplicate inside same batch
       ];
 
-      const b1 = await synthesizeBatch(items, { engine: 'kokoro', voice: 'tutor', rate: 0.92, synth });
+      const b1 = await synthesizeBatch(items, { engine: 'kokoro', voice: 'tutor', rate: 0.87, synth });
       assert.equal(calls.length, 2, 'identical uncached clauses in same batch should synthesize once');
       assert.equal(b1.items[0].cached, false);
       assert.equal(b1.items[1].cached, false);
       assert.equal(b1.items[2].cached, true);
       assert.equal(fs.readdirSync(expectedDir).filter((f) => f.endsWith('.wav')).length, 2);
 
-      const b2 = await synthesizeBatch(items, { engine: 'kokoro', voice: 'tutor', rate: 0.92, synth });
+      const b2 = await synthesizeBatch(items, { engine: 'kokoro', voice: 'tutor', rate: 0.87, synth });
       assert.equal(calls.length, 2, 'second run must hit SHA-256 cache with zero new synth calls');
       assert(b2.items.every((it) => it.cached === true));
     } finally {
@@ -358,34 +379,34 @@ describe('PCM silence splicing, WAV integrity, and SHA-256 caching', () => {
 });
 
 describe('2-pass quantized adaptive WPM clamping', () => {
-  test('quantizeAdaptiveRate quantizes in 0.04 steps and clamps inside [0.76, 1.08]', () => {
+  test('quantizeAdaptiveRate quantizes in 0.04 steps and clamps inside [0.72, 1.04]', () => {
     assert.equal(ADAPTIVE_WPM_RATE_CONFIG.step, 0.04);
-    assert.equal(ADAPTIVE_WPM_RATE_CONFIG.minRate, 0.76);
-    assert.equal(ADAPTIVE_WPM_RATE_CONFIG.maxRate, 1.08);
+    assert.equal(ADAPTIVE_WPM_RATE_CONFIG.minRate, 0.72);
+    assert.equal(ADAPTIVE_WPM_RATE_CONFIG.maxRate, 1.04);
 
-    // Already inside [120, 162] -> unchanged (including B2-measured 147.1 and 157.8 WPM)
-    assert.equal(quantizeAdaptiveRate(0.92, 145), 0.92);
-    assert.equal(quantizeAdaptiveRate(0.92, 120), 0.92);
-    assert.equal(quantizeAdaptiveRate(0.92, 162), 0.92);
-    assert.equal(quantizeAdaptiveRate(0.92, 147.1), 0.92);
-    assert.equal(quantizeAdaptiveRate(0.92, 157.8), 0.92);
+    // Already inside [112, 155] -> unchanged
+    assert.equal(quantizeAdaptiveRate(0.87, 135), 0.87);
+    assert.equal(quantizeAdaptiveRate(0.87, 112), 0.87);
+    assert.equal(quantizeAdaptiveRate(0.87, 155), 0.87);
+    assert.equal(quantizeAdaptiveRate(0.87, 126.4), 0.87);
+    assert.equal(quantizeAdaptiveRate(0.87, 146.0), 0.87);
 
-    // Too fast (175 WPM at 0.92 => raw = 0.92 * 145 / 175 = 0.7623 -> 0.76)
-    assert.equal(quantizeAdaptiveRate(0.92, 175), 0.76);
-    // Slightly fast (168 WPM at 0.92 => raw = 0.92 * 145 / 168 = 0.7940 -> 0.80)
-    assert.equal(quantizeAdaptiveRate(0.92, 168), 0.80);
-    // Very fast -> floor clamp 0.76
-    assert.equal(quantizeAdaptiveRate(0.92, 240), 0.76);
+    // Too fast (175 WPM at 0.87 => raw = 0.87 * 135 / 175 = 0.6711 -> clamped 0.72)
+    assert.equal(quantizeAdaptiveRate(0.87, 175), 0.72);
+    // Moderately fast (162 WPM at 0.92 => raw = 0.92 * 135 / 162 = 0.7667 -> 0.76)
+    assert.equal(quantizeAdaptiveRate(0.92, 162), 0.76);
+    // Very fast -> floor clamp 0.72
+    assert.equal(quantizeAdaptiveRate(0.87, 240), 0.72);
 
-    // Too slow (105 WPM at 0.92 => raw = 0.92 * 145 / 105 = 1.2705 -> clamped 1.08)
-    assert.equal(quantizeAdaptiveRate(0.92, 105), 1.08);
-    // Moderately slow (115 WPM at 0.84 => raw = 0.84 * 145 / 115 = 1.0591 -> 1.04)
-    assert.equal(quantizeAdaptiveRate(0.84, 115), 1.04);
+    // Too slow (100 WPM at 0.87 => raw = 0.87 * 135 / 100 = 1.1745 -> clamped 1.04)
+    assert.equal(quantizeAdaptiveRate(0.87, 100), 1.04);
+    // Moderately slow (108 WPM at 0.80 => raw = 0.80 * 135 / 108 = 1.00)
+    assert.equal(quantizeAdaptiveRate(0.80, 108), 1.00);
   });
 
-  test('2-pass adaptive synthesis brings fast and slow beats into [120, 162] WPM with 0.04 quantized rates', async () => {
-    // Fast narrator: base 195 WPM at rate 1.0 -> Pass 1 @ 0.92 is 179.4 WPM (> 162)
-    // Pass 2 quantizes: 0.92 * 145 / 179.4 = 0.7436 -> clamped 0.76 -> 195 * 0.76 = 148.2 WPM in [120, 162]!
+  test('2-pass adaptive synthesis brings fast and slow beats into [112, 155] WPM with 0.04 quantized rates', async () => {
+    // Fast narrator: base 195 WPM at rate 1.0 -> Pass 1 @ 0.87 is 169.65 WPM (> 155)
+    // Pass 2 quantizes: 0.87 * 135 / 169.65 = 0.6923 -> clamped 0.72 -> 195 * 0.72 = 140.4 WPM in [112, 155]!
     const fastMock = createMockSynth({ baseWpmAtRate1: 195 });
     const fastRes = await synthesizeNarrationWithPauses(
       'One two three four five [pause 0.7] six seven eight nine ten.',
@@ -396,13 +417,13 @@ describe('2-pass quantized adaptive WPM clamping', () => {
       },
     );
     assert.equal(fastRes.passes, 2);
-    assert.equal(fastRes.rateUsed, 0.76);
-    assert(fastRes.spokenWpm >= 120 && fastRes.spokenWpm <= 162, `expected fast spokenWpm in [120, 162], got ${fastRes.spokenWpm}`);
+    assert.equal(fastRes.rateUsed, 0.72);
+    assert(fastRes.spokenWpm >= 112 && fastRes.spokenWpm <= 155, `expected fast spokenWpm in [112, 155], got ${fastRes.spokenWpm}`);
     assert(fastRes.effectiveWpm < fastRes.spokenWpm, 'effectiveWpm should be lower than spokenWpm when pauses exist');
 
-    // Slow narrator: base 120 WPM at rate 1.0 -> Pass 1 @ 0.92 is 110.4 WPM (< 120)
-    // Pass 2 quantizes: 0.92 * 145 / 110.4 = 1.208 -> clamped to 1.08 -> 120 * 1.08 = 129.6 WPM in [120, 162]!
-    const slowMock = createMockSynth({ baseWpmAtRate1: 120 });
+    // Slow narrator: base 118 WPM at rate 1.0 -> Pass 1 @ 0.87 is 102.66 WPM (< 112)
+    // Pass 2 quantizes: 0.87 * 135 / 102.66 = 1.144 -> clamped to 1.04 -> 118 * 1.04 = 122.72 WPM in [112, 155]!
+    const slowMock = createMockSynth({ baseWpmAtRate1: 118 });
     const slowRes = await synthesizeNarrationWithPauses(
       'One two three four five six seven eight nine ten.',
       {
@@ -412,12 +433,12 @@ describe('2-pass quantized adaptive WPM clamping', () => {
       },
     );
     assert.equal(slowRes.passes, 2);
-    assert.equal(slowRes.rateUsed, 1.08);
-    assert(slowRes.spokenWpm >= 120 && slowRes.spokenWpm <= 162, `expected slow spokenWpm in [120, 162], got ${slowRes.spokenWpm}`);
+    assert.equal(slowRes.rateUsed, 1.04);
+    assert(slowRes.spokenWpm >= 112 && slowRes.spokenWpm <= 155, `expected slow spokenWpm in [112, 155], got ${slowRes.spokenWpm}`);
     assert.equal(slowRes.effectiveWpm, slowRes.spokenWpm, 'with no inline pauses, effectiveWpm equals spokenWpm');
 
-    // Already in range: base 160 WPM at rate 1.0 -> Pass 1 @ 0.92 is 147.2 WPM -> stays at 1 pass
-    const okMock = createMockSynth({ baseWpmAtRate1: 160 });
+    // Already in range: base 155 WPM at rate 1.0 -> Pass 1 @ 0.87 is 134.85 WPM -> stays at 1 pass
+    const okMock = createMockSynth({ baseWpmAtRate1: 155 });
     const okRes = await synthesizeNarrationWithPauses(
       'One two three four five six seven eight nine ten.',
       {
@@ -427,8 +448,107 @@ describe('2-pass quantized adaptive WPM clamping', () => {
       },
     );
     assert.equal(okRes.passes, 1);
-    assert.equal(okRes.rateUsed, 0.92);
-    assert(okRes.spokenWpm >= 120 && okRes.spokenWpm <= 162);
+    assert.equal(okRes.rateUsed, 0.87);
+    assert(okRes.spokenWpm >= 112 && okRes.spokenWpm <= 155);
+  });
+
+  test('synthesizeBatch honors per-item item.rate overrides for cache keys and synth({ rate })', async () => {
+    const { synth, calls } = createMockSynth({ baseWpmAtRate1: 150 });
+    const cacheDir = path.join(TMP, 'cache-per-item-rate');
+    const items = [
+      { spoken: 'Shared clause text.', rate: 0.72 },
+      { spoken: 'Shared clause text.', rate: 1.04 },
+      { spoken: 'Default rate clause.' },
+    ];
+    const b1 = await synthesizeBatch(items, {
+      engine: 'kokoro',
+      voice: 'tutor',
+      rate: 0.87,
+      cacheDir,
+      synth,
+    });
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].rate, 0.72);
+    assert.equal(calls[1].rate, 1.04);
+    assert.equal(calls[2].rate, 0.87);
+    assert.notEqual(b1.items[0].wavPath, b1.items[1].wavPath, 'different item rates must produce distinct SHA-256 cache entries');
+    assert.ok(b1.items[0].durationSec > b1.items[1].durationSec, 'slower rate 0.72 must synthesize longer audio than 1.04');
+
+    const b2 = await synthesizeBatch(items, {
+      engine: 'kokoro',
+      voice: 'tutor',
+      rate: 0.87,
+      cacheDir,
+      synth,
+    });
+    assert.equal(calls.length, 3, 'repeat batch with per-item rates must hit cache cleanly');
+    assert(b2.items.every((it) => it.cached === true));
+  });
+
+  test('buildEpisodeNarration flattens multi-rate Pass-2 adaptive beats into ONE synthesizeBatch call', async () => {
+    // Beat A speaks fast (200 WPM @ 1.0 -> 174 WPM @ 0.87 -> Pass-2 rate 0.72)
+    // Beat B speaks slow (110 WPM @ 1.0 -> 95.7 WPM @ 0.87 -> Pass-2 rate 1.04)
+    // Beat C speaks in-bounds (155 WPM @ 1.0 -> 134.85 WPM @ 0.87 -> stays Pass 1)
+    const fastTextA = 'Alpha rapid clause one [pause 0.7] alpha rapid clause two.';
+    const slowTextB = 'Beta deliberate clause one [pause 0.7] beta deliberate clause two.';
+    const okTextC = 'Gamma steady clause stays inside bounds.';
+
+    const batchCalls = [];
+    const customBatch = async (items, opts) => {
+      batchCalls.push({
+        batchRate: opts.rate,
+        items: items.map((it) => ({ spoken: it.spoken || it.text, rate: it.rate != null ? it.rate : opts.rate })),
+      });
+      return synthesizeBatch(items, {
+        ...opts,
+        synth: ({ text, voice, rate, sampleRate }) => {
+          const baseWpm = text.toLowerCase().includes('alpha')
+            ? 200
+            : (text.toLowerCase().includes('beta') ? 110 : 155);
+          const words = Math.max(1, String(text || '').trim().split(/\s+/).filter(Boolean).length);
+          const durSec = (words * 60) / (baseWpm * rate);
+          const nSamples = Math.max(120, Math.round(durSec * sampleRate));
+          const samples = new Int16Array(nSamples);
+          for (let i = 0; i < nSamples; i++) samples[i] = i % 2 === 0 ? 1500 : -1500;
+          return { samples, sampleRate, voice };
+        },
+      });
+    };
+
+    const episode = {
+      id: 'single-batch-pass2-ep',
+      scenes: [{
+        id: 's01',
+        beats: [
+          { id: 's01.a', narration: fastTextA },
+          { id: 's01.b', narration: slowTextB },
+          { id: 's01.c', narration: okTextC },
+        ],
+      }],
+    };
+
+    const res = await buildEpisodeNarration(episode, {
+      preset: 'calm-tutor',
+      cacheDir: path.join(TMP, 'cache-single-batch-pass2'),
+      synthBatch: customBatch,
+    });
+
+    assert.equal(res.passes, 2);
+    assert.equal(batchCalls.length, 2, `expected exactly 2 synthBatch calls (1 Pass-1 + 1 combined Pass-2), got ${batchCalls.length}`);
+    assert.equal(batchCalls[0].items.length, 5, 'Pass 1 should synthesize all 5 speech clauses');
+    assert.equal(batchCalls[1].items.length, 4, 'Pass 2 should flatten both out-of-bounds beats (4 clauses) into 1 batch');
+    const pass2Rates = batchCalls[1].items.map((it) => it.rate);
+    assert.deepEqual(pass2Rates, [0.72, 0.72, 1.04, 1.04]);
+
+    assert.equal(res.cues.beats['s01.a'].rateUsed, 0.72);
+    assert.equal(res.cues.beats['s01.b'].rateUsed, 1.04);
+    assert.equal(res.cues.beats['s01.c'].rateUsed, 0.87);
+    for (const bid of ['s01.a', 's01.b', 's01.c']) {
+      const wpm = res.cues.beats[bid].spokenWpm;
+      assert(wpm >= 112 && wpm <= 155, `${bid} spokenWpm ${wpm} out of [112, 155]`);
+    }
+    assert.equal(res.totalClauses, 5);
+    assert.equal(res.cachedCount, 0);
   });
 });
 
@@ -436,7 +556,7 @@ describe('buildEpisodeNarration cues.json timestamps and disk artifacts', () => 
   test('emits accurate beat-local and scene-local clauses[]/pauses[], locked hold durations, and WAV/VTT outputs', async () => {
     const outDir = path.join(TMP, 'ep-out');
     const cacheDir = path.join(TMP, 'cache-ep');
-    const { synth } = createMockSynth({ baseWpmAtRate1: 160 });
+    const { synth } = createMockSynth({ baseWpmAtRate1: 155 });
 
     const episode = {
       id: 'mod3-t-basics',
@@ -452,7 +572,7 @@ describe('buildEpisodeNarration cues.json timestamps and disk artifacts', () => 
             {
               id: 's01.b',
               result: true,
-              narration: 'Therefore [pause 0.7] the standard error is 2.54 bpm.',
+              narration: 'Therefore [pause breath] the standard error is 2.54 bpm.',
             },
           ],
         },
@@ -502,8 +622,8 @@ describe('buildEpisodeNarration cues.json timestamps and disk artifacts', () => 
       ]) {
         assert.notEqual(b[key], undefined, `missing cues.json field ${key} on ${b.beatId}`);
       }
-      assert(b.spokenWpm >= 120 && b.spokenWpm <= 162, `${b.beatId} WPM out of bounds: ${b.spokenWpm}`);
-      assert.equal(b.rateUsed, 0.92);
+      assert(b.spokenWpm >= 112 && b.spokenWpm <= 155, `${b.beatId} WPM out of bounds: ${b.spokenWpm}`);
+      assert.equal(b.rateUsed, 0.87);
     }
 
     // Scene 1 starts at 0; Scene 2 starts cleanly at end of Scene 1
@@ -517,15 +637,16 @@ describe('buildEpisodeNarration cues.json timestamps and disk artifacts', () => 
     assert.equal(b2a.sceneStartSec, cues.scenes.s02.startSec);
     assert.equal(b2a.beatStartSec, cues.scenes.s02.startSec);
 
-    // Locked holds from calm-tutor preset: normal 1.2, result 1.6, predict 5.5, compute 6.5; lead 0.3 (1.5s inter-beat gap)
+    // Locked holds from calm-tutor preset: normal 1.5 (1.8s gap), result 1.7 (2.0s gap), predict 5.5, compute 6.5; lead 0.3
     assert.equal(b1a.leadSec, 0.3);
-    assert.equal(b1a.holdSec, 1.2);
-    assert.equal(b1b.holdSec, 1.6);
+    assert.equal(b1a.holdSec, 1.5);
+    assert.equal(b1b.holdSec, 1.7);
     assert.equal(b2a.holdSec, 5.5);
     assert.equal(b2b.holdSec, 6.5);
+    assert.equal(b1b.pauses[0].sec, 1.7);
     assert.equal(b2b.pauses[0].sec, 0.7);
-    assert(Math.abs(b1a.durSec - (0.3 + b1a.spokenSec + 0.7 + 1.2)) < 1e-3);
-    assert(Math.abs(b1b.durSec - (0.3 + b1b.spokenSec + 0.7 + 1.6)) < 1e-3);
+    assert(Math.abs(b1a.durSec - (0.3 + b1a.spokenSec + 0.7 + 1.5)) < 1e-3);
+    assert(Math.abs(b1b.durSec - (0.3 + b1b.spokenSec + 1.7 + 1.7)) < 1e-3);
     assert(Math.abs(b2a.durSec - (0.3 + b2a.spokenSec + 1.4 + 5.5)) < 1e-3);
     assert(Math.abs(b2b.durSec - (0.3 + b2b.spokenSec + 0.7 + 6.5)) < 1e-3);
 

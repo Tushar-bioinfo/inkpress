@@ -278,12 +278,17 @@ test('1. Oil-Pastel Background & Plate Frame (v3): pi=0.42, figs=[] (no calm ban
   assert.ok(inner && inner.st.w === 2.6 && inner.st.a === 0.65, 'inner frame inset 50 mute w 2.6 a 0.65');
 });
 
-test('2. Theme-keyed Focus Hero Number: 1.0x scale, Rose P2 pink + wine shadow #8A1948 @ 0.85 multiply + c1 band, Night N3b navy #303078 @ 1.0 + #5059C8 + G4, legacy focusStyle no-op', () => {
+test('2. Theme-keyed Focus Look v2: 1.0x scale, Rose always-on hue-preserving duotone + P1..P4 breathing + 0.20 dim, Night N3b navy #303078 @ 1.0 + #5059C8 + G4', () => {
   const { Ink, dom } = loadV6Env();
   const rose = Ink.palette('rose');
   const night = Ink.palette('night');
 
-  // Direct Ink.riso.waxBand & shadowPink verification
+  // Single-source ROSE_FOCUS table + waxBand verification
+  assert.ok(Ink.riso.ROSE_FOCUS && Array.isArray(Ink.riso.ROSE_FOCUS.pals) && Ink.riso.ROSE_FOCUS.pals.length === 4, 'ROSE_FOCUS exports P1..P4');
+  assert.equal(Ink.riso.ROSE_FOCUS.dim, 0.20);
+  assert.equal(Ink.riso.ROSE_FOCUS.fadeSec, 2.1);
+  assert.equal(Ink.riso.ROSE_FOCUS.offsetScale, 0.75);
+  assert.equal(Ink.riso.ROSE_FOCUS.breathe.period, 2.2);
   assert.equal(Ink.riso.shadowPink(rose).toLowerCase(), '#8a1948', 'Rose shadowPink derives #8A1948 from mix(c3, #000, 0.35)');
   const wbRose = Ink.riso.waxBand({ left: 500, right: 860, baseY: 500, H: 175 }, rose, { seed: 90 });
   assert.ok(wbRose.heightFrac <= 0.80 && Math.abs(wbRose.heightFrac - 0.72) < 1e-6, 'waxBand heightFrac defaults to 0.72 (<= 0.80)');
@@ -301,31 +306,47 @@ test('2. Theme-keyed Focus Hero Number: 1.0x scale, Rose P2 pink + wine shadow #
   const wbCapped = Ink.riso.waxBand({ left: 500, right: 860, baseY: 500, H: 175 }, rose, { heightFrac: 0.96 });
   assert.equal(wbCapped.heightFrac, 0.80, 'waxBand caps heightFrac at 0.80 by default');
 
-  // Engine S.focusNum integration across Rose and Night (and legacy focusStyle silent no-op)
+  // Always-on duotone on Rose even with zero live items, and Focus Look v2 P1 breathing + 0.20 sibling dim
   Ink.scene({
     id: 'f4c-hero-scene',
-    dur: 2,
-    draw(S) {
+    dur: 3,
+    draw(S, t) {
       S.focus({ style: 'legacy' });
-      S.focusNum(679, 320, 63.3, { dec: 1, size: 200, c: 'c3', to: [679, 460], focusStyle: 'f4c' });
+      const liveHero = t >= 0.5 ? 1 : 0;
+      S.focusNum(679, 320, 63.3, { dec: 1, size: 200, c: 'c3', live: liveHero, to: [679, 460], focusStyle: 'f4c' });
       S.label(1100, 320, 'sibling context', { font: 'labelVideo', size: 40, c: 'c2' });
     },
   });
 
+  // Rose rest (t=0): duotone ALWAYS ON + hue preserved
+  {
+    const root0 = dom.makeEl('div');
+    const ctrl0 = Ink.mount(root0, { scene: 'f4c-hero-scene', look: 'plate', pal: 'rose', t: 0 });
+    const pr0 = ctrl0.probe(0);
+    const fg0 = root0.children[0].children[2].children[1].children[0]._fgGroup.innerHTML;
+    assert.equal(pr0.duotoneActive, true, 'rose: duotone always on at rest (t=0)');
+    assert.ok(fg0.includes('data-riso="duotone"'), 'rose: emits duotone under-print at rest');
+    const sibRest = pr0.items.find((it) => it.str.includes('sibling context'));
+    assert.equal(sibRest.color.toLowerCase(), rose.c2.toLowerCase(), 'rose: resting c2 label keeps c2 hue');
+    ctrl0.destroy();
+  }
+
   for (const palId of ['rose', 'night']) {
     const root = dom.makeEl('div');
-    const ctrl = Ink.mount(root, { scene: 'f4c-hero-scene', look: 'plate', pal: palId, t: 1 });
+    const ctrl = Ink.mount(root, { scene: 'f4c-hero-scene', look: 'plate', pal: 'rose', t: 1.1 });
+    if (palId === 'night') ctrl.set({ pal: 'night' });
     const fgSvg = root.children[0].children[2].children[1].children[0];
     const fgHtml = fgSvg._fgGroup.innerHTML;
     const defsHtml = fgSvg._defs ? fgSvg._defs._raw : '';
-    const pr = ctrl.probe(1);
+    const pr = ctrl.probe(1.1);
     assert.ok(fgHtml.includes('data-focus-scale="1.000"'), `${palId}: 1.000 scale (1.08x retired)`);
     assert.ok(!fgHtml.includes('scale(1.0800)'), `${palId}: zero 1.08x scaling transform`);
     assert.ok(fgHtml.includes('data-riso="wax-band"'), `${palId}: ragged partial band emitted`);
     assert.ok(fgHtml.includes('filter="url(#crayon-c1-0)"'), `${palId}: crayon tooth applied`);
-    assert.ok(fgHtml.includes(palId === 'rose' ? 'opacity="0.380"' : 'opacity="0.420"'), `${palId}: sibling fade 0.38 / 0.42`);
+    assert.ok(fgHtml.includes(palId === 'rose' ? 'opacity="0.200"' : 'opacity="0.420"'), `${palId}: sibling fade 0.20 / 0.42`);
     if (palId === 'rose') {
-      assert.ok(/#8a1948/i.test(fgHtml) && fgHtml.includes('fill-opacity="0.850"') && fgHtml.includes('mix-blend-mode:multiply'), 'rose: wine shadow #8A1948 @ 0.85 multiply');
+      assert.ok(/#ff5fa2/i.test(fgHtml) && /#6b0f2e/i.test(fgHtml) && fgHtml.includes('mix-blend-mode:multiply'), 'rose: P1 #FF5FA2 over #6B0F2E multiply');
+      assert.ok(/#6a4ba8/i.test(fgHtml), 'rose: resting sibling keeps c2 hue #6A4BA8 (no flip)');
       assert.ok(!/blur\(|drop-shadow\(|feGaussianBlur|feDropShadow/i.test(fgHtml), 'rose: zero blur filters');
       assert.equal(pr.duotoneActive, true, 'rose: duotoneActive reported');
     } else {
@@ -339,11 +360,15 @@ test('2. Theme-keyed Focus Hero Number: 1.0x scale, Rose P2 pink + wine shadow #
     assert.equal(pr.focusBlurs.length, 0, `${palId}: zero disallowed focusBlurs`);
     assert.equal(pr.waxBands.length, 1, `${palId}: probe records waxBand metadata`);
     assert.ok(pr.waxBands[0].heightFrac <= 0.80, `${palId}: wax band <= 0.80*H`);
-    const lintRes = evaluate([{ t: 1, probe: pr }], { comp: 'static', enforceGraphicFill: false });
+    const lintRes = evaluate([{ t: 1.1, probe: pr }], { comp: 'static', enforceGraphicFill: false });
     assert.equal(lintRes.checks.focusNoContainer, 0, `${palId}: focusNoContainer passes`);
     assert.equal(lintRes.checks.focusNoBlur, 0, `${palId}: focusNoBlur passes`);
     assert.equal(lintRes.checks.waxBandHeight, 0, `${palId}: waxBandHeight passes`);
     assert.equal(lintRes.checks.nightBandContrast, 0, `${palId}: nightBandContrast passes`);
+    assert.equal(lintRes.checks.roseHueKept, 0, `${palId}: roseHueKept passes`);
+    assert.equal(lintRes.checks.roseNoFlip, 0, `${palId}: roseNoFlip passes`);
+    assert.equal(lintRes.checks.focusPaletteOnlyLive, 0, `${palId}: focusPaletteOnlyLive passes`);
+    assert.equal(lintRes.checks.noContainerGlow, 0, `${palId}: noContainerGlow passes`);
     ctrl.destroy();
   }
 
@@ -524,13 +549,17 @@ test('5. Active Cinematography (Ink.video): cutaway (Table <-> Curve AUC & e^x r
   assert.equal(fSplit.partStates.curve.visible, true);
   assert.equal(fSplit.partStates.exp_ramp.visible, false);
 
-  // Beat 2: contrast focuses curve while dimming table to 0.38 Rose + zoom pushes camera > 1.0
+  // Beat 2: initial focus on exp_ramp smoothly dims table to 0.20 Rose over 2.1s; contrast later focuses curve + zoom pushes camera > 1.0
+  const fOps = Array.isArray(tl.focusOps) ? tl.focusOps : [];
+  assert.ok(fOps.length > 0, 'focusOps populated for Beat 2 cutaway focus');
+  const fRampMid = Ink.video.evaluateFrame(tl, fOps[0].t + 1.05, resolvedAssets, false, null);
+  assert.ok(Math.abs(fRampMid.partStates.table.dim - 0.60) < 0.04, `first focus smoothly dims partner (~0.60 mid-ramp), got ${fRampMid.partStates.table.dim}`);
   const ctOp = tl.contrastOps[0];
-  const fContrast = Ink.video.evaluateFrame(tl, ctOp.t0 + 0.9, resolvedAssets, false, null);
-  assert.equal(fContrast.contrast.active, true);
-  assert.ok(fContrast.partStates.curve.live > 0.9, 'contrast focuses curve');
-  assert.ok(Math.abs(fContrast.partStates.table.dim - 0.38) < 0.02, 'contrast dims partner to 0.38 Rose');
-  assert.ok(fContrast.cam.scale > 1.05, `zoom shorthand activates camera push, got scale=${fContrast.cam.scale}`);
+  const fContrastMid = Ink.video.evaluateFrame(tl, ctOp.t0 + 1.05, resolvedAssets, false, null);
+  assert.equal(fContrastMid.contrast.active, true);
+  assert.ok(fContrastMid.partStates.curve.live > 0.9, 'contrast focuses curve');
+  assert.ok(Math.abs(fContrastMid.partStates.table.dim - 0.20) < 0.02, `contrast preserves smooth 0.20 Rose dim, got ${fContrastMid.partStates.table.dim}`);
+  assert.ok(fContrastMid.cam.scale > 1.05, `zoom shorthand activates camera push, got scale=${fContrastMid.cam.scale}`);
 });
 
 test('6. Generalized Visual Linter Gates in tools/lint.mjs catch all V6 defects and pass clean F4-C/L3/S1 frames', () => {

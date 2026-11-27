@@ -34,8 +34,8 @@ export const DEFAULT_PROFILE = Object.freeze({
   motion: 'calm',
   voiceDepth: 'L3+',
   audioPreset: 'calm-tutor',
-  audioRate: 0.92,
-  wpmTarget: 145,
+  audioRate: 0.87,
+  wpmTarget: 135,
   inlinePauses: true,
   mathFont: '1B+C1-0',
 });

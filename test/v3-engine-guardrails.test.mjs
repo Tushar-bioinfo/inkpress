@@ -425,7 +425,8 @@ test('Ink.cue: downward-only targetMatches, ancestor live:0/hasLiveChild, focus,
     assert.equal(stAnc.hasLiveChild, true);
     assert.equal(stAnc.live, 0);
     assert.equal(stAnc.a, 1);
-    assert.ok(Math.abs(stOther.a - (dark ? 0.20 : 0.22)) < 0.02, `expected dimmed alpha ~${dark ? 0.20 : 0.22}, got ${stOther.a}`);
+    const expectedDim = dark ? 0.42 : 0.20;
+    assert.ok(Math.abs(stOther.a - expectedDim) < 0.02, `expected dimmed alpha ~${expectedDim}, got ${stOther.a}`);
     const rec = makeRecorder({ dark });
     Ink.cue.overlay(rec.S, focusPlan, 1.0, { 'tissue.patch': { x: 200, y: 200, w: 300, h: 300 }, odPlot: { x: 800, y: 200, w: 300, h: 300 } }, { dark });
     assert.equal(rec.shapes.length, 0, 'focus verb must draw 0 overlay rings/glows');

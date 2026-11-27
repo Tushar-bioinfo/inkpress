@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { withBrowser } from '../tools/chrome.mjs';
+import { checkFocusPaletteOnlyLive, checkMotionLiveness, checkNoContainerGlow, checkRestingContrast, checkRoseHueKept, checkRoseNoFlip, evaluate, runLint } from '../tools/lint.mjs';
+import { buildVideoStageHtml } from '../cli/video.mjs';
+import { PAUSE_BREATH_SEC, PAUSE_DEFAULT_SEC, parsePauseSegments as cliParsePauseSegments } from '../cli/audio-text.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -81,7 +86,31 @@ function makeDomStub() {
       if (sel === 'svg.ink-math-strike') return this.children.find((c) => c.tagName === 'SVG' && c.className === 'ink-math-strike') || null;
       return null;
     }
-    querySelectorAll() { return []; }
+    querySelectorAll(sel) {
+      if (sel === 'text[data-ink-text="1"]') {
+        const out = [];
+        const re = /<text\b([^>]*\bdata-ink-text="1"[^>]*)>([\s\S]*?)<\/text>/g;
+        let m;
+        while ((m = re.exec(this._innerHTML))) {
+          const attrsStr = m[1];
+          const inner = m[2].replace(/<[^>]+>/g, '');
+          const readAttr = (k) => {
+            const am = new RegExp(`\\b${k}="([^"]*)"`).exec(attrsStr);
+            return am ? am[1] : null;
+          };
+          out.push({
+            textContent: inner,
+            dataset: { kind: readAttr('data-kind') || '', size: readAttr('data-size') || '' },
+            style: {},
+            getAttribute: readAttr,
+            getBoundingClientRect: () => ({ left: 200, top: 200, width: 120, height: 32 }),
+            closest: () => null,
+          });
+        }
+        return out;
+      }
+      return [];
+    }
     getContext() {
       return {
         font: '700 44px sans-serif',
@@ -249,26 +278,39 @@ test('source purity: engine/cue.js and engine/video-stage.js contain zero Math.r
   }
 });
 
-test('Ink.stage preserved & Ink.cue unified focus dim constants (0.38 rose / 0.42 night, spotlight 0.45, ponder 0.30)', () => {
+test('Ink.stage preserved & Ink.cue unified focus dim constants (0.20 rose / 0.42 night over 2.1 s smoothstep, spotlight 0.45, ponder 0.30)', () => {
   const { Ink } = loadVideoEnv();
   assert.equal(typeof Ink.stage?.compile, 'function', 'Ink.stage.compile must remain intact');
 
-  // Legacy compile() preserves v3 guardrail defaults
-  const legacyPlan = Ink.cue.compile([['focus', 'a', { at: 0, dur: 0.6, until: 3 }]]);
-  assert.ok(Math.abs(Ink.cue.state(legacyPlan, 1.5, 'b', { dark: false }).a - 0.22) < 1e-6);
-  assert.ok(Math.abs(Ink.cue.state(legacyPlan, 1.5, 'b', { dark: true }).a - 0.20) < 1e-6);
-
-  // Unified focus dim (mode: 'video' / unifiedDim: true) uses 0.38 (rose) / 0.42 (night) with 0.6s io default
-  assert.equal(Ink.cue.verbs().focus.dur, 0.6);
-  assert.equal(Ink.cue.verbs().focus.ease, 'io');
-  assert.equal(Ink.cue.FOCUS_DIM.rose, 0.38);
+  // Unified focus dim applies across all modes (no legacyRose 0.22 / legacyNight 0.20 split)
+  assert.ok(Math.abs(Ink.cue.verbs().focus.dur - 2.1) < 1e-6);
+  assert.equal(Ink.cue.verbs().focus.ease, 'smoothstep');
+  assert.equal(Ink.cue.FOCUS_DIM.rose, 0.20);
   assert.equal(Ink.cue.FOCUS_DIM.night, 0.42);
   assert.equal(Ink.cue.FOCUS_DIM.spotlight, 0.45);
   assert.equal(Ink.cue.FOCUS_DIM.ponder, 0.30);
+  assert.equal(Ink.cue.FOCUS_DIM.legacyRose, undefined);
+  assert.equal(Ink.cue.FOCUS_DIM.legacyNight, undefined);
 
-  const v5Plan = Ink.cue.compile([['focus', 'a', { at: 0, until: 3 }]], { mode: 'video' });
-  assert.ok(Math.abs(Ink.cue.state(v5Plan, 1.5, 'b', { dark: false }).a - 0.38) < 1e-6);
-  assert.ok(Math.abs(Ink.cue.state(v5Plan, 1.5, 'b', { dark: true }).a - 0.42) < 1e-6);
+  const defaultPlan = Ink.cue.compile([['focus', 'a', { at: 0, until: 6 }]]);
+  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 1.05, 'b', { dark: false }).a - 0.60) < 1e-6, 'mid-ramp smoothstep at 1.05s on Rose');
+  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 1.05, 'b', { dark: true }).a - 0.71) < 1e-6, 'mid-ramp smoothstep at 1.05s on Night');
+  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 2.5, 'b', { dark: false }).a - 0.20) < 1e-6);
+  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 2.5, 'b', { dark: true }).a - 0.42) < 1e-6);
+
+  const overridePlan = Ink.cue.compile([['focus', 'a', { at: 0, dim: 0.30, until: 6 }]], { mode: 'video' });
+  assert.ok(Math.abs(Ink.cue.state(overridePlan, 2.5, 'b', { dark: false }).a - 0.30) < 1e-6);
+
+  const v5Plan = Ink.cue.compile([['focus', 'a', { at: 0, until: 6 }]], { mode: 'video' });
+  assert.ok(Math.abs(Ink.cue.state(v5Plan, 2.5, 'b', { dark: false }).a - 0.20) < 1e-6);
+  assert.ok(Math.abs(Ink.cue.state(v5Plan, 2.5, 'b', { dark: true }).a - 0.42) < 1e-6);
+
+  const rankPlan = Ink.cue.compile([
+    ['spotlight', 'alpha', { at: 0, until: 1.2 }],
+    ['spotlight', 'beta', { at: 2.2, until: 4.0 }],
+  ], { mode: 'video' });
+  assert.equal(Ink.cue.state(rankPlan, 0.8, 'alpha', { dark: false })._focusRank, 0);
+  assert.equal(Ink.cue.state(rankPlan, 3.0, 'beta', { dark: false })._focusRank, 1);
 
   const spotPlan = Ink.cue.compile([['spotlight', 'a', { at: 0, until: 3 }]], { mode: 'video' });
   assert.ok(Math.abs(Ink.cue.state(spotPlan, 1.5, 'b', { dark: false }).dim - 0.45) < 1e-6);
@@ -586,11 +628,15 @@ test('Clause-synced attention (cuesData + 124 WPM draft fallback), release, unkn
   let fr = Ink.video.evaluateFrame(tl, 0.50, resolved, false, {});
   assert.ok(fr.partStates.dots.live > 0, '0.12s attention lead activates before clause:0');
 
-  // After dim ramp (0.48 + 0.65 = 1.13): ans dimmed to 0.38 (rose) / 0.42 (night)
+  // Dim ramps: both Rose (0.20) and Night (0.42) smoothstep over 2.1 s
   fr = Ink.video.evaluateFrame(tl, 1.20, resolved, false, {});
-  assert.ok(Math.abs(fr.partStates.ans.a - 0.38) < 0.02);
-  let frNight = Ink.video.evaluateFrame(tl, 1.20, resolved, true, {});
-  assert.ok(Math.abs(frNight.partStates.ans.a - 0.42) < 0.02);
+  assert.ok(fr.partStates.ans.a > 0.70 && fr.partStates.ans.a < 0.85, `rose mid-smoothstep at t=1.20 (~0.78), got ${fr.partStates.ans.a}`);
+  const frRoseEnd = Ink.video.evaluateFrame(tl, 2.65, resolved, false, {});
+  assert.ok(Math.abs(frRoseEnd.partStates.ans.a - 0.20) < 0.02, `rose finished smoothstep to 0.20 by t=2.65, got ${frRoseEnd.partStates.ans.a}`);
+  const frNightMid = Ink.video.evaluateFrame(tl, 1.20, resolved, true, {});
+  assert.ok(frNightMid.partStates.ans.a > 0.78 && frNightMid.partStates.ans.a < 0.90, `night mid-smoothstep at t=1.20 (~0.84), got ${frNightMid.partStates.ans.a}`);
+  const frNight = Ink.video.evaluateFrame(tl, 2.65, resolved, true, {});
+  assert.ok(Math.abs(frNight.partStates.ans.a - 0.42) < 0.02, `night finished smoothstep to 0.42 by t=2.65, got ${frNight.partStates.ans.a}`);
 
   // At clause:1 (2.7 - 0.12 = 2.58): pop becomes unknown
   fr = Ink.video.evaluateFrame(tl, 2.8, resolved, false, {});
@@ -931,4 +977,910 @@ test('Explicit Beat / Clause / Part Time Contract: ctx.*, pState.*, sub/subSpeec
   assert.equal(ncFr.clauseIdx, -1);
   assert.equal(ncFr.clause, null);
   assert.equal(ncFr.clauseP, 0);
+});
+
+test('Sprint 4 W2: scoped part:sub, @tag, spotlight shorthand, \\focus{key}{expr}, ctx helpers, zoom return, and autoGlow suppression', () => {
+  const { Ink } = loadVideoEnv({ withDom: true, withKatex: true });
+
+  // 1. preprocessMathFocus & interpolateString key safety
+  const pNum = Ink.preprocessMathFocus('\\frac{\\focus{num}{9}}{\\focus{den}{9 + 50}}', { num: 1 });
+  assert.equal(pNum.tex, '\\frac{\\lv{9}}{{9 + 50}}');
+  assert.equal(pNum.hasLv, true);
+  assert.equal(pNum.maxWeight, 1);
+
+  const pNestedOuter = Ink.preprocessMathFocus('\\focus{frac}{\\frac{\\focus{num}{9}}{59}}', { frac: 1 });
+  assert.equal(pNestedOuter.tex, '\\lv{\\frac{{9}}{59}}');
+  const pNestedInner = Ink.preprocessMathFocus('\\focus{frac}{\\frac{\\focus{num}{9}}{59}}', { num: 1 });
+  assert.equal(pNestedInner.tex, '{\\frac{\\lv{9}}{59}}');
+  const pCleared = Ink.preprocessMathFocus('\\focus{num,@tp}{9} + \\focus{den}{50}', {});
+  assert.equal(pCleared.tex, '{9} + {50}');
+  assert.equal(pCleared.hasLv, false);
+  const pAtTag = Ink.preprocessMathFocus('P(\\focus{@tp}{+|sick})', { '@tp': 1 });
+  assert.equal(pAtTag.tex, 'P(\\lv{+|sick})');
+  const pEsc = Ink.preprocessMathFocus('a \\\\focus{b}{c} \\focusX{b}{c}', { b: 1 });
+  assert.equal(pEsc.tex, 'a \\\\focus{b}{c} \\focusX{b}{c}');
+
+  const interp = Ink.video.interpolateString('\\frac{\\focus{num}{{tp}}}{\\focus{den}{{total}}}', { num: 999, tp: 9, total: 59 });
+  assert.equal(interp, '\\frac{\\focus{num}{9}}{\\focus{den}{59}}');
+
+  // 2. Scoped focus + @tag + spotlight.zoom + release auto-return + Layer 2 autoGlow rules
+  const ep = {
+    id: 'bayes-sync-unit',
+    fps: 30,
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'dots', 'badge', 'summary', 'bigBox'],
+      beats: [{
+        id: 'b0',
+        narration: 'Look at the numerator nine true positives right now. [pause 0.5] Notice how false positives dim smoothly. [pause 0.5] Now step back to see the full rate.',
+        subCues: [
+          { at: 'clause:0', focus: ['eq:num', '@tp'] },
+          { at: 'clause:1', spotlight: { targets: ['dots:fp', '@fp'], zoom: 'dots' } },
+          { at: 'clause:2', release: true },
+        ],
+      }],
+    }],
+  };
+
+  let seenEq = null;
+  let seenDots = null;
+  let seenWhole = null;
+  const assets = {
+    anchors: {
+      eq: { x: 180, y: 200, w: 620, h: 200 },
+      dots: { x: 960, y: 200, w: 720, h: 420 },
+      badge: { x: 200, y: 700, w: 220, h: 100 },
+      summary: { x: 520, y: 700, w: 300, h: 120 },
+      bigBox: { x: 900, y: 650, w: 820, h: 460 },
+    },
+    parts: {
+      eq: {
+        box: { x: 180, y: 200, w: 620, h: 200 },
+        draw(S, pState, ctx) {
+          seenEq = {
+            ctxLiveNum: ctx.live('num'),
+            ctxLiveDen: ctx.live('den'),
+            ctxIsNum: ctx.isFocused('num'),
+            ctxDimFactorNum: ctx.dimFactor('num'),
+            ctxDimFactorDen: ctx.dimFactor('den'),
+            ctxDimDen: ctx.dim('den'),
+            ctxAlphaDen: ctx.alpha('den', 0.8),
+            ctxHasSub: ctx.hasSubFocus,
+            pSpot: pState.spot('@tp'),
+            pHasSub: pState.hasSubFocus,
+          };
+          S.math(490, 300, '\\frac{\\focus{num}{9}}{\\focus{den}{59}}', { size: 72 });
+        },
+      },
+      dots: {
+        box: { x: 960, y: 200, w: 720, h: 420 },
+        draw(S, _p, ctx) {
+          seenDots = { tp: ctx.spot('@tp'), fp: ctx.spot('@fp'), hasSub: ctx.hasSubFocus };
+          S.dot(1100, 340, 12, { c: 'c1', ...ctx.spot('@tp') });
+          S.dot(1400, 340, 12, { c: 'c2', ...ctx.spot('@fp') });
+        },
+      },
+      badge: {
+        box: { x: 200, y: 700, w: 220, h: 100 },
+        draw(S) { S.rect(200, 700, 220, 100, { c: 'c1' }); },
+      },
+      summary: {
+        box: { x: 520, y: 700, w: 300, h: 120 },
+        draw(S) { S.label(670, 760, 'Rate', { size: 44 }); },
+      },
+      bigBox: {
+        box: { x: 900, y: 650, w: 820, h: 460 },
+        draw(S) { S.rect(900, 650, 820, 460, { c: 'c4' }); },
+      },
+    },
+    order: ['eq', 'dots', 'badge', 'summary', 'bigBox'],
+  };
+
+  const reg = Ink.video.register(ep, assets, null);
+  assert.equal(reg.timeline.beats[0].clauses.length, 3);
+  const clause0 = reg.timeline.beats[0].clauses[0];
+  const clause0MidT = Math.min(clause0.end - 0.05, clause0.start + 1.0);
+  const rec0Mid = makeCallRecorder({ dark: true });
+  reg.scene.draw(rec0Mid.S, clause0MidT);
+  assert.ok(seenEq.ctxDimFactorDen > 0.60 && seenEq.ctxDimFactorDen < 0.78, `Night smoothstep mid-ramp at +1.0s (~0.68), got ${seenEq.ctxDimFactorDen}`);
+  assert.equal(seenEq.ctxAlphaDen, 0.8, 'ctx.alpha returns un-dimmed baseA so flushToSvg dims only once');
+  assert.equal(seenEq.ctxDimDen, 1, 'ctx.dim returns un-dimmed baseA so flushToSvg dims only once');
+
+  const clause0T = clause0.end - 0.05;
+  const rec0 = makeCallRecorder({ dark: true });
+  reg.scene.draw(rec0.S, clause0T);
+  const fr0 = reg.getLastFrame();
+
+  assert.equal(seenEq.ctxIsNum, true);
+  assert.equal(seenEq.ctxLiveNum, 1);
+  assert.equal(seenEq.ctxLiveDen, 0);
+  assert.equal(seenEq.ctxDimFactorNum, 1);
+  assert.ok(Math.abs(seenEq.ctxDimFactorDen - 0.42) < 1e-3, `Night dimFactor settles to 0.42 by clause0 end, got ${seenEq.ctxDimFactorDen}`);
+  assert.equal(seenEq.ctxAlphaDen, 0.8);
+  assert.equal(seenEq.ctxHasSub, true);
+  assert.equal(seenEq.pHasSub, true);
+  assert.equal(seenDots.tp.live, 1);
+  assert.equal(seenDots.fp.live, 0);
+  assert.equal(seenDots.fp.dimExempt, false);
+  // Clause 0: no autoGlow ring around sub-focused eq/dots!
+  assert.equal(rec0.calls.filter((c) => c.m === 'focusGlow').length, 0, 'sub-focused parts must not emit container autoGlow');
+  assert.ok(rec0.S._videoAttention && rec0.S._videoAttention.hasSubFocus === true);
+
+  // Clause 1: spotlight.zoom focuses dots:fp / @fp and zooms into dots
+  const clause1 = reg.timeline.beats[0].clauses[1];
+  const clause1T = Math.min(clause1.end - 0.05, clause1.start + 1.4);
+  const rec1 = makeCallRecorder({ dark: true });
+  reg.scene.draw(rec1.S, clause1T);
+  const fr1 = reg.getLastFrame();
+  assert.ok(fr1.cam.scale > 1.05, 'spotlight.zoom should zoom into dots');
+  assert.equal(seenDots.fp.live, 1);
+  assert.ok(rec1.S._videoAttention && rec1.S._videoAttention.zoomActive === true);
+
+  // Release at clause:2 returns camera A->B->A back to wide and restores full alphas
+  const clause2 = reg.timeline.beats[0].clauses[2];
+  const clause2EndT = Math.min(reg.dur - 0.2, clause2.start + 1.6);
+  const recRel = makeCallRecorder({ dark: true });
+  reg.scene.draw(recRel.S, clause2EndT);
+  const frRel = reg.getLastFrame();
+  assert.ok(Math.abs(frRel.cam.scale - 1) < 1e-3, 'release:true should return sub-cue zoom to wide');
+  assert.equal(frRel.partStates.dots.hasSubFocus, false);
+
+  // Whole-part focus compat + Night Layer 2 uses explicit glowD/glowPts ONLY (never pState.box containers)
+  const epWhole = {
+    id: 'whole-compat',
+    scenes: [{
+      id: 's0',
+      initialParts: ['badge', 'bigBox'],
+      beats: [
+        { id: 'b0', narration: 'Highlight the badge.', durSec: 3.0, subCues: [{ at: 'start', focus: ['badge', 'bigBox'] }] },
+        { id: 'b1', narration: 'Then shift to summary.', durSec: 3.0, subCues: [{ at: 'start', focus: ['summary'] }] },
+      ],
+    }],
+  };
+  const recW = makeCallRecorder({ dark: true });
+  assets.parts.badge.draw = (S, _p, ctx) => {
+    seenWhole = { liveTp: ctx.live('tp'), dimTp: ctx.dim('tp'), spotTp: ctx.spot('tp'), hasSub: ctx.hasSubFocus };
+    S.rect(200, 700, 220, 100, { c: 'c1', ...ctx.spot('tp') });
+  };
+  const regW = Ink.video.register(epWhole, assets, null);
+  regW.scene.draw(recW.S, 1.0);
+  assert.equal(seenWhole.hasSub, false);
+  assert.equal(seenWhole.liveTp, 1);
+  assert.equal(seenWhole.dimTp, 1);
+  assert.equal(seenWhole.spotTp.live, 1);
+  assert.equal(seenWhole.spotTp._focusRank, 0);
+  const glowsNoExplicit = recW.calls.filter((c) => c.m === 'focusGlow');
+  assert.equal(glowsNoExplicit.length, 0, 'parts without explicit glowD/glowPts never fall back to pState.box stadium rings');
+
+  // Adding explicit glowPts on badge emits stroke glow on Layer 2 while container parts without glowD/glowPts stay suppressed
+  assets.parts.badge.glowPts = [[200, 750], [420, 750]];
+  const recWExplicit = makeCallRecorder({ dark: true });
+  regW.scene.draw(recWExplicit.S, 1.0);
+  const glowsExplicit = recWExplicit.calls.filter((c) => c.m === 'focusGlow');
+  assert.equal(glowsExplicit.length, 1, 'part with explicit glowPts emits stroke autoGlow; bigBox still emits none');
+
+  // Random-access seek(t) deterministically preserves scene rank assignment (Cue 1 -> rank 0, Cue 2 -> rank 1 regardless of seek order)
+  const frB1First = Ink.video.evaluateFrame(regW.timeline, 4.0, { anchors: assets.anchors, parts: assets.parts, order: ['badge', 'bigBox', 'summary'] }, false, null);
+  const frB0After = Ink.video.evaluateFrame(regW.timeline, 1.0, { anchors: assets.anchors, parts: assets.parts, order: ['badge', 'bigBox', 'summary'] }, false, null);
+  assert.equal(frB1First.partStates.summary.focusRank, 1, 'Cue 2 keeps rank 1 even when probed before Cue 1');
+  assert.equal(frB0After.partStates.badge.focusRank, 0, 'Cue 1 keeps rank 0 when re-sought after Cue 2');
+
+  // 3. Real Ink.mount DOM probe().attention check across Rose and Night
+  const host = loadVideoEnv({ withDom: true, withKatex: true });
+  const domStage = host.dom.document.createElement('div');
+  const regMount = host.Ink.video.register(ep, assets, null);
+  const ctrl = host.Ink.mount(domStage, { scene: regMount.scene, look: 'plate', pal: 'rose', clipToPlate: false });
+  ctrl.seek(clause0T);
+  const prActive = ctrl.probe();
+  assert.ok(prActive.attention);
+  assert.equal(prActive.attention.hasLvMath, true);
+  assert.ok(prActive.attention.litCount >= 2);
+  assert.ok(prActive.attention.dimCount >= 1);
+  assert.equal(prActive.attention.clauseCount, 3);
+  assert.equal(evaluate([{ t: clause0T, probe: prActive }], { comp: 'motion' }).checks.attentionChoreography, 0);
+  ctrl.seek(clause2EndT);
+  const prRel = ctrl.probe();
+  assert.equal(prRel.attention.hasLvMath, false);
+  assert.equal(prRel.attention.dimCount, 0);
+  ctrl.destroy();
+});
+
+test('Sprint 4 W2: headless Chromium verifies \\focus math + ctx.spot twins + Rose/Night look parity & lint enforcement', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-w2-attn-'));
+  try {
+    const urls = {
+      fontsCss: pathToFileURL(path.join(ROOT, 'engine/vendor/fonts.css')).toString(),
+      katexCss: pathToFileURL(path.join(ROOT, 'engine/vendor/katex/katex.min.css')).toString(),
+      typeCss: pathToFileURL(path.join(ROOT, 'engine/type.css')).toString(),
+      katexJs: pathToFileURL(path.join(ROOT, 'engine/vendor/katex/katex.min.js')).toString(),
+      tokensJs: pathToFileURL(path.join(ROOT, 'engine/tokens.js')).toString(),
+      risoJs: pathToFileURL(path.join(ROOT, 'engine/riso.js')).toString(),
+      inkJs: pathToFileURL(path.join(ROOT, 'engine/ink.js')).toString(),
+      looksJs: pathToFileURL(path.join(ROOT, 'engine/looks.js')).toString(),
+      microJs: pathToFileURL(path.join(ROOT, 'engine/micro.js')).toString(),
+      fxJs: pathToFileURL(path.join(ROOT, 'engine/fx.js')).toString(),
+      cueJs: pathToFileURL(path.join(ROOT, 'engine/cue.js')).toString(),
+      vsJs: pathToFileURL(path.join(ROOT, 'engine/video-stage.js')).toString(),
+    };
+
+    const htmlPath = path.join(tmpDir, 'w2-attn.html');
+    fs.writeFileSync(htmlPath, `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="${urls.fontsCss}">
+<link rel="stylesheet" href="${urls.katexCss}">
+<link rel="stylesheet" href="${urls.typeCss}">
+<style>
+  html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  #stage-root { width: 1920px; height: 1080px; position: relative; }
+</style>
+<script src="${urls.katexJs}"></script>
+<script src="${urls.tokensJs}"></script>
+<script src="${urls.risoJs}"></script>
+<script src="${urls.inkJs}"></script>
+<script src="${urls.looksJs}"></script>
+<script src="${urls.microJs}"></script>
+<script src="${urls.fxJs}"></script>
+<script src="${urls.cueJs}"></script>
+<script src="${urls.vsJs}"></script>
+</head>
+<body>
+<div id="stage-root"></div>
+<script>
+(function () {
+  var P = new URLSearchParams(location.search);
+  var PAL = P.get('pal') || 'rose';
+  var MODE = P.get('mode') || 'choreo';
+
+  var epChoreo = {
+    id: 'w2-choreo',
+    fps: 30,
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'cohort'],
+      beats: [{
+        id: 'b0',
+        narration: 'Count the true positives right here. [pause 0.5] Compare against all false positives on the grid right now. [pause 0.5] Step back to read the full probability.',
+        subCues: [
+          { at: 'clause:0', focus: ['eq:tp', '@tp'] },
+          { at: 'clause:1', spotlight: { targets: ['cohort:fp', '@fp'], zoom: 'cohort' } },
+          { at: 'clause:2', release: true },
+        ],
+      }],
+    }],
+  };
+
+  var epFlat = {
+    id: 'w2-flat',
+    fps: 30,
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'cohort'],
+      beats: [{
+        id: 'b0',
+        narration: 'Look at the equation. [pause 0.5] Everything stays evenly lit across clauses.',
+        subCues: [],
+      }],
+    }],
+  };
+
+  var assets = {
+    anchors: {
+      eq: { x: 160, y: 300, w: 660, h: 360 },
+      cohort: { x: 960, y: 260, w: 720, h: 480 },
+    },
+    parts: {
+      eq: {
+        box: { x: 160, y: 300, w: 660, h: 360 },
+        draw: function (S) {
+          S.math(490, 480, 'P(\\\\text{sick} \\\\mid +) = \\\\frac{\\\\focus{@tp}{9}}{\\\\focus{den}{9 + 50}}', { size: 78 });
+        },
+      },
+      cohort: {
+        box: { x: 960, y: 260, w: 720, h: 480 },
+        draw: function (S, _p, ctx) {
+          S.plotBox(960, 260, 720, 480, { fill: false });
+          for (var i = 0; i < 6; i++) {
+            S.pip(1060 + i * 75, 410, 18, Object.assign({ c: 'c1', seed: 10 + i }, ctx.spot('@tp')));
+          }
+          for (var j = 0; j < 6; j++) {
+            S.pip(1060 + j * 75, 560, 18, Object.assign({ c: 'c2', seed: 40 + j }, ctx.spot('@fp')));
+          }
+        },
+      },
+    },
+    order: ['eq', 'cohort'],
+  };
+
+  var ep = MODE === 'flat' ? epFlat : epChoreo;
+  var reg = Ink.video.register(ep, assets, null);
+  Ink.mount(document.getElementById('stage-root'), {
+    scene: reg.scene,
+    look: 'plate',
+    pal: PAL,
+    ui: false,
+    clipToPlate: true,
+  });
+})();
+</script>
+</body>
+</html>`, 'utf8');
+
+    await withBrowser(async (browser) => {
+      for (const pal of ['rose', 'night']) {
+        const u = pathToFileURL(htmlPath);
+        u.searchParams.set('pal', pal);
+        u.searchParams.set('mode', 'choreo');
+        const page = await browser.page(u.toString());
+        try {
+          await page.seek(2.0);
+          const domState = await page.eval(`(() => {
+            const mItem = document.querySelector('.ink-math-item.ink-has-lv');
+            const lv = document.querySelectorAll('.ink-math-lv').length;
+            const dimq = document.querySelectorAll('.ink-math-dimq').length;
+            const g4Clones = document.querySelectorAll('.ink-glow-clone.ink-lvonly').length;
+            const duoClones = document.querySelectorAll('.ink-duotone-clone.ink-lvonly').length;
+            const shim = document.querySelectorAll('[data-ink-overlay="glow"]').length;
+            return {
+              hasLvClass: Boolean(mItem),
+              lv, dimq, g4Clones, duoClones, shim,
+              probe: Ink.probe(),
+            };
+          })()`);
+          assert.deepEqual(page.errors, [], `${pal}: zero page/console errors`);
+          assert.equal(domState.hasLvClass, true, `${pal}: KaTeX formula has .ink-has-lv`);
+          assert.ok(domState.lv >= 1 && domState.dimq >= 1, `${pal}: both .ink-math-lv and .ink-math-dimq present`);
+          if (pal === 'night') {
+            assert.ok(domState.g4Clones >= 1 && domState.shim >= 1, 'night: G4 clones & shimmer rendered under \\focus match');
+          } else {
+            assert.ok(domState.duoClones >= 1, 'rose: duotone clones rendered under \\focus match');
+          }
+
+          // Clause 1 zoom peak into cohort (at t ~ 6.2s, past zoom ramp)
+          await page.seek(6.2);
+          const zoomProbe = await page.eval('Ink.probe()');
+          assert.ok(zoomProbe.attention && zoomProbe.attention.zoomActive, `${pal}: clause 1 spotlight.zoom active`);
+
+          const dur = await page.eval('window.__ink.dur');
+          await page.seek(dur - 0.5);
+          const relProbe = await page.eval('Ink.probe()');
+          const relScale = relProbe.cam && relProbe.cam.scale != null ? relProbe.cam.scale : 1;
+          assert.ok(Math.abs(relScale - 1) < 0.05, `${pal}: release returns camera wide (A->B->A), got ${relScale}`);
+
+          const lintRep = await runLint(page, { comp: 'motion', sample: 'keyframes', enforceGraphicFill: false });
+          assert.equal(lintRep.checks.attentionChoreography, 0, `${pal}: choreo scene passes attentionChoreography`);
+          assert.equal(lintRep.checks.focusNoBlur, 0, `${pal}: focusNoBlur = 0`);
+          assert.equal(lintRep.checks.lightFilter, 0, `${pal}: lightFilter = 0`);
+        } finally {
+          await page.close();
+        }
+      }
+
+      // Flat multi-clause formula+twin video must fail attentionChoreography
+      const uFlat = pathToFileURL(htmlPath);
+      uFlat.searchParams.set('pal', 'night');
+      uFlat.searchParams.set('mode', 'flat');
+      const flatPage = await browser.page(uFlat.toString());
+      try {
+        const flatLint = await runLint(flatPage, { comp: 'motion', sample: 'keyframes', enforceGraphicFill: false });
+        assert.equal(flatLint.pass, false, 'flat multi-clause Bayes scene must fail lint');
+        assert.ok(flatLint.checks.attentionChoreography > 0, 'attentionChoreography violation recorded');
+        assert.ok(flatLint.fails.some((f) => f.check === 'attentionChoreography'));
+      } finally {
+        await flatPage.close();
+      }
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Sprint 4 W3 + W6 runtime: beats metadata, omitted size defaults, spotDimmed contrast & Chromium motionLiveness', async () => {
+  const host = loadVideoEnv({ withDom: true, withKatex: true });
+  const metaEp = {
+    id: 'w3-w6-meta',
+    scenes: [{
+      id: 's01',
+      initialParts: ['main', 'rej'],
+      beats: [
+        {
+          id: 'b1',
+          narration: 'Inspect default label sizing [pause 0.5] and spotlight dimming.',
+          subCues: [{ at: 'clause:0', spotlight: { targets: ['main:core'] }, rejected: [{ id: 'rej', tag: 'bad' }] }],
+        },
+        {
+          id: 'b2',
+          narration: 'Check resting opacity failure clearly after spotlight release completes.',
+          subCues: [{ at: 'clause:0', solo: ['sib'], release: true }],
+        },
+      ],
+    }],
+  };
+  const metaAssets = {
+    order: ['main', 'rej', 'sib'],
+    anchors: {
+      main: { x: 140, y: 140, w: 900, h: 700 },
+      rej: { x: 1120, y: 540, w: 580, h: 300 },
+      sib: { x: 1120, y: 180, w: 580, h: 320 },
+    },
+    parts: {
+      main: {
+        box: { x: 140, y: 140, w: 900, h: 700 },
+        label: { x: 590, y: 200, text: 'Omitted Size Label' },
+        draw(S, _p, ctx) {
+          S.tag(400, 320, 'Omitted Tag', { c: 'c2', ...ctx.spot('core') });
+          S.axes({ x: 220, y: 400, w: 680, h: 340, xr: [0, 4], yr: [0, 4], xt: [0, 2, 4], yt: [0, 2], xl: 'X axis', yl: 'Y axis' });
+          S.label(560, 820, 'Spot sibling item', { size: 42, c: 'c1', ...ctx.spot('other') });
+        },
+      },
+      rej: {
+        box: { x: 1120, y: 540, w: 580, h: 300 },
+        strikeBox: { x: 1200, y: 620, w: 300, h: 80 },
+        draw(S) {
+          S.label(1350, 660, '9.50', { size: 52, c: 'c3' });
+        },
+      },
+      sib: {
+        box: { x: 1120, y: 180, w: 580, h: 320 },
+        draw(S) {
+          S.label(1410, 340, 'Dim unlit label', { size: 40, c: 'c2', a: 0.15 });
+        },
+      },
+    },
+  };
+
+  const reg = host.Ink.video.register(metaEp, metaAssets, null);
+  assert.ok(Array.isArray(reg.beats) && reg.beats.length === 2);
+  assert.equal(reg.beats[0].id, 'b1');
+  assert.ok(reg.beats[0].voiceEnd > reg.beats[0].voiceStart);
+  assert.ok(reg.beats[0].pauses.length === 1);
+  assert.ok(Array.isArray(host.Ink._meta['w3-w6-meta'].beats) && host.Ink._meta['w3-w6-meta'].beats.length === 2);
+
+  const stageEl = host.dom.document.createElement('div');
+  const ctrl = host.Ink.mount(stageEl, { scene: reg.scene, look: 'plate', pal: 'night', clipToPlate: false });
+  assert.ok(Array.isArray(host.dom.window.__ink.beats) && host.dom.window.__ink.beats.length === 2, 'window.__ink.beats attached');
+  ctrl.destroy();
+
+  // Headless Chromium: verify real DOM probe defaults + restingContrast + frozen vs animated motionLiveness
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-w6-live-'));
+  try {
+    const urls = {
+      fontsCss: pathToFileURL(path.join(ROOT, 'engine/vendor/fonts.css')).toString(),
+      tokensJs: pathToFileURL(path.join(ROOT, 'engine/tokens.js')).toString(),
+      risoJs: pathToFileURL(path.join(ROOT, 'engine/riso.js')).toString(),
+      inkJs: pathToFileURL(path.join(ROOT, 'engine/ink.js')).toString(),
+      looksJs: pathToFileURL(path.join(ROOT, 'engine/looks.js')).toString(),
+      fxJs: pathToFileURL(path.join(ROOT, 'engine/fx.js')).toString(),
+      cueJs: pathToFileURL(path.join(ROOT, 'engine/cue.js')).toString(),
+      vsJs: pathToFileURL(path.join(ROOT, 'engine/video-stage.js')).toString(),
+    };
+    const htmlPath = path.join(tmpDir, 'w6-live.html');
+    fs.writeFileSync(htmlPath, `<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="${urls.fontsCss}">
+<script src="${urls.tokensJs}"></script><script src="${urls.risoJs}"></script>
+<script src="${urls.inkJs}"></script><script src="${urls.looksJs}"></script>
+<script src="${urls.fxJs}"></script><script src="${urls.cueJs}"></script>
+<script src="${urls.vsJs}"></script></head><body><div id="stage"></div><script>
+(function () {
+  var P = new URLSearchParams(location.search);
+  var MODE = P.get('mode') || 'frozen';
+  if (MODE === 'w3meta') {
+    var epM = ${JSON.stringify(metaEp)};
+    var assetsM = {
+      order: ['main', 'rej', 'sib'],
+      anchors: ${JSON.stringify(metaAssets.anchors)},
+      parts: {
+        main: {
+          box: { x: 140, y: 140, w: 900, h: 700 },
+          label: { x: 590, y: 200, text: 'Omitted Size Label' },
+          draw: function (S, _p, ctx) {
+            S.tag(400, 320, 'Omitted Tag', Object.assign({ c: 'c2' }, ctx.spot('core')));
+            S.axes({ x: 220, y: 400, w: 680, h: 340, xr: [0, 4], yr: [0, 4], xt: [0, 2, 4], yt: [0, 2], xl: 'X axis', yl: 'Y axis' });
+            S.label(560, 820, 'Spot sibling item', Object.assign({ size: 42, c: 'c1' }, ctx.spot('other')));
+          }
+        },
+        rej: {
+          box: { x: 1120, y: 540, w: 580, h: 300 },
+          strikeBox: { x: 1200, y: 620, w: 300, h: 80 },
+          draw: function (S) { S.label(1350, 660, '9.50', { size: 52, c: 'c3' }); }
+        },
+        sib: {
+          box: { x: 1120, y: 180, w: 580, h: 320 },
+          draw: function (S) { S.label(1410, 340, 'Dim unlit label', { size: 40, c: 'c2', a: 0.15 }); }
+        }
+      }
+    };
+    var regM = Ink.video.register(epM, assetsM, null);
+    Ink.mount(document.getElementById('stage'), { scene: regM.scene, look: 'plate', pal: 'night', clipToPlate: false, ui: false });
+    return;
+  }
+  var ep = {
+    id: 'w6-live-test',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [{
+        id: 'b_long',
+        narration: 'One full uninterrupted calm tutor sentence lasting well over two seconds so mid speech checks test liveness cleanly.'
+      }]
+    }]
+  };
+  var assets = {
+    order: ['fig'],
+    anchors: { fig: { x: 140, y: 150, w: 1620, h: 760 } },
+    parts: {
+      fig: {
+        box: { x: 140, y: 150, w: 1620, h: 760 },
+        draw: function (S, pState, ctx) {
+          var w = MODE === 'anim' ? Math.round(400 + 1160 * (ctx.speechP || 0)) : 1560;
+          S.label(950, 175, 'Sample Bar 0.8', { size: 48, c: 'mathInk' });
+          S.bar(160, 215, w, 620, 0.8, { c: 'c1', a: 1 });
+        }
+      }
+    }
+  };
+  var reg = Ink.video.register(ep, assets, null);
+  Ink.mount(document.getElementById('stage'), { scene: reg.scene, look: 'plate', pal: 'rose', ui: false });
+})();
+</script></body></html>`, 'utf8');
+
+    await withBrowser(async (browser) => {
+      const uMeta = pathToFileURL(htmlPath);
+      uMeta.searchParams.set('mode', 'w3meta');
+      const pMeta = await browser.page(uMeta.toString());
+      try {
+        const meta = await pMeta.meta();
+        const b0End = Math.max(0.5, (meta.beats[0].end || 2) - 0.15);
+        const b1End = Math.max(b0End + 0.5, (meta.beats[1].end || 4) - 0.15);
+        const pr1 = await pMeta.probe(b0End);
+        const defLab = pr1.items.find((it) => it.str === 'Omitted Size Label');
+        assert.ok(defLab && defLab.size === 48, `defObj.label omitted size defaults to 48, got ${defLab && defLab.size}`);
+        const omTag = pr1.items.find((it) => it.str === 'OMITTED TAG' || it.str === 'Omitted Tag');
+        assert.ok(omTag && omTag.size === 48, `S.tag omitted size defaults to 48, got ${omTag && omTag.size}`);
+        const rejTag = pr1.items.find((it) => it.str === 'bad' && it.inTag);
+        assert.ok(rejTag && rejTag.size === 42, `rejectTag size defaults to 42, got ${rejTag && rejTag.size}`);
+        const axisTick = pr1.items.find((it) => it.isAxis && it.str === '2');
+        assert.ok(axisTick && axisTick.size === 38, `S.axes tickSize defaults to 38, got ${axisTick && axisTick.size}`);
+        const axisTitle = pr1.items.find((it) => it.isAxis && (it.str === 'X AXIS' || it.str === 'X axis'));
+        assert.ok(axisTitle && axisTitle.size === 44, `S.axes title defaults to >= 44, got ${axisTitle && axisTitle.size}`);
+        const spotSib = pr1.items.find((it) => String(it.str || '').toLowerCase() === 'spot sibling item');
+        assert.ok(spotSib && spotSib.spotDimmed === true, 'ctx.spot dimmed sibling tagged spotDimmed: true');
+
+        const pr2 = await pMeta.probe(b1End);
+        const dimUnlit = pr2.items.find((it) => String(it.str || '').toLowerCase() === 'dim unlit label');
+        assert.ok(dimUnlit && !dimUnlit.spotDimmed && Math.abs(dimUnlit.effA - 0.15) < 0.02);
+        const rc = checkRestingContrast([{ t: b0End, settled: true, probe: pr1 }, { t: b1End, settled: true, probe: pr2 }]);
+        assert.equal(rc.pass, false);
+        assert.ok(rc.violations.some((v) => String(v.str || '').toLowerCase() === 'dim unlit label'), 'catches dim unlit resting label');
+        assert.ok(!rc.violations.some((v) => String(v.str || '').toLowerCase() === 'spot sibling item'), 'exempts spotDimmed sibling');
+      } finally {
+        await pMeta.close();
+      }
+
+      const uFrozen = pathToFileURL(htmlPath);
+      uFrozen.searchParams.set('mode', 'frozen');
+      const pFrozen = await browser.page(uFrozen.toString());
+      try {
+        const rep = await runLint(pFrozen, { sample: 'keyframes', enforceAttention: false });
+        assert.equal(rep.pass, false);
+        assert.equal(rep.checks.motionLiveness, 1, 'frozen >= 2s beat fails motionLiveness');
+        assert.ok(rep.fails.some((f) => f.check === 'motionLiveness' && f.msg.includes('"b_long"')));
+      } finally {
+        await pFrozen.close();
+      }
+
+      const uAnim = pathToFileURL(htmlPath);
+      uAnim.searchParams.set('mode', 'anim');
+      const pAnim = await browser.page(uAnim.toString());
+      try {
+        const rep = await runLint(pAnim, { sample: 'keyframes', enforceAttention: false });
+        assert.equal(rep.checks.motionLiveness, 0, `animated beat passes motionLiveness: ${JSON.stringify(rep.fails)}`);
+        assert.equal(rep.pass, true, JSON.stringify(rep.fails));
+      } finally {
+        await pAnim.close();
+      }
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item 2 timeline hold, hand-off & dual-rank stress (unit + Chromium)', async () => {
+  const { Ink } = loadVideoEnv({ withDom: true, withKatex: true });
+
+  // 1. Exact pause-tag parity with cli/audio-text.mjs
+  const pauseText = 'Alpha [pause breath] beta [pause short] gamma [pause] delta [pause 1.25] epsilon [pause 0.01] zeta [pause 25] omega.';
+  const cliPauses = cliParsePauseSegments(pauseText).filter((s) => s.kind === 'pause').map((s) => s.sec);
+  assert.deepEqual(cliPauses, [PAUSE_BREATH_SEC, PAUSE_DEFAULT_SEC, PAUSE_DEFAULT_SEC, 1.25, 0.1, 8.0]);
+
+  const pauseEp = {
+    id: 'pause-parity',
+    scenes: [{ id: 's0', beats: [{ id: 'b0', narration: pauseText }] }],
+  };
+  const pauseReg = Ink.video.register(pauseEp, { anchors: {}, parts: {} }, null);
+  const b0 = pauseReg.timeline.beats[0];
+  const engPauses = Array.from(b0.pauses, (p) => Number((p.end - p.start).toFixed(3)));
+  assert.deepEqual(engPauses, cliPauses, 'engine pause spans match cli/audio-text parsePauseSegments');
+  for (let i = 0; i < cliPauses.length; i++) {
+    const gap = Number((b0.clauses[i + 1].start - b0.clauses[i].end).toFixed(3));
+    assert.ok(Math.abs(gap - cliPauses[i]) < 1e-3, `clause gap ${i} equals pause ${cliPauses[i]}s, got ${gap}`);
+  }
+
+  // 2. Unit test: continuous hold across clauses + smooth hand-off + simultaneous dual-rank focus
+  const handEp = {
+    id: 'handoff-dual-unit',
+    scenes: [{
+      id: 's01',
+      initialParts: ['struct', 'groupA', 'groupB', 'sib'],
+      beats: [{
+        id: 'b0',
+        narration: 'First look closely at group A equation while siblings settle cleanly. [pause] Now compare group A together with group B at once. [pause] Then shift cleanly onto group B without dark flash. [pause] Release everything softly back to rest.',
+        subCues: [
+          { at: 'clause:0', focus: ['groupA:gA'] },
+          { at: 'clause:1', focus: ['groupA:gA', 'groupB:gB'] },
+          { at: 'clause:2', focus: ['groupB:gB'] },
+          { at: 'clause:3', release: true },
+        ],
+      }],
+    }],
+  };
+  const handAssets = {
+    order: ['struct', 'groupA', 'groupB', 'sib'],
+    anchors: {
+      struct: { x: 140, y: 140, w: 720, h: 720 },
+      groupA: { x: 960, y: 180, w: 620, h: 240 },
+      groupB: { x: 960, y: 460, w: 620, h: 240 },
+      sib: { x: 960, y: 760, w: 620, h: 120 },
+    },
+    parts: {
+      struct: { landmark: true, draw() {} },
+      groupA: { draw() {} },
+      groupB: { draw() {} },
+      sib: { draw() {} },
+    },
+  };
+  const unitReg = Ink.video.register(handEp, handAssets, null);
+  const tl = unitReg.timeline;
+  const resolved = handAssets;
+  const cs = tl.beats[0].clauses;
+
+  // Across clause:1 onset, groupA stays live===1 with zero dip while groupB becomes live
+  for (const t of [cs[0].start + 1.5, cs[1].start - 0.12, cs[1].start, cs[1].start + 0.15, cs[1].start + 1.0]) {
+    const fr = Ink.video.evaluateFrame(tl, t, resolved, false, {});
+    assert.ok(fr.partStates.groupA.focusWeights['gA'] >= 0.99, `groupA holds live=1 cleanly across dual-rank entrance t=${t}`);
+    assert.ok(fr.partStates.struct.effA >= 0.999, `landmark structure stays 1.0 at t=${t}`);
+  }
+  const frDual = Ink.video.evaluateFrame(tl, cs[1].start + 1.2, resolved, false, {});
+  assert.ok(frDual.partStates.groupA.focusWeights['gA'] >= 0.99 && frDual.partStates.groupB.focusWeights['gB'] >= 0.99, 'both groups simultaneously live in dual-rank clause');
+  assert.ok(Math.abs(frDual.partStates.sib.effA - 0.20) < 0.02, `sibling settles cleanly to 0.20 while struct holds 1.0, got ${frDual.partStates.sib.effA}`);
+
+  // Across hand-off (clause:2 onset), groupB stays live===1 while groupA fades out smoothly without dark flash
+  const frHandMid = Ink.video.evaluateFrame(tl, cs[2].start - 0.02, resolved, false, {});
+  assert.ok(frHandMid.partStates.groupB.focusWeights['gB'] >= 0.99, 'groupB stays live===1 during hand-off from groupA');
+  assert.ok((frHandMid.partStates.groupA.focusWeights['gA'] || 0) < 1.0 && (frHandMid.partStates.groupA.focusWeights['gA'] || 0) > 0.0, 'groupA fades smoothly during hand-off');
+
+  // 3. Chromium stress test: dual-rank P1+P2 + hand-off Rose & Night frames
+  const memLine = fs.readFileSync('/proc/meminfo', 'utf8').match(/^MemAvailable:\s*(\d+)\s*kB/m);
+  const availMb = memLine ? Number(memLine[1]) / 1024 : 0;
+  assert.ok(availMb >= 2048, `MemAvailable >= 2048 MB required, got ${availMb.toFixed(0)} MB`);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-handoff-stress-'));
+  try {
+    const readUrl = (rel) => pathToFileURL(path.join(ROOT, rel)).href;
+    const htmlPath = path.join(tmpDir, 'handoff-stress.html');
+    fs.writeFileSync(htmlPath, `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="${readUrl('engine/vendor/fonts.css')}">
+<link rel="stylesheet" href="${readUrl('engine/vendor/katex/katex.min.css')}">
+<link rel="stylesheet" href="${readUrl('engine/type.css')}">
+<style>html,body,#stage{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;}</style>
+<script src="${readUrl('engine/vendor/katex/katex.min.js')}"></script>
+<script src="${readUrl('engine/tokens.js')}"></script>
+<script src="${readUrl('engine/riso.js')}"></script>
+<script src="${readUrl('engine/ink.js')}"></script>
+<script src="${readUrl('engine/looks.js')}"></script>
+<script src="${readUrl('engine/micro.js')}"></script>
+<script src="${readUrl('engine/fx.js')}"></script>
+<script src="${readUrl('engine/cue.js')}"></script>
+<script src="${readUrl('engine/parts.js')}"></script>
+<script src="${readUrl('engine/video-stage.js')}"></script>
+</head>
+<body><div id="stage"></div>
+<script>
+(function () {
+  var pal = new URLSearchParams(location.search).get('pal') || 'rose';
+  var ep = ${JSON.stringify(handEp)};
+  var assets = {
+    order: ['struct', 'groupA', 'groupB', 'sib'],
+    anchors: {
+      struct: { x: 160, y: 150, w: 700, h: 720 },
+      groupA: { x: 960, y: 180, w: 680, h: 240 },
+      groupB: { x: 960, y: 460, w: 680, h: 240 },
+      sib: { x: 960, y: 760, w: 680, h: 140 }
+    },
+    parts: {
+      struct: {
+        landmark: true,
+        box: { x: 160, y: 150, w: 700, h: 720 },
+        draw: function (S) {
+          S.plotBox(180, 170, 660, 680, { seed: 11 });
+          var P = S.axes({ x: 180, y: 170, w: 660, h: 680, xr: [0, 4], yr: [0, 4], xt: [0, 2, 4], yt: [0, 2, 4], xl: 'step', yl: 'loss' });
+          P.curve(function (x) { return 0.25 * (x - 2) * (x - 2) + 0.5; }, { c: 'c4', w: 4, dimExempt: true }, [0.2, 3.8]);
+        }
+      },
+      groupA: {
+        box: { x: 960, y: 180, w: 680, h: 240 },
+        draw: function (S, _p, ctx) {
+          S.math(1280, 250, '\\\\focus{gA}{a^2 + b^2}', { size: 64, ...ctx.spot('gA') });
+          S.label(1160, 355, 'Group A active', { size: 42, c: 'c1', preserveCase: true, ...ctx.spot('gA') });
+          S.dot(1420, 355, 13, { c: 'c1', ...ctx.spot('gA') });
+        }
+      },
+      groupB: {
+        box: { x: 960, y: 460, w: 680, h: 240 },
+        draw: function (S, _p, ctx) {
+          S.label(1160, 540, 'Group B active', { size: 42, c: 'c2', preserveCase: true, ...ctx.spot('gB') });
+          S.arrow(1320, 540, 1520, 540, { c: 'c2', w: 5, head: 'fill', ...ctx.spot('gB') });
+        }
+      },
+      sib: {
+        box: { x: 960, y: 760, w: 680, h: 140 },
+        draw: function (S, _p, ctx) {
+          S.label(1220, 825, 'Sibling baseline', { size: 40, c: 'c3', preserveCase: true, ...ctx.spot('sib') });
+        }
+      }
+    }
+  };
+  var reg = Ink.video.register(ep, assets, null);
+  Ink.mount(document.getElementById('stage'), { scene: reg.scene, look: 'plate', pal: pal, ui: false });
+})();
+</script></body></html>`, 'utf8');
+
+    const tokens = JSON.parse(fs.readFileSync(path.join(ROOT, 'engine/tokens.json'), 'utf8'));
+    await withBrowser(async (browser) => {
+      for (const pal of ['rose', 'night']) {
+        const palObj = tokens.palettes[pal];
+        const u = pathToFileURL(htmlPath);
+        u.searchParams.set('pal', pal);
+        const page = await browser.page(u.toString());
+        try {
+          const denseTimes = [
+            0,
+            cs[0].start + 0.9,
+            cs[0].end - 0.1,
+            cs[1].start + 0.15,
+            cs[1].start + 0.8,
+            cs[1].end - 0.1,
+            cs[2].start - 0.05,
+            cs[2].start + 0.05,
+            cs[2].start + 0.18,
+            cs[2].start + 0.40,
+            cs[2].start + 1.0,
+            cs[2].end - 0.1,
+            cs[3].start + 0.9,
+          ];
+          const samples = [];
+          for (const t of denseTimes) {
+            const probe = await page.eval(`window.__ink.seek(${t}); Ink.probe();`);
+            samples.push({ t, probe });
+          }
+
+          assert.equal(checkRoseHueKept(samples, { palette: palObj }).violations.length, 0, `${pal}: roseHueKept clean across hand-off`);
+          assert.equal(checkRoseNoFlip(samples, { palette: palObj }).violations.length, 0, `${pal}: roseNoFlip clean across hand-off`);
+          assert.equal(checkFocusPaletteOnlyLive(samples, { palette: palObj }).violations.length, 0, `${pal}: focusPaletteOnlyLive clean across hand-off`);
+          assert.equal(checkNoContainerGlow(samples, { palette: palObj }).violations.length, 0, `${pal}: noContainerGlow clean across hand-off`);
+
+          // Simultaneous dual-rank sample near end of clause:1 (>= 2.1s after c0 start so sibling has settled)
+          const dualProbe = samples[5].probe;
+          const lblA = dualProbe.items.find((it) => it.str === 'Group A active');
+          const lblB = dualProbe.items.find((it) => it.str === 'Group B active');
+          const lblSib = dualProbe.items.find((it) => it.str === 'Sibling baseline');
+          const axisLbl = dualProbe.items.find((it) => it.isAxis && (it.str === 'step' || it.str === 'STEP'));
+          assert.ok(lblA && lblB && lblSib && axisLbl);
+          assert.ok(lblA.live >= 0.99 && lblB.live >= 0.99, 'both Group A and Group B simultaneously live');
+          if (!palObj.dark) {
+            assert.equal(lblA.rank, 0, 'Group A holds P1 (rank 0)');
+            assert.equal(lblB.rank, 1, 'Group B holds P2 (rank 1)');
+            assert.equal(lblA.color.toLowerCase(), '#ff5fa2');
+            assert.equal(lblB.color.toLowerCase(), '#d9c2ff');
+            assert.ok(Math.abs(lblSib.effA - 0.20) < 0.03, `Rose sibling fades to ~0.20, got ${lblSib.effA}`);
+          } else {
+            assert.ok(Math.abs(lblSib.effA - 0.42) < 0.03, `Night sibling fades to ~0.42, got ${lblSib.effA}`);
+          }
+          assert.ok(Math.abs(axisLbl.effA - 1.0) < 1e-3, 'structure axes hold 1.0 during focus');
+
+          // Hand-off frame (cs[2].start + 1.0): Group B stays live without dark flash while Group A has smoothly dimmed
+          const handProbe = samples[10].probe;
+          const lblAHand = handProbe.items.find((it) => it.str === 'Group A active');
+          const lblBHand = handProbe.items.find((it) => it.str === 'Group B active');
+          assert.ok(lblBHand && lblBHand.live >= 0.99, 'Group B remains live after hand-off');
+          assert.ok(lblAHand && lblAHand.live <= 0.05 && lblAHand.effA < 0.99, 'Group A releases smoothly after hand-off');
+        } finally {
+          await page.close();
+        }
+      }
+    }, { maxBrowsers: 3 });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('N2 Single-Dim Guarantee: ctx.alpha, ctx.dim, ctx.spot, defObj.*, and pState.effA never double-dim (0.20 Rose / 0.42 Night)', () => {
+  const { Ink, dom } = loadVideoEnv({ withDom: true, withKatex: true });
+  const ep = {
+    id: 'n2-single-dim',
+    scenes: [{
+      id: 's0',
+      initialParts: ['focusPart', 'sibCustom', 'sibDecl'],
+      beats: [{
+        id: 'b0',
+        narration: 'Sub-focus on alpha dims unfocused items once while sibling parts also dim exactly once.',
+        durSec: 4.0,
+        subCues: [{ at: 0.0, focus: ['focusPart:alpha'] }],
+      }],
+    }],
+  };
+  const assets = {
+    order: ['focusPart', 'sibCustom', 'sibDecl'],
+    anchors: {
+      focusPart: { x: 100, y: 120, w: 600, h: 400 },
+      sibCustom: { x: 800, y: 120, w: 600, h: 400 },
+      sibDecl: { x: 800, y: 560, w: 600, h: 300 },
+    },
+    parts: {
+      focusPart: {
+        box: { x: 100, y: 120, w: 600, h: 400 },
+        draw(S, pState, ctx) {
+          S.label(250, 200, 'sub-lit', { size: 44, c: 'c1', ...ctx.spot('alpha') });
+          S.label(250, 270, 'sub-spot', { size: 44, c: 'c2', ...ctx.spot('other') });
+          S.label(250, 340, 'sub-alpha', { size: 44, c: 'c2', a: ctx.alpha('other', 1) });
+          S.label(250, 410, 'sub-alpha08', { size: 44, c: 'c2', a: ctx.alpha('other', 0.8) });
+          S.label(250, 480, 'sub-dim', { size: 44, c: 'c2', a: ctx.dim('other') });
+        },
+      },
+      sibCustom: {
+        box: { x: 800, y: 120, w: 600, h: 400 },
+        draw(S, pState, ctx) {
+          S.label(950, 200, 'sib-effA', { size: 44, c: 'c4', a: pState.effA });
+          S.label(950, 270, 'sib-baseA', { size: 44, c: 'c4', a: pState.baseA });
+          S.label(950, 340, 'sib-alpha', { size: 44, c: 'c4', a: ctx.alpha('k', 1) });
+          S.label(950, 410, 'sib-alpha08', { size: 44, c: 'c4', a: ctx.alpha('k', 0.8) });
+          S.label(950, 480, 'sib-dim', { size: 44, c: 'c4', a: ctx.dim('k') });
+          S.label(840, 500, 'axis-lbl', { size: 38, c: 'ink', isAxis: true, a: pState.effA });
+          S.line(840, 500, 1200, 500, { c: 'ink', w: 4, axis: true, a: pState.effA });
+        },
+      },
+      sibDecl: {
+        box: { x: 800, y: 560, w: 600, h: 300 },
+        label: { text: 'decl-lbl', x: 1000, y: 650, size: 44, c: 'c4' },
+        math: { tex: 'y = m x', x: 1000, y: 740, size: 60 },
+      },
+    },
+  };
+
+  for (const [pal, expectedDim] of [['rose', 0.20], ['night', 0.42]]) {
+    const reg = Ink.video.register(ep, assets, null);
+    const root = dom.document.createElement('div');
+    const ctrl = Ink.mount(root, { scene: reg.scene, look: 'plate', pal, t: 3.0, clipToPlate: false });
+    const pr = ctrl.probe(3.0);
+    const findItem = (str) => pr.items.find((it) => String(it.str || '').toLowerCase() === str);
+    assert.ok(Math.abs(findItem('sub-lit').effA - 1.0) < 0.02, `${pal}: sub-lit === 1.0`);
+    assert.ok(Math.abs(findItem('axis-lbl').effA - 1.0) < 0.01, `${pal}: axis-lbl stays 1.0`);
+    for (const nm of ['sub-spot', 'sub-alpha', 'sub-dim', 'sib-effa', 'sib-basea', 'sib-alpha', 'sib-dim', 'decl-lbl']) {
+      const it = findItem(nm);
+      assert.ok(it && Math.abs(it.effA - expectedDim) < 0.025, `${pal}: ${nm} single-dim ~${expectedDim}, got ${it && it.effA}`);
+    }
+    for (const nm of ['sub-alpha08', 'sib-alpha08']) {
+      const it = findItem(nm);
+      const want = 0.8 * expectedDim;
+      assert.ok(it && Math.abs(it.effA - want) < 0.025, `${pal}: ${nm} single-dim ~${want.toFixed(3)}, got ${it && it.effA}`);
+    }
+    const declMath = pr.items.find((it) => it.kind === 'math' && String(it.str || '').includes('y = m x'));
+    assert.ok(declMath && Math.abs(declMath.effA - expectedDim) < 0.025, `${pal}: decl-math single-dim ~${expectedDim}, got ${declMath && declMath.effA}`);
+    assert.ok(pr.attention && pr.attention.litCount >= 1 && pr.attention.dimCount >= 1);
+    ctrl.destroy();
+  }
 });

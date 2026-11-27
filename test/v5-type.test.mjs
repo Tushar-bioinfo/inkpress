@@ -360,7 +360,7 @@ test('Decisions 3A & 4A + Engine Hooks: Rose sunlit pill + soft rim, Night --ink
   const ctrlRose = Ink.mount(dom.root, { scene: 'hooks-test', look: 'plate', pal: 'rose', t: 0 });
   const stageRose = dom.root.children[0];
   const baseCss = dom.document.getElementById('inkpress-base-css').textContent;
-  assert.ok(baseCss.includes('.ink-math-item.ink-has-lv .ink-math-dimq {\n        opacity: 0.38;'));
+  assert.ok(baseCss.includes('.ink-math-item.ink-has-lv .ink-math-dimq {\n        opacity: 0.20;'));
   assert.ok(baseCss.includes('.ink-math-item.ink-dark.ink-has-lv .ink-math-dimq {\n        opacity: 0.42;'));
 
   const contentViewport = stageRose.children[2];
@@ -419,7 +419,7 @@ test('Decisions 3A & 4A + Engine Hooks: Rose sunlit pill + soft rim, Night --ink
       },
     });
     const c = Ink.mount(dom.root, { scene: `cam-${camScale ?? 'def'}`, look: 'plate', pal: 'rose', t: 0 });
-    const html = dom.root.children[0].children[2].children[1].children[0].querySelector('.ink-fg').innerHTML;
+    const html = dom.root.children[0].children[2].children[1].children[0].querySelector('.ink-fg').innerHTML.replace(/<g data-riso="duotone"[^>]*>[\s\S]*?<\/g>/g, '');
     const ms = [...html.matchAll(/stroke-width="([\d.]+)"/g)].map((m) => Number(m[1]));
     out.reg = ms[0];
     out.print = ms[1];

@@ -1,28 +1,27 @@
-<!-- APPROVED_BY_USER: 2026-11-26T13:54:20.115Z sha256=bf2e166f9f1be2a10d615ccaa251e0c22a10e8328f788541a26c8d28181ee27c -->
-# User-Locked Audio Cadence (`calm-tutor` — Provisional Branch 1 Lock)
+<!-- APPROVED_BY_USER: 2026-11-27T00:46:47.254Z sha256=96d716111739b728c4bc04fc878bb61d3f9526aa6d0c84c6d22a8d370081c058 -->
+# User-Locked Audio Cadence (`calm-tutor` — Sprint 4 W5 Provisional Update)
 
-- **Status:** Provisionally locked by user on **2026-11-26** from 37.5 s probe `B2` (`/tmp/inkpress-sprint1-audio/sample-B2-30s-0.92x-p0.7-halfgap.mp3`, metadata `sample-B2-30s.json`).
-- **Re-validation Gate (User-Requested):** Re-test these parameters on a **~1-minute rendered video clip** with the new visual look at the end of Branch 1 before final freeze.
+- **Provenance:**
+  - **User-directed in Re-Gate B (`integ-regate-b-user-review-v1:0`, 2026-11-26):** slow `calm-tutor` rate `0.92× -> 0.87×` and add `1.5–2.0 s` breathing pauses so viewers do not have to pause repeatedly.
+  - **Sprint 4 W5 agent-derived calibration (pending Sprint 4 Re-Gate B clip sign-off):** `holdSec: 1.50`, `resultHoldSec: 1.70`, `[112, 155]` WPM (`target: 135`) aligned proportionally to `0.87×`.
+- **Re-validation Gate:** Confirm all Sprint 4 W5 parameters live on Sprint 4 timed Re-Gate B ~1-minute cold clips before Branch 1 final freeze.
 
-## 1. Locked `calm-tutor` Synthesis & Timing Parameters
-| Parameter | Old Baseline | Locked Value | Notes |
+## 1. `calm-tutor` Synthesis & Timing Parameters
+| Parameter | Sprint 1-3 (`B2`) | Sprint 4 W5 | Source / Status |
 |---|---:|---:|---|
-| `engine` / `voice` | `kokoro` / `tutor` (`af_heart`) | `kokoro` / `tutor` (`af_heart`) | Unchanged; 48 kHz mono, 2-pass EBU R128 (`I=-16`, `TP=-1.5`) |
-| `rate` | `0.88` | **`0.92`** | Approved over `0.88×` (too slow) and `0.95×` (probe `B`) |
-| Inline `[pause Xs]` | `0.60–0.80 s` | **`0.70 s` default** (`0.60–0.80 s` range) | Spliced PCM silence after new quantities / clause shifts |
-| `leadSec` | `0.60 s` | **`0.30 s`** | Halved (`-50%`) |
-| `holdSec` | `2.40 s` | **`1.20 s`** | Halved (`-50%`); standard inter-beat gap **`1.50 s`** (`1.20 + 0.30`) |
-| `resultHoldSec` | `3.20 s` | **`1.60 s`** | Halved (`-50%`) proportionally (`1.90 s` gap with `leadSec`) |
-| `predictHoldSec` / `computeHoldSec` | `5.50 s` / `6.50 s` | **`5.50 s` / `6.50 s`** (unchanged) | Not tested in `B2`; keep generous learner think-stops, review on 1-min clip |
+| `engine` / `voice` | `kokoro` / `tutor` (`af_heart`) | `kokoro` / `tutor` (`af_heart`) | User-locked (48 kHz mono, 2-pass EBU R128 `I=-16`, `TP=-1.5`) |
+| `rate` | `0.92` | **`0.87`** | **User-directed** (`DEFAULT_PROFILE.audioRate = 0.87`) |
+| Short inline pause | `[pause 0.7]` | **`[pause 0.7]`** (`[pause short]`, `0.6–0.8 s`) | User-locked (clause shifts / new quantities) |
+| Breathing inline pause | *(none)* | **`[pause 1.5]`–`[pause 2.0]`** (`[pause breath]`, default `1.7 s`) | **User-directed** (breathing room between steps & reveals) |
+| `leadSec` | `0.30 s` | **`0.30 s`** | User-locked |
+| `holdSec` | `1.20 s` | **`1.50 s`** | Derived (`1.80 s` inter-beat gap; pending Re-Gate B sign-off) |
+| `resultHoldSec` | `1.60 s` | **`1.70 s`** | Derived (`2.00 s` inter-beat gap; pending Re-Gate B sign-off) |
+| `predictHoldSec` / `computeHoldSec` | `5.50 s` / `6.50 s` | **`5.50 s` / `6.50 s`** | User-locked think-stops |
 
-## 2. Measured `B2` Pace & Required `adaptiveWpm` / Linter Bounds
-- **Measured `B2` (`0.92×`, `76` words, `3.5 s` inline pauses):** overall **`147.1` spoken WPM / `132.2` effective WPM** (`s01.a` symbol-dense: `139.8` spoken / `125.5` effective; `s01.b` prose: `157.8` spoken / `142.0` effective).
-- **Critical generalization fix:** Old `adaptiveWpm` (`[105, 138]`, target `124`) and `video-lint.mjs` (`fail > 145`, `warn > 138`) would pull `0.92×` Kokoro back down to `~0.80×` and fail valid beats like `s01.b` (`157.8` spoken WPM).
-- **Updated `adaptiveWpm` (`cli/audio.mjs`):** `{ min: 120, max: 162, target: 145, warnAbove: 165, failAbove: 175 }` (rate clamp `minRate: 0.76, maxRate: 1.08, step: 0.04`). Keeps natural `0.92×` Kokoro beats untouched while still clamping runaway speeds.
-- **Updated `calmPacing` lint (`cli/video-lint.mjs`):** target (pass) **`[120, 162]`** spoken WPM; warn outside `[120, 162]`; fail **`< 110` or `> 175`** spoken WPM; update `estimateBeatMaxSec` default `lead` to `0.30` and default non-stop `post` to `1.60`.
+## 2. `adaptiveWpm` & `calmPacing` Linter Bounds (Derived for `0.87×`, Pending Re-Gate B Sign-Off)
+- **`CALM_TUTOR_WPM_BOUNDS` (`cli/audio.mjs`, shared with `cli/video-lint.mjs`):** `{ min: 112, max: 155, target: 135, warnAbove: 158, failAbove: 168 }` (`DEFAULT_PROFILE.wpmTarget = 135`).
+- **`ADAPTIVE_WPM_RATE_CONFIG`:** `minRate: 0.72, maxRate: 1.04, step: 0.04` (Pass-2 synthesized in a single `synthesizeBatch()` call with per-clause `rate`).
+- **`calmPacing` lint (`cli/video-lint.mjs`):** target **`[112, 155]`** spoken WPM (`target: 135`); warn **`< 112` or `> 158`**; fail **`< 102` or `> 168`**.
 
-## 3. Target Files for Team 3 Generalization (Not Yet Edited)
-1. `cli/audio.mjs` — `AUDIO_PRESETS['calm-tutor']`, `ADAPTIVE_WPM_RATE_CONFIG`, `quantizeAdaptiveRate` fallback defaults (`120`/`162`/`145`).
-2. `cli/kit.mjs` & `cli/video.mjs` — `audioRate: 0.92`, scaffold beat `holds` (`leadSec: 0.3`, `postSec: 1.2` / `1.6`), CLI usage `--rate 0.92`.
-3. `cli/video-lint.mjs` — `calm-tutor` spokenWpm warn/fail thresholds, fix hint (`--rate 0.92`), `estimateBeatMaxSec` lead/post defaults.
-4. `plugin-video/SKILL.md` & `plugin-video/TEACH-VIDEO.md` — sync `0.92`, `0.70 s` inline pauses, `0.30 / 1.20 / 1.60 s` holds, `[120, 162]` WPM target, and 1-min visual-sync QA note.
+## 3. Cloud & Local Render Budget (`cli/video.mjs`)
+- **`CLOUD_TARGET_BYTES = 19_300_000`**; default Cloud Run **`--video-only`** + fast local stream-copy mux (`runFfmpegDirectMux`, `<= 19.8 MB`, automatic local CRF ladder fallback if over cap); clip default `--cloud-format jpeg`; multi-tab single-Chrome local renderer (`1` lock slot, 180s CDP timeout, per-frame retry).

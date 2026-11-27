@@ -266,15 +266,31 @@
     const s = st || {};
     if (!pts || pts.length < 2) return;
     const w = s.w || 4, a = s.a != null ? s.a : 1;
-    S.path(pts, { c: s.c || 'c3', w: w * 4, a: a * 0.24, wobble: 0, off: false, reg: true });
-    S.path(pts, { c: s.c || 'c3', w, a, wobble: 0, off: false, reg: true });
+    const fOpts = pickFocusOpts(s);
+    S.path(pts, Object.assign({ c: s.c || 'c3', w: w * 4, a: a * 0.24, wobble: 0, off: false, reg: true }, fOpts));
+    S.path(pts, Object.assign({ c: s.c || 'c3', w, a, wobble: 0, off: false, reg: true }, fOpts));
   }
+  function pickFocusOpts(o, fallbackGroup) {
+    const out = {};
+    if (!o) return out;
+    if (o.live !== undefined) out.live = o.live;
+    if (o.duotone !== undefined) out.duotone = o.duotone;
+    if (o.dimExempt !== undefined) out.dimExempt = o.dimExempt;
+    if (o._spotDimmed !== undefined || o.spotDimmed !== undefined) out._spotDimmed = Boolean(o._spotDimmed || o.spotDimmed);
+    if (o._focusGroup !== undefined) out._focusGroup = o._focusGroup;
+    else if (fallbackGroup && o.live !== undefined && o.live !== false && o.live !== null && Number(o.live) !== 0) {
+      out._focusGroup = fallbackGroup;
+    }
+    if (o._focusRank !== undefined) out._focusRank = o._focusRank;
+    if (o.id !== undefined) out.id = o.id;
+    return out;
+  }
+
   // a crisp open chevron arrowhead at pts' end
   function chevron(S, pts, st) {
     const s = st || {}, [ux, uy] = tanEnd(pts), e = pts[pts.length - 1], hl = s.hl || 20, k = s.k || 0.6;
-    S.path([[e[0] - ux * hl - uy * hl * k, e[1] - uy * hl + ux * hl * k], e, [e[0] - ux * hl + uy * hl * k, e[1] - uy * hl - ux * hl * k]], {
-      c: s.c || 'c3', w: s.w || 4, a: s.a != null ? s.a : 1, wobble: 0, off: false, reg: true,
-    });
+    const chSt = Object.assign({ c: s.c || 'c3', w: s.w || 4, a: s.a != null ? s.a : 1, wobble: 0, off: false, reg: true }, pickFocusOpts(s));
+    S.path([[e[0] - ux * hl - uy * hl * k, e[1] - uy * hl + ux * hl * k], e, [e[0] - ux * hl + uy * hl * k, e[1] - uy * hl - ux * hl * k]], chSt);
   }
   // a readout on a knockout pill (Ink.micro.label); plain registered label fallback
   function pillLabel(S, text, at, st) {
@@ -1649,6 +1665,7 @@
     o = Object.assign({ w: 4, c: 'ink', a: 1, step: 3 }, defined(o));
     const base = resample((pts || []).map(anchorOf), o.step), s = arcLen(base), len = s[s.length - 1] || 0;
     const memo = new Map();
+    const baseFocus = pickFocusOpts(o);
     const at = (p) => {
       const k = Math.round(clamp(p == null ? 1 : p, 0, 1) * 600);
       if (k <= 0) return [];
@@ -1660,8 +1677,8 @@
       draw(S, p, st) {
         const q = at(p);
         if (q.length < 2) return null;
-        const so = Object.assign({ c: o.c, w: o.w, a: o.a }, st || {}, { wobble: 0, off: false, reg: true });
-        withReg(S, () => { S.path(q, so); });
+        const so = Object.assign({ c: o.c, w: o.w, a: o.a }, baseFocus, st || {}, { wobble: 0, off: false, reg: true });
+        withReg(S, () => { S.path(q, so); }, pickFocusOpts(so));
         return { pts: q, end: q[q.length - 1].slice() };
       },
     };
@@ -2268,20 +2285,30 @@
     const dash = o.dash === true ? [12, 8] : (o.dash || false);
     const head = Boolean(o.head);
     const headLen = o.headLen != null ? Number(o.headLen) : 18;
+    const w0 = st.visitedPts[0];
+    const fallbackGrp = o.id ? `fx:${o.id}` : `fx:step:${Math.round(w0[0])},${Math.round(w0[1])}:${c}`;
+    const fOpts = pickFocusOpts(o, fallbackGrp);
+    const regExtra = {};
+    if (fOpts.live !== undefined) regExtra.live = fOpts.live;
+    if (fOpts.duotone !== undefined) regExtra.duotone = fOpts.duotone;
+    if (fOpts.dimExempt !== undefined) regExtra.dimExempt = fOpts.dimExempt;
+    if (fOpts._spotDimmed !== undefined) regExtra.spotDimmed = fOpts._spotDimmed;
+    if (fOpts._focusGroup !== undefined) regExtra._focusGroup = fOpts._focusGroup;
+    if (fOpts._focusRank !== undefined) regExtra._focusRank = fOpts._focusRank;
 
     withReg(S, () => {
       // Only completed & active trail segments up to p (zero full-trajectory dump at p = 0).
       for (let i = 0; i < st.completedSegs.length; i++) {
         const segPts = st.completedSegs[i];
         if (segPts.length < 2) continue;
-        S.path(segPts, { c: trailC, w, dash, a: a * 0.9, wobble: 0, off: false, reg: true });
-        if (head) chevron(S, segPts, { c: trailC, w, hl: headLen, a });
+        S.path(segPts, Object.assign({ c: trailC, w, dash, a: a * 0.9, wobble: 0, off: false, reg: true }, fOpts));
+        if (head) chevron(S, segPts, Object.assign({ c: trailC, w, hl: headLen, a }, fOpts));
       }
       if (!st.settled && st.activeSegPts.length >= 2) {
-        S.path(st.activeSegPts, { c: trailC, w, dash, a: a * 0.9, wobble: 0, off: false, reg: true });
+        S.path(st.activeSegPts, Object.assign({ c: trailC, w, dash, a: a * 0.9, wobble: 0, off: false, reg: true }, fOpts));
         const segL = arcLen(st.activeSegPts);
         if (head && segL[segL.length - 1] >= Math.max(12, headLen * 0.7)) {
-          chevron(S, st.activeSegPts, { c: trailC, w, hl: headLen, a });
+          chevron(S, st.activeSegPts, Object.assign({ c: trailC, w, hl: headLen, a }, fOpts));
         }
       }
 
@@ -2290,7 +2317,7 @@
         for (let i = 0; i < st.visitedPts.length; i++) {
           const pt = st.visitedPts[i];
           if (Math.hypot(pt[0] - st.x, pt[1] - st.y) > 2) {
-            S.dot(pt[0], pt[1], crumbR, { c: markerC, fc: markerC, fill: 'solid', w: 0, a: a * 0.55, off: false, reg: true });
+            S.dot(pt[0], pt[1], crumbR, Object.assign({ c: markerC, fc: markerC, fill: 'solid', w: 0, a: a * 0.55, off: false, reg: true }, fOpts));
           }
         }
       }
@@ -2300,17 +2327,17 @@
       } else {
         const rimW = Math.max(2.2, sw(S, 'guide', o.scale));
         if (Math.abs(st.scaleX - 1) > 0.015 || Math.abs(st.scaleY - 1) > 0.015) {
-          S.poly(ellipsePts(st.x, st.y, r * st.scaleX, r * st.scaleY, 24), {
+          S.poly(ellipsePts(st.x, st.y, r * st.scaleX, r * st.scaleY, 24), Object.assign({
             c: 'ink', fc: markerC, fill: 'solid', w: rimW, a, wobble: 0, off: false, reg: true,
-          });
+          }, fOpts));
         } else {
-          S.dot(st.x, st.y, r, { c: 'ink', fc: markerC, fill: 'solid', w: rimW, a, off: false, reg: true });
+          S.dot(st.x, st.y, r, Object.assign({ c: 'ink', fc: markerC, fill: 'solid', w: rimW, a, off: false, reg: true }, fOpts));
         }
         if (o.velocityTick !== false && !st.settled && st.activeSegPts.length >= 2) {
           const [ux, uy] = tanEnd(st.activeSegPts);
-          S.line(st.x + ux * (r + 3), st.y + uy * (r + 3), st.x + ux * (r + 13), st.y + uy * (r + 13), {
+          S.line(st.x + ux * (r + 3), st.y + uy * (r + 3), st.x + ux * (r + 13), st.y + uy * (r + 13), Object.assign({
             c: markerC, w: sw(S, 'guide', o.scale), a: a * 0.85, wobble: 0, off: false, reg: true,
-          });
+          }, fOpts));
         }
       }
 
@@ -2318,15 +2345,15 @@
         const txt = typeof o.label === 'function' ? o.label(st) : String(o.label);
         if (txt) {
           const lOff = Array.isArray(o.labelOffset) ? o.labelOffset : [0, -(r + 36)];
-          const sz = Math.max(34, Number(o.labelSize != null ? o.labelSize : (o.size != null ? o.size : 36)));
-          S.label(st.x + lOff[0], st.y + lOff[1], txt, {
+          const sz = Math.max(34, Number(o.labelSize != null ? o.labelSize : (o.size != null ? o.size : 42)));
+          S.label(st.x + lOff[0], st.y + lOff[1], txt, Object.assign({
             size: sz, c: o.labelC || markerC, font: o.labelFont || 'tabular', anchor: 'middle', preserveCase: true, a,
-          });
+          }, fOpts));
         }
       }
 
       if (typeof o.onStep === 'function') o.onStep(S, st);
-    });
+    }, regExtra);
     return st;
   }
 
@@ -2345,41 +2372,51 @@
     const w = o.w != null ? o.w : sw(S, 'mark', o.scale);
     const r = o.r != null ? Number(o.r) : 14;
     const dash = o.dash === true ? [12, 8] : (o.dash || false);
+    const p0 = st.pts[0];
+    const fallbackGrp = o.id ? `fx:${o.id}` : `fx:roll:${Math.round(p0[0])},${Math.round(p0[1])}:${c}`;
+    const fOpts = pickFocusOpts(o, fallbackGrp);
+    const regExtra = {};
+    if (fOpts.live !== undefined) regExtra.live = fOpts.live;
+    if (fOpts.duotone !== undefined) regExtra.duotone = fOpts.duotone;
+    if (fOpts.dimExempt !== undefined) regExtra.dimExempt = fOpts.dimExempt;
+    if (fOpts._spotDimmed !== undefined) regExtra.spotDimmed = fOpts._spotDimmed;
+    if (fOpts._focusGroup !== undefined) regExtra._focusGroup = fOpts._focusGroup;
+    if (fOpts._focusRank !== undefined) regExtra._focusRank = fOpts._focusRank;
 
     withReg(S, () => {
       if (o.guide && st.pts.length >= 2) {
-        S.path(st.pts, { c: 'mute', w: sw(S, 'guide', o.scale), dash: [8, 8], a: a * 0.35, wobble: 0, off: false, reg: true });
+        S.path(st.pts, { c: 'mute', w: sw(S, 'guide', o.scale), dash: [8, 8], a: a * 0.35, wobble: 0, off: false, reg: true, live: 0, duotone: false });
       }
       if (o.trail !== false && st.headPts.length >= 2) {
-        S.path(st.headPts, { c: trailC, w, dash, a: a * 0.9, wobble: 0, off: false, reg: true });
-        if (o.head) chevron(S, st.headPts, { c: trailC, w, hl: o.headLen || 18, a });
+        S.path(st.headPts, Object.assign({ c: trailC, w, dash, a: a * 0.9, wobble: 0, off: false, reg: true }, fOpts));
+        if (o.head) chevron(S, st.headPts, Object.assign({ c: trailC, w, hl: o.headLen || 18, a }, fOpts));
       }
       if (o.tangent || o.arrow) {
         const tLen = Number(o.tangentLen) || 56;
         const t0 = [st.x + st.dx * (r + 4), st.y + st.dy * (r + 4)];
         const t1 = [st.x + st.dx * (r + 4 + tLen), st.y + st.dy * (r + 4 + tLen)];
         const tw = sw(S, 'guide', o.scale);
-        S.path([t0, t1], { c: o.tangentC || markerC, w: tw, a, wobble: 0, off: false, reg: true });
-        chevron(S, [t0, t1], { c: o.tangentC || markerC, w: tw, hl: 16, a });
+        S.path([t0, t1], Object.assign({ c: o.tangentC || markerC, w: tw, a, wobble: 0, off: false, reg: true }, fOpts));
+        chevron(S, [t0, t1], Object.assign({ c: o.tangentC || markerC, w: tw, hl: 16, a }, fOpts));
       }
       if (typeof o.drawMarker === 'function') {
         o.drawMarker(S, st);
       } else {
-        S.dot(st.x, st.y, r, {
+        S.dot(st.x, st.y, r, Object.assign({
           c: 'ink', fc: markerC, fill: 'solid', w: Math.max(2.2, sw(S, 'guide', o.scale)), a, off: false, reg: true,
-        });
+        }, fOpts));
       }
       if (o.label != null && !isMuted(S, o)) {
         const txt = typeof o.label === 'function' ? o.label(st) : String(o.label);
         if (txt) {
           const lOff = Array.isArray(o.labelOffset) ? o.labelOffset : [0, -(r + 36)];
-          const sz = Math.max(34, Number(o.labelSize != null ? o.labelSize : (o.size != null ? o.size : 36)));
-          S.label(st.x + lOff[0], st.y + lOff[1], txt, {
+          const sz = Math.max(34, Number(o.labelSize != null ? o.labelSize : (o.size != null ? o.size : 42)));
+          S.label(st.x + lOff[0], st.y + lOff[1], txt, Object.assign({
             size: sz, c: o.labelC || markerC, font: o.labelFont || 'tabular', anchor: 'middle', preserveCase: true, a,
-          });
+          }, fOpts));
         }
       }
-    });
+    }, regExtra);
     return st;
   }
 
@@ -2443,16 +2480,17 @@
         if (p0 && p1) pts = o.via ? cr([p0].concat(o.via.map(anchorOf), [p1]), 12) : [p0, p1];
       }
       if (!pts || pts.length < 2) return null;
-      const res = trace(null, pts, p, { c: o.c || 'ink', w: o.w != null ? o.w : sw(S, 'mark', o.scale), a: o.a != null ? clamp(o.a, 0, 1) : 1 });
+      const fOpts = pickFocusOpts(o);
+      const res = trace(null, pts, p, Object.assign({ c: o.c || 'ink', w: o.w != null ? o.w : sw(S, 'mark', o.scale), a: o.a != null ? clamp(o.a, 0, 1) : 1 }, fOpts));
       if (res.pts.length >= 2) {
         withReg(S, () => {
           res.stroke.draw(S, p);
           if (o.head && p >= 0.97 && res.pts.length >= 2) {
             const e = res.end, q = res.pts[Math.max(0, res.pts.length - 4)];
             const ang = Math.atan2(e[1] - q[1], e[0] - q[0]), hl = o.headLen || 22, c = o.c || 'ink', w = o.w != null ? o.w : sw(S, 'mark', o.scale);
-            [-0.45, 0.45].forEach((da) => S.line(e[0] - hl * Math.cos(ang + da), e[1] - hl * Math.sin(ang + da), e[0], e[1], { c, w, wobble: 0, off: false, reg: true }));
+            [-0.45, 0.45].forEach((da) => S.line(e[0] - hl * Math.cos(ang + da), e[1] - hl * Math.sin(ang + da), e[0], e[1], Object.assign({ c, w, wobble: 0, off: false, reg: true }, fOpts)));
           }
-        });
+        }, fOpts);
       }
       return { pts: res.pts, len: res.len, end: res.end };
     },
@@ -2487,20 +2525,21 @@
       const c = o.c || 'c3';
       const baseA = o.a != null ? clamp(o.a, 0, 1) : 1;
       const carryStr = resolveCarry(o.carry != null ? o.carry : o.label, A.readouts || o.readouts);
+      const fOpts = pickFocusOpts(o);
       withReg(S, () => {
         if (o.trail !== false && pose.path && p > 0.02) {
           const tr = grow(pose.path, p <= 0.84 ? E.io(p / 0.84) : 1);
           if (tr.length >= 2) {
-            if (o.trail === 'dash') S.path(tr, { c, w: sw(S, 'guide', o.scale), a: 0.6 * pose.o * baseA, dash: [6, 10], wobble: 0, off: false, reg: true });
-            else waxPath(S, tr, { c, w: sw(S, 3.4, o.scale), a: 0.8 * pose.o * baseA });
+            if (o.trail === 'dash') S.path(tr, Object.assign({ c, w: sw(S, 'guide', o.scale), a: 0.6 * pose.o * baseA, dash: [6, 10], wobble: 0, off: false, reg: true }, fOpts));
+            else waxPath(S, tr, Object.assign({ c, w: sw(S, 3.4, o.scale), a: 0.8 * pose.o * baseA }, fOpts));
           }
         }
         if (typeof o.drawFn === 'function') o.drawFn(pose, S);
-        else if (pose.o > 0.002) pipReg(S, pose.x, pose.y, r * pose.s, { c: o.beadC || c, a: pose.o * baseA, seed: 521 });
+        else if (pose.o > 0.002) pipReg(S, pose.x, pose.y, r * pose.s, Object.assign({ c: o.beadC || c, a: pose.o * baseA, seed: 521 }, fOpts));
         if (carryStr != null && pose.o > 0.3 && !isMuted(S, o)) {
-          pillLabel(S, carryStr, [pose.x, pose.y - r * pose.s - 40], { size: Math.max(34, Number(o.size) || 36), c, a: pose.o * baseA });
+          pillLabel(S, carryStr, [pose.x, pose.y - r * pose.s - 40], Object.assign({ size: Math.max(34, Number(o.size) || 36), c, a: pose.o * baseA }, fOpts));
         }
-      });
+      }, fOpts);
       return { x: pose.x, y: pose.y, s: pose.s, o: pose.o, start: s0, end: s1 };
     },
   });
@@ -2521,6 +2560,7 @@
       const pose = dock(p, Object.assign({}, o, { from, to, via: A.via || o.via }));
       const c = o.c || 'c1';
       const baseA = o.a != null ? clamp(o.a, 0, 1) : 1;
+      const fOpts = pickFocusOpts(o);
       withReg(S, () => {
         if (o.guide !== false && !pose.docked && p > 0.01) {
           // the rest of the real flight path (same curve dock() flies), so the guide never disagrees with the body
@@ -2535,7 +2575,7 @@
             ahead = [];
             for (let i = 0; i <= 24; i++) ahead.push(qbez(a0, cp, b0, q + (1 - q) * i / 24));
           }
-          if (ahead.length >= 2) S.path(ahead, { c: 'mute', w: sw(S, 'guide', o.scale), dash: [8, 10], a: 0.55 * baseA, wobble: 0, off: false, reg: true });
+          if (ahead.length >= 2) S.path(ahead, { c: 'mute', w: sw(S, 'guide', o.scale), dash: [8, 10], a: 0.55 * baseA, wobble: 0, off: false, reg: true, live: 0, duotone: false });
         }
         if (typeof o.drawFn === 'function') { o.drawFn(pose, S); return; }
         const rad = (o.size || 40) * 0.5 * pose.s;
@@ -2551,12 +2591,12 @@
           }
         }
         const T = ([x, y]) => [pose.x + x * cr0 - y * sr0, pose.y + x * sr0 + y * cr0];
-        cellReg(S, body.map(T), { c, a: baseA, seed: o.seed || 733 });
+        cellReg(S, body.map(T), Object.assign({ c, a: baseA, seed: o.seed || 733 }, fOpts));
         if (pose.docked && o.ripple !== false) {
           const k = seg(p, 0.8, 1);
-          rippleRings(S, { cx: pose.x, cy: pose.y, r: rad }, Math.sin(Math.PI * k), { c: o.rippleC || 'c3', a: baseA * (1 - 0.5 * k), scale: 0.8 });
+          rippleRings(S, { cx: pose.x, cy: pose.y, r: rad }, Math.sin(Math.PI * k), Object.assign({ c: o.rippleC || 'c3', a: baseA * (1 - 0.5 * k), scale: 0.8 }, fOpts));
         }
-      });
+      }, fOpts);
       return pose;
     },
   });
@@ -2621,10 +2661,11 @@
       const at = anchorPoint(A.at || A.target || A.to || A);
       if (!at) return null;
       const pose = pop(p, o);
+      const fOpts = pickFocusOpts(o);
       withReg(S, () => {
         if (typeof o.drawFn === 'function') o.drawFn(Object.assign({ x: at[0], y: at[1] }, pose), S);
-        else if (pose.o > 0.002) dotReg(S, at[0], at[1], (o.r || 9) * pose.s, { fc: o.c || 'c1', a: pose.o });
-      });
+        else if (pose.o > 0.002) dotReg(S, at[0], at[1], (o.r || 9) * pose.s, Object.assign({ fc: o.c || 'c1', a: pose.o }, fOpts));
+      }, fOpts);
       return { x: at[0], y: at[1], s: pose.s, o: pose.o };
     },
   });
@@ -2794,26 +2835,27 @@
       const c = o.c || 'c1';
       const a = o.a != null ? clamp(Number(o.a), 0, 1) : 1;
       const w = o.w != null ? o.w : sw(S, 'mark', o.scale);
+      const fOpts = pickFocusOpts(o);
       if (a > 0.002 && pts.length >= 2) {
         withReg(S, () => {
           if (closed) {
             if (o.fill === 'crayon') {
               if (isRiso(S) && hasFn(S, 'crayon')) {
-                S.crayon(pts, { c: o.fc || c, a, seed: o.seed || 701, wash: Boolean(o.wash) });
-                S.poly(pts, { c, fill: null, w, a, sharp: Boolean(o.sharp), wobble: 0, off: false, reg: true });
+                S.crayon(pts, Object.assign({ c: o.fc || c, a, seed: o.seed || 701, wash: Boolean(o.wash) }, fOpts));
+                S.poly(pts, Object.assign({ c, fill: null, w, a, sharp: Boolean(o.sharp), wobble: 0, off: false, reg: true }, fOpts));
               } else {
-                S.poly(pts, { c, fc: o.fc || c, fill: 'crayon', wash: Boolean(o.wash), w, a, sharp: Boolean(o.sharp), wobble: 0, off: false, reg: true });
+                S.poly(pts, Object.assign({ c, fc: o.fc || c, fill: 'crayon', wash: Boolean(o.wash), w, a, sharp: Boolean(o.sharp), wobble: 0, off: false, reg: true }, fOpts));
               }
             } else {
-              S.poly(pts, {
+              S.poly(pts, Object.assign({
                 c, fc: o.fc || c, fill: o.fill || null, fillAlpha: o.fillAlpha,
                 w, a, sharp: Boolean(o.sharp), wobble: 0, off: false, reg: true,
-              });
+              }, fOpts));
             }
           } else {
-            S.path(pts, { c, w, a, dash: o.dash || false, wobble: 0, off: false, reg: true });
+            S.path(pts, Object.assign({ c, w, a, dash: o.dash || false, wobble: 0, off: false, reg: true }, fOpts));
           }
-        });
+        }, fOpts);
       }
       return { pts, closed, p: resolveEase(o.ease, 'io')(clamp(Number(p) || 0, 0, 1)) };
     },

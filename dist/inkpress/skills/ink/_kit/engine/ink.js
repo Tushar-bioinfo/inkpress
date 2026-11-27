@@ -412,6 +412,9 @@
   function f1(n) {
     return n.toFixed(1);
   }
+  function f2(n) {
+    return String(Math.round(Number(n) * 100) / 100);
+  }
 
   function pointsToSmoothPath(pts, closed) {
     if (!pts || pts.length < 2) return '';
@@ -498,6 +501,101 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function clipSegToBox(x1, y1, x2, y2, box) {
+    if (!box) return [x1, y1, x2, y2];
+    const xMin = box.x;
+    const yMin = box.y;
+    const xMax = box.x + box.w;
+    const yMax = box.y + box.h;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    let t0 = 0;
+    let t1 = 1;
+    const checks = [
+      [-dx, x1 - xMin],
+      [dx, xMax - x1],
+      [-dy, y1 - yMin],
+      [dy, yMax - y1],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const p = checks[i][0];
+      const q = checks[i][1];
+      if (Math.abs(p) < 1e-9) {
+        if (q < 0) return null;
+      } else {
+        const r = q / p;
+        if (p < 0) {
+          if (r > t1) return null;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return null;
+          if (r < t1) t1 = r;
+        }
+      }
+    }
+    if (t1 < t0) return null;
+    return [x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy];
+  }
+
+  function simplifyPolyline(pts, eps) {
+    if (!Array.isArray(pts) || pts.length <= 2) return Array.isArray(pts) ? pts : [];
+    const n = pts.length;
+    const keep = new Uint8Array(n);
+    keep[0] = 1;
+    keep[n - 1] = 1;
+    const stack = [[0, n - 1]];
+    while (stack.length > 0) {
+      const [i0, i1] = stack.pop();
+      if (i1 - i0 <= 1) continue;
+      const ax = pts[i0][0];
+      const ay = pts[i0][1];
+      const bx = pts[i1][0];
+      const by = pts[i1][1];
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      let maxD = -1;
+      let idx = -1;
+      for (let k = i0 + 1; k < i1; k++) {
+        const px = pts[k][0] - ax;
+        const py = pts[k][1] - ay;
+        const d = lenSq > 1e-9
+          ? Math.abs(px * dy - py * dx) / Math.sqrt(lenSq)
+          : Math.hypot(px, py);
+        if (d > maxD) {
+          maxD = d;
+          idx = k;
+        }
+      }
+      if (idx !== -1 && maxD > eps) {
+        keep[idx] = 1;
+        stack.push([i0, idx], [idx, i1]);
+      }
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (keep[i]) out.push(pts[i]);
+    }
+    return out;
+  }
+
+  function strikeSegsFromPts(pts, clipBox) {
+    if (!Array.isArray(pts) || pts.length < 2) return [];
+    const simp = simplifyPolyline(pts, 0.5);
+    const segs = [];
+    for (let k = 1; k < simp.length; k++) {
+      const c = clipSegToBox(simp[k - 1][0], simp[k - 1][1], simp[k][0], simp[k][1], clipBox);
+      if (!c) continue;
+      segs.push([
+        Number(c[0].toFixed(1)),
+        Number(c[1].toFixed(1)),
+        Number(c[2].toFixed(1)),
+        Number(c[3].toFixed(1)),
+      ]);
+    }
+    return segs;
   }
 
   // V6 S1: Crayon tooth filter selector — lighter #crayon-c1-sm for small/muted text (<= 30 px, or <= 36 px muted)
@@ -744,6 +842,28 @@
     return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
   }
 
+  function wcagContrastHex(hexA, hexB) {
+    if (typeof hexA !== 'string' || typeof hexB !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hexA) || !/^#[0-9a-fA-F]{6}$/.test(hexB)) return 21;
+    const la = relLuminance(hexA);
+    const lb = relLuminance(hexB);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+
+  // Ensure light-paper resting text achieves >= 3.55:1 (< 36 px) or >= 3.15:1 (>= 36 px) contrast against paper without altering tokens.json.
+  function ensureLightTextContrast(hex, pal, size) {
+    if (!pal || pal.dark || !hex || !pal.paper || !pal.ink) return hex;
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex) || !/^#[0-9a-fA-F]{6}$/.test(pal.paper) || !/^#[0-9a-fA-F]{6}$/.test(pal.ink)) return hex;
+    const small = size != null && Number.isFinite(Number(size)) && Number(size) < 36;
+    const minOk = small ? 3.50 : 3.05;
+    const target = small ? 3.55 : 3.15;
+    if (wcagContrastHex(hex, pal.paper) >= minOk) return hex;
+    for (let p = 0.02; p <= 1.0001; p += 0.02) {
+      const cand = mixHex(hex, pal.ink, Math.min(1, p));
+      if (wcagContrastHex(cand, pal.paper) >= target) return cand;
+    }
+    return pal.ink;
+  }
+
   function pickContrastToken(pal, bgToken) {
     const bgL = relLuminance(Ink.resolveColor(pal, bgToken));
     const inkL = relLuminance(pal.ink);
@@ -753,11 +873,30 @@
     return cPaper >= cInk ? 'paper' : 'ink';
   }
 
-  // Sprint 3 focus defaults: Rose = flipped duotone (DARK mathInk -> PINK c3 over wine shadow #8A1948, zero blur/glow);
-  // Night = glow recipes G4/G2/G3 + N3b navy wax band. Sibling dim stays 0.38 Rose / 0.42 Night; scale 1.000 everywhere.
+  // Focus Look v2: Rose always-on hue-preserving duotone + ranked P1..P4 breathing palettes + 2.1s slow dim to 0.20;
+  // Night glow recipes + ring-free stroke glow. Scale 1.000 everywhere.
   const GLOW_REACH = 19;
+  const ROSE_FOCUS_FALLBACK = {
+    rest: { shade: 0.35, op: 0.50, inkUnder: 'c3', inkOp: 0.55 },
+    pals: [
+      { name: 'hotpink-oxblood', top: '#FF5FA2', under: '#6B0F2E' },
+      { name: 'lavender-magenta', top: '#D9C2FF', under: '#C2187E' },
+      { name: 'lilac-deepviolet', top: '#C9A0FF', under: '#3D1E7A' },
+      { name: 'heliotrope-grape', top: '#DF73FF', under: '#4A1670' },
+    ],
+    breathe: { lo: 0.50, hi: 1.00, period: 2.2 },
+    dim: 0.20,
+    fadeSec: 2.1,
+    offsetScale: 0.75,
+  };
+  function roseFocusSpec() {
+    return (Ink.riso && Ink.riso.ROSE_FOCUS) ? Ink.riso.ROSE_FOCUS : ROSE_FOCUS_FALLBACK;
+  }
   const FOCUS_DEFAULT = { style: 'neon', dim: 0.45 };
-  const FOCUS_DIM = { light: 0.38, dark: 0.42 };
+  const FOCUS_DIM = {
+    get light() { return roseFocusSpec().dim; },
+    dark: 0.42,
+  };
   const paperBgCache = new Map();
   const MAX_PAPER_BG_CACHE = 8;
   Ink.clearPaperCache = function () { paperBgCache.clear(); };
@@ -766,47 +905,160 @@
   function duotoneShadowHex(pal) {
     return (Ink.riso && Ink.riso.shadowPink) ? Ink.riso.shadowPink(pal) : mixHex((pal && pal.c3) || '#D4276F', '#000000', 0.35);
   }
-  function resolveDuotone(pal, cfgVal, hasFocus) {
+  function isInkFamilyToken(tok, pal) {
+    if (!tok) return true;
+    if (tok === 'ink' || tok === 'mathInk' || tok === 'mute') return true;
+    if (typeof tok === 'string' && tok.startsWith('#') && pal) {
+      const lc = tok.toLowerCase();
+      return lc === String(pal.ink || '').toLowerCase()
+        || lc === String(pal.mathInk || '').toLowerCase()
+        || lc === String(pal.mute || '').toLowerCase();
+    }
+    return false;
+  }
+  function isHueToken(tok, pal) {
+    return Boolean(tok) && !isInkFamilyToken(tok, pal)
+      && tok !== 'paper' && tok !== 'cream' && tok !== 'wash' && tok !== 'panel' && tok !== 'line';
+  }
+  function idPrefix(id) {
+    if (!id || typeof id !== 'string') return '';
+    const i = id.indexOf(':');
+    return i > 0 ? id.slice(0, i) : id;
+  }
+  function resolveDuotone(pal, cfgVal) {
     if (!pal || pal.dark) return null;
     if (cfgVal === false || cfgVal === 'none' || cfgVal === 'off') return null;
-    if (cfgVal == null || cfgVal === 'auto') {
-      if (!hasFocus) return null;
-      cfgVal = {};
-    }
-    const o = typeof cfgVal === 'object' ? cfgVal : {};
-    const restPrimary = o.restPrimary ? Ink.resolveColor(pal, o.restPrimary) : (pal.mathInk || pal.ink);
-    const restUnder = o.restUnder ? Ink.resolveColor(pal, o.restUnder) : pal.c3;
-    const focusPrimary = (o.focusPrimary || o.primary) ? Ink.resolveColor(pal, o.focusPrimary || o.primary) : pal.c3;
-    const focusUnder = (o.focusUnder || o.under) ? Ink.resolveColor(pal, o.focusUnder || o.under) : duotoneShadowHex(pal);
-    const restUnderOp = o.restUnderOp != null ? Number(o.restUnderOp) : (o.underOp && typeof o.underOp === 'object' && o.underOp.rest != null ? Number(o.underOp.rest) : 0.55);
-    const focusUnderOp = o.focusUnderOp != null ? Number(o.focusUnderOp) : (o.underOp && typeof o.underOp === 'object' && o.underOp.focus != null ? Number(o.underOp.focus) : (typeof o.underOp === 'number' ? Number(o.underOp) : 0.85));
+    const o = (cfgVal && typeof cfgVal === 'object') ? cfgVal : {};
+    const rf = roseFocusSpec();
+    const restDef = rf.rest || ROSE_FOCUS_FALLBACK.rest;
+    const pals = Array.isArray(o.pals) && o.pals.length ? o.pals : (rf.pals || ROSE_FOCUS_FALLBACK.pals);
+    const breathe = (o.breathe && typeof o.breathe === 'object') ? o.breathe : (rf.breathe || ROSE_FOCUS_FALLBACK.breathe);
+    const restPrimary = o.restPrimary ? Ink.resolveColor(pal, o.restPrimary) : null;
+    const restUnder = o.restUnder ? Ink.resolveColor(pal, o.restUnder) : null;
+    const inkUnder = o.inkUnder ? Ink.resolveColor(pal, o.inkUnder) : Ink.resolveColor(pal, restDef.inkUnder || 'c3');
+    const hasExplicitFocusColors = Boolean(o.focusPrimary || o.primary || o.focusUnder || o.under);
+    const focusPrimary = (o.focusPrimary || o.primary) ? Ink.resolveColor(pal, o.focusPrimary || o.primary) : pals[0].top;
+    const focusUnder = (o.focusUnder || o.under) ? Ink.resolveColor(pal, o.focusUnder || o.under) : pals[0].under;
+    const restUnderOp = o.restUnderOp != null
+      ? Number(o.restUnderOp)
+      : (o.underOp && typeof o.underOp === 'object' && o.underOp.rest != null ? Number(o.underOp.rest) : Number(restDef.op != null ? restDef.op : 0.50));
+    const inkUnderOp = o.inkUnderOp != null ? Number(o.inkUnderOp) : Number(restDef.inkOp != null ? restDef.inkOp : 0.55);
+    const hasExplicitFocusUnderOp = o.focusUnderOp != null
+      || (o.underOp && typeof o.underOp === 'object' && o.underOp.focus != null)
+      || typeof o.underOp === 'number';
+    const focusUnderOp = o.focusUnderOp != null
+      ? Number(o.focusUnderOp)
+      : (o.underOp && typeof o.underOp === 'object' && o.underOp.focus != null
+        ? Number(o.underOp.focus)
+        : (typeof o.underOp === 'number' ? Number(o.underOp) : null));
     const blend = o.blend || 'multiply';
     const offsets = o.offsets && typeof o.offsets === 'object' ? o.offsets : null;
-    return { enabled: true, restPrimary, restUnder, focusPrimary, focusUnder, restUnderOp, focusUnderOp, blend, offsets };
+    const offsetScale = o.offsetScale != null ? Number(o.offsetScale) : Number(rf.offsetScale != null ? rf.offsetScale : 0.75);
+    return {
+      enabled: true,
+      pal,
+      pals,
+      breathe,
+      restShade: restDef.shade != null ? Number(restDef.shade) : 0.35,
+      restPrimary,
+      restUnder,
+      inkUnder,
+      inkUnderOp,
+      hasExplicitFocusColors,
+      focusPrimary,
+      focusUnder,
+      restUnderOp,
+      hasExplicitFocusUnderOp,
+      focusUnderOp,
+      blend,
+      offsets,
+      offsetScale,
+      rank: o.rank != null ? o.rank : null,
+    };
   }
   Ink.resolveDuotone = resolveDuotone;
-  function duotoneColors(du, live) {
-    const k = clamp(Number(live) || 0, 0, 1);
-    const primary = k <= 0.001 ? du.restPrimary : (k >= 0.999 ? du.focusPrimary : mixHex(du.restPrimary, du.focusPrimary, k));
-    const under = k <= 0.001 ? du.restUnder : (k >= 0.999 ? du.focusUnder : mixHex(du.restUnder, du.focusUnder, k));
-    const underOp = mix(du.restUnderOp, du.focusUnderOp, k);
-    return { primary, under, underOp, blend: du.blend };
+  function focusBreatheOp(breathe, t) {
+    const b = breathe || ROSE_FOCUS_FALLBACK.breathe;
+    const lo = b.lo != null ? Number(b.lo) : 0.50;
+    const hi = b.hi != null ? Number(b.hi) : 1.00;
+    const period = b.period > 0 ? Number(b.period) : 2.2;
+    const mid = 0.5 * (lo + hi);
+    const amp = 0.5 * (hi - lo);
+    return mid - amp * Math.cos((2 * Math.PI * (Number(t) || 0)) / period);
+  }
+  function roseBreatheOp(breathe, t) {
+    return focusBreatheOp(breathe, t);
+  }
+  function itemRestColors(du, tok, renderedHex) {
+    const pal = du && du.pal;
+    const inkHex = renderedHex || (tok && pal ? Ink.resolveColor(pal, tok) : null) || (pal && (pal.mathInk || pal.ink)) || '#2B1A4F';
+    if (isInkFamilyToken(tok, pal) && (!tok || isInkFamilyToken(renderedHex || tok, pal))) {
+      return {
+        primary: (du && du.restPrimary) || inkHex,
+        under: (du && du.restUnder) || (du && du.inkUnder) || (pal && pal.c3) || '#D4276F',
+        underOp: (du && du.inkUnderOp != null) ? du.inkUnderOp : 0.55,
+      };
+    }
+    const baseHex = (du && du.restPrimary) || renderedHex || (tok && pal ? Ink.resolveColor(pal, tok) : inkHex);
+    const shade = du && du.restShade != null ? du.restShade : 0.35;
+    return {
+      primary: baseHex,
+      under: (du && du.restUnder) || mixHex(baseHex, '#000000', shade),
+      underOp: (du && du.restUnderOp != null) ? du.restUnderOp : 0.50,
+    };
+  }
+  function duotoneColors(du, live, restInfo, rankIdx, frameT) {
+    const rawK = clamp(Number(live) || 0, 0, 1);
+    const k = rawK <= 0.05 ? 0 : (rawK >= 0.999 ? 1 : (rawK - 0.05) / 0.95);
+    const pals = (du && du.pals && du.pals.length) ? du.pals : ROSE_FOCUS_FALLBACK.pals;
+    const effRank = rankIdx != null
+      ? Math.abs(Math.trunc(Number(rankIdx)))
+      : (du && du.rank != null ? Math.abs(Math.trunc(Number(du.rank))) : 0);
+    const palEntry = pals[effRank % pals.length];
+    const restPrimary = (restInfo && restInfo.primary) || (du && du.restPrimary) || (du && du.pal && (du.pal.mathInk || du.pal.ink)) || '#2B1A4F';
+    const restUnder = (restInfo && restInfo.under) || (du && du.restUnder) || (du && du.inkUnder) || (du && du.pal && du.pal.c3) || '#D4276F';
+    const restUnderOp = (restInfo && restInfo.underOp != null) ? restInfo.underOp : ((du && du.restUnderOp != null) ? du.restUnderOp : 0.50);
+    const focusPrimary = (du && du.hasExplicitFocusColors) ? du.focusPrimary : palEntry.top;
+    const focusUnder = (du && du.hasExplicitFocusColors) ? du.focusUnder : palEntry.under;
+    const hasExplicitFocusOp = Boolean(du && du.hasExplicitFocusUnderOp && du.focusUnderOp != null);
+    const focusUnderOp = hasExplicitFocusOp
+      ? du.focusUnderOp
+      : roseBreatheOp(du && du.breathe, frameT);
+    const baseFocusUnderOp = hasExplicitFocusOp ? du.focusUnderOp : 1;
+    const primary = k <= 0.001 ? restPrimary : (k >= 0.999 ? focusPrimary : mixHex(restPrimary, focusPrimary, k));
+    const under = k <= 0.001 ? restUnder : (k >= 0.999 ? focusUnder : mixHex(restUnder, focusUnder, k));
+    const underOp = k <= 0.001 ? restUnderOp : (k >= 0.999 ? focusUnderOp : mix(restUnderOp, focusUnderOp, k));
+    const baseUnderOp = k <= 0.001 ? restUnderOp : (k >= 0.999 ? baseFocusUnderOp : mix(restUnderOp, baseFocusUnderOp, k));
+    const breathing = Boolean(k > 0.001 && !hasExplicitFocusOp);
+    return {
+      primary,
+      under,
+      underOp,
+      baseUnderOp,
+      breathing,
+      blend: (du && du.blend) || 'multiply',
+      focusPrimary,
+      focusUnder,
+      focusUnderOp,
+      rank: effRank % pals.length,
+    };
   }
   function duotoneOffset(du, kind, size, box) {
     if (du && du.offsets && du.offsets[kind]) return du.offsets[kind];
+    const scMul = (du && du.offsetScale != null) ? Number(du.offsetScale) / 0.75 : 1;
     if (kind === 'text' || kind === 'tag' || kind === 'cell' || kind === 'lab') {
       const s = Number(size || 44);
-      return { dx: Math.max(4, s * 0.071), dy: Math.max(3.5, s * 0.06) };
+      return { dx: Math.max(3, s * 0.053) * scMul, dy: Math.max(2.63, s * 0.045) * scMul };
     }
     if (kind === 'math') {
       const sc = Number(size || 84) / 84;
-      return { dx: 6 * sc, dy: 5 * sc };
+      return { dx: 4.5 * sc * scMul, dy: 3.75 * sc * scMul };
     }
-    if (kind === 'card') return { dx: 7, dy: 6 };
-    if (box && Math.max(Number(box.w) || 0, Number(box.h) || 0) <= 24) return { dx: 3, dy: 2.5 };
-    return { dx: 5, dy: 4 };
+    if (kind === 'card') return { dx: 5.25 * scMul, dy: 4.5 * scMul };
+    if (box && Math.max(Number(box.w) || 0, Number(box.h) || 0) <= 24) return { dx: 2.25 * scMul, dy: 1.88 * scMul };
+    return { dx: 3.75 * scMul, dy: 3 * scMul };
   }
-  function focusDefault(p) { return { ...FOCUS_DEFAULT, dim: p && p.dark ? FOCUS_DIM.dark : FOCUS_DIM.light }; }
+  function focusDefault(p) { return { ...FOCUS_DEFAULT, dim: p && p.dark ? FOCUS_DIM.dark : roseFocusSpec().dim }; }
   function glowRungs(p) {
     return Ink.riso && Ink.riso.glowRungs ? Ink.riso.glowRungs(p) : [];
   }
@@ -851,6 +1103,249 @@
     const fd = m.fontBoundingBoxDescent != null ? m.fontBoundingBoxDescent : size * 0.2;
     const base = (fa - fd) / 2;
     return { top: base - (m.actualBoundingBoxAscent || size * 0.72), base };
+  }
+
+  function svgPathBBox(dStr) {
+    if (typeof dStr !== 'string') return null;
+    const s = dStr.trim();
+    if (!s) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const addPt = (px, py) => {
+      if (!Number.isFinite(px) || !Number.isFinite(py)) return;
+      if (px < minX) minX = px;
+      if (py < minY) minY = py;
+      if (px > maxX) maxX = px;
+      if (py > maxY) maxY = py;
+    };
+    let pos = 0;
+    const len = s.length;
+    const skipSep = () => { while (pos < len && (s[pos] === ',' || /\s/.test(s[pos]))) pos += 1; };
+    const isCmd = (ch) => /[MmLlHhVvCcSsQqTtAaZz]/.test(ch);
+    const readNum = () => {
+      skipSep();
+      if (pos >= len) return null;
+      const m = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(s.slice(pos));
+      if (!m) return null;
+      pos += m[0].length;
+      const v = Number(m[0]);
+      return Number.isFinite(v) ? v : null;
+    };
+    const readFlag = () => {
+      skipSep();
+      if (pos >= len) return null;
+      if (s[pos] === '0' || s[pos] === '1') {
+        const v = Number(s[pos]);
+        pos += 1;
+        return v;
+      }
+      return null;
+    };
+    const hasMoreArgs = () => {
+      skipSep();
+      return pos < len && !isCmd(s[pos]);
+    };
+    let cmd = null;
+    let cx = 0, cy = 0, sx = 0, sy = 0;
+    let lcx = 0, lcy = 0, prevCmd = '';
+    while (pos < len) {
+      skipSep();
+      if (pos >= len) break;
+      if (isCmd(s[pos])) {
+        cmd = s[pos++];
+      } else if (!cmd) {
+        break;
+      }
+      const rel = cmd >= 'a' && cmd <= 'z';
+      const up = cmd.toUpperCase();
+      if (up === 'Z') {
+        cx = sx;
+        cy = sy;
+        lcx = cx;
+        lcy = cy;
+        prevCmd = up;
+        cmd = null;
+        continue;
+      }
+      if (!hasMoreArgs()) {
+        if (pos < len && isCmd(s[pos])) continue;
+        break;
+      }
+      while (hasMoreArgs()) {
+        if (up === 'M') {
+          const x = readNum(), y = readNum();
+          if (x == null || y == null) { pos = len; break; }
+          cx = rel ? cx + x : x;
+          cy = rel ? cy + y : y;
+          sx = cx; sy = cy;
+          lcx = cx; lcy = cy;
+          addPt(cx, cy);
+          prevCmd = 'M';
+          cmd = rel ? 'l' : 'L';
+          break;
+        } else if (up === 'L') {
+          const x = readNum(), y = readNum();
+          if (x == null || y == null) { pos = len; break; }
+          cx = rel ? cx + x : x;
+          cy = rel ? cy + y : y;
+          lcx = cx; lcy = cy;
+          addPt(cx, cy);
+          prevCmd = 'L';
+        } else if (up === 'H') {
+          const x = readNum();
+          if (x == null) { pos = len; break; }
+          cx = rel ? cx + x : x;
+          lcx = cx; lcy = cy;
+          addPt(cx, cy);
+          prevCmd = 'H';
+        } else if (up === 'V') {
+          const y = readNum();
+          if (y == null) { pos = len; break; }
+          cy = rel ? cy + y : y;
+          lcx = cx; lcy = cy;
+          addPt(cx, cy);
+          prevCmd = 'V';
+        } else if (up === 'C' || up === 'S') {
+          let x1, y1;
+          if (up === 'C') {
+            x1 = readNum(); y1 = readNum();
+            if (x1 == null || y1 == null) { pos = len; break; }
+            if (rel) { x1 += cx; y1 += cy; }
+          } else {
+            const refl = prevCmd === 'C' || prevCmd === 'S';
+            x1 = refl ? 2 * cx - lcx : cx;
+            y1 = refl ? 2 * cy - lcy : cy;
+          }
+          let x2 = readNum(), y2 = readNum(), x = readNum(), y = readNum();
+          if (x2 == null || y2 == null || x == null || y == null) { pos = len; break; }
+          if (rel) { x2 += cx; y2 += cy; x += cx; y += cy; }
+          addPt(x, y);
+          const addCubicAxisExtrema = (p0, p1, p2, p3) => {
+            const A = -p0 + 3 * p1 - 3 * p2 + p3;
+            const B = 2 * (p0 - 2 * p1 + p2);
+            const C = p1 - p0;
+            const testT = (t) => {
+              if (!(t > 0 && t < 1)) return;
+              const mt = 1 - t;
+              addPt(
+                mt * mt * mt * cx + 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t * x,
+                mt * mt * mt * cy + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * y,
+              );
+            };
+            if (Math.abs(A) < 1e-12) {
+              if (Math.abs(B) > 1e-12) testT(-C / B);
+            } else {
+              const disc = B * B - 4 * A * C;
+              if (disc >= 0) {
+                const sDisc = Math.sqrt(disc);
+                testT((-B - sDisc) / (2 * A));
+                testT((-B + sDisc) / (2 * A));
+              }
+            }
+          };
+          addCubicAxisExtrema(cx, x1, x2, x);
+          addCubicAxisExtrema(cy, y1, y2, y);
+          lcx = x2; lcy = y2;
+          cx = x; cy = y;
+          prevCmd = up;
+        } else if (up === 'Q' || up === 'T') {
+          let x1, y1;
+          if (up === 'Q') {
+            x1 = readNum(); y1 = readNum();
+            if (x1 == null || y1 == null) { pos = len; break; }
+            if (rel) { x1 += cx; y1 += cy; }
+          } else {
+            const refl = prevCmd === 'Q' || prevCmd === 'T';
+            x1 = refl ? 2 * cx - lcx : cx;
+            y1 = refl ? 2 * cy - lcy : cy;
+          }
+          let x = readNum(), y = readNum();
+          if (x == null || y == null) { pos = len; break; }
+          if (rel) { x += cx; y += cy; }
+          addPt(x, y);
+          const addQuadAxisExtremum = (p0, p1, p2) => {
+            const den = p0 - 2 * p1 + p2;
+            if (Math.abs(den) <= 1e-12) return;
+            const t = (p0 - p1) / den;
+            if (!(t > 0 && t < 1)) return;
+            const mt = 1 - t;
+            addPt(
+              mt * mt * cx + 2 * mt * t * x1 + t * t * x,
+              mt * mt * cy + 2 * mt * t * y1 + t * t * y,
+            );
+          };
+          addQuadAxisExtremum(cx, x1, x);
+          addQuadAxisExtremum(cy, y1, y);
+          lcx = x1; lcy = y1;
+          cx = x; cy = y;
+          prevCmd = up;
+        } else if (up === 'A') {
+          const rx0 = readNum(), ry0 = readNum(), xAxisRot = readNum();
+          const largeArc = readFlag(), sweep = readFlag();
+          let x = readNum(), y = readNum();
+          if (rx0 == null || ry0 == null || xAxisRot == null || largeArc == null || sweep == null || x == null || y == null) { pos = len; break; }
+          if (rel) { x += cx; y += cy; }
+          let rx = Math.abs(rx0), ry = Math.abs(ry0);
+          if (rx < 1e-6 || ry < 1e-6 || (Math.abs(x - cx) < 1e-6 && Math.abs(y - cy) < 1e-6)) {
+            addPt(x, y);
+          } else {
+            const phi = (xAxisRot * Math.PI) / 180;
+            const cosphi = Math.cos(phi), sinphi = Math.sin(phi);
+            const dx2 = (cx - x) * 0.5, dy2 = (cy - y) * 0.5;
+            const x1p = cosphi * dx2 + sinphi * dy2;
+            const y1p = -sinphi * dx2 + cosphi * dy2;
+            const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+            if (lam > 1) { const sLam = Math.sqrt(lam); rx *= sLam; ry *= sLam; }
+            const rx2 = rx * rx, ry2 = ry * ry, x1p2 = x1p * x1p, y1p2 = y1p * y1p;
+            const num = Math.max(0, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2);
+            const den = rx2 * y1p2 + ry2 * x1p2;
+            const coef = (largeArc === sweep ? -1 : 1) * (den > 1e-9 ? Math.sqrt(num / den) : 0);
+            const cxp = coef * ((rx * y1p) / ry);
+            const cyp = coef * (-(ry * x1p) / rx);
+            const ccx = cosphi * cxp - sinphi * cyp + (cx + x) * 0.5;
+            const ccy = sinphi * cxp + cosphi * cyp + (cy + y) * 0.5;
+            const vecAng = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+            const vx1 = (x1p - cxp) / rx, vy1 = (y1p - cyp) / ry;
+            const vx2 = (-x1p - cxp) / rx, vy2 = (-y1p - cyp) / ry;
+            const th1 = vecAng(1, 0, vx1, vy1);
+            let dth = vecAng(vx1, vy1, vx2, vy2);
+            if (!sweep && dth > 0) dth -= Math.PI * 2;
+            else if (sweep && dth < 0) dth += Math.PI * 2;
+            for (let k = 1; k <= 16; k++) {
+              const th = th1 + dth * (k / 16);
+              const cth = Math.cos(th), sth = Math.sin(th);
+              addPt(
+                ccx + cosphi * rx * cth - sinphi * ry * sth,
+                ccy + sinphi * rx * cth + cosphi * ry * sth,
+              );
+            }
+          }
+          lcx = x; lcy = y;
+          cx = x; cy = y;
+          prevCmd = up;
+        } else {
+          pos = len;
+          break;
+        }
+        if (up === 'M') break;
+      }
+    }
+    if (!Number.isFinite(minX)) return null;
+    return { x: minX, y: minY, w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY) };
+  }
+  Ink._svgPathBBox = svgPathBBox;
+
+  function stripBreathingFromSvg(svgStr) {
+    const s = String(svgStr || '');
+    if (!s || s.indexOf('data-ink-breathe') === -1) {
+      return s;
+    }
+    return s.replace(/<[^>]*\bdata-ink-breathe="1"[^>]*>/gi, (tag) => {
+      let t = tag;
+      if (/\bdata-base-op="/i.test(t)) t = t.replace(/\s+\bopacity="[^"]*"/gi, '');
+      if (/\bdata-base-fill-op="/i.test(t)) t = t.replace(/\s+\bfill-opacity="[^"]*"/gi, '');
+      if (/\bdata-base-stroke-op="/i.test(t)) t = t.replace(/\s+\bstroke-opacity="[^"]*"/gi, '');
+      return t;
+    });
   }
 
   // ---------- Shade (DESIGN.md law 5: shade = form) ----------
@@ -938,10 +1433,13 @@
         line-height: 1.05 !important;
       }
       .ink-math-item.ink-has-lv .ink-math-dimq {
-        opacity: 0.38;
+        opacity: 0.20;
       }
       .ink-math-item.ink-dark.ink-has-lv .ink-math-dimq {
         opacity: 0.42;
+      }
+      .ink-math-item.ink-dark.ink-has-lv.ink-has-dimq .ink-math-dimq {
+        opacity: var(--ink-dimq-op, 0.42);
       }
       .ink-math-item.ink-dark .ink-math-lv {
         /* Sprint 3: Night KaTeX \lv uses G4 clone glow layers instead of legacy --ink-glow text-shadow */
@@ -1017,6 +1515,44 @@
         color: var(--ink-dc) !important;
         -webkit-text-stroke-color: var(--ink-dc) !important;
       }
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-0 *,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-1 *,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-2 *,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-3 * {
+        color: transparent !important;
+        -webkit-text-stroke-color: transparent !important;
+      }
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-0 .ink-rank-0,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-0 .ink-rank-0 *,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-1 .ink-rank-1,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-1 .ink-rank-1 *,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-2 .ink-rank-2,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-2 .ink-rank-2 *,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-3 .ink-rank-3,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-3 .ink-rank-3 * {
+        color: var(--ink-dc) !important;
+        -webkit-text-stroke-color: var(--ink-dc) !important;
+      }
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain * {
+        color: transparent !important;
+        -webkit-text-stroke-color: transparent !important;
+      }
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-math-lv:not(.ink-rank-0):not(.ink-rank-1):not(.ink-rank-2):not(.ink-rank-3),
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-math-lv:not(.ink-rank-0):not(.ink-rank-1):not(.ink-rank-2):not(.ink-rank-3) * {
+        color: var(--ink-dc) !important;
+        -webkit-text-stroke-color: var(--ink-dc) !important;
+      }
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-rank-0,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-rank-0 *,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-rank-1,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-rank-1 *,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-rank-2,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-rank-2 *,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-rank-3,
+      .ink-duotone-clone.ink-lvonly.ink-rankonly-plain .ink-rank-3 * {
+        color: transparent !important;
+        -webkit-text-stroke-color: transparent !important;
+      }
       .ink-duotone-clone.ink-nonlvonly .ink-math-lv,
       .ink-duotone-clone.ink-nonlvonly .ink-math-lv * {
         color: transparent !important;
@@ -1037,6 +1573,22 @@
       .ink-math-item.ink-duotone-lv .ink-math-lv * {
         color: var(--ink-dp) !important;
         opacity: 1 !important;
+      }
+      .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-0,
+      .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-0 * {
+        color: var(--ink-dp-0, var(--ink-dp)) !important;
+      }
+      .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-1,
+      .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-1 * {
+        color: var(--ink-dp-1, var(--ink-dp)) !important;
+      }
+      .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-2,
+      .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-2 * {
+        color: var(--ink-dp-2, var(--ink-dp)) !important;
+      }
+      .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-3,
+      .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-3 * {
+        color: var(--ink-dp-3, var(--ink-dp)) !important;
       }
       .ink-math-item .katex .boldsymbol {
         font-family: KaTeX_Math, serif;
@@ -1240,6 +1792,8 @@
 
   function createContext(opts) {
     const { scene, look, pal, stagePrefix, mathHtmlCache } = opts;
+    const scanOnly = Boolean(opts && opts.scanOnly);
+    const sceneFallbackRanks = (opts && opts.sceneFallbackRanks) || null;
     const onDataColour = opts.onDataColour || function () {};
     const onSticker = opts.onSticker || function () {};
     const baseSeed = ((scene && scene.seed) | 0) || 1;
@@ -1248,7 +1802,9 @@
     let M = [1, 0, 0, 1, 0, 0];
     let groupAlpha = 1;
     let dimExempt = false;
+    let groupSpotDimmed = false;
     let groupLive = 0;
+    let groupDuotone;
     let groupReg = false;   // inside S.g({reg: true}): fills sit exactly in their outlines (detailed pictures)
     let groupWobble = null; // optional wobble override inherited by shapes inside S.g({wobble})
     let liveUnit = null; // a live S.part = one focus unit
@@ -1265,6 +1821,11 @@
     const mountDuotone = opts && opts.duotone !== undefined ? opts.duotone : undefined;
     const defaultPen = Ink.riso && typeof Ink.riso.draw === 'function' ? '4b' : null;
     const scenePen = scene && (typeof scene.pen === 'string' || scene.pen === false) ? scene.pen : defaultPen;
+    let frameT = Number(opts.frameT || 0);
+    let liveGroupOrd = 0;
+    let groupFocusGroup = null;
+    let groupFocusRank = null;
+    let compoundGroupSeq = 0;
     let frameFocus = null;
     let groupPen = null;
     let ringDepth = 0; // > 0 inside S.ring: S.ring keeps its felt dashed stroke, always
@@ -1368,12 +1929,15 @@
       if (!(a > 0.002)) return;
       items.push({
         type: 'shape',
-        dimExempt,
         ...desc,
+        dimExempt: desc.dimExempt != null ? Boolean(desc.dimExempt) : dimExempt,
         a,
         live: desc.live || 0,
+        duotone: desc.duotone !== undefined ? desc.duotone : groupDuotone,
         focusColor: desc.focusColor || desc.c || 'c3',
         unit: desc.unit != null ? desc.unit : liveUnit,
+        _focusGroup: desc._focusGroup !== undefined ? desc._focusGroup : groupFocusGroup,
+        _focusRank: desc._focusRank !== undefined ? desc._focusRank : groupFocusRank,
       });
     }
 
@@ -1411,6 +1975,9 @@
       const fcTok = s.fc || cTok;
       Ink.resolveColor(pal, cTok);
       if (s.fill || crayonFill) Ink.resolveColor(pal, fcTok);
+      const bsfDimExempt = s.dim === false ? true : (s.dim === true ? false : (s.dimExempt != null ? Boolean(s.dimExempt) : dimExempt));
+      const bsfRank = s._focusRank !== undefined ? s._focusRank : (optsGeom && optsGeom._focusRank !== undefined ? optsGeom._focusRank : groupFocusRank);
+      let bsfFg = s._focusGroup || (optsGeom && optsGeom._focusGroup) || groupFocusGroup || (s.id ? ('id:' + idPrefix(s.id)) : null);
 
       const scale = matScale(M);
       const reg = s.reg != null ? Boolean(s.reg) : groupReg;
@@ -1442,7 +2009,7 @@
         fillD = sharp ? pointsToSharpPolyPath(shifted, true) : pointsToSmoothPath(shifted, true);
         const baseFillOp = s.fillAlpha != null ? s.fillAlpha : (s.fill === 'solid' ? 0.94 : 1);
         fillOp = drawP < 1 ? baseFillOp * clamp((drawP - 0.18) / 0.55, 0, 1) : baseFillOp;
-        if (s.fill === 'shade') {
+        if (s.fill === 'shade' && !scanOnly) {
           // Flat tint of the hue + dots on the far side only (from the scene's light).
           shade = shadeFor(shifted, fcTok, s.shadeDir, s.shadeStart);
           shade.flat = s.shadeFlat != null ? s.shadeFlat : (pal.dark ? 0.22 : 0.16);
@@ -1519,7 +2086,7 @@
       let penBuild = null;
       const penMode = (s.pen !== undefined && s.pen !== null) ? s.pen : (groupPen != null ? groupPen : scenePen);
       const penSpec = typeof penMode === 'string' ? PEN_MODES[penMode] : null;
-      if (penSpec && ringDepth === 0 && strokePts && strokePts.length >= 2 && sw > 0 && Ink.riso && typeof Ink.riso.draw === 'function') {
+      if (!scanOnly && penSpec && ringDepth === 0 && strokePts && strokePts.length >= 2 && sw > 0 && Ink.riso && typeof Ink.riso.draw === 'function') {
         const pc = Ink.resolveColor(pal, cTok);
         const pw = penMode === 'crayon' ? clamp(sw * 0.9, 1.8, 8.5) : clamp(sw * 0.85, 1.4, 7.5);
         const pPts = strokePts, pClosed = strokeClosed;
@@ -1611,22 +2178,29 @@
             crMeta = { nightFillScale: cr.nightFillScale, nightFillOp: cr.nightFillOp, effFillAlpha: cr.effFillAlpha };
             return (cr.def ? `<defs>${cr.def}</defs>` : '') + cr.body;
           };
-          const svg = renderCrayonForColor(hex);
+          const svg = scanOnly ? '' : renderCrayonForColor(hex);
           const nightApply = Boolean(pal.dark && !crWash && !s.rawA && !s.noNightDim);
+          const bsfLv = liveValue(s);
+          const bsfSeq = strokeD ? ++compoundGroupSeq : 0;
+          if (!bsfFg && strokeD && bsfLv > 0.05) bsfFg = 'bsf#' + bsfSeq;
           items.push({
             type: 'riso',
             kind: 'crayon',
+            id: s.id || null,
             a: crA,
-            dimExempt,
-            live: liveValue(s),
+            dimExempt: bsfDimExempt,
+            live: bsfLv,
             focusColor: fcTok,
             c: fcTok,
+            _focusGroup: bsfFg,
+            _focusRank: bsfRank,
             box: shapeBox,
             wash: crWash,
             isShadow: Boolean(s.shadow),
             hasOutline: Boolean(strokeD),
             hasExplicitStrength: crFa != null || s.op != null,
-            duotone: s.duotone,
+            duotone: s.duotone !== undefined ? s.duotone : groupDuotone,
+            skipGlow: Boolean(s.skipGlow),
             dataRole: (s.role && DATA_OBJECT_CRAYON_ROLES.has(String(s.role))) ? String(s.role) : null,
             rawA: Boolean(s.rawA),
             noNightDim: Boolean(s.noNightDim),
@@ -1643,6 +2217,10 @@
       }
 
       pushShape({
+        id: s.id || null,
+        dimExempt: bsfDimExempt,
+        _focusGroup: bsfFg,
+        _focusRank: bsfRank,
         c: cTok,
         fc: fcTok,
         fillKind: s.fill || null,
@@ -1663,7 +2241,8 @@
         box: shapeBox,
         isRound: Boolean(optsGeom && optsGeom.isRound),
         isArrow: Boolean(optsGeom && optsGeom.isArrow),
-        isAxis: Boolean(s.axis || (optsGeom && optsGeom.isAxis)),
+        isAxis: Boolean(s.axis || s.isAxis || (optsGeom && optsGeom.isAxis)),
+        isAxisTick: Boolean(s.axisTick),
         isOpen: !closed,
         isTitle: Boolean(s._isTitleDecor || s.isTitle),
         isKnockout: Boolean(s.isKnockout),
@@ -1680,7 +2259,7 @@
 
     function measureLabelBox(x, y, str, opts) {
       const o = opts || {};
-      const size = Number(o.size != null ? o.size : 44);
+      const size = Number(o.size != null ? o.size : 48);
       if (size < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${size}`);
       const fontKey = o.font || 'label';
       const family = look.fonts[fontKey] || look.fonts.label;
@@ -1729,6 +2308,10 @@
             '\\cd': `\\textcolor{${pal.c4.replace('#', '')}}{#1}`,
             '\\inkmute': `\\textcolor{${pal.mute.replace('#', '')}}{#1}`,
             '\\lv': '\\htmlClass{ink-math-lv}{#1}',
+            '\\lvrz': '\\htmlClass{ink-math-lv ink-rank-0}{#1}',
+            '\\lvra': '\\htmlClass{ink-math-lv ink-rank-1}{#1}',
+            '\\lvrb': '\\htmlClass{ink-math-lv ink-rank-2}{#1}',
+            '\\lvrc': '\\htmlClass{ink-math-lv ink-rank-3}{#1}',
           },
         });
       } else {
@@ -1946,7 +2529,11 @@
         const prevM = M;
         const prevA = groupAlpha;
         const prevDim = dimExempt;
+        const prevSpotDimmed = groupSpotDimmed;
         const prevLive = groupLive;
+        const prevDuotone = groupDuotone;
+        const prevFocusGroup = groupFocusGroup;
+        const prevFocusRank = groupFocusRank;
 
         let local = [1, 0, 0, 1, o.x || 0, o.y || 0];
         if (o.rot) {
@@ -1962,6 +2549,12 @@
         M = matMul(M, local);
         if (o.a != null) groupAlpha *= clamp(o.a, 0, 1);
         if (o.dim === false) dimExempt = true;
+        else if (o.dim === true) dimExempt = false;
+        if (o.dimExempt === true) dimExempt = true;
+        else if (o.dimExempt === false) dimExempt = false;
+        if (o.spotDimmed != null || o._spotDimmed != null) {
+          groupSpotDimmed = prevSpotDimmed || Boolean(o.spotDimmed || o._spotDimmed);
+        }
         const prevReg = groupReg;
         const prevWobble = groupWobble;
         if (o.reg != null) groupReg = Boolean(o.reg);
@@ -1969,21 +2562,39 @@
         if (o.live !== undefined) {
           groupLive = o.live === true ? 1 : o.live === false ? 0 : clamp(Number(o.live) || 0, 0, 1);
         }
+        if (o.duotone !== undefined) groupDuotone = o.duotone;
+        if (o._focusRank !== undefined) groupFocusRank = o._focusRank;
+        if (o._focusGroup) groupFocusGroup = o._focusGroup;
+        else if (o.id) groupFocusGroup = 'g:' + idPrefix(o.id);
+        else if (o.live !== undefined && !prevFocusGroup) {
+          const lgOrd = ++liveGroupOrd;
+          if (o.live !== false && o.live !== 0) groupFocusGroup = 'lg#' + lgOrd;
+        }
         // V5: dim (number 0..1) = how far this group's non-live items fade while something else is live
         // (dim: false = never dims, as before). pen: '4b' | 'sketch' | 'hb' | 'crayon' | 'colour' | 'felt' | 'none' | false.
         const prevPen = groupPen;
         if (o.pen !== undefined) groupPen = o.pen == null ? null : (o.pen === false ? false : String(o.pen));
         const dimTo = typeof o.dim === 'number' && Number.isFinite(o.dim) ? clamp(o.dim, 0, 1) : null;
+        const dimMul = typeof o.dimMultiplier === 'number' && Number.isFinite(o.dimMultiplier) ? clamp(o.dimMultiplier, 0, 1) : null;
         const gi0 = items.length;
         try {
           return fn();
         } finally {
           if (dimTo != null) markItems(gi0, 'dimTo', dimTo);
+          if (dimMul != null) {
+            for (let k = gi0; k < items.length; k++) {
+              items[k].partDimMul = items[k].partDimMul == null ? dimMul : items[k].partDimMul * dimMul;
+            }
+          }
           groupPen = prevPen;
           M = prevM;
           groupAlpha = prevA;
           dimExempt = prevDim;
+          groupSpotDimmed = prevSpotDimmed;
           groupLive = prevLive;
+          groupDuotone = prevDuotone;
+          groupFocusGroup = prevFocusGroup;
+          groupFocusRank = prevFocusRank;
           groupReg = prevReg;
           groupWobble = prevWobble;
         }
@@ -2033,6 +2644,8 @@
         const sw = strokeWidthPx(s.w);
         const headLen = clamp(sw * 3.1, 16, Math.min(34, len * 0.45));
         const headSpread = headLen * 0.56;
+        const arrSeq = ++compoundGroupSeq;
+        const arrFg = s._focusGroup || groupFocusGroup || (s.id ? ('id:' + idPrefix(s.id)) : (liveValue(s) > 0.05 ? ('arr#' + arrSeq) : null));
 
         const shaftDraw = drawP < 1 ? clamp(drawP / 0.85, 0, 1) : 1;
         const headDraw = drawP < 1 ? clamp((drawP - 0.72) / 0.28, 0, 1) : 1;
@@ -2041,7 +2654,7 @@
         // wobble is pinned to zero at both ends, so the joint is clean at any angle.
         const shaftEnd = [x2 - ux * sw * 0.5, y2 - uy * sw * 0.5];
         const shaftPts = resamplePolyline([[x1, y1], shaftEnd], 20);
-        buildStrokeAndFill(shaftPts, { ...s, fill: null, draw: shaftDraw }, { closed: false, pin: true, isArrow: true, primKind: 'arrow' });
+        buildStrokeAndFill(shaftPts, { ...s, fill: null, draw: shaftDraw }, { closed: false, pin: true, isArrow: true, primKind: 'arrow', _focusGroup: arrFg, _focusRank: s._focusRank });
 
         if (headDraw > 0.01) {
           // Seeded, slightly unequal wings: hand-drawn, but the apex sits exactly on the tip.
@@ -2060,12 +2673,12 @@
             // Filled head: one closed triangle, ink-coloured fill, felt outline.
             buildStrokeAndFill([leftWing, [x2, y2], rightWing], {
               ...s, fill: 'solid', fc: s.c || 'ink', off: false, draw: 1, wobble: 0, a: (s.a != null ? s.a : 1) * headDraw,
-            }, { closed: true, sharp: true, pin: false, isArrow: true, primKind: 'arrow' });
+            }, { closed: true, sharp: true, pin: false, isArrow: true, primKind: 'arrow', _focusGroup: arrFg, _focusRank: s._focusRank });
           } else {
             // Two felt strokes as ONE sharp chevron (wing -> apex -> wing), round join at apex.
             buildStrokeAndFill([leftWing, [x2, y2], rightWing], {
               ...s, fill: null, draw: headDraw, wobble: 0,
-            }, { closed: false, sharp: true, pin: true, isArrow: true, primKind: 'arrow' });
+            }, { closed: false, sharp: true, pin: true, isArrow: true, primKind: 'arrow', _focusGroup: arrFg, _focusRank: s._focusRank });
           }
         }
       },
@@ -2096,6 +2709,10 @@
             }
           }
           pushShape({
+            id: s.id || null,
+            dimExempt: s.dim === false ? true : (s.dim === true ? false : (s.dimExempt != null ? Boolean(s.dimExempt) : dimExempt)),
+            _focusGroup: s._focusGroup !== undefined ? s._focusGroup : (groupFocusGroup || (s.id ? ('id:' + idPrefix(s.id)) : undefined)),
+            _focusRank: s._focusRank,
             c: cTok,
             fc: fcTok,
             fillKind: s.fill || null,
@@ -2109,6 +2726,8 @@
             a: s.a,
             live: liveValue(s),
             focusColor: s.c && s.c !== 'ink' ? s.c : (s.fc || 'c3'),
+            duotone: s.duotone,
+            isAxis: Boolean(s.axis || s.isAxis),
             isTitle: Boolean(s._isTitleDecor || s.isTitle),
             isKnockout: Boolean(s.isKnockout),
             strike: Boolean(s.strike || s.role === 'strike' || s['data-role'] === 'strike'),
@@ -2247,20 +2866,24 @@
           crMeta = cr;
           return `<defs>${cr.def}</defs>${cr.body}`;
         };
-        const svg = renderDirectCrayon(Ink.resolveColor(pal, o.c || 'c1'));
+        const svg = scanOnly ? '' : renderDirectCrayon(Ink.resolveColor(pal, o.c || 'c1'));
         items.push({
           type: 'riso',
           kind: 'crayon',
+          id: o.id || null,
           a,
-          dimExempt,
+          dimExempt: o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt)),
           live: liveValue(o),
           focusColor: o.c || 'c1',
           c: o.c || 'c1',
+          _focusGroup: o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null)),
+          _focusRank: o._focusRank !== undefined ? o._focusRank : groupFocusRank,
           box: bboxOf(tp),
           wash: crWash,
           isShadow: Boolean(o.shadow),
           hasOutline: false,
-          duotone: o.duotone,
+          duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
+          skipGlow: Boolean(o.skipGlow),
           dataRole: (o.role && DATA_OBJECT_CRAYON_ROLES.has(String(o.role))) ? String(o.role) : null,
           rawA: Boolean(o.rawA),
           noNightDim: Boolean(o.noNightDim),
@@ -2290,7 +2913,16 @@
           return (pc.def ? `<defs>${pc.def}</defs>` : '') + pc.body;
         };
         const gd = `M${f1(sx - sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx + sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx - sr)},${f1(sy)}Z`;
-        items.push({ type: 'riso', kind: 'pip', a, dimExempt, live: liveValue(o), focusColor: o.c || 'ink', c: o.c || 'ink', duotone: o.duotone, pipRadius: sr, pipBuild: buildPip, box: { x: sx - sr, y: sy - sr, w: 2 * sr, h: 2 * sr }, glowD: gd, svg: buildPip(Ink.resolveColor(pal, o.c || 'ink')) });
+        items.push({
+          type: 'riso', kind: 'pip', id: o.id || null, a,
+          dimExempt: o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt)),
+          live: liveValue(o), focusColor: o.c || 'ink', c: o.c || 'ink',
+          duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
+          skipGlow: Boolean(o.skipGlow),
+          _focusGroup: o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null)),
+          _focusRank: o._focusRank !== undefined ? o._focusRank : groupFocusRank,
+          pipRadius: sr, pipBuild: buildPip, box: { x: sx - sr, y: sy - sr, w: 2 * sr, h: 2 * sr }, glowD: gd, svg: scanOnly ? '' : buildPip(Ink.resolveColor(pal, o.c || 'ink')),
+        });
       },
 
       // S.cell(pts, opts): a small organic/polygon body as a riso cell (crayon fill + soft 4B pencil outline).
@@ -2323,10 +2955,17 @@
           return (cl.def ? `<defs>${cl.def}</defs>` : '') + cl.body;
         };
         const isKnockout = Boolean(o.hollow && o.n !== 'pip' && (o.fillAlpha == null || o.fillAlpha >= 0.85));
-        items.push({ type: 'riso', kind: 'cell', a, dimExempt, live: liveValue(o), focusColor: o.c || 'c1', c: o.c || 'c1', duotone: o.duotone, box: bboxOf(tp),
+        items.push({ type: 'riso', kind: 'cell', id: o.id || null, a,
+          dimExempt: o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt)),
+          live: liveValue(o), focusColor: o.c || 'c1', c: o.c || 'c1',
+          duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
+          skipGlow: Boolean(o.skipGlow),
+          _focusGroup: o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null)),
+          _focusRank: o._focusRank !== undefined ? o._focusRank : groupFocusRank,
+          box: bboxOf(tp),
           hollow: Boolean(o.hollow), fillAlpha: o.fillAlpha, isKnockout, glowD: pointsToSmoothPath(tp, true),
           cellBuild: buildCell,
-          svg: buildCell(Ink.resolveColor(pal, o.c || 'c1')) });
+          svg: scanOnly ? '' : buildCell(Ink.resolveColor(pal, o.c || 'c1')) });
       },
 
       // Marks what fn draws as the hero; Ink.probe reports the union of its boxes as heroBox.
@@ -2430,6 +3069,10 @@
           }
         }
         pushShape({
+          id: s.id || null,
+          dimExempt: s.dim === false ? true : (s.dim === true ? false : (s.dimExempt != null ? Boolean(s.dimExempt) : dimExempt)),
+          _focusGroup: s._focusGroup !== undefined ? s._focusGroup : (groupFocusGroup || (s.id ? ('id:' + idPrefix(s.id)) : undefined)),
+          _focusRank: s._focusRank,
           c: cTok,
           fc: fcTok,
           fillKind: s.fill === false ? null : (s.fill || 'solid'),
@@ -2442,6 +3085,7 @@
           a: s.a, // raw: pushShape applies the group alpha once
           live: liveValue(s),
           focusColor: cTok !== 'ink' ? cTok : fcTok,
+          duotone: s.duotone,
           box: dotBox,
           isRound: true,
           primKind: 'dot',
@@ -2486,17 +3130,24 @@
           : Boolean(fontKey === 'labelVideo' || fontKey === 'tabular' || look.fonts[fontKey + 'PreserveCase']);
         const textStr = look.capsLabel && !preserveCase ? uppercaseProseOnly(str) : String(str);
         const box = measureLabelBox(x, y, textStr, o);
-        noteSize('label', textStr, Number(o.size != null ? o.size : 44), o.a);
+        const effNomSize = Number(o.size != null ? o.size : 48);
+        noteSize('label', textStr, effNomSize, o.a);
         const a = (o.a != null ? o.a : 1) * groupAlpha;
         const cTok = o.c || 'ink';
-        const col = Ink.resolveColor(pal, cTok);
+        const rawCol = Ink.resolveColor(pal, cTok);
+        const col = (o.preserveColor || o._noContrastLift) ? rawCol : ensureLightTextContrast(rawCol, pal, effNomSize);
+        const contrastLifted = String(col || '').toLowerCase() !== String(rawCol || '').toLowerCase();
+        const lblDimExempt = o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt));
+        const lblFg = o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null));
+        const lblRank = o._focusRank !== undefined ? o._focusRank : groupFocusRank;
+        const itemSpotDimmed = Boolean(o._spotDimmed || o.spotDimmed || groupSpotDimmed);
         // V6 S1: Automatically route Greek / macron / math symbol islands through bold math-italic KaTeX islands.
         // Hand notes containing actual Greek Unicode also route through KaTeX islands (never fallback Greek glyphs).
         // Preserve leading/trailing spaces on prose runs using NBSP so SVG/HTML inline boundaries never collapse spaces.
         const useIslands = o.islands !== false && (fontKey === 'hand' ? GREEK_CHAR_RE.test(textStr) : hasSymbolIslands(textStr));
         if (useIslands && a > 0.002) {
           const segs = splitSymbolIslands(textStr);
-          const html = segs.map((seg) => (
+          const html = scanOnly ? '' : segs.map((seg) => (
             seg.kind === 'math'
               ? `<span class="ink-katex-island">${mathHtml(seg.tex)}</span>`
               : `<span class="ink-prose-run">${escapeXml(seg.text.replace(/^ +| +$/g, (m) => m.replace(/ /g, '\u00A0')))}</span>`
@@ -2507,14 +3158,14 @@
             kind: o._kind || 'label',
             isCell: Boolean(o.isCell || o._kind === 'cell'),
             isAxis: Boolean(o.isAxis),
-            duotone: o.duotone,
+            duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
             id: o.id || null,
             latex: textStr,
             rawStr: textStr,
             html,
             hasLv: false,
             hasKatexIslands: true,
-            size: Number(o.size != null ? o.size : 44),
+            size: effNomSize,
             effSize: box.effSize,
             sx: box.sx,
             sy: box.sy,
@@ -2525,8 +3176,16 @@
             tracking: box.tracking,
             c: cTok,
             color: col,
+            rawColor: rawCol,
+            contrastLifted,
             a,
-            dimExempt,
+            dimExempt: lblDimExempt,
+            _focusGroup: lblFg,
+            _focusRank: lblRank,
+            spotDimmed: itemSpotDimmed,
+            explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
+            rejected: Boolean(o.rejected),
+            unknown: Boolean(o.unknown),
             live: liveValue(o),
             focusColor: cTok !== 'ink' ? cTok : 'c3',
             inTag: Boolean(o._inTag),
@@ -2547,17 +3206,26 @@
         if (a > 0.002) {
           items.push({
             type: 'text',
+            id: o.id || null,
             kind: o._kind || 'label',
             isCell: Boolean(o.isCell || o._kind === 'cell'),
             isAxis: Boolean(o.isAxis),
-            duotone: o.duotone,
+            duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
             rawStr: textStr,
             str: textStr,
-            size: Number(o.size != null ? o.size : 44),
+            size: effNomSize,
             c: labelTok,
             color: labelCol,
+            rawColor: rawCol,
+            contrastLifted,
             a,
-            dimExempt,
+            dimExempt: lblDimExempt,
+            _focusGroup: lblFg,
+            _focusRank: lblRank,
+            spotDimmed: itemSpotDimmed,
+            explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
+            rejected: Boolean(o.rejected),
+            unknown: Boolean(o.unknown),
             live: liveValue(o),
             focusColor: cTok !== 'ink' ? cTok : 'c3',
             box: { x: box.x, y: box.y, w: box.w, h: box.h },
@@ -2616,9 +3284,10 @@
         const str = signChar + fixed;
 
         const cTok = o.c || 'c3';
-        const col = Ink.resolveColor(pal, cTok);
-        const a = (o.a != null ? o.a : 1) * groupAlpha;
+        const rawCol = Ink.resolveColor(pal, cTok);
         const live = liveValue(o);
+        const col = (live > 0.05 || o.preserveColor || o._noContrastLift) ? rawCol : ensureLightTextContrast(rawCol, pal, size);
+        const a = (o.a != null ? o.a : 1) * groupAlpha;
         const family = look.fonts.num || look.fonts.display;
         const weight = look.fonts.numWeight || 700;
         const tracking = look.fonts.numTracking || '-0.04em';
@@ -2702,7 +3371,7 @@
           let heroPatchBox = null;
           let waxBandSvg = '';
           let waxBandMeta = null;
-          if (isFocusedHero && Ink.riso && typeof Ink.riso.waxBand === 'function') {
+          if (!scanOnly && isFocusedHero && Ink.riso && typeof Ink.riso.waxBand === 'function') {
             const kF4 = clamp(live, 0, 1);
             const fs = `${weight} ${effSize}px ${family}`;
             const [ix0Raw, ix1Raw] = inkSpanX(left, totalW, str.charAt(0), fs,
@@ -2736,9 +3405,17 @@
             };
           }
           const shadowCol = heroTint(cTok);
+          const arrowTo = Array.isArray(o.to) ? o.to : (o.arrow && Array.isArray(o.arrow.to) ? o.arrow.to : null);
+          const hasNumArrow = Boolean(arrowTo && arrowTo.length >= 2);
+          const numDimExempt = o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt));
+          const numSeq = hasNumArrow ? ++compoundGroupSeq : 0;
+          const numFg = o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : (live > 0.05 && hasNumArrow ? ('num#' + numSeq) : null)));
+          const numRank = o._focusRank !== undefined ? o._focusRank : groupFocusRank;
+          const numContrastLifted = String(col || '').toLowerCase() !== String(rawCol || '').toLowerCase();
 
           items.push({
             type: 'num',
+            id: o.id || null,
             kind: 'num',
             rawStr: str + (unitStr ? ' ' + unitStr : ''),
             signChar,
@@ -2752,14 +3429,22 @@
             size,
             c: cTok,
             color: col,
+            rawColor: rawCol,
+            contrastLifted: numContrastLifted,
             shadowColor: shadowCol,
             shadowAlpha: 1,
             shadowOff: 0.08 * (numExt.base - numExt.top),
             secondHex: o.secondHex || null,
             secondOp: o.secondOp,
-            duotone: o.duotone,
+            duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
             a,
-            dimExempt,
+            dimExempt: numDimExempt,
+            _focusGroup: numFg,
+            _focusRank: numRank,
+            spotDimmed: Boolean(o._spotDimmed || o.spotDimmed || groupSpotDimmed),
+            explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
+            rejected: Boolean(o.rejected),
+            unknown: Boolean(o.unknown),
             live,
             focusColor: cTok,
             isFocusedHero,
@@ -2785,19 +3470,18 @@
           });
 
           // Optional crisp 4B pointer arrow for focus numbers (zero wire blur halo).
-          const arrowTo = Array.isArray(o.to) ? o.to : (o.arrow && Array.isArray(o.arrow.to) ? o.arrow.to : null);
-          if (arrowTo && arrowTo.length >= 2) {
+          if (hasNumArrow) {
             const [tx, ty] = arrowTo;
             const ay0 = baseY + (o.arrowGap != null ? Number(o.arrowGap) : 26);
             const mid1 = [cxNum + (tx - cxNum) * 0.34 - 4, ay0 + (ty - ay0) * 0.34];
             const mid2 = [cxNum + (tx - cxNum) * 0.67 + 4, ay0 + (ty - ay0) * 0.67];
             const aColTok = (o.arrow && o.arrow.c) || cTok;
             const aW = (o.arrow && o.arrow.w) || 5;
-            S.path([[cxNum, ay0], mid1, mid2, [tx, ty]], { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0, duotone: o.duotone });
+            S.path([[cxNum, ay0], mid1, mid2, [tx, ty]], { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0, duotone: o.duotone, id: o.id, _focusGroup: numFg, _focusRank: numRank, dimExempt: numDimExempt });
             const ang = Math.atan2(ty - mid2[1], tx - mid2[0]);
             const hl = 24;
-            S.line(tx, ty, tx - hl * Math.cos(ang - 0.55), ty - hl * Math.sin(ang - 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0, duotone: o.duotone });
-            S.line(tx, ty, tx - hl * Math.cos(ang + 0.55), ty - hl * Math.sin(ang + 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0, duotone: o.duotone });
+            S.line(tx, ty, tx - hl * Math.cos(ang - 0.55), ty - hl * Math.sin(ang - 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0, duotone: o.duotone, id: o.id, _focusGroup: numFg, _focusRank: numRank, dimExempt: numDimExempt });
+            S.line(tx, ty, tx - hl * Math.cos(ang + 0.55), ty - hl * Math.sin(ang + 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0, duotone: o.duotone, id: o.id, _focusGroup: numFg, _focusRank: numRank, dimExempt: numDimExempt });
           }
         }
 
@@ -2812,7 +3496,7 @@
         if (typeof look.tag === 'function') {
           return look.tag(S, x, y, str, o);
         }
-        const size = Number(o.size != null ? o.size : 44);
+        const size = Number(o.size != null ? o.size : 48);
         if (size < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${size}`);
         noteSize('tag', str, size, o.a);
         const cTok = o.c || 'c2';
@@ -2821,23 +3505,28 @@
         const rot = o.rot != null ? o.rot : 0;
         const clearPad = 28;
         let retBox = null;
+        const tagDuotone = o.duotone !== undefined ? o.duotone : groupDuotone;
+        const tagDimExempt = o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt));
+        const tagSeq = ++compoundGroupSeq;
+        const tagFg = o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : (liveValue(o) > 0.05 ? ('tag#' + tagSeq) : null)));
 
-        S.g({ x, y, rot, a: o.a, live: o.live }, () => {
+        S.g({ x, y, rot, a: o.a, live: o.live, duotone: tagDuotone, _focusGroup: tagFg, _focusRank: o._focusRank }, () => {
           const sc = matScale(M);
           const [sx, sy] = applyMat(M, 0, 0);
           const lv = liveValue(o);
           let box;
           if (o.math) {
-            const em = measureMathEm(mathHtml(String(str)));
+            const em = scanOnly ? { w: 0.6, h: 1.1 } : measureMathEm(mathHtml(String(str)));
             const bw = em.w * size * sc;
             const bh = Math.max(em.h, 1.05) * size * sc;
             box = { x: sx - bw / 2, y: sy - bh / 2, w: bw, h: bh };
-            S.math(0, 0, String(str), { size, c: labelTok, live: o.live, id: o.id, qual: Boolean(o.qual), duotone: o.duotone, _inTag: true });
+            S.math(0, 0, String(str), { size, c: labelTok, live: o.live, id: o.id, qual: Boolean(o.qual), duotone: o.duotone, dimExempt: tagDimExempt, ...(o.spotDimmed || o._spotDimmed ? { spotDimmed: true } : {}), _inTag: true });
           } else {
             const tagFont = o.font || (o.preserveCase ? 'labelVideo' : 'label');
             const mBox = measureLabelBox(0, 0, textStr, { size, font: tagFont, anchor: o.anchor || 'middle' });
             box = { x: mBox.x, y: mBox.y, w: mBox.w, h: mBox.h };
             S.label(0, 0, textStr, {
+              id: o.id,
               size,
               c: labelTok,
               font: tagFont,
@@ -2847,6 +3536,8 @@
               qual: Boolean(o.qual),
               islands: o.islands,
               duotone: o.duotone,
+              dimExempt: tagDimExempt,
+              ...(o.spotDimmed || o._spotDimmed ? { spotDimmed: true } : {}),
               _kind: o._kind || 'tag',
               _inTag: true,
             });
@@ -2873,19 +3564,22 @@
               items.push({
                 type: 'riso',
                 kind: 'l3-underline',
+                id: o.id || null,
                 a: groupAlpha,
-                dimExempt,
+                dimExempt: tagDimExempt,
+                _focusGroup: groupFocusGroup,
+                _focusRank: groupFocusRank,
                 live: lv,
                 focusColor: labelTok,
                 c: labelTok,
-                duotone: o.duotone,
+                duotone: tagDuotone,
                 ulBuild: buildUl,
                 box: { x: ulX0, y: ulY - 3, w: Math.max(1, ulX1 - ulX0), h: 6 },
-                svg: buildUl(ulCol),
+                svg: scanOnly ? '' : buildUl(ulCol),
               });
             } else {
               S.line(-box.w / (2 * sc) + 2, box.h / (2 * sc) + 5, -box.w / (2 * sc) + 2 + (box.w / sc) * ulFrac, box.h / (2 * sc) + 5, {
-                c: labelTok, w: 3.4, reg: true, wobble: 0, duotone: o.duotone,
+                id: o.id, c: labelTok, w: 3.4, reg: true, wobble: 0, duotone: o.duotone, dimExempt: tagDimExempt,
               });
             }
           }
@@ -2914,15 +3608,18 @@
               items.push({
                 type: 'riso',
                 kind: 'l3-leader',
+                id: o.id || null,
                 a: groupAlpha,
-                dimExempt,
+                dimExempt: tagDimExempt,
+                _focusGroup: groupFocusGroup,
+                _focusRank: groupFocusRank,
                 live: lv,
                 focusColor: labelTok,
                 c: labelTok,
-                duotone: o.duotone,
+                duotone: tagDuotone,
                 ldBuild: buildLd,
                 box: { x: Math.min(lx0, tx), y: Math.min(ly0, ty), w: Math.max(4, Math.abs(tx - lx0)), h: Math.max(4, Math.abs(ty - ly0)) },
-                svg: buildLd(lCol),
+                svg: scanOnly ? '' : buildLd(lCol),
               });
             }
           }
@@ -2962,26 +3659,131 @@
         noteSize('math', latex, size, o.a);
         const a = (o.a != null ? o.a : 1) * groupAlpha;
         if (a <= 0.002) return;
+        const partCtx = S._partFocusCtx || null;
+        const effWeights = {
+          ...(frameFocus && frameFocus.weights ? toFocusWeightMap(frameFocus.weights) : {}),
+          ...(partCtx && partCtx.focusWeights ? toFocusWeightMap(partCtx.focusWeights) : {}),
+          ...(o.focusWeights ? toFocusWeightMap(o.focusWeights) : {}),
+        };
+        const effRanks = {
+          ...(frameFocus && frameFocus.ranks && typeof frameFocus.ranks === 'object' ? frameFocus.ranks : {}),
+          ...(partCtx && partCtx.focusRanks && typeof partCtx.focusRanks === 'object' ? partCtx.focusRanks : {}),
+          ...(o.focusRanks && typeof o.focusRanks === 'object' ? o.focusRanks : {}),
+        };
+        const spotActive = Boolean(
+          (frameFocus && frameFocus.spotActive)
+          || (partCtx && partCtx.spotlightActive)
+          || Object.keys(effWeights).length > 0
+        );
+        const rawLatex = String(latex);
+        const resolveKeyRankForMath = (mk) => {
+          const key = String(mk || '').trim();
+          if (!key) return null;
+          const cands = [];
+          if (partCtx && partCtx.partId) {
+            cands.push(`${partCtx.partId}:${key}`, `@${partCtx.partId}:${key}`);
+          }
+          cands.push(key, 'eq:' + key, '@' + key);
+          for (const ck of cands) {
+            if (effRanks[ck] != null) return Number(effRanks[ck]);
+          }
+          return null;
+        };
+        let focusParsed = o.focus === false
+          ? { tex: rawLatex, hasFocusMacro: false, maxWeight: 0, matchedKeys: [], matchedRanks: [], hasLv: /\\lv(?:r[zabc])?(?=\{)/.test(rawLatex) }
+          : preprocessMathFocus(rawLatex, effWeights, { active: spotActive, resolveRank: resolveKeyRankForMath });
+        if (o.focus !== false && Array.isArray(focusParsed.matchedKeys)) {
+          const uniqueKeys = Array.from(new Set(focusParsed.matchedKeys.map((k) => String(k).trim()).filter(Boolean)));
+          if (uniqueKeys.length >= 2 && uniqueKeys.some((k) => resolveKeyRankForMath(k) == null)) {
+            const used = new Set();
+            for (const k of uniqueKeys) {
+              const r = resolveKeyRankForMath(k);
+              if (r != null && Number.isFinite(Number(r))) used.add(Math.abs(Math.trunc(Number(r))) % 4);
+            }
+            const localMap = Object.create(null);
+            let nextR = (o._focusRank != null && Number.isFinite(Number(o._focusRank)))
+              ? (Math.abs(Math.trunc(Number(o._focusRank))) % 4)
+              : (groupFocusRank != null && Number.isFinite(Number(groupFocusRank)) ? (Math.abs(Math.trunc(Number(groupFocusRank))) % 4) : 0);
+            for (const k of uniqueKeys) {
+              const explicitR = resolveKeyRankForMath(k);
+              if (explicitR != null) {
+                localMap[k] = Math.abs(Math.trunc(Number(explicitR))) % 4;
+              } else {
+                while (used.has(nextR % 4) && used.size < 4) nextR += 1;
+                const r = nextR % 4;
+                localMap[k] = r;
+                used.add(r);
+                nextR += 1;
+              }
+            }
+            focusParsed = preprocessMathFocus(rawLatex, effWeights, {
+              active: spotActive,
+              resolveRank: (k) => (k in localMap ? localMap[k] : resolveKeyRankForMath(k)),
+            });
+          }
+        }
+        const effLatex = focusParsed.tex;
+        const explicitMatch = o.focus && o.focus !== false && o.focus !== true
+          ? matchFocusWeight(o.focus, effWeights)
+          : 0;
+        const mathMatchW = Math.max(focusParsed.maxWeight, explicitMatch);
+        const effLive = Math.max(liveValue(o), mathMatchW);
         const cTok = o.c || 'mathInk';
-        const col = Ink.resolveColor(pal, cTok);
+        const rawCol = Ink.resolveColor(pal, cTok);
+        const col = (o.preserveColor || o._noContrastLift) ? rawCol : ensureLightTextContrast(rawCol, pal, size);
+        const mathContrastLifted = String(col || '').toLowerCase() !== String(rawCol || '').toLowerCase();
+        let mathFocusRank = o._focusRank !== undefined ? o._focusRank : undefined;
+        if (mathFocusRank === undefined) {
+          const candKeys = [];
+          if (Array.isArray(focusParsed.matchedKeys)) {
+            for (const mk of focusParsed.matchedKeys) {
+              if (partCtx && partCtx.partId) candKeys.push(`${partCtx.partId}:${mk}`, `@${partCtx.partId}:${mk}`);
+              candKeys.push(mk, 'eq:' + mk, '@' + mk);
+            }
+          }
+          if (o.focus && o.focus !== false && o.focus !== true) {
+            for (const fk of String(o.focus).split(/[\s,|]+/).filter(Boolean)) {
+              candKeys.push(fk, 'eq:' + fk, '@' + fk, fk.startsWith('@') ? fk.slice(1) : fk);
+            }
+          }
+          if (o.id) candKeys.push(o.id, '@' + o.id, idPrefix(o.id), '@' + idPrefix(o.id));
+          if (o._focusGroup) candKeys.push(o._focusGroup);
+          for (const ck of candKeys) {
+            if (effRanks[ck] != null) { mathFocusRank = effRanks[ck]; break; }
+          }
+        }
+        if (mathFocusRank === undefined && groupFocusRank != null) mathFocusRank = groupFocusRank;
+        const mathFocusKey = (Array.isArray(focusParsed.matchedKeys) && focusParsed.matchedKeys[0])
+          || (typeof o.focus === 'string' && o.focus.trim() ? o.focus.trim() : null);
+        const mathFg = o._focusGroup !== undefined
+          ? o._focusGroup
+          : (groupFocusGroup || (partCtx && partCtx.partId && mathFocusKey ? `${partCtx.partId}:${mathFocusKey}` : (o.id ? ('id:' + idPrefix(o.id)) : (mathFocusKey ? ('eq:' + mathFocusKey) : null))));
         const [sx, sy] = applyMat(M, x, y);
         const effSize = size * matScale(M);
         const anchor = o.anchor || 'middle';
-        const html = mathHtml(latex);
+        const html = scanOnly ? '' : mathHtml(effLatex);
         const rejected = Boolean(o.rejected);
         const rejectTok = rejected ? (o.rejectTok || 'c2') : null;
         const rejectColor = rejected ? Ink.resolveColor(pal, rejectTok) : null;
+        const glowTok = (o.focusColor)
+          || ((cTok !== 'ink' && cTok !== 'mathInk') ? cTok : ((partCtx && partCtx.glowTok) || 'c3'));
+        const itemDimExempt = o.dimExempt != null
+          ? Boolean(o.dimExempt)
+          : (o.dim === false ? true : (o.dim === true ? false : (spotActive && mathMatchW === 0 && focusParsed.hasFocusMacro && !groupSpotDimmed ? false : dimExempt)));
 
         items.push({
           type: 'math',
           kind: 'math',
           isCell: Boolean(o.isCell || o._kind === 'cell'),
           isAxis: Boolean(o.isAxis),
-          duotone: o.duotone,
+          duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
           id: o.id || null,
-          latex,
+          latex: effLatex,
+          rawLatex,
           html,
-          hasLv: latex.indexOf('\\lv') !== -1,
+          hasLv: focusParsed.hasLv || /\\lv(?:r[zabc])?(?=\{)/.test(effLatex),
+          hasFocusMacro: focusParsed.hasFocusMacro,
+          matchedRanks: Array.isArray(focusParsed.matchedRanks) ? Array.from(new Set(focusParsed.matchedRanks)) : [],
           size,
           effSize,
           sx,
@@ -2990,10 +3792,18 @@
           rot: matRotDeg(M),
           c: cTok,
           color: col,
+          rawColor: rawCol,
+          contrastLifted: mathContrastLifted,
           a,
-          dimExempt,
-          live: liveValue(o),
-          focusColor: (cTok !== 'ink' && cTok !== 'mathInk') ? cTok : 'c3',
+          dimExempt: itemDimExempt,
+          _focusGroup: mathFg,
+          _focusRank: mathFocusRank,
+          focusKey: mathFocusKey,
+          spotDimmed: Boolean(o._spotDimmed || o.spotDimmed || groupSpotDimmed),
+          explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
+          unknown: Boolean(o.unknown),
+          live: effLive,
+          focusColor: glowTok,
           inTag: Boolean(o._inTag),
           qual: Boolean(o.qual),
           rejected,
@@ -3008,7 +3818,11 @@
         if (size < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${size}`);
         noteSize('note', str, size, o.a);
         const cTok = o.c || 'ink';
+        const noteDimExempt = o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt));
+        const noteSeq = o.to ? ++compoundGroupSeq : 0;
+        const noteFg = o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : (liveValue(o) > 0.05 && o.to ? ('note#' + noteSeq) : null)));
         const box = S.label(x, y, str, {
+          id: o.id,
           size,
           c: cTok,
           anchor: o.anchor || 'middle',
@@ -3017,6 +3831,11 @@
           a: o.a,
           live: o.live,
           duotone: o.duotone,
+          dimExempt: noteDimExempt,
+          _focusGroup: noteFg,
+          _focusRank: o._focusRank,
+          ...(o.spotDimmed || o._spotDimmed ? { spotDimmed: true } : {}),
+          ...(o.rejected ? { rejected: true } : {}),
           _kind: 'note',
         });
         if (o.to && Array.isArray(o.to)) {
@@ -3026,19 +3845,23 @@
           const midY = (startY + ty) * 0.5;
           const pts = resamplePolyline([[x, startY], [midX, midY], [tx, ty]], 14);
           buildStrokeAndFill(pts, {
+            id: o.id,
             c: cTok,
             w: o.w || 'guide',
             a: o.a,
             live: o.live,
             duotone: o.duotone,
+            dimExempt: noteDimExempt,
+            _focusGroup: noteFg,
+            _focusRank: o._focusRank,
             wobble: 1.0,
           }, { closed: false, pin: true });
           const ang = Math.atan2(ty - midY, tx - midX);
           const hl = 15;
           const h1 = [tx - hl * Math.cos(ang - 0.55), ty - hl * Math.sin(ang - 0.55)];
           const h2 = [tx - hl * Math.cos(ang + 0.55), ty - hl * Math.sin(ang + 0.55)];
-          S.line(h1[0], h1[1], tx, ty, { c: cTok, w: o.w || 'guide', a: o.a, live: o.live, duotone: o.duotone, wobble: 0.4 });
-          S.line(h2[0], h2[1], tx, ty, { c: cTok, w: o.w || 'guide', a: o.a, live: o.live, duotone: o.duotone, wobble: 0.4 });
+          S.line(h1[0], h1[1], tx, ty, { id: o.id, c: cTok, w: o.w || 'guide', a: o.a, live: o.live, duotone: o.duotone, dimExempt: noteDimExempt, _focusGroup: noteFg, _focusRank: o._focusRank, wobble: 0.4 });
+          S.line(h2[0], h2[1], tx, ty, { id: o.id, c: cTok, w: o.w || 'guide', a: o.a, live: o.live, duotone: o.duotone, dimExempt: noteDimExempt, _focusGroup: noteFg, _focusRank: o._focusRank, wobble: 0.4 });
         }
         return box;
       },
@@ -3050,7 +3873,7 @@
           xt = [], yt = [],
           xl = '', yl = '',
           c = 'ink',
-          tickSize = 36,
+          tickSize = 38,
         } = cfg;
         if (tickSize < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${tickSize}`);
         const xSpan = (xr[1] - xr[0]) || 1;
@@ -3058,21 +3881,23 @@
         const px = (xv) => x + ((xv - xr[0]) / xSpan) * w;
         const py = (yv) => y + h - ((yv - yr[0]) / ySpan) * h;
 
-        S.line(x, y + h, x + w, y + h, { c, w: 'mark', axis: true, duotone: false });
-        S.line(x, y + h, x, y, { c, w: 'mark', axis: true, duotone: false });
+        S.g({ dim: false }, () => {
+          S.line(x, y + h, x + w, y + h, { c, w: 'mark', axis: true, dimExempt: true, duotone: false });
+          S.line(x, y + h, x, y, { c, w: 'mark', axis: true, dimExempt: true, duotone: false });
 
-        for (const xv of xt) {
-          const tx = px(xv);
-          S.line(tx, y + h - 8, tx, y + h + 8, { c, w: 'guide', duotone: false });
-          S.label(tx, y + h + 34, String(xv), { size: tickSize, c: 'mute', anchor: 'middle', duotone: false, isAxis: true });
-        }
-        for (const yv of yt) {
-          const ty = py(yv);
-          S.line(x - 8, ty, x + 8, ty, { c, w: 'guide', duotone: false });
-          S.label(x - 18, ty, String(yv), { size: tickSize, c: 'mute', anchor: 'end', duotone: false, isAxis: true });
-        }
-        if (xl) S.label(x + w * 0.5, y + h + 78, xl, { size: Math.max(MIN_FONT, tickSize + 4), c, anchor: 'middle', duotone: false, isAxis: true });
-        if (yl) S.label(x - 58, y - 34, yl, { size: Math.max(MIN_FONT, tickSize + 4), c, anchor: 'middle', duotone: false, isAxis: true });
+          for (const xv of xt) {
+            const tx = px(xv);
+            S.line(tx, y + h - 8, tx, y + h + 8, { c, w: 'guide', isAxis: true, axisTick: true, dimExempt: true, duotone: false });
+            S.label(tx, y + h + 34, String(xv), { size: tickSize, c: 'mute', anchor: 'middle', duotone: false, isAxis: true, dimExempt: true });
+          }
+          for (const yv of yt) {
+            const ty = py(yv);
+            S.line(x - 8, ty, x + 8, ty, { c, w: 'guide', isAxis: true, axisTick: true, dimExempt: true, duotone: false });
+            S.label(x - 18, ty, String(yv), { size: tickSize, c: 'mute', anchor: 'end', duotone: false, isAxis: true, dimExempt: true });
+          }
+          if (xl) S.label(x + w * 0.5, y + h + 78, xl, { size: Math.max(44, tickSize + 6), c, anchor: 'middle', duotone: false, isAxis: true, dimExempt: true });
+          if (yl) S.label(x - 58, y - 34, yl, { size: Math.max(44, tickSize + 6), c, anchor: 'middle', duotone: false, isAxis: true, dimExempt: true });
+        });
 
         return {
           px,
@@ -3146,10 +3971,10 @@
           const sl = seg.live != null ? liveValue({ live: seg.live }) : live;
           segLiveList.push(sl);
           if (seg.fill === 'hatch') {
-            segs.push({ f: fr, hex: null });
+            segs.push({ f: fr, hex: null, tok });
             if (fr > 0.003) hatched.push({ x0: acc, fr, tok, seg });
           } else {
-            segs.push({ f: fr, hex: Ink.resolveColor(pal, tok) });
+            segs.push({ f: fr, hex: Ink.resolveColor(pal, tok), tok });
           }
           if ((sl > 0 || live > 0) && fr > 0.003) { liveX0 = Math.min(liveX0, acc); liveX1 = Math.max(liveX1, acc + fr); }
           live = Math.max(live, sl);
@@ -3158,12 +3983,20 @@
         const ticks = s.ticks === false ? false : (Array.isArray(s.ticks) ? s.ticks : [0, 0.5, 1]);
         const key = [f1(box.x), f1(box.y), f1(box.w), f1(box.h), segs.map((q) => q.f.toFixed(3) + (q.hex || '-')).join(','), ticks ? ticks.join(',') : 'x'].join('|');
         const seed = (s.id ? hashStr(s.id) : hashStr(key)) % 9973 + 1;
-        const svg = risoUse('br', key + '|' + seed, (gid) => R.barBody(box.x, box.y, box.w, box.h, segs, pal, { ticks, seed, id: gid }));
+        const svg = scanOnly ? '' : risoUse('br', key + '|' + seed, (gid) => R.barBody(box.x, box.y, box.w, box.h, segs, pal, { ticks, seed, id: gid }));
         const glowD = live > 0 && liveX1 > liveX0 && R.rrectD
           ? R.rrectD(box.x + box.w * liveX0, box.y, box.w * (liveX1 - liveX0), box.h, Math.min(6, box.h / 2)) : null;
         const firstTok = (segsIn.find((q) => q && q.c) || {}).c || s.fc || s.c || 'c1';
-        const barBuild = { x: box.x, y: box.y, w: box.w, h: box.h, segs: segs.map((q, idx) => ({ f: q.f, hex: q.hex, live: segLiveList[idx] })), ticks, seed };
-        items.push({ type: 'riso', kind: 'bar', a, dimExempt, live, focusColor: firstTok, c: firstTok, duotone: s.duotone, barBuild, box: { ...box, h: box.h + (ticks ? 18 : 0) }, glowD, svg });
+        const barBuild = { x: box.x, y: box.y, w: box.w, h: box.h, segs: segs.map((q, idx) => ({ f: q.f, hex: q.hex, tok: q.tok, live: segLiveList[idx] })), ticks, seed };
+        const barDimExempt = s.dim === false ? true : (s.dim === true ? false : (s.dimExempt != null ? Boolean(s.dimExempt) : dimExempt));
+        items.push({
+          type: 'riso', kind: 'bar', id: s.id || null, a, dimExempt: barDimExempt, live, focusColor: firstTok, c: firstTok,
+          duotone: s.duotone !== undefined ? s.duotone : groupDuotone,
+          skipGlow: Boolean(s.skipGlow),
+          _focusGroup: s._focusGroup !== undefined ? s._focusGroup : (groupFocusGroup || (s.id ? ('id:' + idPrefix(s.id)) : null)),
+          _focusRank: s._focusRank !== undefined ? s._focusRank : groupFocusRank,
+          barBuild, box: { ...box, h: box.h + (ticks ? 18 : 0) }, glowD, svg,
+        });
         hatched.forEach((hz) => S.rect(x + w * hz.x0, y, w * hz.fr, h, { c: 'mute', w: 0, fc: hz.tok, fill: 'hatch', off: false, r: Math.min(6, h / 2), a: hz.seg.a != null ? hz.seg.a : s.a, duotone: false }));
         return box;
       },
@@ -3206,7 +4039,7 @@
               live: 0,
               duotone: false,
               box: tBox,
-              svg: risoGroundSvg(tBox, { seed: o.seed, edges: true }),
+              svg: scanOnly ? '' : risoGroundSvg(tBox, { seed: o.seed, edges: true }),
             });
           }
         }
@@ -3216,46 +4049,118 @@
           const rowHex = Array.from({ length: rows }, (_, r) => { const t = tokOf(r); return t ? Ink.resolveColor(pal, t) : null; });
           const T = { x: sx, y: sy, colW: colW.map((q) => q * sc), rowH: rowH * sc, rows, header };
           const key = [f1(sx), f1(sy), T.colW.map(f1).join(','), f1(T.rowH), rows, header ? 1 : 0, rowHex.join(',')].join('|');
-          const svg = risoUse('tb', key, (gid) => R.tableRules({ ...T, rowHex }, pal, { seed: o.seed || 450, id: gid }));
+          const svg = scanOnly ? '' : risoUse('tb', key, (gid) => R.tableRules({ ...T, rowHex }, pal, { seed: o.seed || 450, id: gid }));
           // The 4B header rule + mute row rules (stage coords, as R.tableRules draws them) so the probe's labelFloat
           // sees the ledger rules a header or cell sits on (they render as riso <use> sprites, not S.line shapes).
           const W2 = W * sc, R2 = rowH * sc, rules = [];
           if (header) rules.push({ pts: [[sx + 6, sy + R2 - 4], [sx + W2 - 6, sy + R2 - 4]], sw: 4 });
           for (let r = r0; r < rows - 1; r++) rules.push({ pts: [[sx + (rowHex[r] ? 34 : 12), sy + (r + 1) * R2], [sx + W2 - 12, sy + (r + 1) * R2]], sw: 2 });
-          items.push({ type: 'riso', kind: 'table', a: ta, dimExempt, live: 0, duotone: false, box: { x: sx, y: sy, w: W2, h: H * sc }, svg, rules });
+          items.push({ type: 'riso', kind: 'table', a: ta, dimExempt: true, live: 0, duotone: false, box: { x: sx, y: sy, w: W2, h: H * sc }, svg, rules });
         } else if (ta > 0.002) {
-          if (header) S.line(x + 6, y + rowH - 4, x + W - 6, y + rowH - 4, { c: 'ink', w: 4, a: o.a, duotone: false });
-          for (let r = r0; r < rows - 1; r++) S.line(x + 12, y + (r + 1) * rowH, x + W - 12, y + (r + 1) * rowH, { c: 'mute', w: 2, a: o.a, duotone: false });
+          if (header) S.line(x + 6, y + rowH - 4, x + W - 6, y + rowH - 4, { c: 'ink', w: 4, a: o.a, duotone: false, dimExempt: true });
+          for (let r = r0; r < rows - 1; r++) S.line(x + 12, y + (r + 1) * rowH, x + W - 12, y + (r + 1) * rowH, { c: 'mute', w: 2, a: o.a, duotone: false, dimExempt: true });
         }
         const cellGrid = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (__, c) => (cell ? cell(r, c) : null)));
-        const explicitCellLive = (info) => (info && info.live !== undefined && info.live !== false && info.live !== null
+        const explicitLiveVal = (info) => (info && info.live !== undefined && info.live !== false && info.live !== null
           ? (info.live === true ? 1 : clamp(Number(info.live) || 0, 0, 1))
-          : 0);
-        if (o.wash !== false && R && typeof R.rrectPts === 'function') {
-          for (let r = r0; r < rows; r++) {
-            const liveCols = [];
-            let maxRowLive = 0;
+          : null);
+        const tableLive = o.live !== undefined ? liveValue(o) : groupLive;
+        const tableGroup = o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null));
+        const tableRank = o._focusRank !== undefined ? o._focusRank : groupFocusRank;
+        const focusRowsSet = new Set();
+        if (o.focusRow != null) {
+          const rf = Array.isArray(o.focusRow) ? o.focusRow : [o.focusRow];
+          for (const rv of rf) if (Number.isFinite(Number(rv))) focusRowsSet.add(Number(rv));
+        }
+        const isFocusCell = (r, c) => {
+          if (!o.focusCell) return false;
+          if (Array.isArray(o.focusCell) && !Array.isArray(o.focusCell[0])) {
+            return Number(o.focusCell[0]) === r && Number(o.focusCell[1]) === c;
+          }
+          if (Array.isArray(o.focusCell)) {
+            return o.focusCell.some((fc) => Array.isArray(fc) && Number(fc[0]) === r && Number(fc[1]) === c);
+          }
+          return false;
+        };
+        let hasExplicitSubFocus = focusRowsSet.size > 0 || o.focusCell != null;
+        if (!hasExplicitSubFocus) {
+          for (let r = 0; r < rows && !hasExplicitSubFocus; r++) {
             for (let c = 0; c < cols; c++) {
-              const info = cellGrid[r][c];
-              const clv = explicitCellLive(info);
-              if (clv > 0.05) {
-                liveCols.push({ c, info, clv });
-                if (clv > maxRowLive) maxRowLive = clv;
+              const ev = explicitLiveVal(cellGrid[r][c]);
+              if (ev != null && ev > 0.05) { hasExplicitSubFocus = true; break; }
+            }
+          }
+        }
+        const cellLiveGrid = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (__, c) => {
+          const info = cellGrid[r][c];
+          const ev = explicitLiveVal(info);
+          if (ev != null) return ev;
+          if (focusRowsSet.has(r) || isFocusCell(r, c)) return tableLive > 0.05 ? tableLive : 1;
+          if (!hasExplicitSubFocus && tableLive > 0.05 && r >= r0) return tableLive;
+          return 0;
+        }));
+        const rowLiveCols = [];
+        const rowIsFull = [];
+        let liveUnitCount = 0;
+        for (let r = 0; r < rows; r++) {
+          const lc = [];
+          let nonEmpty = 0;
+          for (let c = 0; c < cols; c++) {
+            if (cellGrid[r][c]) nonEmpty += 1;
+            if (cellLiveGrid[r][c] > 0.05) lc.push({ c, info: cellGrid[r][c], clv: cellLiveGrid[r][c] });
+          }
+          const fullRow = lc.length > 0 && lc.length === Math.max(cols, nonEmpty);
+          rowLiveCols.push(lc);
+          rowIsFull.push(fullRow);
+          if (fullRow) liveUnitCount += 1;
+          else liveUnitCount += lc.length;
+        }
+        const tblKey = tableGroup || ('tbl#' + (++compoundGroupSeq));
+        const inheritSingleTableGroup = liveUnitCount === 1 && Boolean(tableGroup);
+        const cellGroupGrid = Array.from({ length: rows }, () => Array(cols).fill(null));
+        const cellRankGrid = Array.from({ length: rows }, () => Array(cols).fill(undefined));
+        for (let r = 0; r < rows; r++) {
+          const lc = rowLiveCols[r];
+          if (!lc.length) continue;
+          if (rowIsFull[r]) {
+            const firstFg = (lc.find((x) => x.info && x.info._focusGroup) || {}).info?._focusGroup || null;
+            const firstRk = (lc.find((x) => x.info && x.info._focusRank !== undefined) || {}).info?._focusRank;
+            const rowFg = firstFg || (inheritSingleTableGroup ? tableGroup : `${tblKey}:r${r}`);
+            const rowRk = firstRk !== undefined ? firstRk : (inheritSingleTableGroup ? tableRank : undefined);
+            for (let c = 0; c < cols; c++) {
+              if (cellLiveGrid[r][c] > 0.05) {
+                cellGroupGrid[r][c] = rowFg;
+                cellRankGrid[r][c] = rowRk;
               }
             }
-            if (liveCols.length > 0 && liveCols.length === cols && W > 28 && rowH > 14) {
+          } else {
+            for (const item of lc) {
+              const info = item.info;
+              cellGroupGrid[r][item.c] = (info && info._focusGroup) || (inheritSingleTableGroup ? tableGroup : `${tblKey}:r${r}c${item.c}`);
+              cellRankGrid[r][item.c] = (info && info._focusRank !== undefined) ? info._focusRank : (inheritSingleTableGroup ? tableRank : undefined);
+            }
+          }
+        }
+        if (o.wash !== false && R && typeof R.rrectPts === 'function') {
+          for (let r = r0; r < rows; r++) {
+            const liveCols = rowLiveCols[r];
+            if (!liveCols.length) continue;
+            let maxRowLive = 0;
+            for (const lc of liveCols) if (lc.clv > maxRowLive) maxRowLive = lc.clv;
+            if (rowIsFull[r] && W > 28 && rowH > 14) {
               S.crayon(R.rrectPts(x + 12, y + r * rowH + 6, W - 24, rowH - 12, 8, 10), {
                 c: 'c1', wash: true, edge: false, fa: 0.16, reg: true, mis: 0,
-                seed: (o.seed || 450) + 100 + r, live: maxRowLive, a: o.a, role: 'row-highlight', duotone: false,
+                seed: (o.seed || 450) + 100 + r, live: maxRowLive, a: o.a, role: 'row-highlight', duotone: false, skipGlow: true,
               });
-            } else {
+            } else if (!rowIsFull[r]) {
               for (const lc of liveCols) {
                 const b = cellBox(r, lc.c);
                 if (b.w > 14 && b.h > 14) {
                   S.crayon(R.rrectPts(b.x + 6, b.y + 6, b.w - 12, b.h - 12, 8, 10), {
-                    c: 'c1', wash: true, edge: false, fa: 0.16, reg: true, mis: 0,
+                    c: (lc.info && lc.info.c) || 'c1', wash: true, edge: false, fa: 0.16, reg: true, mis: 0,
                     seed: (o.seed || 450) + 200 + r * cols + lc.c, live: lc.clv,
-                    a: lc.info.a != null ? lc.info.a : o.a, role: 'cell-highlight', duotone: false,
+                    a: (lc.info && lc.info.a != null) ? lc.info.a : o.a, role: 'cell-highlight',
+                    duotone: true, _focusGroup: cellGroupGrid[r][lc.c], _focusRank: cellRankGrid[r][lc.c],
                   });
                 }
               }
@@ -3272,17 +4177,38 @@
             const tx = align === 'start' ? b.x + padL : align === 'end' ? b.x + b.w - 18 : b.x + b.w / 2;
             const ty = b.y + rowH / 2;
             const ca = info.a != null ? info.a : o.a;
+            const cDimExempt = info.dimExempt != null ? info.dimExempt : (info.dim === false ? true : (info.dim === true ? false : undefined));
+            const cellFocus = info.focus != null ? info.focus : undefined;
+            const effCellLive = cellLiveGrid[r][c];
+            const cellFg = cellGroupGrid[r][c];
+            const cellRk = cellRankGrid[r][c];
+            const cellDuotone = info.duotone !== undefined ? info.duotone : (o.duotone !== undefined ? o.duotone : groupDuotone);
             if (info.bar != null) {
               const bh = Math.min(36, rowH * 0.3);
-              S.bar(b.x + padL, ty - bh / 2 - 6, b.w - padL - 18, bh, info.bar, { c: info.c || 'c1', ticks: false, a: ca, live: info.live });
+              S.bar(b.x + padL, ty - bh / 2 - 6, b.w - padL - 18, bh, info.bar, {
+                c: info.c || 'c1', ticks: false, a: ca, live: effCellLive, dimExempt: cDimExempt,
+                _focusGroup: cellFg, _focusRank: cellRk, duotone: cellDuotone,
+              });
             }
             if (info.math) {
-              S.math(tx, ty, info.math, { size: Math.max(MIN_FONT, info.size || 48), c: info.c && info.bar == null ? info.c : 'ink', a: ca, live: info.live, anchor: align, isCell: true });
+              S.math(tx, ty, info.math, {
+                size: Math.max(MIN_FONT, info.size || 48), c: info.c && info.bar == null ? info.c : 'ink',
+                a: ca, live: effCellLive, anchor: align, isCell: true, focus: cellFocus, dimExempt: cDimExempt,
+                _focusGroup: cellFg, _focusRank: cellRk, duotone: cellDuotone,
+              });
             } else if (info.num != null) {
               const dec = info.dec != null ? info.dec : 2;
-              S.label(tx, ty, fmtFixed(Number(info.num), dec) + (info.unit || ''), { font: 'num', preserveCase: true, size: Math.max(MIN_FONT, info.size || 44), c: info.c || 'ink', a: ca, live: info.live, anchor: align, _kind: 'cell' });
+              S.label(tx, ty, fmtFixed(Number(info.num), dec) + (info.unit || ''), {
+                font: 'num', preserveCase: true, size: Math.max(MIN_FONT, info.size || 44), c: info.c || 'ink',
+                a: ca, live: effCellLive, anchor: align, _kind: 'cell', dimExempt: cDimExempt,
+                _focusGroup: cellFg, _focusRank: cellRk, duotone: cellDuotone,
+              });
             } else if (info.text != null) {
-              S.label(tx, ty, String(info.text), { size: Math.max(MIN_FONT, info.size || 44), c: info.c && info.bar == null ? info.c : 'ink', a: ca, live: info.live, anchor: align, weight: r < r0 ? 700 : undefined, _kind: 'cell' });
+              S.label(tx, ty, String(info.text), {
+                size: Math.max(MIN_FONT, info.size || 44), c: info.c && info.bar == null ? info.c : 'ink',
+                a: ca, live: effCellLive, anchor: align, weight: r < r0 ? 700 : undefined, _kind: 'cell', dimExempt: cDimExempt,
+                _focusGroup: cellFg, _focusRank: cellRk, duotone: cellDuotone,
+              });
             }
           }
         }
@@ -3304,18 +4230,32 @@
         let d, box, glowBox = null, glowR = null;
         if (typeof target === 'string') {
           d = target;
-          box = o.box || null;
+          const pathBox = svgPathBBox(d);
+          if (!pathBox) return;
+          if (o.box && Number.isFinite(Number(o.box.x)) && Number.isFinite(Number(o.box.y)) && Number.isFinite(Number(o.box.w)) && Number.isFinite(Number(o.box.h))) {
+            const ox0 = Math.min(pathBox.x, Number(o.box.x));
+            const oy0 = Math.min(pathBox.y, Number(o.box.y));
+            const ox1 = Math.max(pathBox.x + pathBox.w, Number(o.box.x) + Math.max(0, Number(o.box.w)));
+            const oy1 = Math.max(pathBox.y + pathBox.h, Number(o.box.y) + Math.max(0, Number(o.box.h)));
+            box = { x: ox0, y: oy0, w: ox1 - ox0, h: oy1 - oy0 };
+          } else {
+            box = pathBox;
+          }
+          if (box.w * box.h > MAX_GLOW_BOX_AREA) return;
         } else if (Array.isArray(target)) {
           const tp = transformPts(target);
           d = pointsToSmoothPath(tp, Boolean(o.fill));
           box = bboxOf(tp);
+          if (box && box.w * box.h > MAX_GLOW_BOX_AREA) return;
         } else {
           const P = transformPts([[target.x, target.y], [target.x + target.w, target.y], [target.x + target.w, target.y + target.h], [target.x, target.y + target.h]]);
           box = bboxOf(P);
-          const rr = target.r != null ? target.r * matScale(M) : Math.min(box.w, box.h) / 2;
-          d = Ink.riso && Ink.riso.rrectD ? Ink.riso.rrectD(box.x, box.y, box.w, box.h, Math.min(rr, box.w / 2, box.h / 2)) : pointsToSmoothPath(rectEdgePoints(box.x, box.y, box.w, box.h, rr), true);
+          if (box.w * box.h > MAX_GLOW_BOX_AREA) return;
+          const rr = target.r != null ? target.r * matScale(M) : Math.min(14, box.w / 2, box.h / 2);
+          const effR = Math.min(rr, box.w / 2, box.h / 2);
+          d = Ink.riso && Ink.riso.rrectD ? Ink.riso.rrectD(box.x, box.y, box.w, box.h, effR) : pointsToSmoothPath(rectEdgePoints(box.x, box.y, box.w, box.h, effR), true);
           glowBox = box;
-          glowR = Math.min(rr, box.w / 2, box.h / 2);
+          glowR = effR;
         }
         items.push({ type: 'glow', a, dimExempt: true, live, focusColor: o.tok || 'c3', box, glowD: d, glowFill: Boolean(o.fill), glowBox, glowR, glowW: o.w != null ? Number(o.w) : 0, glowGroup: o.group || null });
       },
@@ -3325,7 +4265,7 @@
       sticker(name, x, y, size, opts) {
         const o = opts || {};
         const stk = Ink.sticker(name);
-        onSticker(name, stk);
+        if (!scanOnly) onSticker(name, stk);
         const cTok = o.c || 'c1';
         const lineTok = o.lineC || 'ink';
         const col = Ink.resolveColor(pal, cTok);
@@ -3352,7 +4292,7 @@
         // Drawn in sticker space, so its dot patterns are scaled by 1/scale (made once per
         // scale step, reused across frames).
         let shade = null;
-        if (o.shade) {
+        if (o.shade && !scanOnly) {
           const sEff = matScale(Mt);
           const q = Math.max(1, Math.round(sEff * 50));
           const key = tokKey(cTok);
@@ -3381,6 +4321,7 @@
         }
         pushShape({
           type: 'sticker',
+          id: o.id || null,
           shade,
           name,
           n,
@@ -3392,7 +4333,13 @@
           trTone: mat(Mtone),
           trLine: mat(Mt),
           a: o.a,
+          dimExempt: o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt)),
           live: liveValue(o),
+          duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
+          _focusGroup: o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null)),
+          _focusRank: o._focusRank !== undefined ? o._focusRank : groupFocusRank,
+          spotDimmed: Boolean(o._spotDimmed || o.spotDimmed || groupSpotDimmed),
+          explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
           focusColor: cTok,
           box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY },
           isRound: true,
@@ -3400,17 +4347,28 @@
         return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
       },
 
-      // A live part is one focus unit: on light palettes it gets ONE ring (round parts) or
-      // ONE underline (others) around everything it drew, not one per stroke.
+      // A live part is one focus unit: on Rose it shares ONE _focusGroup / rank across everything it draws;
+      // on Night it lights its constituent shapes.
       part(name, x, y, size, params) {
         const fn = Ink._parts[name];
         if (!fn) throw new Error(`Unknown part: ${name}`);
         const p = params || {};
         const isLive = p.live !== undefined && p.live !== false && p.live !== null && Number(p.live) !== 0;
         const prevUnit = liveUnit;
-        if (isLive) liveUnit = `part${++unitSeq}`;
+        const partUnit = `part${++unitSeq}`;
+        if (isLive) liveUnit = partUnit;
+        const gOpts = { x, y };
+        if (p.live !== undefined) gOpts.live = p.live;
+        if (p.a != null) gOpts.a = p.a;
+        if (p.dim != null) gOpts.dim = p.dim;
+        if (p.dimExempt != null) gOpts.dimExempt = p.dimExempt;
+        if (p.duotone !== undefined) gOpts.duotone = p.duotone;
+        if (p._focusGroup !== undefined) gOpts._focusGroup = p._focusGroup;
+        else if (isLive) gOpts._focusGroup = p.id ? ('id:' + idPrefix(p.id)) : liveUnit;
+        if (p._focusRank !== undefined) gOpts._focusRank = p._focusRank;
+        if (p.id != null) gOpts.id = p.id;
         try {
-          S.g(isLive ? { x, y, live: p.live } : { x, y }, () => fn(S, p, size || 100));
+          S.g(gOpts, () => fn(S, p, size || 100));
         } finally {
           liveUnit = prevUnit;
         }
@@ -3424,30 +4382,104 @@
       try { return ringImpl.apply(S, args); } finally { ringDepth--; }
     };
 
+    const computeItemGroupKey = (it, kindCounts) => {
+      let gk = null;
+      if (it._focusGroup) gk = it._focusGroup;
+      else if (it.unit != null) gk = 'u:' + it.unit;
+      else if (it.id) gk = 'id:' + idPrefix(it.id);
+      else if (it.focusKey) gk = 'fk:' + it.focusKey;
+      else if (it.type === 'math' && it.rawLatex) gk = 'math:' + it.rawLatex;
+      else if (it.type === 'text' && it.rawStr) gk = 'lbl:' + (it.kind || 'label') + ':' + it.rawStr;
+      else if (it.type === 'num') {
+        const nk = 'num:' + (it.c || 'c3');
+        const ord = kindCounts[nk] || 0;
+        kindCounts[nk] = ord + 1;
+        gk = nk + ':' + ord;
+      } else {
+        const kindTag = `${it.primKind || it.kind || it.type}:${it.c || ''}`;
+        const ord = kindCounts[kindTag] || 0;
+        kindCounts[kindTag] = ord + 1;
+        gk = 'shp:' + kindTag + ':' + ord;
+      }
+      return gk;
+    };
+
     function flushToSvg(ornamentOnly, dimAlphaOverride) {
       let maxLive = 0;
       for (let i = 0; i < items.length; i++) {
+        if (!pal.dark && items[i].type === 'glow') continue;
         if (items[i].live > maxLive) maxLive = items[i].live;
       }
       const focusCfg = { ...focusDefault(pal), ...(sceneFocus || {}), ...(frameFocus || {}) };
       const dimAlpha = dimAlphaOverride != null ? dimAlphaOverride : clamp(Number(focusCfg.dim != null ? focusCfg.dim : focusDefault(pal).dim), 0, 1);
       const glowOn = focusCfg.style !== 'none' && focusCfg.style !== false;
+      const spotLevel = Math.max(maxLive, focusCfg.spotActive ? 1 : 0);
       const effectiveDuotoneOpt = frameFocus && frameFocus.duotone !== undefined
         ? frameFocus.duotone
         : (mountDuotone !== undefined ? mountDuotone : (scene && scene.duotone !== undefined ? scene.duotone : (sceneFocus && sceneFocus.duotone !== undefined ? sceneFocus.duotone : 'auto')));
-      const duotoneCfg = !ornamentOnly ? resolveDuotone(pal, effectiveDuotoneOpt, maxLive > 0 && glowOn) : null;
+      const effFrameT = (frameFocus && frameFocus.t != null)
+        ? Number(frameFocus.t)
+        : ((sceneFocus && sceneFocus.t != null) ? Number(sceneFocus.t) : frameT);
+      const effRanks = (frameFocus && frameFocus.ranks && typeof frameFocus.ranks === 'object')
+        ? frameFocus.ranks
+        : ((sceneFocus && sceneFocus.ranks && typeof sceneFocus.ranks === 'object') ? sceneFocus.ranks : null);
+      const duotoneCfg = !ornamentOnly ? resolveDuotone(pal, effectiveDuotoneOpt) : null;
+      const nightBreathe = pal.dark
+        ? focusBreatheOp(focusCfg.breathe || roseFocusSpec().breathe, effFrameT)
+        : 1;
+      const isPureStructure = (it) => Boolean(
+        it.isAxis || it.isAxisTick || it.isKnockout || it.isTagBody || it.isHeroPatch
+        || it.strike || (it.wash && !(it.dataRole === 'cell-highlight' && it.duotone === true && (it.live || 0) > 0.05))
+        || it.isShadow || it.kind === 'table' || it.kind === 'table-ground' || it.kind === 'plotBox'
+        || it.dataRole === 'row-highlight' || it.dataRole === 'col-highlight'
+        || (it.dataRole === 'cell-highlight' && !(it.duotone === true && (it.live || 0) > 0.05))
+        || (it.frameRect && it.box && it.box.w >= 1700 && it.box.h >= 900)
+      );
+      const isStructureItem = (it) => Boolean(it.dimExempt || isPureStructure(it));
+      const allKindCounts = Object.create(null);
+      const resolveItemRank = (it, itemLive, gk) => {
+        if (it.duotone && typeof it.duotone === 'object' && it.duotone.rank != null) return Number(it.duotone.rank);
+        if (it._focusRank != null) return Number(it._focusRank);
+        if (effRanks) {
+          const cands = [];
+          if (it._focusGroup) cands.push(it._focusGroup, '@' + it._focusGroup);
+          if (it.id) cands.push(it.id, '@' + it.id, idPrefix(it.id), '@' + idPrefix(it.id));
+          if (it.focusKey) cands.push(it.focusKey, 'eq:' + it.focusKey, '@' + it.focusKey);
+          for (const ck of cands) {
+            if (effRanks[ck] != null) return Number(effRanks[ck]);
+          }
+        }
+        if (!(itemLive > 0.05)) return 0;
+        if (sceneFallbackRanks && gk != null && sceneFallbackRanks[gk] != null) return sceneFallbackRanks[gk];
+        return hashStr(String(gk || '')) % 4;
+      };
+      const computeFocusDim = (it, live) => {
+        if (isStructureItem(it)) return 1;
+        const lv = clamp(live, 0, 1);
+        if (it.partDimMul != null) return mix(it.partDimMul, 1, lv);
+        if (spotLevel > 0) {
+          const targetDim = it.dimTo != null ? it.dimTo : dimAlpha;
+          const relLive = Math.min(1, lv / spotLevel);
+          return mix(mix(1, targetDim, spotLevel), 1, relLive);
+        }
+        return 1;
+      };
       const itemUsesDuotone = (it) => {
         if (!duotoneCfg || pal.dark || ornamentOnly) return false;
         if (it.duotone === false) return false;
         if (it.duotone === true) return true;
-        if (it.isAxis || it.strike || it.isTitle || it.kind === 'title'
-          || it.isKnockout || it.isTagBody || it.isHeroPatch || it.frameRect
-          || it.wash || it.isShadow || it.kind === 'table' || it.kind === 'table-ground' || it.kind === 'plotBox'
-          || it.dataRole === 'row-highlight' || it.dataRole === 'cell-highlight' || it.dataRole === 'col-highlight') {
+        const liveNonPlateCard = Boolean(it.frameRect && (it.live || 0) > 0.05 && !(it.box && it.box.w >= 1700 && it.box.h >= 900));
+        if (it.type === 'glow' || it.isAxis || it.isAxisTick || it.strike || it.isTitle || it.kind === 'title'
+          || it.isKnockout || it.isTagBody || it.isHeroPatch || (it.frameRect && !liveNonPlateCard)
+          || (it.wash && !(it.dataRole === 'cell-highlight' && it.duotone === true && (it.live || 0) > 0.05))
+          || it.isShadow || it.kind === 'table' || it.kind === 'table-ground' || it.kind === 'plotBox'
+          || it.dataRole === 'row-highlight' || it.dataRole === 'col-highlight') {
           return false;
         }
-        if (it.type === 'shape' && !it.hasCrayonFill && NON_GLOW_TOKENS.has(it.c) && it.c !== 'mathInk' && !HUE_TOKENS.has(it.fc) && !((it.live || 0) > 0.05)) {
-          return false;
+        if (it.type === 'shape' && !it.hasCrayonFill) {
+          const neutralBgOrGuide = (it.c === 'mute' || it.c === 'paper' || it.c === 'paper2' || it.c === 'rubber' || it.c === 'deep');
+          if (neutralBgOrGuide && !HUE_TOKENS.has(it.fc) && !((it.live || 0) > 0.05)) return false;
+          if (it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2') && !(it.strokeD && it.sw > 0)) return false;
         }
         if ((it.type === 'text' || it.type === 'math') && it.c === 'mute' && !it.isCell && it.kind !== 'cell') {
           return false;
@@ -3513,6 +4545,8 @@
       const nightCrayonFills = [];
       const objectContainerBoxes = [];
       const outlinedRectBoxes = [];
+      const paintedItems = [];
+      const glowLayers = [];
       const boxesOverlap = (a, b) => a && b && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
       let glowCount = 0;
       let glowAreaSum = 0;
@@ -3545,14 +4579,18 @@
         }
       };
 
+      const duoBreatheAttr = (dc) => (dc && dc.breathing ? ` data-ink-breathe="1" data-base-op="${dc.baseUnderOp.toFixed(3)}"` : '');
+
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        const itemGroupKey = computeItemGroupKey(it, allKindCounts);
         const live = it.live || 0;
-        const focusDim = maxLive > 0 && !it.dimExempt
-          ? mix(mix(1, it.dimTo != null ? it.dimTo : dimAlpha, maxLive), 1, clamp(live, 0, 1))
-          : 1;
+        const itDimExempt = isStructureItem(it);
+        const focusDim = computeFocusDim(it, live);
         const effA = clamp(it.a * focusDim, 0, 1);
+        const itemSpotDimmed = Boolean(live <= 0.05 && (it.explicitSpotDimmed || (!itDimExempt && (it.spotDimmed || focusDim < 0.99))));
         if (effA <= 0.002) continue;
+        const itemRank = (duotoneCfg || effRanks) ? resolveItemRank(it, live, itemGroupKey) : 0;
         const p0 = svgParts.length;
         if (it.frameRect && it.box) frameRects.push(it.box);
         if (!ornamentOnly && it.regViolation) regViolations.push(it.regViolation);
@@ -3643,15 +4681,21 @@
           const koAttr = it.isKnockout ? ' data-riso="knockout"' : '';
           const opStr = effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : '';
           if (itemUsesDuotone(it)) {
-            const dc = duotoneColors(duotoneCfg, live);
+            const dc = duotoneColors(duotoneCfg, live, itemRestColors(duotoneCfg, it.c, null), itemRank, effFrameT);
             let duSvg = it.svg || '';
             if (it.kind === 'l3-underline' && it.ulBuild) {
-              duSvg = it.ulBuild(dc.primary);
+              const off = duotoneOffset(duotoneCfg, 'line', null, it.box);
+              duSvg = `<g data-riso="duotone"${duoBreatheAttr(dc)} opacity="${dc.underOp.toFixed(3)}" style="mix-blend-mode:${dc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">${it.ulBuild(dc.under)}</g>${it.ulBuild(dc.primary)}`;
             } else if (it.kind === 'l3-leader' && it.ldBuild) {
-              duSvg = it.ldBuild(dc.primary);
+              const off = duotoneOffset(duotoneCfg, 'line', null, it.box);
+              duSvg = `<g data-riso="duotone"${duoBreatheAttr(dc)} opacity="${dc.underOp.toFixed(3)}" style="mix-blend-mode:${dc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">${it.ldBuild(dc.under)}</g>${it.ldBuild(dc.primary)}`;
             } else if (it.kind === 'bar' && it.barBuild && Ink.riso && typeof Ink.riso.barBody === 'function') {
               const b = it.barBuild;
-              const duSegs = b.segs.map((q) => ({ f: q.f, hex: q.hex ? duotoneColors(duotoneCfg, q.live).primary : null }));
+              const off = duotoneOffset(duotoneCfg, 'bar', null, it.box);
+              const duSegs = b.segs.map((q) => ({
+                f: q.f,
+                hex: q.hex ? duotoneColors(duotoneCfg, q.live, itemRestColors(duotoneCfg, q.tok || it.c, q.hex), itemRank, effFrameT).primary : null,
+              }));
               const key = [f1(b.x), f1(b.y), f1(b.w), f1(b.h), duSegs.map((q) => q.f.toFixed(3) + (q.hex || '-')).join(','), b.ticks ? b.ticks.join(',') : 'x', 'du'].join('|');
               const primBar = risoUse('br', key + '|' + b.seed, (gid) => Ink.riso.barBody(b.x, b.y, b.w, b.h, duSegs, pal, { ticks: b.ticks, seed: b.seed, id: gid }));
               const rr = Math.min(6, b.h / 2);
@@ -3660,40 +4704,66 @@
               for (const q of b.segs) {
                 const pw = b.w * q.f;
                 if (q.hex && pw >= 2) {
-                  const sDc = duotoneColors(duotoneCfg, q.live);
-                  const dU = Ink.riso.rrectD(b.x + b.w * acc + 5, b.y + 4, pw, b.h, rr);
-                  underRects += `<path d="${dU}" fill="${sDc.under}" fill-opacity="${sDc.underOp.toFixed(3)}" style="mix-blend-mode:${sDc.blend}" stroke="none"/>`;
+                  const sDc = duotoneColors(duotoneCfg, q.live, itemRestColors(duotoneCfg, q.tok || it.c, q.hex), itemRank, effFrameT);
+                  const dU = Ink.riso.rrectD(b.x + b.w * acc + off.dx, b.y + off.dy, pw, b.h, rr);
+                  const segBreathe = sDc.breathing ? ` data-ink-breathe="1" data-base-fill-op="${sDc.baseUnderOp.toFixed(3)}"` : '';
+                  underRects += `<path d="${dU}" fill="${sDc.under}" fill-opacity="${sDc.underOp.toFixed(3)}"${segBreathe} style="mix-blend-mode:${sDc.blend}" stroke="none"/>`;
                 }
                 acc += q.f;
               }
               duSvg = (underRects ? `<g data-riso="duotone">${underRects}</g>` : '') + primBar;
             } else if (it.kind === 'pip' && it.pipBuild) {
               const off = duotoneOffset(duotoneCfg, 'pip', null, it.box);
-              duSvg = `<g data-riso="duotone" opacity="${dc.underOp.toFixed(3)}" style="mix-blend-mode:${dc.blend}" transform="translate(${f1(off.dx)} ${f1(off.dy)})">${it.pipBuild(dc.under)}</g>${it.pipBuild(dc.primary)}`;
+              duSvg = `<g data-riso="duotone"${duoBreatheAttr(dc)} opacity="${dc.underOp.toFixed(3)}" style="mix-blend-mode:${dc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">${it.pipBuild(dc.under)}</g>${it.pipBuild(dc.primary)}`;
             } else if (it.kind === 'cell' && it.cellBuild) {
               const off = duotoneOffset(duotoneCfg, 'cellShape', null, it.box);
-              duSvg = `<g data-riso="duotone" opacity="${dc.underOp.toFixed(3)}" style="mix-blend-mode:${dc.blend}" transform="translate(${f1(off.dx)} ${f1(off.dy)})">${it.cellBuild(dc.under)}</g>${it.cellBuild(dc.primary)}`;
+              duSvg = `<g data-riso="duotone"${duoBreatheAttr(dc)} opacity="${dc.underOp.toFixed(3)}" style="mix-blend-mode:${dc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">${it.cellBuild(dc.under)}</g>${it.cellBuild(dc.primary)}`;
             } else if (it.kind === 'crayon' && it.crayonBuild) {
               const cardOver = (it.hasOutline && live > 0.05 && !it.hasExplicitStrength) ? { a: 0.11, op: 0.36 } : undefined;
               duSvg = it.crayonBuild(dc.primary, cardOver);
               if (!it.hasOutline && it.glowD) {
                 const off = duotoneOffset(duotoneCfg, 'card');
-                duSvg = `<g data-riso="duotone" opacity="${dc.underOp.toFixed(3)}" style="mix-blend-mode:${dc.blend}" transform="translate(${f1(off.dx)} ${f1(off.dy)})"><path d="${it.glowD}" fill="none" stroke="${dc.under}" stroke-width="4" stroke-linejoin="round"/></g>` + duSvg;
+                duSvg = `<g data-riso="duotone"${duoBreatheAttr(dc)} opacity="${dc.underOp.toFixed(3)}" style="mix-blend-mode:${dc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})"><path d="${it.glowD}" fill="none" stroke="${dc.under}" stroke-width="4" stroke-linejoin="round"/></g>` + duSvg;
               }
             }
             if (duSvg) {
               svgParts.push(`<g data-riso-item="${it.kind}"${koAttr}${risoBoxAttr(it)}${opStr}>${duSvg}</g>`);
+            }
+            if (!ornamentOnly && !isPureStructure(it) && effA > 0.02 && (cb || it.box)) {
+              paintedItems.push({
+                kind: it.kind || 'riso',
+                id: it.id || null,
+                c: it.c || null,
+                color: dc.primary,
+                underColor: dc.under,
+                underOp: Number(dc.underOp.toFixed(3)),
+                rank: live > 0.05 ? dc.rank : null,
+                duotone: true,
+                live,
+                effA: Number(effA.toFixed(3)),
+                spotDimmed: itemSpotDimmed,
+                box: cb || it.box,
+              });
             }
             wrapStory(it, p0);
             continue;
           }
 
           // Night focus glow on riso bodies (cells, pips, crayon fills/washes, bars) and explicit S.focusGlow marks.
-          const gArea = it.box ? it.box.w * it.box.h : 0;
-          const allowCrayonArea = it.kind === 'crayon' && !it.isShadow && gArea <= 0.12 * STAGE_AREA;
-          if (pal.dark && glowOn && it.glowD && live > 0.05 && (it.rim || it.type === 'glow' || allowCrayonArea || gArea <= MAX_GLOW_BOX_AREA)) {
+          const pathGlowBox = it.glowD ? svgPathBBox(it.glowD) : null;
+          let effGlowBox = it.box || pathGlowBox;
+          if (it.box && pathGlowBox) {
+            const gx0 = Math.min(it.box.x, pathGlowBox.x);
+            const gy0 = Math.min(it.box.y, pathGlowBox.y);
+            const gx1 = Math.max(it.box.x + it.box.w, pathGlowBox.x + pathGlowBox.w);
+            const gy1 = Math.max(it.box.y + it.box.h, pathGlowBox.y + pathGlowBox.h);
+            effGlowBox = { x: gx0, y: gy0, w: gx1 - gx0, h: gy1 - gy0 };
+          }
+          const gArea = effGlowBox ? effGlowBox.w * effGlowBox.h : Infinity;
+          if (!it.skipGlow && pal.dark && glowOn && it.glowD && live > 0.05 && gArea <= MAX_GLOW_BOX_AREA) {
             const hex = glowHex(it.focusColor, Ink.resolveColor(pal, 'c3'));
-            const k = live * effA;
+            const baseK = live * effA;
+            const k = baseK * nightBreathe;
             let cls;
             if (it.rim || it.kind === 'tag') cls = 'container';
             else if (it.type === 'glow') cls = it.glowGroup === 'motion' || !isClosedD(it.glowD) ? (it.glowFill ? 'body' : 'wire') : (it.glowFill ? 'body' : 'container');
@@ -3701,13 +4771,13 @@
             else cls = 'body';
             const baseW = it.type === 'glow' ? (it.glowW || 0) : 0;
             const shape = cls === 'container'
-              ? { d: it.glowD, w: baseW, box: it.glowBox || (it.type === 'glow' ? null : it.box), r: it.glowR != null ? it.glowR : 6, tag: it.kind === 'tag', transform: it.rotTr || '' }
+              ? { d: it.glowD, w: baseW, box: it.glowBox || (it.type === 'glow' ? null : effGlowBox), r: it.glowR != null ? it.glowR : 6, tag: it.kind === 'tag', transform: it.rotTr || '' }
               : { d: it.glowD, w: baseW, radius: it.pipRadius || 0, fill: cls === 'wire' ? false : (it.type === 'glow' ? Boolean(it.glowFill) : it.kind !== 'crayon'), transform: it.rotTr || '' };
-            const fm = focusMarkSvg(pal, cls, shape, hex, k, { group: it.glowGroup || undefined, onFilter: ensureGlowFilter });
+            const fm = focusMarkSvg(pal, cls, shape, hex, k, { baseK, group: it.glowGroup || undefined, onFilter: ensureGlowFilter });
             if (!ornamentOnly && (fm.behind || fm.front)) {
               glowCount += 1;
               const reach = glowReachOf(pal, cls);
-              const gb = glowBox(cb || it.box, reach);
+              const gb = glowBox(cb || effGlowBox, reach);
               if (gb) {
                 const isFilledGlow = cls === 'disc' || (cls === 'body' && shape.fill);
                 if (it.rim || (!isFilledGlow && cls !== 'wire')) {
@@ -3716,6 +4786,15 @@
                   glowAreaSum += gb.w * gb.h;
                 }
               }
+              glowLayers.push({
+                kind: it.type === 'glow' ? 'glow' : (it.kind || 'riso'),
+                shape: it.glowBox ? 'rect' : (cls === 'disc' || it.kind === 'pip' || it.kind === 'cell' ? 'circle' : (cls === 'wire' ? 'path' : 'path')),
+                cls,
+                box: cb || effGlowBox || null,
+                area: (cb || effGlowBox) ? (cb || effGlowBox).w * (cb || effGlowBox).h : (gb ? gb.w * gb.h : 0),
+                fill: Boolean(cls === 'disc' || (cls === 'body' && shape.fill)),
+                group: it.glowGroup || null,
+              });
             }
             const itemSvg = it.svg ? `<g data-riso-item="${it.kind}"${koAttr}${risoBoxAttr(it)}${opStr}>${it.svg}</g>` : '';
             if (it.rim) {
@@ -3728,11 +4807,24 @@
           } else if (it.svg) {
             svgParts.push(`<g data-riso-item="${it.kind}"${koAttr}${risoBoxAttr(it)}${opStr}>${it.svg}</g>`);
           }
+          if (!ornamentOnly && it.type === 'riso' && !isPureStructure(it) && effA > 0.02 && (cb || it.box)) {
+            paintedItems.push({
+              kind: it.kind || 'riso',
+              id: it.id || null,
+              c: it.c || null,
+              color: it.c ? Ink.resolveColor(pal, it.c) : null,
+              duotone: false,
+              live,
+              effA: Number(effA.toFixed(3)),
+              spotDimmed: itemSpotDimmed,
+              box: cb || it.box,
+            });
+          }
           wrapStory(it, p0);
           continue;
         }
         if (!ornamentOnly && it.type === 'shape' && effA > 0.02) {
-          if (it.isAxis && it.linePts && !it.transform) axisLines.push(it.linePts);
+          if (it.isAxis && !it.isAxisTick && it.linePts && !it.transform) axisLines.push(it.linePts);
           const b = it.box;
           if (b && !it.isHeroPatch && !it.transform) {
             const paperFill = it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2');
@@ -3760,6 +4852,7 @@
         // Night glow eligibility (Rose never glows; Night uses G4/G2/G3).
         let autoSkipGlow = Boolean(it.skipGlow) || !pal.dark;
         let glowCol = it.color || it.strokeColor;
+        let cardEnclosedCount = 0;
         if (!autoSkipGlow && it.type === 'shape') {
           const hasStroke = Boolean(it.strokeD && it.sw > 0);
           const hasPatternFill = Boolean(
@@ -3773,9 +4866,32 @@
           const bArea = it.box ? (Math.max(0, it.box.w) * Math.max(0, it.box.h)) : 0;
           const bMax = it.box ? Math.max(it.box.w, it.box.h) : 0;
           const liveOpenHueStroke = Boolean(!hasSolidFill && hasStroke && HUE_TOKENS.has(it.c) && live > 0.05 && !it.isAxis && !it.strike);
-          if (it.frameRect || it.isHeroPatch || hasPatternFill) {
+          const isLiveCard = Boolean(it.frameRect && (hasSolidFill || bMax <= 200) && (it.live || 0) > 0.05 && !(it.box && it.box.w >= 1700 && it.box.h >= 900) && bArea <= MAX_GLOW_BOX_AREA && HUE_TOKENS.has(it.c));
+          if (isLiveCard && it.box) {
+            const b = it.box;
+            for (let ji = 0; ji < items.length; ji++) {
+              if (ji === i) continue;
+              const oit = items[ji];
+              if (!oit || oit.isAxis || oit.isHeroPatch || oit.isTitle || !((oit.a != null ? oit.a : 1) > 0.05)) continue;
+              let ob = oit.box;
+              if (!ob && oit.type === 'math') {
+                const es = Number(oit.effSize || oit.size || 44);
+                const ew = Math.max(es, String(oit.latex || '').length * es * 0.45);
+                const ox = oit.anchor === 'start' ? oit.sx : oit.anchor === 'end' ? oit.sx - ew : oit.sx - ew * 0.5;
+                ob = { x: ox, y: oit.sy - es * 0.5, w: ew, h: es };
+              }
+              if (!ob) continue;
+              const ocx = ob.x + ob.w * 0.5, ocy = ob.y + ob.h * 0.5;
+              if (ocx >= b.x - 4 && ocx <= b.x + b.w + 4 && ocy >= b.y - 4 && ocy <= b.y + b.h + 4
+                && ob.w <= b.w * 1.15 && ob.h <= b.h * 1.15) {
+                cardEnclosedCount += 1;
+              }
+            }
+          }
+          const cardEnclosesMulti = cardEnclosedCount >= 2;
+          if ((it.frameRect && (!isLiveCard || cardEnclosesMulti)) || it.isHeroPatch || hasPatternFill) {
             autoSkipGlow = true;
-          } else if (!liveOpenHueStroke && (bArea > MAX_GLOW_BOX_AREA || (!hasSolidFill && bMax > 200))) {
+          } else if (!liveOpenHueStroke && !isLiveCard && (bArea > MAX_GLOW_BOX_AREA || (!hasSolidFill && bMax > 200))) {
             autoSkipGlow = true;
           } else {
             const hueStroke = hasStroke && HUE_TOKENS.has(it.c);
@@ -3790,18 +4906,18 @@
           }
         } else if (!autoSkipGlow && it.type === 'sticker') {
           const bArea = it.box ? (Math.max(0, it.box.w) * Math.max(0, it.box.h)) : 0;
-          if (!HUE_TOKENS.has(it.c) || bArea > MAX_GLOW_BOX_AREA) autoSkipGlow = true;
+          if ((!HUE_TOKENS.has(it.c) && !((it.live || 0) > 0.05)) || bArea > MAX_GLOW_BOX_AREA) autoSkipGlow = true;
         }
         const useGlow = Boolean(pal.dark && glowOn && maxLive > 0 && live > 0.05 && !autoSkipGlow && glowCol);
         let gCls = 'text';
         if (it.type === 'sticker') gCls = 'disc';
         else if (it.type === 'shape') {
-          const solidHue = Boolean(it.fillD && it.fillAttr && it.fillAttr[0] === '#');
+          const solidHue = Boolean(it.fillD && it.fillAttr && it.fillAttr[0] === '#' && HUE_TOKENS.has(it.fc) && !it.frameRect);
           gCls = solidHue ? 'disc' : (isClosedD(it.strokeD || it.fillD) ? 'outline' : 'wire');
         }
         if (useGlow && !ornamentOnly) {
           glowCount += 1;
-          const reach = it.type === 'text' && it.kind === 'cell' ? glowReachOf(pal, 'body') : glowReachOf(pal, gCls);
+          const reach = it.type === 'sticker' || (it.type === 'text' && it.kind === 'cell') ? glowReachOf(pal, 'body') : glowReachOf(pal, gCls);
           const gb = it.box ? (clipBoxOf(it.box, it.clip ? clipBoxes[it.clip] : null) || it.box) : null;
           if (gb && gb.w > 0 && gb.h > 0) {
             if (gCls === 'wire') {
@@ -3821,7 +4937,8 @@
         const gHex = useGlow
           ? (it.type === 'shape' || it.type === 'sticker' ? glowHue(pal, glowCol) : glowHex(it.c && HUE_TOKENS.has(it.c) ? it.c : it.focusColor, glowCol))
           : null;
-        const gK = useGlow ? clamp(live, 0, 1) * effA : 0;
+        const gBaseK = useGlow ? clamp(live, 0, 1) * effA : 0;
+        const gK = gBaseK * nightBreathe;
 
         if (it.type === 'shape') {
           const cBox = it.clip ? clipBoxes[it.clip] : null;
@@ -3840,12 +4957,35 @@
           let needDomGraphic = false;
           if (!ornamentOnly && !it.isHeroPatch && !it.isTitle) {
             if (it.strike && effA > 0.05 && cbShape) {
-              const pad = Math.max(4, it.sw || 6);
-              const sw = Math.max(cbShape.w, pad);
-              const sh = Math.max(cbShape.h, pad);
-              const sx = cbShape.w < pad ? cbShape.x - (pad - cbShape.w) * 0.5 : cbShape.x;
-              const sy = cbShape.h < pad ? cbShape.y - (pad - cbShape.h) * 0.5 : cbShape.y;
-              frameStrikes.push({ x: sx, y: sy, w: sw, h: sh, ord: i, layer: 'svg' });
+              const segs = strikeSegsFromPts(it.linePts, cBox);
+              if (!(Array.isArray(it.linePts) && it.linePts.length >= 2 && segs.length === 0)) {
+                const pad = Math.max(4, it.sw || 6);
+                const sbW = Math.max(cbShape.w, pad);
+                const sbH = Math.max(cbShape.h, pad);
+                const sx = cbShape.w < pad ? cbShape.x - (pad - cbShape.w) * 0.5 : cbShape.x;
+                const sy = cbShape.h < pad ? cbShape.y - (pad - cbShape.h) * 0.5 : cbShape.y;
+                const strokeW = Number((it.sw || 6).toFixed(2));
+                const entry = {
+                  x: sx,
+                  y: sy,
+                  w: sbW,
+                  h: sbH,
+                  ord: i,
+                  layer: 'svg',
+                  sw: strokeW,
+                  effA: Number(effA.toFixed(3)),
+                };
+                if (segs.length > 0) {
+                  entry.segs = segs;
+                  if (segs.length === 1) {
+                    entry.x1 = segs[0][0];
+                    entry.y1 = segs[0][1];
+                    entry.x2 = segs[0][2];
+                    entry.y2 = segs[0][3];
+                  }
+                }
+                frameStrikes.push(entry);
+              }
             }
             if (cbShape) {
               const isFullWipe = cbShape.w >= 1700 && cbShape.h >= 900;
@@ -3948,11 +5088,46 @@
           const trAttr = it.transform ? ` transform="${it.transform}"` : '';
           const opAttr = effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : '';
           const shapeDu = itemUsesDuotone(it);
-          const shapeDc = shapeDu ? duotoneColors(duotoneCfg, live) : null;
+          const isPatOrPaper = Boolean(
+            it.shade
+            || (it.fillAttr && String(it.fillAttr).startsWith('url('))
+            || /^(tone|dots)[1-4]$|^hatch$|^shade$/.test(it.fillKind || '')
+            || (it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2'))
+          );
+          let fillDc = null;
+          let strokeDc = null;
+          if (shapeDu) {
+            const fillRest = (it.fillD && !isPatOrPaper) ? itemRestColors(duotoneCfg, it.fc || it.c, (it.fillAttr && it.fillAttr[0] === '#') ? it.fillAttr : null) : null;
+            const strokeRest = (it.strokeD && it.sw > 0) ? itemRestColors(duotoneCfg, it.c, it.strokeColor) : null;
+            fillDc = fillRest ? duotoneColors(duotoneCfg, live, fillRest, itemRank, effFrameT) : null;
+            strokeDc = strokeRest ? duotoneColors(duotoneCfg, live, strokeRest, itemRank, effFrameT) : null;
+          }
+          const primaryDc = fillDc || strokeDc;
           if (useGlow && (it.fillD || it.strokeD)) {
             const solidHue = gCls === 'disc';
-            const fm = focusMarkSvg(pal, gCls, { d: solidHue ? it.fillD : (it.strokeD || it.fillD), w: solidHue ? 0 : (it.sw || 0), fill: solidHue, transform: it.transform || '' }, gHex, gK, { onFilter: ensureGlowFilter });
+            const fm = focusMarkSvg(pal, gCls, { d: solidHue ? it.fillD : (it.strokeD || it.fillD), w: solidHue ? 0 : (it.sw || 0), fill: solidHue, transform: it.transform || '' }, gHex, gK, { baseK: gBaseK, onFilter: ensureGlowFilter });
             svgParts.push(`<g data-ink-glow="shape">${fm.behind}${fm.front}</g>`);
+            if (!ornamentOnly && (fm.behind || fm.front)) {
+              const bS = cbShape || it.box;
+              const reachS = glowReachOf(pal, gCls);
+              let gAreaS = bS ? bS.w * bS.h : 0;
+              if (bS && gCls === 'wire') {
+                const wl = polylineLen(it.linePts);
+                gAreaS = wl > 0 ? wl * ((it.sw || 4) + 2 * reachS) : (bS.w + 2 * reachS) * (bS.h + 2 * reachS);
+              } else if (bS && gCls === 'outline') {
+                gAreaS = Math.min(bS.w * bS.h, 2 * (bS.w + bS.h) * ((it.sw || 4) + 2 * reachS));
+              }
+              glowLayers.push({
+                kind: it.primKind || 'shape',
+                shape: it.primKind === 'rect' ? 'rect' : (gCls === 'disc' || it.isRound ? 'circle' : 'path'),
+                cls: gCls,
+                box: bS || null,
+                area: gAreaS,
+                enclosedItems: (it.primKind === 'rect' || it.frameRect) ? cardEnclosedCount : undefined,
+                fill: solidHue,
+                group: null,
+              });
+            }
           }
           const koAttr = it.isKnockout ? ' data-riso="knockout"' : '';
           const roleAttr = it.strike ? ' data-role="strike"' : '';
@@ -3960,29 +5135,23 @@
           const checkedAttr = (cbShape && !it.transform) ? ' data-ink-checked="1"' : '';
           const graphicAttr = needDomGraphic ? ' data-ink-graphic="1"' : '';
           let grp = `<g${needDomShape ? ' data-ink-shape="1"' : ''}${needDomObj ? ' data-ink-obj="1"' : ''}${graphicAttr}${koAttr}${roleAttr}${roundAttr}${checkedAttr}${opAttr}${trAttr}>`;
-          if (shapeDc) {
-            const isPatOrPaper = Boolean(
-              it.shade
-              || (it.fillAttr && String(it.fillAttr).startsWith('url('))
-              || /^(tone|dots)[1-4]$|^hatch$|^shade$/.test(it.fillKind || '')
-              || (it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2'))
-            );
-            const off = duotoneOffset(duotoneCfg, it.hasCrayonFill ? 'card' : 'shape', null, it.box);
+          if (primaryDc) {
+            const off = duotoneOffset(duotoneCfg, (it.hasCrayonFill || it.frameRect || it.primKind === 'rect') ? 'card' : 'shape', null, it.box);
             let underInner = '';
-            if (!it.hasCrayonFill && it.fillD && !isPatOrPaper) {
-              underInner += `<path d="${it.fillD}" fill="${shapeDc.under}" stroke="none"/>`;
+            if (!it.hasCrayonFill && fillDc && it.fillD && !isPatOrPaper) {
+              underInner += `<path d="${it.fillD}" fill="${fillDc.under}" stroke="none"/>`;
             }
-            if (it.strokeD && it.sw > 0) {
+            if (strokeDc && it.strokeD && it.sw > 0) {
               if (it.penBuild) {
-                underInner += `<g data-riso="pen" stroke="${shapeDc.under}">${it.penBuild(shapeDc.under)}</g>`;
+                underInner += `<g stroke="${strokeDc.under}">${it.penBuild(strokeDc.under)}</g>`;
               } else {
                 const da = it.dash ? ` stroke-dasharray="${it.dash}"` : '';
                 const uSw = it.hasCrayonFill ? Math.max(4, it.sw) : it.sw;
-                underInner += `<path d="${it.strokeD}" fill="none" stroke="${shapeDc.under}" stroke-width="${uSw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${da}/>`;
+                underInner += `<path d="${it.strokeD}" fill="none" stroke="${strokeDc.under}" stroke-width="${uSw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${da}/>`;
               }
             }
             if (underInner) {
-              grp += `<g data-riso="duotone" opacity="${shapeDc.underOp.toFixed(3)}" style="mix-blend-mode:${shapeDc.blend}" transform="translate(${f1(off.dx)} ${f1(off.dy)})">${underInner}</g>`;
+              grp += `<g data-riso="duotone"${duoBreatheAttr(primaryDc)} opacity="${primaryDc.underOp.toFixed(3)}" style="mix-blend-mode:${primaryDc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">${underInner}</g>`;
             }
           }
           const nightLitShape = Boolean(useGlow && pal.dark && (gCls === 'wire' || gCls === 'outline' || gCls === 'disc'));
@@ -4008,18 +5177,13 @@
                 }
               }
             }
-            const isPatOrPaper = Boolean(
-              (it.fillAttr && String(it.fillAttr).startsWith('url('))
-              || /^(tone|dots)[1-4]$|^hatch$|^shade$/.test(it.fillKind || '')
-              || (it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2'))
-            );
-            const effFillAttr = shapeDc && !isPatOrPaper ? shapeDc.primary : (nightCoreCol && it.fillAttr[0] === '#' ? nightCoreCol : it.fillAttr);
+            const effFillAttr = fillDc && !isPatOrPaper ? fillDc.primary : (nightCoreCol && !isPatOrPaper && !it.frameRect && it.fillAttr[0] === '#' ? nightCoreCol : it.fillAttr);
             const fo = it.fillOp < 0.999 ? ` fill-opacity="${it.fillOp.toFixed(3)}"` : '';
             grp += `<path d="${it.fillD}" fill="${effFillAttr}"${fo} stroke="none"/>`;
           }
           if (it.strokeD && it.sw > 0) {
             if (it.linePts && !it.strike && !it.transform && effA >= 0.4) lines.push({ pts: it.linePts, sw: it.sw, ord: i, clip: cBox, noCut: Boolean(it.noCut) });
-            const effStrokeCol = shapeDc ? shapeDc.primary : (nightCoreCol || it.strokeColor);
+            const effStrokeCol = strokeDc ? strokeDc.primary : (nightCoreCol || it.strokeColor);
             if (it.penBuild) {
               grp += `<g data-riso="pen" stroke="${effStrokeCol}">${it.penBuild(effStrokeCol)}</g>`;
             } else if (it.penSvg) {
@@ -4031,6 +5195,31 @@
           }
           grp += '</g>';
           svgParts.push(grp);
+          if (!ornamentOnly && !isPureStructure(it) && effA > 0.02) {
+            const pFillCol = fillDc && !isPatOrPaper ? fillDc.primary : (nightCoreCol && !isPatOrPaper && !it.frameRect && it.fillAttr && it.fillAttr[0] === '#' ? nightCoreCol : (it.fillAttr && it.fillAttr[0] === '#' ? it.fillAttr : null));
+            const pStrokeCol = strokeDc ? strokeDc.primary : (it.strokeD && it.sw > 0 ? (nightCoreCol || it.strokeColor) : null);
+            const primaryTok = (it.fillD && !isPatOrPaper && HUE_TOKENS.has(it.fc) && !(it.strokeD && it.sw > 0 && HUE_TOKENS.has(it.c)))
+              ? it.fc
+              : (it.strokeD && it.sw > 0 ? it.c : (it.fc || it.c));
+            paintedItems.push({
+              kind: it.primKind || 'shape',
+              id: it.id || null,
+              c: primaryTok || null,
+              fc: it.fc || null,
+              strokeC: it.c || null,
+              color: primaryTok === it.fc && pFillCol ? pFillCol : (pStrokeCol || pFillCol),
+              fillColor: pFillCol,
+              strokeColor: pStrokeCol,
+              underColor: (fillDc && fillDc.under) || (strokeDc && strokeDc.under) || null,
+              underOp: primaryDc ? Number(primaryDc.underOp.toFixed(3)) : null,
+              rank: (live > 0.05 && primaryDc) ? primaryDc.rank : null,
+              duotone: Boolean(primaryDc),
+              live,
+              effA: Number(effA.toFixed(3)),
+              spotDimmed: itemSpotDimmed,
+              box: cbShape || it.box || null,
+            });
+          }
 
         } else if (it.type === 'sticker') {
           const cb = clipBoxOf(it.box, it.clip ? clipBoxes[it.clip] : null);
@@ -4045,6 +5234,10 @@
           const opAttr = effA < 0.999 ? ` opacity="${effA.toFixed(3)}"` : '';
           const pre = `${stagePrefix}-stk-${it.name}`;
           const to = it.toneOp < 0.999 ? ` fill-opacity="${it.toneOp.toFixed(3)}"` : '';
+          const stkDu = itemUsesDuotone(it);
+          const stkDc = stkDu ? duotoneColors(duotoneCfg, live, itemRestColors(duotoneCfg, it.c, it.color), itemRank, effFrameT) : null;
+          const stkToneCol = stkDc ? stkDc.primary : it.color;
+          const stkLineCol = stkDc ? (live > 0.05 ? stkDc.under : it.lineColor) : it.lineColor;
           let shadeHtml = '';
           if (it.shade) {
             shadeHtml = `<g mask="url(#${pre}-tone)" transform="${it.trTone}" opacity="${(it.shade.op * it.toneOp).toFixed(3)}">`;
@@ -4054,16 +5247,70 @@
             shadeHtml += '</g>';
           }
           if (useGlow && it.box) {
-            const b = it.box, rr = Math.min(b.w, b.h) / 2;
-            const d = Ink.riso && Ink.riso.rrectD ? Ink.riso.rrectD(b.x, b.y, b.w, b.h, rr) : pointsToSmoothPath(rectEdgePoints(b.x, b.y, b.w, b.h, rr), true);
-            const fm = focusMarkSvg(pal, 'disc', { d, fill: true }, gHex, gK * 0.6, { onFilter: ensureGlowFilter });
-            svgParts.push(`<g data-ink-glow="sticker">${fm.behind}${fm.front}</g>`);
+            const gRec = Ink.riso && Ink.riso.GLOW_RECIPES && Ink.riso.GLOW_RECIPES.G3;
+            const sc = (Ink.riso && Ink.riso.CLASS_SCALE && Ink.riso.CLASS_SCALE.data) || 0.9;
+            let glowInner = '';
+            if (gRec && Array.isArray(gRec.layers)) {
+              for (const L of gRec.layers) {
+                const lc = L.col(gHex, pal);
+                const lBaseOp = Math.min(1, L.op * gBaseK);
+                const lOp = Math.min(1, L.op * gK);
+                if (lOp <= 0.002) continue;
+                const sd = L.blur ? L.blur * sc : Math.max(2, (L.w || 3) * 0.5 * sc);
+                ensureGlowFilter(sd);
+                const filtAttr = ` filter="url(#${Ink.riso.glowFilterId(sd)})"`;
+                const blendAttr = L.blend && L.blend !== 'normal' ? ` style="mix-blend-mode:${L.blend}"` : '';
+                glowInner += `<g opacity="${lOp.toFixed(3)}" data-ink-breathe="1" data-base-op="${lBaseOp.toFixed(3)}"${filtAttr}${blendAttr}>`
+                  + `<rect width="${it.n}" height="${it.n}" fill="${lc}"${to} mask="url(#${pre}-tone)" transform="${it.trTone}"/>`
+                  + `<rect width="${it.n}" height="${it.n}" fill="${lc}" mask="url(#${pre}-line)" transform="${it.trLine}"/>`
+                  + '</g>';
+              }
+            }
+            if (glowInner) {
+              svgParts.push(`<g data-ink-glow="sticker"><g data-riso="glow" data-glow="sticker" data-glow-recipe="G3">${glowInner}</g></g>`);
+              if (!ornamentOnly) {
+                glowLayers.push({
+                  kind: 'sticker',
+                  shape: 'silhouette',
+                  cls: 'body',
+                  box: cb || it.box || null,
+                  area: (cb || it.box).w * (cb || it.box).h,
+                  fill: false,
+                  group: 'data',
+                });
+              }
+            }
           }
-          svgParts.push(`<g${opAttr}>`
-            + `<rect width="${it.n}" height="${it.n}" fill="${it.color}"${to} mask="url(#${pre}-tone)" transform="${it.trTone}"/>`
+          let stkDuSvg = '';
+          if (stkDc) {
+            const off = duotoneOffset(duotoneCfg, 'shape', null, it.box);
+            stkDuSvg = `<g data-riso="duotone"${duoBreatheAttr(stkDc)} opacity="${stkDc.underOp.toFixed(3)}" style="mix-blend-mode:${stkDc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">`
+              + `<rect width="${it.n}" height="${it.n}" fill="${stkDc.under}"${to} mask="url(#${pre}-tone)" transform="${it.trTone}"/>`
+              + `<rect width="${it.n}" height="${it.n}" fill="${stkDc.under}" mask="url(#${pre}-line)" transform="${it.trLine}"/>`
+              + '</g>';
+          }
+          svgParts.push(`<g data-riso-item="sticker"${opAttr}>`
+            + stkDuSvg
+            + `<rect width="${it.n}" height="${it.n}" fill="${stkToneCol}"${to} mask="url(#${pre}-tone)" transform="${it.trTone}"/>`
             + shadeHtml
-            + `<rect width="${it.n}" height="${it.n}" fill="${it.lineColor}" mask="url(#${pre}-line)" transform="${it.trLine}"/>`
+            + `<rect width="${it.n}" height="${it.n}" fill="${stkLineCol}" mask="url(#${pre}-line)" transform="${it.trLine}"/>`
             + '</g>');
+          if (!ornamentOnly && !isPureStructure(it) && effA > 0.02 && (cb || it.box)) {
+            paintedItems.push({
+              kind: 'sticker',
+              id: it.id || null,
+              c: it.c || null,
+              color: stkToneCol,
+              underColor: stkDc ? stkDc.under : null,
+              underOp: stkDc ? Number(stkDc.underOp.toFixed(3)) : null,
+              rank: (live > 0.05 && stkDc) ? stkDc.rank : null,
+              duotone: Boolean(stkDc),
+              live,
+              effA: Number(effA.toFixed(3)),
+              spotDimmed: itemSpotDimmed,
+              box: cb || it.box,
+            });
+          }
         } else if (it.type === 'text') {
           const textAnchor = it.anchor === 'start' ? 'start' : it.anchor === 'end' ? 'end' : 'middle';
           const tr = it.rot ? ` transform="rotate(${it.rot.toFixed(2)},${f1(it.sx)},${f1(it.sy)})"` : '';
@@ -4075,34 +5322,36 @@
           const filtId = it.fontKey === 'hand' ? null : crayonFilterId(it.effSize, effA);
           const filtAttr = filtId ? ` filter="url(#${filtId})"` : '';
           const textDu = itemUsesDuotone(it);
-          const textDc = textDu ? duotoneColors(duotoneCfg, live) : null;
+          const textDc = textDu ? duotoneColors(duotoneCfg, live, itemRestColors(duotoneCfg, it.c, it.color), itemRank, effFrameT) : null;
           let nightTextGlow = '';
           let nightTextCol = it.color;
           if (useGlow && pal.dark && Ink.riso && Ink.riso.GLOW_RECIPES) {
             const isCellTxt = Boolean(it.isCell || it.kind === 'cell');
             const rec = isCellTxt ? Ink.riso.GLOW_RECIPES.G3 : Ink.riso.GLOW_RECIPES.G4;
             const scT = isCellTxt ? Ink.riso.CLASS_SCALE.data : Ink.riso.textGlowScale(it.effSize);
-            const opK = Ink.riso.textGlowOp(it.effSize) * clamp(live, 0, 1);
+            const baseOpK = Ink.riso.textGlowOp(it.effSize) * clamp(live, 0, 1);
+            const opK = baseOpK * nightBreathe;
             for (const L of rec.layers) {
               const lc = L.col(gHex, pal);
+              const lBaseOp = Math.min(1, L.op * baseOpK);
               const lOp = Math.min(1, L.op * opK);
               const sd = L.blur ? L.blur * scT : 0;
               let lFilt = '';
               if (sd > 0) { ensureGlowFilter(sd); lFilt = ` filter="url(#${Ink.riso.glowFilterId(sd)})"`; }
               const lTr = (L.dx || L.dy) ? ` transform="translate(${((L.dx || 0) * scT).toFixed(1)} ${((L.dy || 0) * scT).toFixed(1)})"` : '';
               const lBlend = L.blend && L.blend !== 'normal' ? ` style="mix-blend-mode:${L.blend}"` : '';
-              nightTextGlow += `<g data-riso="glow" data-glow="${isCellTxt ? 'data' : 'text'}" opacity="${lOp.toFixed(3)}"${lFilt}${lTr}${lBlend}>`
+              nightTextGlow += `<g data-riso="glow" data-glow="${isCellTxt ? 'data' : 'text'}" opacity="${lOp.toFixed(3)}" data-ink-breathe="1" data-base-op="${lBaseOp.toFixed(3)}"${lFilt}${lTr}${lBlend}>`
                 + `<text x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${lc}" stroke="${lc}" stroke-width="${(L.w * scT).toFixed(2)}" stroke-linejoin="round" style="${styleAttr}"${ls}${tr}>${esc}</text></g>`;
             }
             if (rec.shimmer && !it.inTag && it.kind !== 'tag' && it.kind !== 'num' && !isCellTxt && it.box && it.box.w > 0 && typeof Ink.riso.shimmerSvg === 'function') {
               const bx = it.box;
-              nightTextGlow += Ink.riso.shimmerSvg(bx.x + bx.w * 0.02, bx.x + bx.w * 0.64, bx.y + bx.h * 0.98, gHex, pal, { onFilter: ensureGlowFilter, op: clamp(live, 0, 1) });
+              nightTextGlow += Ink.riso.shimmerSvg(bx.x + bx.w * 0.02, bx.x + bx.w * 0.64, bx.y + bx.h * 0.98, gHex, pal, { onFilter: ensureGlowFilter, op: clamp(live, 0, 1) * nightBreathe, baseOp: clamp(live, 0, 1) });
             }
             nightTextCol = rec.core === 'lit' ? litHex(pal, gHex) : (it.c && HUE_TOKENS.has(it.c) ? it.color : pal.c3);
           }
           if (textDc) {
             const off = duotoneOffset(duotoneCfg, it.kind === 'cell' ? 'cell' : it.kind === 'tag' ? 'tag' : 'text', it.effSize);
-            const underTxt = `<g data-riso="duotone" opacity="${textDc.underOp.toFixed(3)}" style="mix-blend-mode:${textDc.blend}" transform="translate(${f1(off.dx)} ${f1(off.dy)})">`
+            const underTxt = `<g data-riso="duotone"${duoBreatheAttr(textDc)} opacity="${textDc.underOp.toFixed(3)}" style="mix-blend-mode:${textDc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">`
               + `<text x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${textDc.under}" style="${styleAttr}"${ls}${tr}${filtAttr}>${esc}</text></g>`;
             const primTxt = `<text data-ink-text="1" data-kind="${it.kind}"${it.fontKey === 'hand' ? ' data-font="hand"' : ''}${it.qual ? ' data-qual="1"' : ''} data-size="${it.size}" x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${textDc.primary}" style="${styleAttr}"${ls}${tr}${filtAttr}>${esc}</text>`;
             const macrons = svgMacronLines(it, textAnchor, textDc.primary, '', tr);
@@ -4120,7 +5369,32 @@
             const macrons = svgMacronLines(it, textAnchor, nightTextCol, op, tr);
             if (macrons) svgParts.push(macrons);
           }
-          probeTexts.push({ kind: it.kind, str: it.rawStr, size: it.size, ord: i, heroWord: Boolean(it.isHeroWord != null ? it.isHeroWord : it.shadowColor), qual: Boolean(it.qual) });
+          probeTexts.push({
+            kind: it.kind,
+            id: it.id || null,
+            str: it.rawStr,
+            size: it.size,
+            ord: i,
+            heroWord: Boolean(it.isHeroWord != null ? it.isHeroWord : it.shadowColor),
+            qual: Boolean(it.qual),
+            c: it.c || null,
+            color: textDc ? textDc.primary : nightTextCol,
+            underColor: textDc ? textDc.under : null,
+            rank: (live > 0.05 && textDc) ? textDc.rank : null,
+            rawColor: it.rawColor || null,
+            contrastLifted: Boolean(it.contrastLifted),
+            a: Number((it.a != null ? it.a : 1).toFixed(3)),
+            effA: Number(effA.toFixed(3)),
+            spotDimmed: itemSpotDimmed,
+            live,
+            isAxis: Boolean(it.isAxis),
+            isCell: Boolean(it.isCell || it.kind === 'cell'),
+            inTag: Boolean(it.inTag || it.kind === 'tag'),
+            isTitle: Boolean(it.isSoloTitle || it.kind === 'title'),
+            fontKey: it.fontKey || null,
+            rejected: Boolean(it.rejected),
+            unknown: Boolean(it.unknown),
+          });
           if (!ornamentOnly && effA > 0.05 && it.box && it.box.w > 0 && it.box.h > 0 && String(it.rawStr || '').trim().length > 0) {
             frameTextCenters.push({ cx: it.box.x + it.box.w * 0.5, cy: it.box.y + it.box.h * 0.5, kind: it.kind || 'label', ord: i });
           }
@@ -4149,7 +5423,7 @@
           const numFiltId = crayonFilterId(it.effSize, effA);
           const numFiltAttr = ` filter="url(#${numFiltId})"`;
           const numDu = itemUsesDuotone(it);
-          const numDc = numDu ? duotoneColors(duotoneCfg, live) : null;
+          const numDc = numDu ? duotoneColors(duotoneCfg, live, itemRestColors(duotoneCfg, it.c, it.color), itemRank, effFrameT) : null;
 
           let grp = '';
           if (live > 0.05) {
@@ -4165,13 +5439,14 @@
               const nSc = Ink.riso.CLASS_SCALE.num;
               for (const L of Ink.riso.GLOW_RECIPES.G4.layers) {
                 const lc = L.col(gHex, pal);
-                const lOp = Math.min(1, L.op * kF4);
+                const lBaseOp = Math.min(1, L.op * kF4);
+                const lOp = Math.min(1, lBaseOp * nightBreathe);
                 const sd = L.blur ? L.blur * nSc : 0;
                 let lFilt = '';
                 if (sd > 0) { ensureGlowFilter(sd); lFilt = ` filter="url(#${Ink.riso.glowFilterId(sd)})"`; }
                 const lTr = (L.dx || L.dy) ? ` transform="translate(${((L.dx || 0) * nSc).toFixed(1)} ${((L.dy || 0) * nSc).toFixed(1)})"` : '';
                 const lBlend = L.blend && L.blend !== 'normal' ? ` style="mix-blend-mode:${L.blend}"` : '';
-                numGlowSvg += `<g data-riso="glow" data-glow="num" opacity="${lOp.toFixed(3)}"${lFilt}${lTr}${lBlend}>`
+                numGlowSvg += `<g data-riso="glow" data-glow="num" opacity="${lOp.toFixed(3)}" data-ink-breathe="1" data-base-op="${lBaseOp.toFixed(3)}"${lFilt}${lTr}${lBlend}>`
                   + `<text x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${lc}" stroke="${lc}" stroke-width="${(L.w * nSc).toFixed(2)}" stroke-linejoin="round" style="${baseStyle}"${ls}>${inner}</text></g>`;
               }
             }
@@ -4179,7 +5454,10 @@
             if (it.waxBandSvg) grp += it.waxBandSvg;
             grp += '<g>';
             if (numGlowSvg) grp += numGlowSvg;
-            grp += `<g${numFiltAttr} style="mix-blend-mode:${secondBlend}"><text x="${f1(it.left + dx2)}" y="${f1(it.sy + dy2)}" text-anchor="start" dominant-baseline="central" fill="${secondCol}" fill-opacity="${secondOp.toFixed(3)}" style="${baseStyle}"${ls}>${inner}</text></g>`;
+            const numSecondBreathe = (numDc && numDc.breathing && it.secondOp == null)
+              ? ` data-ink-breathe="1" data-base-fill-op="${numDc.baseUnderOp.toFixed(3)}"`
+              : '';
+            grp += `<g data-riso="duotone"${numFiltAttr} style="mix-blend-mode:${secondBlend}"><text x="${f1(it.left + dx2)}" y="${f1(it.sy + dy2)}" text-anchor="start" dominant-baseline="central" fill="${secondCol}" fill-opacity="${secondOp.toFixed(3)}"${numSecondBreathe} style="${baseStyle}"${ls}>${inner}</text></g>`;
             grp += `<g${numFiltAttr}><text data-ink-text="1" data-kind="num" data-size="${it.size}" x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${topCol}" style="${baseStyle}"${ls}>${inner}</text></g>`;
             grp += '</g></g>';
             if (!ornamentOnly) {
@@ -4192,14 +5470,33 @@
             const restTopCol = numDc ? numDc.primary : it.color;
             const restShCol = numDc ? numDc.under : it.shadowColor;
             const restShAlpha = numDc ? numDc.underOp : it.shadowAlpha;
-            const restBlendStyle = numDc ? ` style="mix-blend-mode:${numDc.blend}"` : '';
+            const restShStyle = `${numDc ? `mix-blend-mode:${numDc.blend};` : ''}${baseStyle}`;
             grp = `<g${op}${tr}${numFiltAttr}>`;
-            grp += `<text x="${shx}" y="${shy}" text-anchor="start" dominant-baseline="central" fill="${restShCol}" fill-opacity="${Number(restShAlpha).toFixed(3)}"${restBlendStyle} style="${baseStyle}"${ls}>${inner}</text>`;
+            grp += `<text x="${shx}" y="${shy}" text-anchor="start" dominant-baseline="central" fill="${restShCol}" fill-opacity="${Number(restShAlpha).toFixed(3)}" style="${restShStyle}"${ls}>${inner}</text>`;
             grp += `<text data-ink-text="1" data-kind="num" data-size="${it.size}" x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${restTopCol}" style="${baseStyle}"${ls}>${inner}</text>`;
             grp += '</g>';
           }
           svgParts.push(grp);
-          probeTexts.push({ kind: 'num', str: it.rawStr, size: it.size, ord: i });
+          probeTexts.push({
+            kind: 'num',
+            id: it.id || null,
+            str: it.rawStr,
+            size: it.size,
+            ord: i,
+            c: it.c || null,
+            color: numDc ? numDc.primary : it.color,
+            underColor: numDc ? numDc.under : null,
+            rank: (live > 0.05 && numDc) ? numDc.rank : null,
+            rawColor: it.rawColor || null,
+            contrastLifted: Boolean(it.contrastLifted),
+            a: Number((it.a != null ? it.a : 1).toFixed(3)),
+            effA: Number(effA.toFixed(3)),
+            spotDimmed: itemSpotDimmed,
+            live,
+            isTitle: false,
+            rejected: Boolean(it.rejected),
+            unknown: Boolean(it.unknown),
+          });
           if (!ornamentOnly && effA > 0.05) {
             const cBoxNum = it.clip ? clipBoxes[it.clip] : null;
             let hb = it.box ? clipBoxOf(it.box, cBoxNum) : null;
@@ -4222,10 +5519,13 @@
           mathItems.push({
             ...it,
             effA,
+            spotDimmed: itemSpotDimmed,
             useGlow,
             glowHex: gHex,
             maxLive,
             dimAlpha,
+            focusRank: itemRank,
+            frameT: effFrameT,
             duotoneCfg: itemUsesDuotone(it) ? duotoneCfg : null,
             clipBox: it.clip ? clipBoxes[it.clip] : null,
           });
@@ -4442,10 +5742,77 @@
         }
       }
 
+      const videoAttn = S._videoAttention ? { ...S._videoAttention } : null;
+      const hasActiveSpotlight = Boolean(spotLevel > 0 || (videoAttn && videoAttn.spotlightActive));
+      let attnLit = 0;
+      let attnDim = 0;
+      let attnUnfocusedBright = 0;
+      let attnContentItems = 0;
+      let attnFormulas = 0;
+      let attnHasLvMath = false;
+      const semanticGroups = new Set();
+      const lvSigs = [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const live = it.live || 0;
+        const itDimExempt = isStructureItem(it);
+        const focusDim = computeFocusDim(it, live);
+        const effA = clamp(it.a * focusDim, 0, 1);
+        if (effA <= 0.002) continue;
+        if (it.frameRect || it.kind === 'plotBox' || it.kind === 'table-ground' || it.kind === 'table'
+          || it.isAxis || it.isShadow || it.wash || it.isHeroPatch || it.isKnockout
+          || it.isTagBody || it.type === 'glow' || it.isTitle || it.kind === 'title') {
+          continue;
+        }
+        attnContentItems += 1;
+        const sg = it._focusGroup || (it.id ? ('id:' + idPrefix(it.id)) : null);
+        if (sg) semanticGroups.add(sg);
+        if (it.type === 'math' && !it.isLab && !it.isCell && !it.isAxis && !it.inTag) {
+          attnFormulas += 1;
+          if (it.hasLv) {
+            attnHasLvMath = true;
+            lvSigs.push(String(it.latex || ''));
+            if (it.hasFocusMacro && live > 0.05) {
+              attnLit += 1;
+              const nonLv = String(it.latex || '').replace(/\\lv(?:r[zabc])?\{[\s\S]*?\}/g, '').replace(/[{}\s]/g, '');
+              if (nonLv.length > 0) attnDim += 1;
+            } else if (live >= 0.35 && hasActiveSpotlight) {
+              attnLit += 1;
+            } else if (!itDimExempt && (focusDim < 0.95 || effA < it.a * 0.95)) {
+              attnDim += 1;
+            } else {
+              attnUnfocusedBright += 1;
+            }
+            continue;
+          }
+        }
+        if (live >= 0.35) attnLit += 1;
+        else if (!itDimExempt && (focusDim < 0.95 || effA < it.a * 0.95)) attnDim += 1;
+        else attnUnfocusedBright += 1;
+      }
+      const attention = {
+        maxLive,
+        spotActive: Boolean(focusCfg.spotActive),
+        spotlightActive: Boolean(spotLevel > 0 || (videoAttn && videoAttn.spotlightActive)),
+        litCount: attnLit,
+        dimCount: attnDim,
+        unfocusedBrightCount: attnUnfocusedBright,
+        contentItemCount: attnContentItems,
+        semanticGroupCount: semanticGroups.size,
+        formulaCount: attnFormulas,
+        hasLvMath: attnHasLvMath,
+        lvSignature: lvSigs.join('|'),
+        glowCount,
+        duotoneActive: Boolean(duotoneCfg),
+        ...(videoAttn || {}),
+      };
+
       return {
         svgHtml: (inlineGlowDefs ? `<defs>${inlineGlowDefs}</defs>` : '') + svgParts.join(''),
         mathItems,
         probeTexts,
+        paintedItems,
+        glowLayers,
         nums: { ...numsRec },
         issues: issuesRec.slice(),
         smallText: smallRec.slice(),
@@ -4488,13 +5855,167 @@
         nightCrayonFills,
         objectContainerBoxes,
         outlinedRectBoxes,
+        attention,
         itemCount: items.length,
         frameDefsUsed: new Set(frameDefsUsed),
       };
     }
 
-    return { S, flushToSvg, reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; frameFocus = null; groupPen = null; ringDepth = 0; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupLive = 0; groupReg = false; groupWobble = null; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; frameDefsUsed = new Set(); risoSeq = 0; } };
+    return {
+      S,
+      flushToSvg,
+      setFrameTime(t) { frameT = Number(t) || 0; },
+      hasExplicitRanks() {
+        return Boolean((frameFocus && frameFocus.ranks) || (sceneFocus && sceneFocus.ranks));
+      },
+      collectLiveGroupKeys() {
+        const kc = Object.create(null);
+        const keys = [];
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          const gk = computeItemGroupKey(it, kc);
+          if (!((it.live || 0) > 0.05)) continue;
+          if ((it.duotone && typeof it.duotone === 'object' && it.duotone.rank != null) || it._focusRank != null) continue;
+          if (gk != null) keys.push(gk);
+        }
+        return keys;
+      },
+      reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; frameFocus = null; groupPen = null; ringDepth = 0; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupSpotDimmed = false; groupLive = 0; groupReg = false; groupWobble = null; liveGroupOrd = 0; groupFocusGroup = null; groupFocusRank = null; compoundGroupSeq = 0; S._partFocusCtx = null; S._videoAttention = null; S._lastCam = null; S._cameraScale = 1; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; frameDefsUsed = new Set(); risoSeq = 0; },
+    };
   }
+
+  // ---------- Clause-Synced Focus Key Helpers ----------
+  function toFocusWeightMap(spec) {
+    if (!spec) return {};
+    const out = {};
+    const add = (k, w) => {
+      const ks = String(k == null ? '' : k).trim();
+      if (!ks) return;
+      const parts = ks.split(/[\s,|]+/).filter(Boolean);
+      for (const p of parts) {
+        const v = clamp(Number(w != null ? w : 1) || 0, 0, 1);
+        if (!(p in out) || v > out[p]) out[p] = v;
+      }
+    };
+    if (typeof spec === 'string') add(spec, 1);
+    else if (Array.isArray(spec)) { for (const item of spec) if (item != null) add(item, 1); }
+    else if (typeof spec === 'object') {
+      for (const [k, v] of Object.entries(spec)) {
+        if (v === true) add(k, 1);
+        else if (v !== false && v != null) add(k, v);
+      }
+    }
+    return out;
+  }
+
+  function matchFocusWeight(targetSpec, activeWeights) {
+    if (!activeWeights || !targetSpec) return 0;
+    const weights = typeof activeWeights === 'object' && !Array.isArray(activeWeights)
+      ? activeWeights
+      : toFocusWeightMap(activeWeights);
+    const keys = Array.isArray(targetSpec)
+      ? targetSpec
+      : String(targetSpec).split(/[\s,|]+/).filter(Boolean);
+    let best = 0;
+    for (const raw of keys) {
+      const k = String(raw).trim();
+      if (!k) continue;
+      if (weights[k] > best) best = weights[k];
+      const noAt = k.startsWith('@') ? k.slice(1) : k;
+      const withAt = '@' + noAt;
+      if (weights[withAt] > best) best = weights[withAt];
+      if (k.startsWith('@') && weights[noAt] > best) best = weights[noAt];
+    }
+    return clamp(best, 0, 1);
+  }
+
+  function readBraceGroup(str, openIdx) {
+    if (openIdx >= str.length || str[openIdx] !== '{') return null;
+    let depth = 0;
+    let escaped = false;
+    for (let i = openIdx; i < str.length; i++) {
+      const ch = str[i];
+      if (escaped) { escaped = false; continue; }
+      if (ch === '\\') { escaped = true; continue; }
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) return { content: str.slice(openIdx + 1, i), end: i + 1 };
+      }
+    }
+    return null;
+  }
+
+  function preprocessMathFocus(latex, activeWeights, opts) {
+    const src = String(latex == null ? '' : latex);
+    if (src.indexOf('\\focus') === -1) {
+      return { tex: src, hasFocusMacro: false, maxWeight: 0, matchedKeys: [], matchedRanks: [], hasLv: /\\lv(?:r[zabc])?(?=\{)/.test(src) };
+    }
+    const weights = activeWeights && !Array.isArray(activeWeights) ? activeWeights : toFocusWeightMap(activeWeights);
+    const o = opts || {};
+    const insideLv = Boolean(o.insideLv);
+    const resolveRank = typeof o.resolveRank === 'function' ? o.resolveRank : null;
+    const LV_MACROS = ['\\lvrz', '\\lvra', '\\lvrb', '\\lvrc'];
+    let out = '';
+    let maxWeight = 0;
+    const matchedKeys = [];
+    const matchedRanks = [];
+    let hasLv = /\\lv(?:r[zabc])?(?=\{)/.test(src);
+    let hasFocusMacro = false;
+    let i = 0;
+    while (i < src.length) {
+      const idx = src.indexOf('\\focus', i);
+      if (idx === -1) { out += src.slice(i); break; }
+      // Check odd preceding backslashes (so \\focus is linebreak + literal 'focus', not \focus macro)
+      let bs = 0;
+      for (let b = idx - 1; b >= 0 && src[b] === '\\'; b--) bs += 1;
+      const nextCh = src[idx + 6] || '';
+      if ((bs % 2) === 1 || /[A-Za-z]/.test(nextCh)) {
+        out += src.slice(i, idx + 6);
+        i = idx + 6;
+        continue;
+      }
+      let p = idx + 6;
+      while (p < src.length && /\s/.test(src[p])) p += 1;
+      const gKey = readBraceGroup(src, p);
+      if (!gKey) { out += src.slice(i, idx + 6); i = idx + 6; continue; }
+      let p2 = gKey.end;
+      while (p2 < src.length && /\s/.test(src[p2])) p2 += 1;
+      const gExpr = readBraceGroup(src, p2);
+      if (!gExpr) { out += src.slice(i, idx + 6); i = idx + 6; continue; }
+      out += src.slice(i, idx);
+      hasFocusMacro = true;
+      const keyTrim = gKey.content.trim();
+      const w = matchFocusWeight(gKey.content, weights);
+      if (w > maxWeight) maxWeight = w;
+      const matched = w > 0.05;
+      if (matched) matchedKeys.push(keyTrim);
+      const inner = preprocessMathFocus(gExpr.content, weights, { ...o, insideLv: insideLv || matched });
+      if (inner.maxWeight > maxWeight) maxWeight = inner.maxWeight;
+      if (Array.isArray(inner.matchedKeys) && inner.matchedKeys.length) matchedKeys.push(...inner.matchedKeys);
+      if (Array.isArray(inner.matchedRanks) && inner.matchedRanks.length) matchedRanks.push(...inner.matchedRanks);
+      if (inner.hasLv) hasLv = true;
+      if (matched && !insideLv) {
+        const rk = resolveRank ? resolveRank(keyTrim) : null;
+        if (rk != null && Number.isFinite(Number(rk))) {
+          const rIdx = Math.abs(Math.trunc(Number(rk))) % 4;
+          out += `${LV_MACROS[rIdx]}{${inner.tex}}`;
+          matchedRanks.push(rIdx);
+        } else {
+          out += `\\lv{${inner.tex}}`;
+        }
+        hasLv = true;
+      } else {
+        out += `{${inner.tex}}`;
+      }
+      i = gExpr.end;
+    }
+    return { tex: out, hasFocusMacro, maxWeight, matchedKeys, matchedRanks, hasLv };
+  }
+
+  Ink.toFocusWeightMap = toFocusWeightMap;
+  Ink.matchFocusWeight = matchFocusWeight;
+  Ink.preprocessMathFocus = preprocessMathFocus;
 
   // ---------- Stage Mount & Probe ----------
 
@@ -4570,7 +6091,7 @@
         dataKeys: new Set(),
         stickerKeys: new Set(),
         shadeDefsSeen: new Set(),
-        lastFrameData: { svgHtml: '', mathItems: [], probeTexts: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], coverRects: [], boxedCards: [], flatAreas: [], itemCount: 0 },
+        lastFrameData: { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], coverRects: [], boxedCards: [], flatAreas: [], itemCount: 0 },
         cacheKey: null,
       };
     }
@@ -4749,6 +6270,7 @@
         look: lookObj,
         pal: drawPal,
         duotone: mountDuotone,
+        sceneFallbackRanks,
         stagePrefix: p.prefix,
         mathHtmlCache,
         onDataColour(key, hex) {
@@ -4775,12 +6297,75 @@
     }
 
     let currentDrawPal = palObj;
+    let sceneFallbackRanks = null;
+
+    function computeSceneFallbackRanks(drawPal) {
+      if (!sceneDef || sceneDef._videoStage || typeof sceneDef.draw !== 'function') return null;
+      if (sceneDef.focus && sceneDef.focus.ranks) return null;
+      const effDur = isSoloTitle(sceneDef)
+        ? Math.max(0, (Number(sceneDef.dur) || 0) - soloIntroDur(sceneDef))
+        : Math.max(0, Number(sceneDef.dur) || 0);
+      const timeSet = new Set([0]);
+      if (!sceneDef.static && effDur > 0) {
+        const steps = Math.min(80, Math.max(16, Math.ceil(effDur / 0.25)));
+        for (let s = 0; s <= steps; s++) {
+          timeSet.add(Number(((effDur * s) / steps).toFixed(4)));
+        }
+        if (effDur <= 30) {
+          for (let t0 = 0.5; t0 < effDur; t0 += 0.5) timeSet.add(Number(t0.toFixed(4)));
+        }
+        if (Array.isArray(sceneDef.keyframes)) {
+          for (const kf of sceneDef.keyframes) {
+            const kt = Number(kf && typeof kf === 'object' ? kf.t : kf);
+            if (Number.isFinite(kt) && kt >= 0 && kt <= effDur) timeSet.add(Number(kt.toFixed(4)));
+          }
+        }
+        if (sceneDef.heroT != null) {
+          const ht = clamp(Number(sceneDef.heroT) || 0, 0, effDur);
+          timeSet.add(Number(ht.toFixed(4)));
+        }
+        timeSet.add(Number(effDur.toFixed(4)));
+      }
+      const scanTimes = Array.from(timeSet).sort((a, b) => a - b);
+      const scanCtx = createContext({
+        scene: sceneDef,
+        look: lookObj,
+        pal: drawPal,
+        duotone: mountDuotone,
+        stagePrefix: stagePrefix + '-scan',
+        mathHtmlCache,
+        scanOnly: true,
+      });
+      const map = Object.create(null);
+      let nextR = 0;
+      for (let i = 0; i < scanTimes.length; i++) {
+        const st = scanTimes[i];
+        scanCtx.reset();
+        scanCtx.setFrameTime(st);
+        try {
+          sceneDef.draw(scanCtx.S, st);
+        } catch {
+          return null;
+        }
+        if (scanCtx.hasExplicitRanks()) return null;
+        const liveKeys = scanCtx.collectLiveGroupKeys();
+        for (let j = 0; j < liveKeys.length; j++) {
+          const gk = liveKeys[j];
+          if (map[gk] == null) {
+            map[gk] = nextR;
+            nextR += 1;
+          }
+        }
+      }
+      return map;
+    }
 
     function rebuildStatic() {
       // scene.swap (variety): the drawing sees the two data accents exchanged; page and ornament keep theirs.
       const drawPal = sceneDef.swap ? { ...palObj, c1: palObj.c2, c2: palObj.c1 } : palObj;
       currentDrawPal = drawPal;
       usedStickers.clear();
+      sceneFallbackRanks = computeSceneFallbackRanks(drawPal);
 
       // Ornament layer (static per scene/look/pal)
       const ornCtx = createContext({
@@ -4819,7 +6404,7 @@
       underPane.mathLayer.innerHTML = '';
       underPane.mathFxLayer = null;
       underPane.mathNodes.clear();
-      underPane.lastFrameData = { svgHtml: '', mathItems: [], probeTexts: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], coverRects: [], boxedCards: [], itemCount: 0 };
+      underPane.lastFrameData = { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], coverRects: [], boxedCards: [], itemCount: 0 };
       underPane.cacheKey = null;
       underPane.paneEl.style.display = 'none';
       overPane.paneEl.style.display = '';
@@ -4896,6 +6481,7 @@
 
     function syncMathNodes(p, mathItems) {
       const activeKeys = new Set();
+      const activeOrder = [];
       const clipped = [];
       const shimmerJobs = [];
       if (p.mathFxLayer) p.mathFxLayer.innerHTML = '';
@@ -4923,8 +6509,21 @@
           node._strikeEl = null;
           if (m.hasLv) markMathDim(node);
         }
+        activeOrder.push(node);
         node.dataset.size = String(m.size);
         node.dataset.latex = m.latex;
+        node.dataset.id = m.id || '';
+        node.dataset.c = m.c || '';
+        node.dataset.rawColor = m.rawColor || '';
+        node.dataset.contrastLifted = m.contrastLifted ? '1' : '';
+        node.dataset.effA = String(m.effA != null ? Number(m.effA.toFixed(3)) : 1);
+        node.dataset.live = String(m.live || 0);
+        node.dataset.spotDimmed = m.spotDimmed ? '1' : '';
+        node.dataset.isAxis = m.isAxis ? '1' : '';
+        node.dataset.isCell = m.isCell ? '1' : '';
+        node.dataset.inTag = m.inTag ? '1' : '';
+        node.dataset.rejected = m.rejected ? '1' : '';
+        node.dataset.unknown = m.unknown ? '1' : '';
         if (m.isLab) {
           node.dataset.kind = m.kind || 'label';
           node.dataset.rawStr = m.rawStr || m.latex;
@@ -4948,6 +6547,15 @@
         node.classList.toggle('ink-has-lv', Boolean(m.hasLv));
         node.classList.toggle('ink-dark', Boolean(palObj.dark));
         node.classList.toggle('ink-light', !palObj.dark);
+        node.classList.toggle('ink-has-dimq', Boolean(palObj.dark && m.hasLv));
+        if (node.style.setProperty) {
+          if (palObj.dark && m.hasLv) {
+            const dimQOp = m.dimAlpha != null ? clamp(Number(m.dimAlpha), 0, 1) : 0.42;
+            node.style.setProperty('--ink-dimq-op', dimQOp.toFixed(3));
+          } else if (typeof node.style.removeProperty === 'function') {
+            node.style.removeProperty('--ink-dimq-op');
+          }
+        }
         node.classList.toggle('ink-math-rejected', Boolean(m.rejected));
         node.classList.toggle('ink-duotone-primary', false);
         node.classList.toggle('ink-duotone-lv', false);
@@ -4971,9 +6579,14 @@
           if (typeof node.style.removeProperty === 'function') {
             node.style.removeProperty('--ink-glow');
             node.style.removeProperty('--ink-dp');
+            node.style.removeProperty('--ink-dp-0');
+            node.style.removeProperty('--ink-dp-1');
+            node.style.removeProperty('--ink-dp-2');
+            node.style.removeProperty('--ink-dp-3');
             node.style.removeProperty('--ink-drest');
           } else {
             node.style.setProperty('--ink-glow', 'none');
+            node.style.removeProperty?.('--ink-dp-0');
           }
         } else {
           delete node.style['--ink-glow'];
@@ -4996,7 +6609,8 @@
           const isCellM = Boolean(m.isCell || m.kind === 'cell');
           const rec = isCellM ? Ink.riso.GLOW_RECIPES.G3 : Ink.riso.GLOW_RECIPES.G4;
           const scM = isCellM ? Ink.riso.CLASS_SCALE.data : Ink.riso.textGlowScale(m.effSize);
-          const opK = Ink.riso.textGlowOp(m.effSize) * gk;
+          const nightBreatheM = focusBreatheOp((Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.breathe) || ROSE_FOCUS_FALLBACK.breathe, m.frameT);
+          const opK = Ink.riso.textGlowOp(m.effSize) * gk * nightBreatheM;
           const gHue = glowHue(palObj, m.glowHex || palObj.c3);
           const lit = litHex(palObj, gHue);
           const coreC = rec.core === 'lit' ? lit : (m.c && HUE_TOKENS.has(m.c) ? m.color : palObj.c3);
@@ -5029,35 +6643,70 @@
         } else if (!palObj.dark && m.duotoneCfg) {
           const du = m.duotoneCfg;
           const off = duotoneOffset(du, m.isLab ? 'lab' : (m.isCell || m.kind === 'cell' ? 'cell' : 'math'), m.effSize);
-          const dc = duotoneColors(du, m.live);
-          const cloneTr = `translate(${off.dx.toFixed(1)}px, ${off.dy.toFixed(1)}px) ${baseTransform}`;
+          const mRest = itemRestColors(du, m.c, m.color);
+          const uniqueRanks = Array.isArray(m.matchedRanks) ? Array.from(new Set(m.matchedRanks)) : [];
+          const effMainRank = uniqueRanks.length > 0 ? uniqueRanks[0] : m.focusRank;
+          const dc = duotoneColors(du, m.live, mRest, effMainRank, m.frameT);
+          const cloneTr = `translate(${off.dx.toFixed(2)}px, ${off.dy.toFixed(2)}px) ${baseTransform}`;
           if (m.hasLv && (m.live || 0) > 0.05) {
-            const dimA = m.dimAlpha != null ? m.dimAlpha : 0.38;
-            const restC = mixHex(du.restPrimary, palObj.paper, 1 - dimA);
+            const dimA = m.dimAlpha != null ? m.dimAlpha : roseFocusSpec().dim;
+            const restC = mixHex(mRest.primary, palObj.paper, 1 - dimA);
             node.classList.add('ink-duotone-lv');
             if (node.style.setProperty) {
               node.style.setProperty('--ink-drest', restC);
               node.style.setProperty('--ink-dp', dc.primary);
+              if (uniqueRanks.length === 1) node.style.setProperty(`--ink-dp-${uniqueRanks[0]}`, dc.primary);
             }
             node.style.color = restC;
             if (fxLayer) {
               const clRest = createMathClone(node, m, ['ink-duotone-clone', 'ink-nonlvonly']);
-              if (clRest.style.setProperty) clRest.style.setProperty('--ink-dc', du.restUnder);
-              clRest.style.color = du.restUnder;
-              clRest.style.opacity = (du.restUnderOp * dimA * 0.72 * m.effA).toFixed(3);
+              if (clRest.style.setProperty) clRest.style.setProperty('--ink-dc', mRest.under);
+              clRest.style.color = mRest.under;
+              clRest.style.opacity = (mRest.underOp * dimA * 0.72 * m.effA).toFixed(3);
               clRest.style.mixBlendMode = du.blend;
               clRest.style.transform = cloneTr;
               clRest.dataset.inkDuotoneClone = '1';
               fxLayer.appendChild(clRest);
 
-              const clLv = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly']);
-              if (clLv.style.setProperty) clLv.style.setProperty('--ink-dc', dc.under);
-              clLv.style.color = dc.under;
-              clLv.style.opacity = (dc.underOp * m.effA).toFixed(3);
-              clLv.style.mixBlendMode = du.blend;
-              clLv.style.transform = cloneTr;
-              clLv.dataset.inkDuotoneClone = '1';
-              fxLayer.appendChild(clLv);
+              if (uniqueRanks.length > 1) {
+                for (const rIdx of uniqueRanks) {
+                  const dcR = duotoneColors(du, m.live, mRest, rIdx, m.frameT);
+                  if (node.style.setProperty) node.style.setProperty(`--ink-dp-${rIdx}`, dcR.primary);
+                  const clLvR = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly', `ink-rankonly-${rIdx}`]);
+                  if (clLvR.style.setProperty) clLvR.style.setProperty('--ink-dc', dcR.under);
+                  clLvR.style.color = dcR.under;
+                  clLvR.style.opacity = (dcR.underOp * m.effA).toFixed(3);
+                  clLvR.style.mixBlendMode = du.blend;
+                  clLvR.style.transform = cloneTr;
+                  clLvR.dataset.inkDuotoneClone = '1';
+                  fxLayer.appendChild(clLvR);
+                }
+                const hasPlainLv = /(?:^|[^\\])(?:\\\\)*\\lv(?=\{)/.test(String(m.latex || ''));
+                if (hasPlainLv) {
+                  const clPlain = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly', 'ink-rankonly-plain']);
+                  if (clPlain.style.setProperty) clPlain.style.setProperty('--ink-dc', dc.under);
+                  clPlain.style.color = dc.under;
+                  clPlain.style.opacity = (dc.underOp * m.effA).toFixed(3);
+                  clPlain.style.mixBlendMode = du.blend;
+                  clPlain.style.transform = cloneTr;
+                  clPlain.dataset.inkDuotoneClone = '1';
+                  fxLayer.appendChild(clPlain);
+                }
+              } else {
+                const clLv = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly']);
+                if (clLv.style.setProperty) clLv.style.setProperty('--ink-dc', dc.under);
+                clLv.style.color = dc.under;
+                clLv.style.opacity = (dc.underOp * m.effA).toFixed(3);
+                clLv.style.mixBlendMode = du.blend;
+                clLv.style.transform = cloneTr;
+                clLv.dataset.inkDuotoneClone = '1';
+                fxLayer.appendChild(clLv);
+              }
+            } else if (uniqueRanks.length > 1 && node.style.setProperty) {
+              for (const rIdx of uniqueRanks) {
+                const dcR = duotoneColors(du, m.live, mRest, rIdx, m.frameT);
+                node.style.setProperty(`--ink-dp-${rIdx}`, dcR.primary);
+              }
             }
           } else {
             node.classList.add('ink-duotone-primary');
@@ -5074,6 +6723,20 @@
               fxLayer.appendChild(cl);
             }
           }
+          node.dataset.underColor = dc.under;
+          node.dataset.focusRank = (m.live > 0.05) ? String(dc.rank) : '';
+          node.dataset.renderedColor = dc.primary;
+        } else {
+          let resolvedMathHex = m.color;
+          if (palObj.dark && gk > 0 && Ink.riso && Ink.riso.GLOW_RECIPES) {
+            const isCellM = Boolean(m.isCell || m.kind === 'cell');
+            const rec = isCellM ? Ink.riso.GLOW_RECIPES.G3 : Ink.riso.GLOW_RECIPES.G4;
+            const gHue = glowHue(palObj, m.glowHex || palObj.c3);
+            resolvedMathHex = rec.core === 'lit' ? litHex(palObj, gHue) : (m.c && HUE_TOKENS.has(m.c) ? m.color : palObj.c3);
+          }
+          node.dataset.underColor = '';
+          node.dataset.focusRank = '';
+          node.dataset.renderedColor = resolvedMathHex;
         }
         let strikeEl = node._strikeEl || (typeof node.querySelector === 'function' ? node.querySelector('svg.ink-math-strike') : null);
         if (m.rejected) {
@@ -5110,24 +6773,29 @@
         const scY = vpRect && vpRect.height > 0 ? STAGE_H / vpRect.height : 1;
         let shimHtml = '';
         for (const { node, m, gHue, opK } of shimmerJobs) {
-          const tgt = m.hasLv && typeof node.querySelector === 'function' ? (node.querySelector('.ink-math-lv') || node) : node;
-          let r = null;
-          if (vpRect && vpRect.width > 0 && typeof tgt.getBoundingClientRect === 'function') {
-            const tr = tgt.getBoundingClientRect();
-            if (tr && tr.width > 0 && tr.width < STAGE_W - 2) {
-              r = { x: (tr.left - vpRect.left) * scX, y: (tr.top - vpRect.top) * scY, w: tr.width * scX, h: tr.height * scY };
+          const lvNodes = m.hasLv && typeof node.querySelectorAll === 'function'
+            ? Array.from(node.querySelectorAll('.ink-math-lv'))
+            : [];
+          const targets = lvNodes.length > 0 ? lvNodes : [node];
+          for (const tgt of targets) {
+            let r = null;
+            if (vpRect && vpRect.width > 0 && typeof tgt.getBoundingClientRect === 'function') {
+              const tr = tgt.getBoundingClientRect();
+              if (tr && tr.width > 0 && tr.width < STAGE_W - 2) {
+                r = { x: (tr.left - vpRect.left) * scX, y: (tr.top - vpRect.top) * scY, w: tr.width * scX, h: tr.height * scY };
+              }
             }
+            if (!r) {
+              const estW = Math.max(m.effSize, String(m.latex || '').length * m.effSize * 0.45);
+              const estH = m.effSize * 0.9;
+              const estX = m.anchor === 'start' ? m.sx : m.anchor === 'end' ? m.sx - estW : m.sx - estW * 0.5;
+              r = { x: estX, y: m.sy - estH * 0.5, w: estW, h: estH };
+            }
+            const x0 = r.x + r.w * (m.hasLv ? 0 : 0.02);
+            const x1 = x0 + r.w * (m.hasLv ? 1 : 0.62);
+            const y = r.y + r.h - r.h * (m.hasLv ? 0.02 : 0.10);
+            shimHtml += Ink.riso.shimmerSvg(x0, x1, y, gHue, palObj, { op: opK * m.effA });
           }
-          if (!r) {
-            const estW = Math.max(m.effSize, String(m.latex || '').length * m.effSize * 0.45);
-            const estH = m.effSize * 0.9;
-            const estX = m.anchor === 'start' ? m.sx : m.anchor === 'end' ? m.sx - estW : m.sx - estW * 0.5;
-            r = { x: estX, y: m.sy - estH * 0.5, w: estW, h: estH };
-          }
-          const x0 = r.x + r.w * (m.hasLv ? 0 : 0.02);
-          const x1 = x0 + r.w * (m.hasLv ? 1 : 0.62);
-          const y = r.y + r.h - r.h * (m.hasLv ? 0.02 : 0.10);
-          shimHtml += Ink.riso.shimmerSvg(x0, x1, y, gHue, palObj, { op: opK * m.effA });
         }
         if (shimHtml) {
           const ov = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -5164,6 +6832,18 @@
           node.dataset.clipped = '1';
         }
       }
+
+      p.activeMathNodes = activeOrder;
+      if (p.mathLayer && typeof p.mathLayer.insertBefore === 'function') {
+        let anchor = (p.mathFxLayer && p.mathFxLayer.parentNode === p.mathLayer) ? p.mathFxLayer : null;
+        for (let k = 0; k < activeOrder.length; k++) {
+          const nd = activeOrder[k];
+          if (!nd || !('nextSibling' in nd)) break;
+          const expected = anchor ? anchor.nextSibling : p.mathLayer.firstChild;
+          if (nd !== expected) p.mathLayer.insertBefore(nd, expected || null);
+          anchor = nd;
+        }
+      }
     }
 
     function applyPaneLayer(p, spec) {
@@ -5179,6 +6859,7 @@
       p.paneEl.style.transform = spec.transform || '';
       if (spec.cacheKey && p.cacheKey === spec.cacheKey) return;
       p.ctxBuilder.reset();
+      if (typeof p.ctxBuilder.setFrameTime === 'function') p.ctxBuilder.setFrameTime(spec.t != null ? spec.t : curT);
       spec.draw(p.ctxBuilder.S);
       const out = p.ctxBuilder.flushToSvg(false, spec.dimAlpha);
       p.fgGroup.innerHTML = out.svgHtml;
@@ -5213,6 +6894,8 @@
       overPane.ctxBuilder.reset();
       if (isSoloTitle(sceneDef)) {
         const introDur = soloIntroDur(sceneDef);
+        const drawT = curT >= introDur ? (curT - introDur) : curT;
+        if (typeof overPane.ctxBuilder.setFrameTime === 'function') overPane.ctxBuilder.setFrameTime(drawT);
         if (curT < introDur) {
           // 0..0.35s ease-out in, 0.35..1.45s hold, 1.45..1.85s ease-in exit, 1.85..2.00s blank breath
           const tInEnd = Math.min(0.35, introDur * 0.175);
@@ -5235,6 +6918,8 @@
           sceneDef.draw(overPane.ctxBuilder.S, curT - introDur);
         }
       } else {
+        const drawT = sceneDef.static ? 0 : curT;
+        if (typeof overPane.ctxBuilder.setFrameTime === 'function') overPane.ctxBuilder.setFrameTime(drawT);
         if (sceneDef.title && sceneDef.title.text) {
           const hold = sceneDef.title.hold || 'intro';
           const ta = hold === 'stay'
@@ -5244,7 +6929,7 @@
             lookObj.title(overPane.ctxBuilder.S, sceneDef.title.text, { a: ta });
           }
         }
-        sceneDef.draw(overPane.ctxBuilder.S, sceneDef.static ? 0 : curT); // static:true = one frame, draw(S, 0)
+        sceneDef.draw(overPane.ctxBuilder.S, drawT); // static:true = one frame, draw(S, 0)
       }
       const out = overPane.ctxBuilder.flushToSvg(false);
       overPane.fgGroup.innerHTML = out.svgHtml;
@@ -5356,13 +7041,31 @@
           box,
           ord: meta.ord,
           heroWord: Boolean(meta.heroWord),
+          ...(meta.id ? { id: meta.id } : {}),
+          ...(meta.c ? { c: meta.c } : {}),
+          ...(meta.color ? { color: meta.color } : {}),
+          ...(meta.underColor ? { underColor: meta.underColor } : {}),
+          ...(meta.rank != null ? { rank: meta.rank } : {}),
+          ...(meta.rawColor ? { rawColor: meta.rawColor } : {}),
+          ...(meta.contrastLifted ? { contrastLifted: true } : {}),
+          ...(meta.effA != null ? { effA: meta.effA } : {}),
+          ...(meta.spotDimmed ? { spotDimmed: true } : {}),
+          ...(meta.live != null ? { live: meta.live } : {}),
+          ...(meta.isAxis ? { isAxis: true } : {}),
+          ...(meta.isCell ? { isCell: true } : {}),
+          ...(meta.inTag ? { inTag: true } : {}),
+          ...(meta.isTitle ? { isTitle: true } : {}),
+          ...(meta.fontKey ? { fontKey: meta.fontKey } : {}),
+          ...(meta.rejected ? { rejected: true } : {}),
+          ...(meta.unknown ? { unknown: true } : {}),
           ...(meta.qual || (typeof elNode.getAttribute === 'function' && elNode.getAttribute('data-qual') === '1') || QUALIFIED_SYMBOL_RE.test(rawStr) ? { qual: true } : {}),
           ...(clipBox ? { clipBox } : {}),
         });
       });
 
       const mathBoxes = [];
-      mathNodes.forEach((node) => {
+      const probeMathNodes = Array.isArray(activePane.activeMathNodes) ? activePane.activeMathNodes : Array.from(mathNodes.values());
+      probeMathNodes.forEach((node) => {
         if (node.style.display === 'none' || Number(node.style.opacity) <= 0.002) return;
         const r = node.getBoundingClientRect();
         const box = {
@@ -5373,11 +7076,27 @@
         };
         const isLabNode = Boolean(node.dataset.hasIslands === '1' || (node.classList && node.classList.contains('ink-lab-item')));
         const texStr = isLabNode ? (node.dataset.rawStr || node.dataset.latex || '') : (node.dataset.latex || '');
+        const mEffA = node.dataset.effA != null && node.dataset.effA !== '' ? Number(node.dataset.effA) : Number(node.style.opacity || 1);
         const item = {
           kind: isLabNode ? (node.dataset.kind || 'label') : 'math',
           str: texStr,
           size: Number(node.dataset.size || 0),
           box,
+          ...(node.dataset.id ? { id: node.dataset.id } : {}),
+          ...(node.dataset.c ? { c: node.dataset.c } : {}),
+          ...(node.dataset.renderedColor ? { color: node.dataset.renderedColor } : {}),
+          ...(node.dataset.underColor ? { underColor: node.dataset.underColor } : {}),
+          ...(node.dataset.focusRank != null && node.dataset.focusRank !== '' ? { rank: Number(node.dataset.focusRank) } : {}),
+          ...(node.dataset.rawColor ? { rawColor: node.dataset.rawColor } : {}),
+          ...(node.dataset.contrastLifted === '1' ? { contrastLifted: true } : {}),
+          ...(Number.isFinite(mEffA) ? { effA: mEffA } : {}),
+          ...(node.dataset.spotDimmed === '1' ? { spotDimmed: true } : {}),
+          ...(node.dataset.live != null && node.dataset.live !== '' ? { live: Number(node.dataset.live) } : {}),
+          ...(node.dataset.isAxis === '1' ? { isAxis: true } : {}),
+          ...(node.dataset.isCell === '1' ? { isCell: true } : {}),
+          ...(node.dataset.inTag === '1' ? { inTag: true } : {}),
+          ...(node.dataset.rejected === '1' ? { rejected: true } : {}),
+          ...(node.dataset.unknown === '1' ? { unknown: true } : {}),
           ...(isLabNode ? { hasKatexIslands: true } : {}),
           ...(node.dataset.qual === '1' || (typeof node.getAttribute === 'function' && node.getAttribute('data-qual') === '1') || QUALIFIED_SYMBOL_RE.test(texStr) ? { qual: true } : {}),
         };
@@ -5627,6 +7346,7 @@
         .map((m) => `${m.latex}@${f1(m.sx)},${f1(m.sy)},${m.effA.toFixed(2)},${m.color}`)
         .join(';');
       const h = hashStr(fgGroup.innerHTML + '|' + mathSig).toString(16).padStart(8, '0');
+      const contentHash = hashStr(stripBreathingFromSvg(fgGroup.innerHTML) + '|' + mathSig).toString(16).padStart(8, '0');
 
       // Story hooks (contracts section 5).
       let heroBox = null;
@@ -5918,24 +7638,72 @@
         };
       });
 
-      const strikes = (lastFrameData.strikes || []).map((s) => ({ ...s }));
+      const strikes = (lastFrameData.strikes || []).map((s) => ({
+        ...s,
+        ...(Array.isArray(s.segs) ? { segs: s.segs.map((sg) => sg.slice()) } : {}),
+      }));
       const coverRects = (lastFrameData.coverRects || []).map((c) => ({ ...c }));
       if (typeof fgGroup.querySelectorAll === 'function') {
+        const readDomOpacity = (node) => {
+          let op = 1;
+          let cur = node;
+          while (cur && cur !== fgGroup) {
+            if (typeof cur.getAttribute === 'function') {
+              const raw = cur.getAttribute('opacity');
+              if (raw != null && raw !== '') {
+                const v = Number(raw);
+                if (Number.isFinite(v)) op *= v;
+              }
+            }
+            cur = cur.parentNode;
+          }
+          return op;
+        };
         fgGroup.querySelectorAll('[data-role="strike"]').forEach((elNode, idx) => {
           if (typeof elNode.getBoundingClientRect !== 'function') return;
+          if (elNode.getAttribute && elNode.getAttribute('data-ink-checked') === '1') return;
+          const domEffA = readDomOpacity(elNode);
+          if (!(domEffA > 0.05)) return;
           const b = toStage(elNode.getBoundingClientRect());
           if (!(b.w > 0 || b.h > 0)) return;
           const sb = { x: b.x, y: b.y, w: Math.max(b.w, 6), h: Math.max(b.h, 6) };
           if (strikes.some((s) => sameApproxBox(s, sb))) return;
-          strikes.push({ ...sb, ord: (lastFrameData.itemCount || 0) + idx, layer: 'svg' });
+          const entry = {
+            ...sb,
+            ord: (lastFrameData.itemCount || 0) + idx,
+            layer: 'svg',
+            effA: Number(domEffA.toFixed(3)),
+          };
+          const lineEl = elNode.tagName && String(elNode.tagName).toLowerCase() === 'line'
+            ? elNode
+            : (typeof elNode.querySelector === 'function' ? elNode.querySelector('line') : null);
+          if (lineEl && typeof lineEl.getAttribute === 'function') {
+            const lx1 = Number(lineEl.getAttribute('x1'));
+            const ly1 = Number(lineEl.getAttribute('y1'));
+            const lx2 = Number(lineEl.getAttribute('x2'));
+            const ly2 = Number(lineEl.getAttribute('y2'));
+            const lsw = Number(lineEl.getAttribute('stroke-width'));
+            if (Number.isFinite(lsw) && lsw > 0) entry.sw = Number(lsw.toFixed(2));
+            if (Number.isFinite(lx1) && Number.isFinite(ly1) && Number.isFinite(lx2) && Number.isFinite(ly2)) {
+              entry.x1 = Number(lx1.toFixed(1));
+              entry.y1 = Number(ly1.toFixed(1));
+              entry.x2 = Number(lx2.toFixed(1));
+              entry.y2 = Number(ly2.toFixed(1));
+              entry.segs = [[entry.x1, entry.y1, entry.x2, entry.y2]];
+            }
+          }
+          strikes.push(entry);
         });
       }
       const baseMathOrd = (lastFrameData.itemCount || 0) + 1000;
-      let visMathIdx = 0;
-      const visibleMathMeta = (lastFrameData.mathItems || []).filter((mi) => mi && mi.effA > 0.002);
-      mathNodes.forEach((node) => {
-        if (node.style.display === 'none' || Number(node.style.opacity || 1) <= 0.05) return;
-        const mMeta = visibleMathMeta[visMathIdx] || null;
+      const mathItemsArr = Array.isArray(lastFrameData.mathItems) ? lastFrameData.mathItems : [];
+      const hasActiveOrder = Array.isArray(activePane.activeMathNodes);
+      probeMathNodes.forEach((node, nodeIdx) => {
+        const rawDsEffA = node.dataset && node.dataset.effA != null && node.dataset.effA !== '' ? Number(node.dataset.effA) : NaN;
+        const rawStyleOp = node.style && node.style.opacity != null && node.style.opacity !== '' ? Number(node.style.opacity) : NaN;
+        const mEffA = Number.isFinite(rawDsEffA) ? rawDsEffA : (Number.isFinite(rawStyleOp) ? rawStyleOp : 1);
+        if (node.style.display === 'none' || !(mEffA > 0.05)) return;
+        const mMeta = hasActiveOrder ? (mathItemsArr[nodeIdx] || null) : null;
         const r = node.getBoundingClientRect();
         let mBox = toStage(r);
         if ((mBox.w >= STAGE_W - 2 && mBox.h >= STAGE_H - 2 || !(mBox.w > 0 && mBox.h > 0)) && mMeta) {
@@ -5945,14 +7713,37 @@
           const estX = mMeta.anchor === 'start' ? mMeta.sx : mMeta.anchor === 'end' ? mMeta.sx - estW : mMeta.sx - estW * 0.5;
           mBox = { x: estX, y: mMeta.sy - estH * 0.5, w: estW, h: estH };
         }
-        if (node.style.backgroundColor && Number(node.style.opacity || 1) >= 0.7 && mBox.w > 0 && mBox.h > 0) {
-          coverRects.push({ x: mBox.x, y: mBox.y, w: mBox.w, h: mBox.h, ord: baseMathOrd + visMathIdx * 2, layer: 'math' });
+        if (node.style.backgroundColor && mEffA >= 0.7 && mBox.w > 0 && mBox.h > 0) {
+          coverRects.push({ x: mBox.x, y: mBox.y, w: mBox.w, h: mBox.h, ord: baseMathOrd + nodeIdx * 2, layer: 'math' });
         }
         const hasMathStrike = Boolean(node._strikeEl || (typeof node.querySelector === 'function' && node.querySelector('svg.ink-math-strike, [data-role="strike"]')));
-        if (hasMathStrike && mBox.w > 0 && mBox.h > 0) {
-          strikes.push({ x: mBox.x, y: mBox.y, w: mBox.w, h: mBox.h, ord: baseMathOrd + visMathIdx * 2 + 1, layer: 'math' });
+        if (hasMathStrike && mEffA > 0.05 && mBox.w > 0 && mBox.h > 0) {
+          const x1 = Number((mBox.x + mBox.w * 0.04).toFixed(1));
+          const y1 = Number((mBox.y + mBox.h * (33 / 40)).toFixed(1));
+          const x2 = Number((mBox.x + mBox.w * 0.96).toFixed(1));
+          const y2 = Number((mBox.y + mBox.h * (7 / 40)).toFixed(1));
+          const rawStyleSize = node.style && node.style.fontSize ? parseFloat(node.style.fontSize) : NaN;
+          const rawDsSize = node.dataset && node.dataset.size != null && node.dataset.size !== '' ? Number(node.dataset.size) : NaN;
+          const mSize = (Number.isFinite(rawStyleSize) && rawStyleSize > 0)
+            ? rawStyleSize
+            : ((Number.isFinite(rawDsSize) && rawDsSize > 0) ? rawDsSize : 44);
+          const mSw = Math.max(6, Math.round(mSize * 0.105));
+          strikes.push({
+            x: mBox.x,
+            y: mBox.y,
+            w: mBox.w,
+            h: mBox.h,
+            x1,
+            y1,
+            x2,
+            y2,
+            segs: [[x1, y1, x2, y2]],
+            sw: mSw,
+            effA: Number(mEffA.toFixed(3)),
+            ord: baseMathOrd + nodeIdx * 2 + 1,
+            layer: 'math',
+          });
         }
-        visMathIdx += 1;
       });
 
       const boxedCards = (lastFrameData.boxedCards || []).map((c) => ({ ...c }));
@@ -6076,19 +7867,36 @@
       });
 
       const canonicalPal = palObj || activePal;
-      const palette = {
-        id: canonicalPal.id,
-        dark: Boolean(canonicalPal.dark),
-        paper: canonicalPal.paper,
-        paper2: canonicalPal.paper2,
-        ink: canonicalPal.ink,
-        mathInk: canonicalPal.mathInk || canonicalPal.ink,
-        mute: canonicalPal.mute,
-        c1: canonicalPal.c1,
-        c2: canonicalPal.c2,
-        c3: canonicalPal.c3,
-        c4: canonicalPal.c4,
+      const serializePal = (p) => {
+        if (!p || typeof p !== 'object') return null;
+        const out = {
+          id: p.id,
+          dark: Boolean(p.dark),
+          paper: p.paper,
+          paper2: p.paper2,
+          ink: p.ink,
+          mathInk: p.mathInk || p.ink,
+          mute: p.mute,
+          c1: p.c1,
+          c2: p.c2,
+          c3: p.c3,
+          c4: p.c4,
+        };
+        for (const ck of ['cat1', 'cat2', 'cat3', 'cat4']) {
+          if (p[ck] != null) out[ck] = p[ck];
+        }
+        return out;
       };
+      const palette = serializePal(canonicalPal);
+      const sceneSwapped = Boolean(sceneDef && sceneDef.swap);
+      const activeDiffers = Boolean(
+        activePal && canonicalPal && (
+          ['paper', 'paper2', 'ink', 'mute', 'c1', 'c2', 'c3', 'c4', 'cat1', 'cat2', 'cat3', 'cat4']
+            .some((k) => activePal[k] !== canonicalPal[k])
+          || (activePal.mathInk || activePal.ink) !== (canonicalPal.mathInk || canonicalPal.ink)
+        )
+      );
+      const drawPalette = (sceneSwapped || activeDiffers) ? serializePal(activePal) : null;
       const hasSoloTitle = Boolean(lastFrameData.hasSoloTitle);
 
       // V6 visual-lock telemetry: waxBands, labelContainers (L3), focusContainers, focusBlurs, focusItems, greekOutsideKatex.
@@ -6107,8 +7915,7 @@
         }
       }
       const focusContainers = [];
-      const fgInner = fgGroup.innerHTML || '';
-      if (/<g[^>]*data-riso="glow"[^>]*data-glow="text"[^>]*>[\s\S]*?<(?:rect|ellipse)\b/i.test(fgInner)) {
+      if (fgGroup.querySelector('g[data-riso="glow"][data-glow="text"] rect, g[data-riso="glow"][data-glow="text"] ellipse')) {
         focusContainers.push({ kind: 'svg-glow-box', what: 'rounded/rect container inside text focus glow' });
       }
       mathNodes.forEach((node) => {
@@ -6197,15 +8004,57 @@
         }
       });
 
+      const contentBoxesForGlow = [];
+      const addGlowContentBox = (b) => {
+        if (!b || !(b.w > 0 && b.h > 0)) return;
+        const bcx = b.x + b.w * 0.5;
+        const bcy = b.y + b.h * 0.5;
+        for (const ex of contentBoxesForGlow) {
+          const ecx = ex.x + ex.w * 0.5;
+          const ecy = ex.y + ex.h * 0.5;
+          if (Math.abs(bcx - ecx) <= 8 && Math.abs(bcy - ecy) <= 8 && Math.abs(b.w - ex.w) <= 12 && Math.abs(b.h - ex.h) <= 12) return;
+        }
+        contentBoxesForGlow.push(b);
+      };
+      const paintedItems = (lastFrameData.paintedItems || []).map((p) => {
+        const bp = p && p.box ? { ...p.box } : null;
+        if (p && (p.effA == null || p.effA > 0.05) && bp) addGlowContentBox(bp);
+        return p ? { ...p, box: bp } : p;
+      });
+      for (const tb of textBoxes) {
+        if (tb && !tb.isAxis && (tb.effA == null || tb.effA > 0.05) && tb.box) addGlowContentBox(tb.box);
+      }
+      const glowLayers = (lastFrameData.glowLayers || []).map((gl) => {
+        if (!gl) return gl;
+        const gb = gl.box ? { ...gl.box } : null;
+        let enclosedItems = 0;
+        if (gb && gb.w > 0 && gb.h > 0) {
+          for (const cb of contentBoxesForGlow) {
+            if (Math.abs(cb.x - gb.x) <= 6 && Math.abs(cb.y - gb.y) <= 6
+              && Math.abs(cb.w - gb.w) <= 12 && Math.abs(cb.h - gb.h) <= 12) continue;
+            const cx = cb.x + cb.w * 0.5;
+            const cy = cb.y + cb.h * 0.5;
+            if (cx >= gb.x - 4 && cx <= gb.x + gb.w + 4 && cy >= gb.y - 4 && cy <= gb.y + gb.h + 4
+              && cb.w <= gb.w * 1.15 && cb.h <= gb.h * 1.15) {
+              enclosedItems += 1;
+            }
+          }
+        }
+        return { ...gl, box: gb, enclosedItems };
+      });
+
       return {
         t: curT,
         items: textBoxes,
+        paintedItems,
+        glowLayers,
         words,
         minFont,
         textOverlap,
         outOfSafe,
         inkBox,
         hash: h,
+        contentHash,
         heroBox,
         nums: { ...(lastFrameData.nums || {}) },
         issues: (lastFrameData.issues || []).slice(),
@@ -6240,6 +8089,9 @@
         activePanelCount,
         filters,
         palette,
+        ...(sceneSwapped ? { swap: true } : {}),
+        ...(drawPalette ? { drawPalette } : {}),
+        ...(!canonicalPal.dark ? { roseFocusPals: (roseFocusSpec().pals || []).map((p) => ({ top: p.top, under: p.under })) } : {}),
         hasSoloTitle,
         cam: lastFrameData.cam || null,
         waxBands,
@@ -6250,6 +8102,11 @@
         greekOutsideKatex,
         textBackdrops,
         nightCrayonFills,
+        attention: lastFrameData.attention ? {
+          ...lastFrameData.attention,
+          ...(Array.isArray(lastFrameData.attention.focusTargets) ? { focusTargets: lastFrameData.attention.focusTargets.slice() } : {}),
+          ...(Array.isArray(lastFrameData.attention.activeParts) ? { activeParts: lastFrameData.attention.activeParts.slice() } : {}),
+        } : null,
         ...(sceneDef && Array.isArray(sceneDef.semanticPairs) ? { semanticPairs: sceneDef.semanticPairs.slice() } : {}),
       };
     }

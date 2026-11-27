@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withBrowser } from './chrome.mjs';
 
@@ -44,6 +45,27 @@ export const DEFAULT_LIMITS = Object.freeze({
   waxBandMaxFrac: 0.8,
   nightBandMinContrast: 3.0,
   focusMaxScale: 1.0,
+  attentionChoreography: 0,
+  canvasUtilMinAreaFail: 0.42,
+  canvasUtilMinAreaWarn: 0.55,
+  canvasUtilMinWFail: 0.58,
+  canvasUtilMinHFail: 0.55,
+  canvasUtilMaxTopFrac: 0.22,
+  canvasUtilMaxBottomFrac: 0.24,
+  canvasUtilMaxSideFrac: 0.22,
+  textScaleLabelFail: 38,
+  textScaleLabelWarn: 42,
+  textScaleMathFail: 56,
+  textScaleMathWarn: 60,
+  restingContrastRegular: 3.5,
+  restingContrastLarge: 3.0,
+  restingContrastLargePx: 36,
+  motionLiveness: 0,
+  motionLivenessMinSpeechSec: 2.0,
+  roseHueKept: 0,
+  roseNoFlip: 0,
+  focusPaletteOnlyLive: 0,
+  noContainerGlow: 0,
 });
 
 export const QUALIFIED_SYMBOL_RE = /(?:pop\.|population|sample|true)\s+(?:mean|SD|std|variance|SE|standard error)\s+of\s+/i;
@@ -122,6 +144,24 @@ function applyLimitPatch(out, patch) {
   if (patch.waxBandMaxFrac != null) out.waxBandMaxFrac = Number(patch.waxBandMaxFrac);
   if (patch.nightBandMinContrast != null) out.nightBandMinContrast = Number(patch.nightBandMinContrast);
   if (patch.focusMaxScale != null) out.focusMaxScale = Number(patch.focusMaxScale);
+  if (patch.attentionChoreography != null) {
+    out.attentionChoreography = patch.attentionChoreography === false ? false : Number(patch.attentionChoreography);
+  }
+  for (const k of [
+    'canvasUtilMinAreaFail', 'canvasUtilMinAreaWarn', 'canvasUtilMinWFail', 'canvasUtilMinHFail',
+    'canvasUtilMaxTopFrac', 'canvasUtilMaxBottomFrac', 'canvasUtilMaxSideFrac',
+    'textScaleLabelFail', 'textScaleLabelWarn', 'textScaleMathFail', 'textScaleMathWarn',
+    'restingContrastRegular', 'restingContrastLarge', 'restingContrastLargePx',
+    'motionLivenessMinSpeechSec',
+  ]) {
+    if (patch[k] != null) out[k] = Number(patch[k]);
+  }
+  if (patch.motionLiveness != null) {
+    out.motionLiveness = patch.motionLiveness === false ? false : Number(patch.motionLiveness);
+  }
+  for (const k of ['roseHueKept', 'roseNoFlip', 'focusPaletteOnlyLive', 'noContainerGlow']) {
+    if (patch[k] != null) out[k] = patch[k] === false ? false : Number(patch[k]);
+  }
 }
 
 function resolveConfig({ target, limits, minFont, motion }) {
@@ -535,6 +575,13 @@ function resolvePaletteColorHex(val, palette) {
   if (parseHexRgb(trimmed)) return trimmed.toLowerCase();
   if (palette && typeof palette[trimmed] === 'string' && parseHexRgb(palette[trimmed])) {
     return palette[trimmed].toLowerCase();
+  }
+  const catM = /^cat([1-4])$/.exec(trimmed);
+  if (catM && palette) {
+    const fbKey = `c${catM[1]}`;
+    if (typeof palette[fbKey] === 'string' && parseHexRgb(palette[fbKey])) {
+      return palette[fbKey].toLowerCase();
+    }
   }
   return null;
 }
@@ -1044,6 +1091,10 @@ function normalizeSamples(samples) {
         kind: entry.kind ?? probe.keyframeKind ?? null,
         beatId: entry.beatId ?? probe.beatId ?? null,
         settled: Boolean(entry.settled === true || entry.kind === 'beat-end' || entry.kind === 'settled' || probe.settled === true),
+        ...(entry.speechWindow ? { speechWindow: entry.speechWindow } : {}),
+        ...(entry.livenessFrac != null ? { livenessFrac: entry.livenessFrac } : {}),
+        ...(entry.activeSpeechDur != null ? { activeSpeechDur: entry.activeSpeechDur } : {}),
+        ...(entry.speechLiveness ? { speechLiveness: entry.speechLiveness } : {}),
       };
     });
 }
@@ -1110,6 +1161,1273 @@ function isSoloTitleFrame(probe) {
     if (items.length > 0 && items.every((it) => it?.kind === 'title') && gBoxes.length === 0) return true;
   }
   return false;
+}
+
+/**
+ * Verify that multi-clause video beats with formulas or multi-element visuals use
+ * clause-synced attention choreography (glow/focus on active terms + twins while dimming siblings)
+ * rather than leaving all elements evenly lit across clauses.
+ * Stills, solo title cards, single-clause beats, and legacy probes without `attention` telemetry are exempt.
+ */
+export function checkAttentionChoreography(samples, opts = {}) {
+  const norm = normalizeSamples(samples);
+  const comp = opts.comp || 'timed';
+  const target = opts.target || null;
+  const kind = opts.kind || null;
+  if (opts.enforceAttention === false) return { count: 0, violations: [], warnings: [] };
+  if (comp === 'static' || kind === 'still' || target === 'still') {
+    return { count: 0, violations: [], warnings: [] };
+  }
+  const hasAnyAttn = norm.some(({ probe }) => probe && probe.attention && typeof probe.attention === 'object');
+  if (!hasAnyAttn) {
+    return { count: 0, violations: [], warnings: [] };
+  }
+
+  const groups = new Map();
+  for (const { t, probe } of norm) {
+    if (!probe || !probe.attention || isSoloTitleFrame(probe) || probe.static === true) continue;
+    const a = probe.attention;
+    const isVideoBeat = a.beatId != null || a.clauseCount != null || opts.enforceAttention === true;
+    if (!isVideoBeat) continue;
+    const key = a.beatId != null ? String(a.beatId) : '_scene';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ t, a, probe });
+  }
+
+  const violations = [];
+  const warnings = [];
+  for (const [beatKey, list] of groups.entries()) {
+    let maxClauses = 0;
+    let hasFormulaTwin = false;
+    let hasMultiElement = false;
+    let maxContent = 0;
+    let maxParts = 0;
+    let nonLvContrast = false;
+    let lvBacked = false;
+    let sawLv = false;
+    let sawNonLv = false;
+    const lvSigs = new Set();
+    let anySpotlight = false;
+    let anyZoom = false;
+    const focusSigs = new Set();
+    const focusedClauses = new Set();
+
+    for (const { a } of list) {
+      const cc = Number(a.clauseCount != null ? a.clauseCount : 1);
+      if (cc > maxClauses) maxClauses = cc;
+      const fCnt = Number(a.formulaCount || 0);
+      const cCnt = Number(a.contentItemCount || 0);
+      const pCnt = Number(a.partCount || 0);
+      const semGrpCnt = Number(a.semanticGroupCount || 0);
+      if (cCnt > maxContent) maxContent = cCnt;
+      if (pCnt > maxParts) maxParts = pCnt;
+      if (fCnt >= 1 && cCnt >= 2) hasFormulaTwin = true;
+      if ((pCnt >= 2 && cCnt >= 2) || (pCnt < 2 && semGrpCnt >= 2 && cCnt >= 2) || (a.partCount == null && a.semanticGroupCount == null && cCnt >= 3)) {
+        hasMultiElement = true;
+      }
+
+      const lit = Number(a.litCount || 0);
+      const dim = Number(a.dimCount || 0);
+      const hasLv = Boolean(a.hasLvMath);
+      const zActive = Boolean(a.zoomActive);
+      const spot = Boolean(a.spotlightActive);
+      const hasActiveFocus = spot || (Array.isArray(a.focusTargets) && a.focusTargets.length > 0) || Boolean(a.focusSignature);
+      if (spot) anySpotlight = true;
+      if (zActive) anyZoom = true;
+
+      if (hasLv) {
+        sawLv = true;
+        if (a.lvSignature) lvSigs.add(a.lvSignature);
+      } else {
+        sawNonLv = true;
+      }
+
+      if ((lit >= 1 && dim >= 1) || (spot && lit >= 1 && cCnt <= 1)) {
+        nonLvContrast = true;
+      }
+      if (hasLv && hasActiveFocus) {
+        lvBacked = true;
+      }
+      if (spot && (lit >= 1 || hasLv || (Array.isArray(a.focusTargets) && a.focusTargets.length > 0))) {
+        const sig = a.focusSignature || (Array.isArray(a.focusTargets) ? a.focusTargets.slice().sort().join(',') : '');
+        if (sig) focusSigs.add(sig);
+        if (a.clauseIdx != null) focusedClauses.add(a.clauseIdx);
+      }
+    }
+
+    const hasContrast = nonLvContrast || (lvBacked && (sawNonLv || lvSigs.size >= 2));
+
+    if (maxClauses < 2) continue;
+    if (!hasFormulaTwin && !hasMultiElement) continue;
+
+    if (!hasContrast) {
+      violations.push({
+        beatId: beatKey,
+        t: list[0].t,
+        clauses: maxClauses,
+        contentItems: maxContent,
+        parts: maxParts,
+        hasFormulaTwin,
+        spotlightWithoutDim: anySpotlight,
+        reason: anySpotlight ? 'whole-part-flat' : 'no-clause-spotlight',
+      });
+    } else if (maxClauses >= 3 && focusedClauses.size >= 2 && focusSigs.size === 1 && !anyZoom) {
+      warnings.push({
+        beatId: beatKey,
+        t: list[0].t,
+        clauses: maxClauses,
+        sig: Array.from(focusSigs)[0],
+        reason: 'stuck-focus',
+      });
+    }
+  }
+
+  return { count: violations.length, violations, warnings };
+}
+
+function resolveEvalTargets(samples, comp, scoreFn, opts = {}) {
+  const candidates = opts.allowZoom
+    ? samples
+    : samples.filter(({ probe }) => !isSoloTitleFrame(probe) && !probe?.transition && !(Number(probe?.cam?.scale) > 1.35));
+  if (!candidates.length) return [];
+  const settled = candidates.filter((s) => s.settled);
+  if (settled.length > 0) return settled;
+  if (comp === 'static' || samples.length === 1) return candidates;
+  let best = candidates[0];
+  let bestScore = -Infinity;
+  for (const s of candidates) {
+    const sc = Number(scoreFn(s));
+    if (sc >= bestScore) {
+      bestScore = sc;
+      best = s;
+    }
+  }
+  return [best];
+}
+
+function sampleBeatId(s) {
+  return s?.beatId || s?.probe?.attention?.beatId || s?.probe?.beatId || null;
+}
+
+/**
+ * W3 Canvas Utilization: detect under-filled safe frame, huge outer dead margins,
+ * and empty outer bands on multi-element non-title settled content frames.
+ */
+export function checkCanvasUtilization(samples, opts = {}) {
+  const norm = normalizeSamples(samples);
+  const comp = opts.comp || 'timed';
+  const lim = opts.lim || resolveConfig(opts).lim;
+  const safe = opts.safeBox || SAFE_BOX_TEACHING;
+  const nonTitle = norm.filter(({ probe }) => (
+    probe && typeof probe === 'object' && !isSoloTitleFrame(probe) && !probe.transition && !(Number(probe.cam?.scale) > 1.35)
+  ));
+
+  const frameBoxInfo = (probe) => {
+    const items = Array.isArray(probe.items) ? probe.items : [];
+    const realGraphics = (Array.isArray(probe.graphicBoxes) ? probe.graphicBoxes : [])
+      .filter((g) => g && g.kind !== 'plotBox' && (Number(g.w) > 0 || Number(g.h) > 0));
+    const itemBoxes = items
+      .filter((it) => it && it.box && it.box.w > 0 && it.box.h > 0)
+      .map((it) => it.box);
+    const visCount = itemBoxes.length + realGraphics.length;
+    if (realGraphics.length === 0 && itemBoxes.length === 0 && !(probe.inkBox && probe.inkBox.w > 0 && probe.inkBox.h > 0)) {
+      return null;
+    }
+    const contentBox = realGraphics.length > 0
+      ? unionBoxes([...itemBoxes, ...realGraphics])
+      : ((probe.inkBox && probe.inkBox.w > 0 && probe.inkBox.h > 0) ? probe.inkBox : unionBoxes(itemBoxes));
+    if (!(contentBox && contentBox.w > 0 && contentBox.h > 0)) return null;
+    return { items, realGraphics, visCount, contentBox };
+  };
+
+  const targets = resolveEvalTargets(nonTitle, comp, (s) => {
+    const info = frameBoxInfo(s.probe);
+    return info ? info.contentBox.w * info.contentBox.h : 0;
+  });
+
+  const violations = [];
+  const warnings = [];
+  let minAreaFrac = Infinity;
+
+  for (const s of targets) {
+    const info = frameBoxInfo(s.probe);
+    if (!info) continue;
+    const { items, realGraphics, visCount, contentBox } = info;
+    if (visCount < 2 && !(realGraphics.length > 0 && itemBoxesCount(items) >= 1)) continue;
+
+    const sx0 = safe.x;
+    const sy0 = safe.y;
+    const sx1 = safe.x + safe.w;
+    const sy1 = safe.y + safe.h;
+    const cx0 = Math.max(sx0, contentBox.x);
+    const cy0 = Math.max(sy0, contentBox.y);
+    const cx1 = Math.min(sx1, contentBox.x + contentBox.w);
+    const cy1 = Math.min(sy1, contentBox.y + contentBox.h);
+    const wFrac = Math.max(0, cx1 - cx0) / safe.w;
+    const hFrac = Math.max(0, cy1 - cy0) / safe.h;
+    const areaFrac = wFrac * hFrac;
+    if (areaFrac < minAreaFrac) minAreaFrac = areaFrac;
+
+    const topGap = Math.max(0, cy0 - sy0);
+    const bottomGap = Math.max(0, sy1 - cy1);
+    const leftGap = Math.max(0, cx0 - sx0);
+    const rightGap = Math.max(0, sx1 - cx1);
+    const topFrac = topGap / safe.h;
+    const bottomFrac = bottomGap / safe.h;
+    const leftFrac = leftGap / safe.w;
+    const rightFrac = rightGap / safe.w;
+
+    const reasons = [];
+    const fixes = [];
+
+    if (areaFrac < lim.canvasUtilMinAreaFail || wFrac < lim.canvasUtilMinWFail || hFrac < lim.canvasUtilMinHFail) {
+      reasons.push(`content fills ${(areaFrac * 100).toFixed(0)}% area (${Math.round(wFrac * 100)}%W x ${Math.round(hFrac * 100)}%H of safe box)`);
+      fixes.push(`expand figure and labels across safe frame (>= ${Math.round(lim.canvasUtilMinAreaWarn * 100)}% area, >= ${Math.round(lim.canvasUtilMinWFail * 100)}%W x ${Math.round(lim.canvasUtilMinHFail * 100)}%H)`);
+    }
+
+    const bigMargins = [];
+    if (topFrac > lim.canvasUtilMaxTopFrac) bigMargins.push(`top ${Math.round(topGap)} px`);
+    if (bottomFrac > lim.canvasUtilMaxBottomFrac) bigMargins.push(`bottom ${Math.round(bottomGap)} px`);
+    if (leftFrac > lim.canvasUtilMaxSideFrac) bigMargins.push(`left ${Math.round(leftGap)} px`);
+    if (rightFrac > lim.canvasUtilMaxSideFrac) bigMargins.push(`right ${Math.round(rightGap)} px`);
+    if (bigMargins.length > 0) {
+      reasons.push(`unused outer margin(s): ${bigMargins.join(', ')}`);
+      fixes.push(`use empty ${bigMargins.join('/')} region`);
+    }
+
+    if (topGap >= 150 && (rightGap >= 165 || leftGap >= 165) && areaFrac < 0.72) {
+      const side = rightGap >= leftGap ? `right ${Math.round(rightGap)} px` : `left ${Math.round(leftGap)} px`;
+      reasons.push(`content shifted with empty top (${Math.round(topGap)} px) + ${side} margins`);
+      fixes.push('re-center and scale up into empty top/side margins');
+    }
+
+    if (realGraphics.length > 0) {
+      const gBox = unionBoxes(realGraphics);
+      const gx0 = Math.max(sx0, gBox.x);
+      const gy0 = Math.max(sy0, gBox.y);
+      const gx1 = Math.min(sx1, gBox.x + gBox.w);
+      const gy1 = Math.min(sy1, gBox.y + gBox.h);
+      const gTop = Math.max(0, gy0 - sy0);
+      const gBottom = Math.max(0, sy1 - gy1);
+      const gLeft = Math.max(0, gx0 - sx0);
+      const gRight = Math.max(0, sx1 - gx1);
+      const hasDisplayType = (pred) => items.some((it) => it && Number(it.size) >= 60 && it.box && pred(it.box));
+      const emptyBands = [];
+      if (gTop >= 235 && topGap >= 150 && !hasDisplayType((b) => b.y < sy0 + gTop - 8)) emptyBands.push(`top ${Math.round(gTop)} px graphic-empty band`);
+      if (gBottom >= 235 && bottomGap >= 150 && !hasDisplayType((b) => b.y + b.h > sy1 - gBottom + 8)) emptyBands.push(`bottom ${Math.round(gBottom)} px graphic-empty band`);
+      if (gRight >= 420 && rightGap >= 150 && !hasDisplayType((b) => b.x + b.w > sx1 - gRight + 8)) emptyBands.push(`right ${Math.round(gRight)} px sparse column`);
+      if (gLeft >= 420 && leftGap >= 150 && !hasDisplayType((b) => b.x < sx0 + gLeft - 8)) emptyBands.push(`left ${Math.round(gLeft)} px sparse column`);
+      if (emptyBands.length > 0) {
+        reasons.push(emptyBands.join(' + '));
+        fixes.push(`grow visual/math/labels to fill ${emptyBands.join(' and ')}`);
+      }
+    }
+
+    const beatId = sampleBeatId(s);
+    const rec = {
+      t: s.t,
+      beatId,
+      areaFrac: Number(areaFrac.toFixed(3)),
+      wFrac: Number(wFrac.toFixed(3)),
+      hFrac: Number(hFrac.toFixed(3)),
+      margins: { top: Math.round(topGap), bottom: Math.round(bottomGap), left: Math.round(leftGap), right: Math.round(rightGap) },
+      reason: reasons.join('; '),
+      fix: [...new Set(fixes)].join('; ') || 'scale figure and typography to fill safe frame balancedly',
+    };
+    if (reasons.length > 0) {
+      violations.push(rec);
+    } else if (areaFrac < lim.canvasUtilMinAreaWarn || ((topFrac > 0.18 || bottomFrac > 0.20 || leftFrac > 0.18 || rightFrac > 0.18) && areaFrac < 0.72)) {
+      warnings.push({
+        ...rec,
+        reason: `low canvas utilization (${(areaFrac * 100).toFixed(0)}% safe area, margins t=${rec.margins.top}/b=${rec.margins.bottom}/l=${rec.margins.left}/r=${rec.margins.right} px)`,
+        fix: `grow layout toward >= ${Math.round(lim.canvasUtilMinAreaWarn * 100)}% safe-area span`,
+      });
+    }
+  }
+
+  return {
+    pass: violations.length === 0,
+    minAreaFrac: Number.isFinite(minAreaFrac) ? Number(minAreaFrac.toFixed(3)) : null,
+    violations,
+    warnings,
+  };
+}
+
+function itemBoxesCount(items) {
+  let n = 0;
+  for (const it of items) if (it && it.box && it.box.w > 0 && it.box.h > 0) n += 1;
+  return n;
+}
+
+function segSpanInOrthoBand(pts, lo, hi, horizontal) {
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const p0 = pts[i - 1];
+    const p1 = pts[i];
+    const a0 = horizontal ? p0[1] : p0[0];
+    const a1 = horizontal ? p1[1] : p1[0];
+    const b0 = horizontal ? p0[0] : p0[1];
+    const b1 = horizontal ? p1[0] : p1[1];
+    if (Math.max(a0, a1) < lo || Math.min(a0, a1) > hi) continue;
+    let t0 = 0;
+    let t1 = 1;
+    const da = a1 - a0;
+    if (Math.abs(da) > 1e-6) {
+      const r0 = (lo - a0) / da;
+      const r1 = (hi - a0) / da;
+      t0 = Math.max(0, Math.min(r0, r1));
+      t1 = Math.min(1, Math.max(r0, r1));
+    }
+    if (t1 < t0) continue;
+    const v0 = b0 + (b1 - b0) * t0;
+    const v1 = b0 + (b1 - b0) * t1;
+    minV = Math.min(minV, v0, v1);
+    maxV = Math.max(maxV, v0, v1);
+  }
+  return minV <= maxV ? [minV, maxV] : null;
+}
+
+/**
+ * W3 Typography-to-Space: flag undersized content labels/tags (< 38px fail, < 42px warn)
+ * or companion math (< 56px fail, < 60px warn) sitting inside wide-open whitespace.
+ * Exempts axis ticks/labels, dense table cells, structural chips, hero nums, titles, and hand notes.
+ */
+export function checkTextScaleToSpace(samples, opts = {}) {
+  const norm = normalizeSamples(samples);
+  const comp = opts.comp || 'timed';
+  const lim = opts.lim || resolveConfig(opts).lim;
+  const safe = opts.safeBox || SAFE_BOX_TEACHING;
+  const nonTitle = norm.filter(({ probe }) => (
+    probe && typeof probe === 'object' && !isSoloTitleFrame(probe) && !probe.transition && !(Number(probe.cam?.scale) > 1.35)
+  ));
+  const targets = resolveEvalTargets(nonTitle, comp, (s) => {
+    const b = s.probe.inkBox;
+    return b && b.w > 0 && b.h > 0 ? b.w * b.h : 0;
+  });
+
+  const violations = [];
+  const warnings = [];
+  const seenFail = new Set();
+  const seenWarn = new Set();
+
+  for (const s of targets) {
+    const probe = s.probe;
+    const items = Array.isArray(probe.items) ? probe.items : [];
+    const realGraphics = (Array.isArray(probe.graphicBoxes) ? probe.graphicBoxes : [])
+      .filter((g) => g && g.kind !== 'plotBox' && (Number(g.w) > 0 || Number(g.h) > 0));
+    const sx0 = safe.x;
+    const sy0 = safe.y;
+    const sx1 = safe.x + safe.w;
+    const sy1 = safe.y + safe.h;
+    const beatId = sampleBeatId(s);
+
+    for (let idx = 0; idx < items.length; idx++) {
+      const it = items[idx];
+      if (!it || !it.box || !(it.box.w > 0 && it.box.h > 0)) continue;
+      const sz = Number(it.size);
+      if (!(sz > 0)) continue;
+      if (isStructItem(it) || it.isCell === true || it.kind === 'cell'
+        || it.kind === 'num' || it.kind === 'title' || it.isTitle === true
+        || it.fontKey === 'hand' || it.kind === 'note' || it.isAxis === true) {
+        continue;
+      }
+      const b = it.box;
+      const sTrim = String(it.str || '').trim();
+      const looksLikeTickNum = /^[−\-+]?\d+(?:[.,]\d+)?%?$/.test(sTrim);
+      if (looksLikeTickNum && realGraphics.some((g) => (
+        (g.kind === 'axis' || (g.kind === 'line' && Math.max(g.w || 0, g.h || 0) >= 120))
+        && b.x <= g.x + g.w + 72 && b.x + b.w + 72 >= g.x
+        && b.y <= g.y + g.h + 72 && b.y + b.h + 72 >= g.y
+      ))) {
+        continue;
+      }
+
+      const isMath = it.kind === 'math' && !it.hasKatexIslands;
+      const failFloor = isMath ? lim.textScaleMathFail : lim.textScaleLabelFail;
+      const warnFloor = isMath ? lim.textScaleMathWarn : lim.textScaleLabelWarn;
+      if (sz >= warnFloor) continue;
+
+      let clearLeft = Math.max(0, b.x - sx0);
+      let clearRight = Math.max(0, sx1 - (b.x + b.w));
+      let clearTop = Math.max(0, b.y - sy0);
+      let clearBottom = Math.max(0, sy1 - (b.y + b.h));
+
+      const applyObstacle = (ox0, oy0, ox1, oy1) => {
+        if (oy0 < b.y + b.h + 12 && oy1 > b.y - 12) {
+          if (ox1 <= b.x + 2) clearLeft = Math.min(clearLeft, Math.max(0, b.x - ox1));
+          if (ox0 >= b.x + b.w - 2) clearRight = Math.min(clearRight, Math.max(0, ox0 - (b.x + b.w)));
+        }
+        if (ox0 < b.x + b.w + 12 && ox1 > b.x - 12) {
+          if (oy1 <= b.y + 2) clearTop = Math.min(clearTop, Math.max(0, b.y - oy1));
+          if (oy0 >= b.y + b.h - 2) clearBottom = Math.min(clearBottom, Math.max(0, oy0 - (b.y + b.h)));
+        }
+      };
+
+      for (let j = 0; j < items.length; j++) {
+        if (j === idx || !items[j]?.box || !(items[j].box.w > 0 && items[j].box.h > 0)) continue;
+        const ob = items[j].box;
+        applyObstacle(ob.x, ob.y, ob.x + ob.w, ob.y + ob.h);
+      }
+      for (const g of realGraphics) {
+        if (Array.isArray(g.pts) && g.pts.length >= 2) {
+          const pad = Math.max(2, Number(g.sw || 3) * 0.5);
+          const hSpan = segSpanInOrthoBand(g.pts, b.y - 12, b.y + b.h + 12, true);
+          if (hSpan) {
+            if (hSpan[1] + pad <= b.x + 2) clearLeft = Math.min(clearLeft, Math.max(0, b.x - (hSpan[1] + pad)));
+            if (hSpan[0] - pad >= b.x + b.w - 2) clearRight = Math.min(clearRight, Math.max(0, (hSpan[0] - pad) - (b.x + b.w)));
+          }
+          const vSpan = segSpanInOrthoBand(g.pts, b.x - 12, b.x + b.w + 12, false);
+          if (vSpan) {
+            if (vSpan[1] + pad <= b.y + 2) clearTop = Math.min(clearTop, Math.max(0, b.y - (vSpan[1] + pad)));
+            if (vSpan[0] - pad >= b.y + b.h - 2) clearBottom = Math.min(clearBottom, Math.max(0, (vSpan[0] - pad) - (b.y + b.h)));
+          }
+        } else {
+          applyObstacle(g.x, g.y, g.x + g.w, g.y + g.h);
+        }
+      }
+
+      const openHoriz = (clearLeft + clearRight) >= 160 && Math.max(clearLeft, clearRight) >= 90;
+      const openVert = (clearTop + clearBottom) >= 110 && Math.max(clearTop, clearBottom) >= 60;
+      const inOpenSpace = openHoriz && openVert;
+      const inWideOpen = inOpenSpace
+        && (clearLeft + clearRight) >= 240
+        && (clearTop + clearBottom) >= 150
+        && Math.max(clearTop, clearBottom) >= 125
+        && Math.min(clearTop, clearBottom) >= 32;
+      if (!inOpenSpace) continue;
+
+      const label = itemName(it, idx);
+      const recSize = isMath ? 64 : 48;
+      const clearDesc = `${Math.round(clearLeft + clearRight)}x${Math.round(clearTop + clearBottom)} px clear`;
+      if (sz < failFloor) {
+        const key = `f:${label}:${sz}`;
+        if (!seenFail.has(key)) {
+          seenFail.add(key);
+          violations.push({
+            t: s.t,
+            beatId,
+            kind: it.kind || 'label',
+            str: it.str,
+            size: sz,
+            minSize: failFloor,
+            recommendedSize: recSize,
+            clearDesc,
+            box: b,
+            label,
+          });
+        }
+      } else if (sz < warnFloor && inWideOpen) {
+        const key = `w:${label}:${sz}`;
+        if (!seenWarn.has(key)) {
+          seenWarn.add(key);
+          warnings.push({
+            t: s.t,
+            beatId,
+            kind: it.kind || 'label',
+            str: it.str,
+            size: sz,
+            targetSize: warnFloor,
+            recommendedSize: recSize,
+            clearDesc,
+            box: b,
+            label,
+          });
+        }
+      }
+    }
+  }
+
+  return { pass: violations.length === 0, violations, warnings };
+}
+
+function assignDefined(dst, src) {
+  if (!src || typeof src !== 'object') return dst;
+  for (const [k, v] of Object.entries(src)) {
+    if (v !== undefined) dst[k] = v;
+  }
+  return dst;
+}
+
+function eqHex(a, b) {
+  return a != null && b != null && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+}
+
+function resolveDrawPalette(probe, fallbackPal) {
+  const fb = fallbackPal && typeof fallbackPal === 'object' ? fallbackPal : null;
+  const pp = probe && probe.palette && typeof probe.palette === 'object' ? probe.palette : null;
+  const dp = probe && probe.drawPalette && typeof probe.drawPalette === 'object' ? probe.drawPalette : null;
+  if (!fb && !pp && !dp) return null;
+  const probeDark = dp && dp.dark != null ? Boolean(dp.dark) : (pp && pp.dark != null ? Boolean(pp.dark) : null);
+  const probeId = (dp && dp.id) || (pp && pp.id) || null;
+  const fbId = (fb && fb.id) || null;
+  const sameId = !probeId || !fbId || probeId === fbId;
+  const refPal = dp || pp;
+  let samePaletteColors = true;
+  if (fb && refPal && (!probeId || !fbId)) {
+    const refSwapped = eqHex(refPal.c1, fb.c2) && eqHex(refPal.c2, fb.c1);
+    for (let k = 1; k <= 4; k++) {
+      const ck = `c${k}`;
+      if (refPal[ck] == null || fb[ck] == null) continue;
+      if (eqHex(refPal[ck], fb[ck])) continue;
+      if ((k === 1 || k === 2) && refSwapped) continue;
+      samePaletteColors = false;
+      break;
+    }
+  }
+  const useFb = Boolean(
+    fb
+    && sameId
+    && samePaletteColors
+    && (probeDark == null || fb.dark == null || Boolean(fb.dark) === probeDark),
+  );
+  const merged = {};
+  if (useFb) assignDefined(merged, fb);
+  if (pp) assignDefined(merged, pp);
+  if (dp) assignDefined(merged, dp);
+  if (!dp && probe && probe.swap && merged.c1 && merged.c2) {
+    const tmp = merged.c1;
+    merged.c1 = merged.c2;
+    merged.c2 = tmp;
+  }
+  return merged;
+}
+
+function strikeSegments(st) {
+  if (!st || typeof st !== 'object') return null;
+  const toFin = (vals) => {
+    const out = [];
+    for (const v of vals) {
+      if ((typeof v !== 'number' && typeof v !== 'string') || (typeof v === 'string' && v.trim() === '')) return null;
+      const n = Number(v);
+      if (!Number.isFinite(n)) return null;
+      out.push(n);
+    }
+    return out;
+  };
+  if (Array.isArray(st.segs) && st.segs.length) {
+    const out = [];
+    for (const seg of st.segs) {
+      if (Array.isArray(seg) && seg.length >= 4) {
+        const nums = toFin(seg.slice(0, 4));
+        if (nums) out.push(nums);
+      } else if (seg && typeof seg === 'object') {
+        const nums = toFin([seg.x1, seg.y1, seg.x2, seg.y2]);
+        if (nums) out.push(nums);
+      }
+    }
+    if (out.length) return out;
+  }
+  const nums = toFin([st.x1, st.y1, st.x2, st.y2]);
+  if (nums) return [nums];
+  return null;
+}
+
+function isStruckDimItem(it, effA, strikes) {
+  if (!it || (Number(it.live) || 0) > 0.05 || !(effA < 0.85)) return false;
+  const b = it.box;
+  if (!b || !(b.w > 0 && b.h > 0) || !Array.isArray(strikes) || !strikes.length) return false;
+  return strikes.some((st) => {
+    if (!st || typeof st !== 'object') return false;
+    if (st.effA != null && !(Number(st.effA) >= 0.35)) return false;
+    const pad = Math.max(2, Number(st.sw || 3) * 0.5);
+    const rx = b.x - pad;
+    const ry = b.y - pad;
+    const rw = b.w + pad * 2;
+    const rh = b.h + pad * 2;
+    const segs = strikeSegments(st);
+    if (segs) {
+      return segs.some(([x1, y1, x2, y2]) => segIntersectsRect(x1, y1, x2, y2, rx, ry, rw, rh));
+    }
+    if (!(st.w > 0 && st.h > 0)) return false;
+    if (Math.min(st.w, st.h) > Math.max(24, b.h * 0.6)) return false;
+    return st.x < b.x + b.w && st.x + st.w > b.x
+      && st.y < b.y + b.h && st.y + st.h > b.y;
+  });
+}
+
+/**
+ * W3 Resting Label Contrast: measure composited foreground-vs-paper WCAG contrast on
+ * all visible non-spotlight-dimmed resting text/labels/tags/KaTeX items.
+ * Exempts spotlight-dimmed siblings (spotDimmed), rejected/unknown states, struck-out dimmed items,
+ * and brief entrance/exit fade ramps whose adjacent samples reach full readable opacity.
+ */
+export function checkRestingContrast(samples, opts = {}) {
+  const norm = normalizeSamples(samples);
+  const lim = opts.lim || resolveConfig(opts).lim;
+  const fallbackPal = opts.palette && typeof opts.palette === 'object' ? opts.palette : null;
+
+  const evalItemContrast = (it, palObj) => {
+    if (!it || !palObj) return null;
+    const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
+    if (!(effA > 0.05)) return null;
+    const paperHex = resolvePaletteColorHex(palObj.paper, palObj);
+    const fgHex = resolvePaletteColorHex(it.color, palObj) || resolvePaletteColorHex(it.c, palObj);
+    if (!paperHex || !fgHex) return null;
+    const clampedA = Math.min(1, Math.max(0, effA));
+    const compHex = clampedA >= 0.999 ? fgHex : mixHexLinear(paperHex, fgHex, clampedA);
+    let ratio = wcagContrast(compHex, paperHex);
+    if (!palObj.dark && (Number(it.live) || 0) > 0.05 && it.underColor) {
+      const underHex = resolvePaletteColorHex(it.underColor, palObj);
+      if (underHex) {
+        const underComp = clampedA >= 0.999 ? underHex : mixHexLinear(paperHex, underHex, clampedA);
+        ratio = Math.max(ratio, wcagContrast(underComp, paperHex));
+      }
+    }
+    const sz = Number(it.size || 44);
+    const reqRatio = sz < lim.restingContrastLargePx ? lim.restingContrastRegular : lim.restingContrastLarge;
+    return { effA: clampedA, paperHex, fgHex, compHex, ratio, reqRatio, sz };
+  };
+
+  const isTransientRamp = (sampleIdx, item) => {
+    const cur = norm[sampleIdx];
+    const effA = item.effA != null ? Number(item.effA) : 1;
+    if (norm.length <= 1 || cur.settled || !(effA < 0.99)) return false;
+    for (let k = 0; k < norm.length; k++) {
+      if (k === sampleIdx) continue;
+      const other = norm[k];
+      if (Math.abs(other.t - cur.t) > 0.8) continue;
+      const palO = resolveDrawPalette(other.probe, fallbackPal);
+      for (const oit of (Array.isArray(other.probe?.items) ? other.probe.items : [])) {
+        if (!oit || oit.kind !== item.kind) continue;
+        const sameStr = String(oit.str || '').trim() === String(item.str || '').trim();
+        const closeBox = oit.box && item.box
+          && Math.abs((oit.box.x + oit.box.w * 0.5) - (item.box.x + item.box.w * 0.5)) <= 40
+          && Math.abs((oit.box.y + oit.box.h * 0.5) - (item.box.y + item.box.h * 0.5)) <= 40;
+        if (!sameStr && !closeBox) continue;
+        const ev = evalItemContrast(oit, palO);
+        if (ev && ev.effA >= 0.99 && ev.ratio >= ev.reqRatio - 1e-4) return true;
+      }
+    }
+    return false;
+  };
+
+  const violations = [];
+  const seen = new Set();
+  for (let si = 0; si < norm.length; si++) {
+    const s = norm[si];
+    const probe = s.probe;
+    if (!probe || typeof probe !== 'object') continue;
+    const palObj = resolveDrawPalette(probe, fallbackPal);
+    if (!palObj) continue;
+    const items = Array.isArray(probe.items) ? probe.items : [];
+    const strikes = Array.isArray(probe.strikes) ? probe.strikes : [];
+    const beatId = sampleBeatId(s);
+    for (let idx = 0; idx < items.length; idx++) {
+      const it = items[idx];
+      if (!it || it.spotDimmed === true || it.rejected === true || it.unknown === true) continue;
+      const ev = evalItemContrast(it, palObj);
+      if (!ev || !(ev.ratio < ev.reqRatio - 1e-4)) continue;
+      if (isStruckDimItem(it, ev.effA, strikes)) continue;
+      if (isTransientRamp(si, it)) continue;
+      const name = itemName(it, idx);
+      const key = `${name}:${ev.fgHex}:${ev.effA.toFixed(2)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      violations.push({
+        t: s.t,
+        beatId,
+        name,
+        str: it.str,
+        c: it.c || ev.fgHex,
+        fgHex: ev.fgHex,
+        paperHex: ev.paperHex,
+        effA: Number(ev.effA.toFixed(2)),
+        contrast: Number(ev.ratio.toFixed(2)),
+        required: ev.reqRatio,
+        size: ev.sz,
+      });
+    }
+  }
+
+  return { pass: violations.length === 0, violations };
+}
+
+const _tokRose = loadTokens()?.palettes?.rose;
+if (!_tokRose || typeof _tokRose !== 'object' || !_tokRose.paper || !_tokRose.ink || !_tokRose.c1) {
+  throw new Error('tools/lint.mjs: engine/tokens.json missing palettes.rose');
+}
+const DEFAULT_ROSE_PAL = Object.freeze({
+  dark: false,
+  ..._tokRose,
+});
+
+let _cachedRoseFocusHexes = null;
+function loadRoseFocusHexes() {
+  if (_cachedRoseFocusHexes) return _cachedRoseFocusHexes;
+  const out = new Set();
+  const risoPath = path.join(ROOT, 'engine', 'riso.js');
+  if (fs.existsSync(risoPath)) {
+    const Ink = {};
+    const ctx = vm.createContext({
+      globalThis: null,
+      window: null,
+      Ink,
+      console,
+      Math,
+      Number,
+      String,
+      Array,
+      Object,
+      Set,
+      Map,
+    });
+    ctx.globalThis = ctx;
+    ctx.window = ctx;
+    try {
+      vm.runInContext(fs.readFileSync(risoPath, 'utf8'), ctx);
+      const pal = ctx.Ink?.riso?.ROSE_FOCUS?.pals;
+      if (Array.isArray(pal)) {
+        for (const p of pal) {
+          if (p?.top) out.add(String(p.top).toLowerCase());
+          if (p?.under) out.add(String(p.under).toLowerCase());
+        }
+      }
+    } catch {
+      // ignore if riso cannot be evaluated standalone
+    }
+  }
+  _cachedRoseFocusHexes = out;
+  return out;
+}
+
+function getRoseFocusHexes(probe) {
+  const base = loadRoseFocusHexes();
+  const extra = probe && Array.isArray(probe.roseFocusPals) ? probe.roseFocusPals : null;
+  if (!extra || !extra.length) return base;
+  const merged = new Set(base);
+  for (const p of extra) {
+    if (p?.top) merged.add(String(p.top).toLowerCase());
+    if (p?.under) merged.add(String(p.under).toLowerCase());
+  }
+  return merged;
+}
+
+function parseAnyRgb(val, palette) {
+  if (typeof val !== 'string') return null;
+  const s = val.trim();
+  if (!s) return null;
+  const rgbM = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(s);
+  if (rgbM) {
+    return [
+      Math.max(0, Math.min(255, Math.round(Number(rgbM[1])))),
+      Math.max(0, Math.min(255, Math.round(Number(rgbM[2])))),
+      Math.max(0, Math.min(255, Math.round(Number(rgbM[3])))),
+    ];
+  }
+  const direct = parseHexRgb(s);
+  if (direct) return direct;
+  const tokHex = resolvePaletteColorHex(s, palette);
+  return tokHex ? parseHexRgb(tokHex) : null;
+}
+
+function rgbArrayToHex(rgb) {
+  if (!rgb) return null;
+  return '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+}
+
+function normalizeColorHex(val, palette) {
+  if (typeof val !== 'string') return null;
+  const s = val.trim();
+  if (!s) return null;
+  if (/^data:/i.test(s)) return normalizeColorHex(s.slice(5), palette);
+  const rgb = parseAnyRgb(s, palette);
+  return rgb ? rgbArrayToHex(rgb) : null;
+}
+
+function rgbMaxChannelDiff(a, b) {
+  if (!a || !b) return Infinity;
+  return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+}
+
+function ensureLightTextContrastHex(hex, pal, size) {
+  if (!pal || pal.dark || !hex || !pal.paper || !pal.ink) return hex;
+  const pHex = normalizeColorHex(pal.paper, pal);
+  const iHex = normalizeColorHex(pal.ink, pal);
+  const isSmall = size != null && Number.isFinite(Number(size)) && Number(size) < 36;
+  const skipMin = isSmall ? 3.50 : 3.05;
+  const target = isSmall ? 3.55 : 3.15;
+  const c0 = wcagContrast(hex, pHex);
+  if (!Number.isFinite(c0) || c0 >= skipMin) return hex;
+  for (let p = 0.02; p <= 1.0001; p += 0.02) {
+    const cand = mixHexLinear(hex, iHex, Math.min(1, p));
+    if (cand && wcagContrast(cand, pHex) >= target) return cand;
+  }
+  return iHex || hex;
+}
+
+function toSampleList(input) {
+  if (!input) return [];
+  if (Array.isArray(input)) return normalizeSamples(input);
+  return normalizeSamples([{ t: input.t ?? 0, probe: input }]);
+}
+
+function mergeWithDefaultRose(rawPal) {
+  if (!rawPal) return DEFAULT_ROSE_PAL;
+  const out = { ...DEFAULT_ROSE_PAL, ...rawPal };
+  const isRoseId = !rawPal.id || rawPal.id === DEFAULT_ROSE_PAL.id;
+  const isSwappedC12 = eqHex(rawPal.c1, DEFAULT_ROSE_PAL.c2) && eqHex(rawPal.c2, DEFAULT_ROSE_PAL.c1);
+  const c1MatchesRose = rawPal.c1 == null || eqHex(rawPal.c1, DEFAULT_ROSE_PAL.c1) || isSwappedC12;
+  const c2MatchesRose = rawPal.c2 == null || eqHex(rawPal.c2, DEFAULT_ROSE_PAL.c2) || isSwappedC12;
+  const c3MatchesRose = rawPal.c3 == null || eqHex(rawPal.c3, DEFAULT_ROSE_PAL.c3);
+  const c4MatchesRose = rawPal.c4 == null || eqHex(rawPal.c4, DEFAULT_ROSE_PAL.c4);
+  const isRosePal = Boolean(isRoseId && c1MatchesRose && c2MatchesRose && c3MatchesRose && c4MatchesRose);
+  if (!isRosePal) {
+    for (let k = 1; k <= 4; k++) {
+      const catKey = `cat${k}`;
+      if (rawPal[catKey] == null) delete out[catKey];
+    }
+  }
+  return out;
+}
+
+function isHueTokenSpec(tok) {
+  if (typeof tok !== 'string') return false;
+  const s = tok.trim();
+  return /^(?:c[1-4]|cat[1-4])$/.test(s) || /^data:#[0-9a-fA-F]{3,8}$/i.test(s);
+}
+
+/**
+ * Focus Look v2: On Rose (light palette), resting hue items (c1..c4, cat*, data:)
+ * must preserve their own hue (accounting for W3 resting contrast lift on text/math),
+ * never overwritten by mathInk / ink.
+ */
+export function checkRoseHueKept(probeOrSamples, opts = {}) {
+  const norm = toSampleList(probeOrSamples);
+  const fallbackPal = opts.palette && typeof opts.palette === 'object' ? opts.palette : null;
+  const violations = [];
+  const seen = new Set();
+
+  for (const s of norm) {
+    const probe = s.probe;
+    if (!probe || typeof probe !== 'object') continue;
+    const rawPal = resolveDrawPalette(probe, fallbackPal);
+    if (rawPal && rawPal.dark) continue;
+    const pal = mergeWithDefaultRose(rawPal);
+    const inkHex = normalizeColorHex(pal.ink, pal);
+    const mathInkHex = normalizeColorHex(pal.mathInk || pal.ink, pal);
+    const inkRgbs = [inkHex, mathInkHex].filter(Boolean).map((h) => parseHexRgb(h)).filter(Boolean);
+
+    const checkList = (arr, isTextArr) => {
+      if (!Array.isArray(arr)) return;
+      for (let idx = 0; idx < arr.length; idx++) {
+        const it = arr[idx];
+        if (!it || it.rejected === true || it.unknown === true || it.isAxis === true) continue;
+        const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
+        if (!(effA > 0.05)) continue;
+        if ((Number(it.live) || 0) > 0.05) continue;
+
+        const tok = String(it.c || '').trim();
+        if (!isHueTokenSpec(tok)) continue;
+        const tokHex = normalizeColorHex(tok, pal);
+        const rendHex = normalizeColorHex(it.color, pal);
+        if (!tokHex || !rendHex) continue;
+
+        const tokIsInk = inkRgbs.some((ir) => rgbMaxChannelDiff(ir, parseHexRgb(tokHex)) <= 3);
+        if (tokIsInk) continue;
+
+        const isTextLike = isTextArr || it.str != null || it.kind === 'label' || it.kind === 'tag' || it.kind === 'note' || it.kind === 'math' || it.kind === 'num' || it.kind === 'title' || it.kind === 'cell';
+        const allowedHexes = [tokHex];
+        if (isTextLike) {
+          const lifted = ensureLightTextContrastHex(tokHex, pal, it.size);
+          if (lifted && !allowedHexes.includes(lifted)) allowedHexes.push(lifted);
+          if (it.contrastLifted && it.rawColor) {
+            const rawH = normalizeColorHex(it.rawColor, pal);
+            if (rawH) {
+              const rawLifted = ensureLightTextContrastHex(rawH, pal, it.size);
+              if (rawLifted && !allowedHexes.includes(rawLifted)) allowedHexes.push(rawLifted);
+            }
+          }
+        }
+        const rendRgb = parseHexRgb(rendHex);
+        const ok = allowedHexes.some((ah) => rgbMaxChannelDiff(rendRgb, parseHexRgb(ah)) <= 3);
+        if (!ok) {
+          const name = itemName(it, idx);
+          const key = `${name}:${tok}:${rendHex}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          violations.push({
+            t: s.t,
+            name,
+            c: tok,
+            expectedHex: allowedHexes[allowedHexes.length - 1],
+            actualHex: rendHex,
+            box: it.box || null,
+          });
+        }
+      }
+    };
+    checkList(probe.items, true);
+    checkList(probe.paintedItems, false);
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+/**
+ * Focus Look v2: On Rose (light palette), enabling focus on one item must NEVER flip
+ * the color of resting non-focused siblings/items compared to resting frames.
+ */
+export function checkRoseNoFlip(samples, opts = {}) {
+  const norm = toSampleList(samples);
+  const fallbackPal = opts.palette && typeof opts.palette === 'object' ? opts.palette : null;
+  const baselineByKey = new Map();
+  const violations = [];
+  const seen = new Set();
+
+  const frameMaxLive = (probe) => {
+    let ml = Number(probe?.attention?.maxLive || 0);
+    for (const it of (Array.isArray(probe?.items) ? probe.items : [])) {
+      if (it && Number(it.live) > ml) ml = Number(it.live);
+    }
+    for (const it of (Array.isArray(probe?.paintedItems) ? probe.paintedItems : [])) {
+      if (it && Number(it.live) > ml) ml = Number(it.live);
+    }
+    return ml;
+  };
+  const itemIdentityKey = (it, listTag, idx) => {
+    if (it.id) return `${listTag}:id:${it.id}`;
+    if (it.str != null && String(it.str).trim() !== '') {
+      const posPart = it.box ? `@${Math.round((it.box.x || 0) / 8)},${Math.round((it.box.y || 0) / 8)}` : '';
+      return `${listTag}:${it.kind || ''}:${singleLine(it.str)}${posPart}:${it.c || ''}`;
+    }
+    if (it.box) return `${listTag}:${it.kind || ''}:${Math.round((it.box.x || 0) / 8)},${Math.round((it.box.y || 0) / 8)}:${it.c || ''}`;
+    return `${listTag}:${it.kind || ''}:ord:${idx}:${it.c || ''}`;
+  };
+  const frameScopedKey = (it, listTag, idx, seenInFrame) => {
+    const baseKey = itemIdentityKey(it, listTag, idx);
+    if (it.id) return baseKey;
+    const occ = seenInFrame.get(baseKey) || 0;
+    seenInFrame.set(baseKey, occ + 1);
+    return occ === 0 ? baseKey : `${baseKey}#${occ}`;
+  };
+
+  for (const s of norm) {
+    const probe = s.probe;
+    if (!probe || typeof probe !== 'object') continue;
+    const rawPal = resolveDrawPalette(probe, fallbackPal);
+    if (rawPal && rawPal.dark) continue;
+    const pal = mergeWithDefaultRose(rawPal);
+    const ml = frameMaxLive(probe);
+    const inkHex = normalizeColorHex(pal.ink, pal);
+    const mathInkHex = normalizeColorHex(pal.mathInk || pal.ink, pal);
+
+    const recordBaseline = (arr, listTag) => {
+      if (!Array.isArray(arr)) return;
+      const seenInFrame = new Map();
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (!it || it.isAxis === true) continue;
+        const key = frameScopedKey(it, listTag, i, seenInFrame);
+        const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
+        if (!(effA > 0.05)) continue;
+        if ((Number(it.live) || 0) > 0.05) continue;
+        const hex = normalizeColorHex(it.color, pal);
+        if (!hex) continue;
+        if (!baselineByKey.has(key)) baselineByKey.set(key, { hex, c: it.c || '' });
+      }
+    };
+
+    if (ml <= 0.05) {
+      recordBaseline(probe.items, 'txt');
+      recordBaseline(probe.paintedItems, 'svg');
+    }
+  }
+
+  for (const s of norm) {
+    const probe = s.probe;
+    if (!probe || typeof probe !== 'object') continue;
+    const rawPal = resolveDrawPalette(probe, fallbackPal);
+    if (rawPal && rawPal.dark) continue;
+    const pal = mergeWithDefaultRose(rawPal);
+    const ml = frameMaxLive(probe);
+    if (ml <= 0.05) continue;
+    const inkHex = normalizeColorHex(pal.ink, pal);
+    const mathInkHex = normalizeColorHex(pal.mathInk || pal.ink, pal);
+
+    const verifyRest = (arr, listTag) => {
+      if (!Array.isArray(arr)) return;
+      const seenInFrame = new Map();
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (!it || it.isAxis === true) continue;
+        const key = frameScopedKey(it, listTag, i, seenInFrame);
+        const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
+        if (!(effA > 0.05)) continue;
+        if (it.rejected === true || it.unknown === true) continue;
+        if ((Number(it.live) || 0) > 0.05) continue;
+        const curHex = normalizeColorHex(it.color, pal);
+        if (!curHex) continue;
+        const tok = String(it.c || '').trim();
+        const base = baselineByKey.get(key);
+        let flipped = false;
+        let expectedHex = null;
+        if (base && (!tok || !base.c || tok === base.c)) {
+          const d = rgbMaxChannelDiff(parseHexRgb(curHex), parseHexRgb(base.hex));
+          if (d > 6) {
+            flipped = true;
+            expectedHex = base.hex;
+          }
+        }
+        if (!flipped && isHueTokenSpec(tok)) {
+          const tokHex = normalizeColorHex(tok, pal);
+          const tokIsInk = tokHex && (tokHex === inkHex || tokHex === mathInkHex);
+          if (!tokIsInk && (curHex === inkHex || curHex === mathInkHex)) {
+            flipped = true;
+            expectedHex = tokHex;
+          }
+        }
+        if (flipped) {
+          const name = itemName(it, i);
+          const dKey = `${key}:${expectedHex}:${curHex}`;
+          if (seen.has(dKey)) continue;
+          seen.add(dKey);
+          violations.push({
+            t: s.t,
+            name,
+            c: tok || null,
+            expectedHex,
+            actualHex: curHex,
+          });
+        }
+      }
+    };
+    verifyRest(probe.items, 'txt');
+    verifyRest(probe.paintedItems, 'svg');
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+/**
+ * Focus Look v2: On Rose, the locked focus palette colors (P1..P4 tops and under-prints)
+ * may only appear on live > 0.05 items, never on resting items.
+ */
+export function checkFocusPaletteOnlyLive(probeOrSamples, opts = {}) {
+  const norm = toSampleList(probeOrSamples);
+  const fallbackPal = opts.palette && typeof opts.palette === 'object' ? opts.palette : null;
+  const violations = [];
+  const seen = new Set();
+
+  for (const s of norm) {
+    const probe = s.probe;
+    if (!probe || typeof probe !== 'object') continue;
+    const rawPal = resolveDrawPalette(probe, fallbackPal);
+    if (rawPal && rawPal.dark) continue;
+    const pal = mergeWithDefaultRose(rawPal);
+
+    const scanList = (arr) => {
+      if (!Array.isArray(arr)) return;
+      const focusHexSet = getRoseFocusHexes(probe);
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (!it) continue;
+        const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
+        if (!(effA > 0.05)) continue;
+        if ((Number(it.live) || 0) > 0.05) continue;
+        const tok = String(it.c || '').trim();
+        const explicitDataHex = /^data:/i.test(tok) ? normalizeColorHex(tok.slice(5), pal) : null;
+        const cHex = normalizeColorHex(it.color, pal);
+        const uHex = normalizeColorHex(it.underColor, pal);
+        const explicitDataShade = explicitDataHex ? mixHexLinear(explicitDataHex, '#000000', 0.35) : null;
+        const liftedDataShade = (explicitDataHex && cHex && cHex !== explicitDataHex)
+          ? mixHexLinear(cHex, '#000000', 0.35)
+          : null;
+        let badHex = null;
+        if (cHex && focusHexSet.has(cHex) && cHex !== explicitDataHex) badHex = cHex;
+        else if (uHex && focusHexSet.has(uHex) && uHex !== explicitDataShade && uHex !== liftedDataShade) badHex = uHex;
+        if (badHex) {
+          const name = itemName(it, i);
+          const key = `${name}:${badHex}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          violations.push({ t: s.t, name, c: tok || null, hex: badHex, box: it.box || null });
+        }
+      }
+    };
+    scanList(probe.items);
+    scanList(probe.paintedItems);
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+/**
+ * Focus Look v2: On Night (dark palette), glow marks may never become large stadium containers:
+ * fail if any glowLayer exceeds 0.08 * STAGE_AREA OR is a rect/container enclosing >= 2 items.
+ */
+export function checkNoContainerGlow(probeOrSamples, opts = {}) {
+  const norm = toSampleList(probeOrSamples);
+  const lim = opts.lim || resolveConfig(opts).lim;
+  const fallbackPal = opts.palette && typeof opts.palette === 'object' ? opts.palette : null;
+  const maxGlowArea = 0.08 * Number(lim.stageW || 1920) * Number(lim.stageH || 1080);
+  const violations = [];
+  const seen = new Set();
+
+  const countEnclosedFallback = (gb, probe) => {
+    if (!gb || !(gb.w > 0 && gb.h > 0)) return 0;
+    const boxes = [];
+    const addBox = (b) => {
+      if (!b || !(b.w > 0 && b.h > 0)) return;
+      const cx = b.x + b.w * 0.5;
+      const cy = b.y + b.h * 0.5;
+      for (const ex of boxes) {
+        if (Math.abs(cx - (ex.x + ex.w * 0.5)) <= 8 && Math.abs(cy - (ex.y + ex.h * 0.5)) <= 8
+          && Math.abs(b.w - ex.w) <= 12 && Math.abs(b.h - ex.h) <= 12) return;
+      }
+      boxes.push(b);
+    };
+    for (const it of (Array.isArray(probe?.items) ? probe.items : [])) {
+      if (it && !it.isAxis && (it.effA == null || Number(it.effA) > 0.05) && it.box) addBox(it.box);
+    }
+    for (const it of (Array.isArray(probe?.paintedItems) ? probe.paintedItems : [])) {
+      if (it && (it.effA == null || Number(it.effA) > 0.05) && it.box) addBox(it.box);
+    }
+    let n = 0;
+    for (const b of boxes) {
+      if (Math.abs(b.x - gb.x) <= 6 && Math.abs(b.y - gb.y) <= 6 && Math.abs(b.w - gb.w) <= 12 && Math.abs(b.h - gb.h) <= 12) continue;
+      const cx = b.x + b.w * 0.5;
+      const cy = b.y + b.h * 0.5;
+      if (cx >= gb.x - 4 && cx <= gb.x + gb.w + 4 && cy >= gb.y - 4 && cy <= gb.y + gb.h + 4
+        && b.w <= gb.w * 1.15 && b.h <= gb.h * 1.15) n += 1;
+    }
+    return n;
+  };
+
+  for (const s of norm) {
+    const probe = s.probe;
+    if (!probe || typeof probe !== 'object') continue;
+    const pal = probe.palette || fallbackPal;
+    if (pal && !pal.dark) continue;
+    const layers = Array.isArray(probe.glowLayers) ? probe.glowLayers : [];
+    for (let i = 0; i < layers.length; i++) {
+      const gl = layers[i];
+      if (!gl || typeof gl !== 'object') continue;
+      const isRectContainer = Boolean(gl.shape === 'rect' || gl.cls === 'container');
+      const hasValidBox = Boolean(gl.box && Number.isFinite(Number(gl.box.w)) && Number.isFinite(Number(gl.box.h)) && Number(gl.box.w) >= 0 && Number(gl.box.h) >= 0);
+      const area = gl.area != null ? Number(gl.area) : (hasValidBox ? Number(gl.box.w || 0) * Number(gl.box.h || 0) : 0);
+      const enclosed = gl.enclosedItems != null ? Number(gl.enclosedItems) : countEnclosedFallback(gl.box, probe);
+      const missingBoxFail = isRectContainer && !hasValidBox && gl.area == null;
+      const areaFail = area > maxGlowArea + 1e-6;
+      const encloseFail = isRectContainer && enclosed >= 2;
+      if (missingBoxFail || areaFail || encloseFail) {
+        const key = `${gl.kind || ''}:${gl.shape || ''}:${gl.box ? fmtBox(gl.box) : Math.round(area)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        violations.push({
+          t: s.t,
+          kind: gl.kind || 'glow',
+          shape: gl.shape || null,
+          cls: gl.cls || null,
+          area: Math.round(area),
+          maxGlowArea: Math.round(maxGlowArea),
+          enclosedItems: enclosed,
+          box: gl.box || null,
+        });
+      }
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+function livenessStateSig(probe) {
+  if (!probe || typeof probe !== 'object') return '';
+  const gb = (Array.isArray(probe.graphicBoxes) ? probe.graphicBoxes : []).map((g) => (
+    g ? `${g.kind || ''}:${Math.round(g.x || 0)},${Math.round(g.y || 0)},${Math.round(g.w || 0)},${Math.round(g.h || 0)}` : ''
+  ));
+  const its = (Array.isArray(probe.items) ? probe.items : []).map((it) => (
+    it ? `${it.kind || ''}:${String(it.str || '').slice(0, 20)}:${it.effA != null ? Number(it.effA).toFixed(2) : 1}:${it.live || 0}:${Math.round(it.box?.x || 0)},${Math.round(it.box?.y || 0)}` : ''
+  ));
+  const cam = probe.cam ? `${Number(probe.cam.scale || 1).toFixed(3)}@${Math.round(probe.cam.cx ?? probe.cam.x ?? 0)},${Math.round(probe.cam.cy ?? probe.cam.y ?? 0)}` : '';
+  const att = probe.attention ? `${probe.attention.focusSignature || ''}:${probe.attention.litCount || 0}:${probe.attention.dimCount || 0}` : '';
+  return `${probe.contentHash || probe.hash || ''}|${cam}|${att}|${gb.join(';')}|${its.join(';')}`;
+}
+
+function computeActiveSpeechIntervals(beat) {
+  if (!beat || beat.voiceStart == null || beat.voiceEnd == null) return [];
+  const vs = Number(beat.voiceStart);
+  const ve = Number(beat.voiceEnd);
+  if (!(ve > vs)) return [];
+  const pauses = Array.isArray(beat.pauses) ? beat.pauses : [];
+  let segs = [[vs, ve]];
+  for (const p of pauses) {
+    const p0 = Number(p?.start);
+    const p1 = Number(p?.end);
+    if (!Number.isFinite(p0) || !Number.isFinite(p1) || p1 <= p0) continue;
+    const next = [];
+    for (const [a, b] of segs) {
+      if (p1 <= a || p0 >= b) next.push([a, b]);
+      else {
+        if (p0 > a) next.push([a, p0]);
+        if (p1 < b) next.push([p1, b]);
+      }
+    }
+    segs = next;
+  }
+  return segs.filter(([a, b]) => b - a > 0.01);
+}
+
+/**
+ * W6 Mid-Speech Motion-Liveness: check 25%/50%/75% of each narrated beat's active speech
+ * window (when >= 2.0 s). Flags frozen beats with 0 visual change before rendering.
+ * Exempts stills, solo title beats, short beats (< 2.0 s speech), and pause-only holds.
+ */
+export function checkMotionLiveness(samples, opts = {}) {
+  const norm = normalizeSamples(samples);
+  const comp = opts.comp || 'timed';
+  const target = opts.target || null;
+  const kind = opts.kind || null;
+  const lim = opts.lim || resolveConfig(opts).lim;
+  if (opts.enforceMotionLiveness === false || lim.motionLiveness === false
+    || comp === 'static' || kind === 'still' || target === 'still') {
+    return { pass: true, count: 0, violations: [] };
+  }
+
+  const beatsById = new Map();
+  if (Array.isArray(opts.beats)) {
+    for (const bt of opts.beats) if (bt && bt.id) beatsById.set(String(bt.id), bt);
+  }
+
+  const groups = new Map();
+  for (const s of norm) {
+    const sl = s.speechLiveness || null;
+    if (s.kind !== 'speech-liveness' && !sl) continue;
+    const beatId = String((sl && sl.beatId) || s.beatId || s.probe?.attention?.beatId || '');
+    if (!beatId) continue;
+    if (!groups.has(beatId)) groups.set(beatId, []);
+    groups.get(beatId).push({
+      t: s.t,
+      probe: s.probe,
+      speechWindow: (sl && sl.speechWindow) || s.speechWindow || null,
+      activeSpeechDur: (sl && sl.activeSpeechDur) ?? s.activeSpeechDur ?? null,
+    });
+  }
+
+  const violations = [];
+  const minSpeech = lim.motionLivenessMinSpeechSec;
+  for (const [beatId, list] of groups.entries()) {
+    if (list.length < 2) continue;
+    if (list.every((x) => isSoloTitleFrame(x.probe))) continue;
+    const btMeta = beatsById.get(beatId) || null;
+    if (btMeta && (btMeta.isSoloTitle || btMeta.kind === 'title')) continue;
+    list.sort((a, b) => a.t - b.t);
+    const win = list[0].speechWindow || (btMeta ? [btMeta.voiceStart, btMeta.voiceEnd] : [list[0].t, list[list.length - 1].t]);
+    const durFromMeta = btMeta ? computeActiveSpeechIntervals(btMeta).reduce((acc, [a, b]) => acc + (b - a), 0) : null;
+    const activeSpeechDur = list[0].activeSpeechDur != null
+      ? Number(list[0].activeSpeechDur)
+      : (durFromMeta != null ? durFromMeta : Math.max(0, Number(win[1]) - Number(win[0])));
+    if (!(activeSpeechDur >= minSpeech - 1e-4)) continue;
+
+    const sigs = new Set(list.map((x) => livenessStateSig(x.probe)));
+    if (sigs.size <= 1) {
+      violations.push({
+        beatId,
+        t: list[0].t,
+        speechWindow: [fmtT(win[0]), fmtT(win[1])],
+        activeSpeechDur: Number(activeSpeechDur.toFixed(2)),
+        sampleCount: list.length,
+      });
+    }
+  }
+
+  return { pass: violations.length === 0, count: violations.length, violations };
 }
 
 /**
@@ -1549,15 +2867,16 @@ export function evaluate(samples, opts = {}) {
     }
   }
 
-  // 6. motion (skipped for static scenes)
+  // 6. motion (skipped for static scenes; exclude injected mid-speech liveness probes)
   let motionResult = null;
   if (comp !== 'static') {
-    const maxSampleT = norm.length > 0 ? norm[norm.length - 1].t : 0;
+    const motionNorm = norm.filter((s) => s.kind !== 'speech-liveness');
+    const maxSampleT = motionNorm.length > 0 ? motionNorm[motionNorm.length - 1].t : 0;
     const effDur = opts.dur != null ? Number(opts.dur) : maxSampleT;
     const cutoff = Math.max(0.5, effDur - lim.motionHoldTail);
     const combinedHolds = [];
     if (Array.isArray(opts.holds)) combinedHolds.push(...opts.holds);
-    for (const { probe } of norm) {
+    for (const { probe } of motionNorm) {
       if (Array.isArray(probe.holds)) combinedHolds.push(...probe.holds);
     }
     const holdRanges = normalizeHolds(combinedHolds);
@@ -1567,20 +2886,22 @@ export function evaluate(samples, opts = {}) {
     let staticRunStart = null;
     let maxStaticRun = 0;
     let maxStaticRunAt = null;
-    for (let i = 1; i < norm.length; i++) {
-      if (norm[i].t > cutoff + 1e-6) break;
-      if (stepInHold(norm[i - 1].t, norm[i].t, norm[i].probe, holdRanges)) {
+    for (let i = 1; i < motionNorm.length; i++) {
+      if (motionNorm[i].t > cutoff + 1e-6) break;
+      if (stepInHold(motionNorm[i - 1].t, motionNorm[i].t, motionNorm[i].probe, holdRanges)) {
         staticRunStart = null;
         continue;
       }
       motionSteps += 1;
-      if (norm[i].probe.hash !== norm[i - 1].probe.hash) {
+      const hCur = motionNorm[i].probe.contentHash ?? motionNorm[i].probe.hash;
+      const hPrev = motionNorm[i - 1].probe.contentHash ?? motionNorm[i - 1].probe.hash;
+      if (hCur !== hPrev) {
         changedSteps += 1;
         staticRunStart = null;
       } else {
-        if (firstStaticAt == null) firstStaticAt = norm[i].t;
-        if (staticRunStart == null) staticRunStart = norm[i - 1].t;
-        const runDur = nonHoldSpan(staticRunStart, norm[i].t, holdRanges);
+        if (firstStaticAt == null) firstStaticAt = motionNorm[i].t;
+        if (staticRunStart == null) staticRunStart = motionNorm[i - 1].t;
+        const runDur = nonHoldSpan(staticRunStart, motionNorm[i].t, holdRanges);
         if (runDur > maxStaticRun) {
           maxStaticRun = runDur;
           maxStaticRunAt = staticRunStart;
@@ -1590,7 +2911,7 @@ export function evaluate(samples, opts = {}) {
     motionResult = motionSteps > 0 ? Number((changedSteps / motionSteps).toFixed(3)) : (holdRanges.length > 0 ? 1 : 0);
     if (motionResult < lim.motionMin) {
       const gap = Number((lim.motionMin - motionResult).toFixed(3));
-      const box = peakHero ? peakHero.box : norm[0]?.probe?.inkBox;
+      const box = peakHero ? peakHero.box : motionNorm[0]?.probe?.inkBox;
       const atT = firstStaticAt != null ? fmtT(firstStaticAt) : 0;
       addFail(
         fails,
@@ -1600,7 +2921,7 @@ export function evaluate(samples, opts = {}) {
         `animate every 0.5 s step up to t=${fmtT(cutoff)} so >= ${lim.motionMin} of steps move`,
       );
     } else if (maxStaticRun >= 2.0 - 1e-6) {
-      const box = peakHero ? peakHero.box : norm[0]?.probe?.inkBox;
+      const box = peakHero ? peakHero.box : motionNorm[0]?.probe?.inkBox;
       const atT = maxStaticRunAt != null ? fmtT(maxStaticRunAt) : 0;
       addFail(
         fails,
@@ -1889,63 +3210,72 @@ export function evaluate(samples, opts = {}) {
   const nonTitleGraphicSamples = norm.filter(({ probe }) => Array.isArray(probe.graphicBoxes) && !isSoloTitleFrame(probe));
   if (nonTitleGraphicSamples.length > 0) {
     const enforceGraphicFill = opts.enforceGraphicFill !== false;
-    const settledSamples = nonTitleGraphicSamples.filter((s) => s.settled);
-    let evalTargets;
-    if (settledSamples.length > 0) {
-      evalTargets = settledSamples;
-    } else if (comp === 'static' || norm.length === 1) {
-      evalTargets = nonTitleGraphicSamples;
-    } else {
-      let bestSample = nonTitleGraphicSamples[0];
-      let bestFill = -1;
-      for (const s of nonTitleGraphicSamples) {
-        const g = computeGraphicGrid(s.probe.graphicBoxes);
-        if (g.graphicFill >= bestFill) {
-          bestFill = g.graphicFill;
-          bestSample = s;
-        }
-      }
-      evalTargets = [bestSample];
-    }
+    const evalTargets = resolveEvalTargets(
+      nonTitleGraphicSamples,
+      comp,
+      (s) => computeGraphicGrid(s.probe.graphicBoxes).graphicFill,
+      { allowZoom: true },
+    );
 
     let minFillObserved = Infinity;
-    let firstFailFill = null;
-    let firstWarnFill = null;
+    const failByBeat = new Map();
+    const warnByBeat = new Map();
     let firstQuadWaste = null;
     for (const s of evalTargets) {
       const grid = computeGraphicGrid(s.probe.graphicBoxes);
+      const beatId = sampleBeatId(s);
+      const bKey = beatId || `@t=${fmtT(s.t)}`;
       if (grid.graphicFill < minFillObserved) minFillObserved = grid.graphicFill;
       if (grid.graphicFill < lim.graphicFillFail) {
-        if (!firstFailFill) firstFailFill = { t: s.t, grid };
+        const cur = failByBeat.get(bKey);
+        if (!cur || grid.graphicFill < cur.grid.graphicFill) {
+          failByBeat.set(bKey, { t: s.t, beatId, grid });
+        }
       } else if (grid.graphicFill < lim.graphicFillWarn) {
-        if (!firstWarnFill) firstWarnFill = { t: s.t, grid };
+        const cur = warnByBeat.get(bKey);
+        if (!cur || grid.graphicFill < cur.grid.graphicFill) {
+          warnByBeat.set(bKey, { t: s.t, beatId, grid });
+        }
       }
       if (grid.quadrantWaste) {
         quadrantWasteCount += 1;
-        if (!firstQuadWaste) firstQuadWaste = { t: s.t, grid };
+        if (!firstQuadWaste) firstQuadWaste = { t: s.t, beatId, grid };
       }
     }
     graphicFillResult = Number.isFinite(minFillObserved) ? minFillObserved : 0;
 
-    if (firstFailFill) {
-      const pct = (firstFailFill.grid.graphicFill * 100).toFixed(1);
+    const formatExtraBeats = (entries) => {
+      if (entries.length <= 1) return '';
+      const rest = entries.slice(1, 4).map((e) => `${e.beatId ? JSON.stringify(e.beatId) + '@' : ''}t=${fmtT(e.t)} (${(e.grid.graphicFill * 100).toFixed(1)}%)`);
+      const more = entries.length > 4 ? ` +${entries.length - 4} more` : '';
+      return `; also below threshold: ${rest.join(', ')}${more}`;
+    };
+
+    if (failByBeat.size > 0) {
+      const sortedFails = Array.from(failByBeat.values()).sort((a, b) => a.grid.graphicFill - b.grid.graphicFill);
+      const worst = sortedFails[0];
+      const pct = (worst.grid.graphicFill * 100).toFixed(1);
       const reqPct = Math.round(lim.graphicFillFail * 100);
       const reportFn = enforceGraphicFill ? addFail : addWarn;
+      const beatDesc = worst.beatId ? `on beat ${JSON.stringify(worst.beatId)} ` : '';
       reportFn(
         enforceGraphicFill ? fails : warns,
         'graphicFill',
-        fmtT(firstFailFill.t),
-        `graphicFill at t=${fmtT(firstFailFill.t)}: non-text graphic grid coverage is ${pct}% (${firstFailFill.grid.occupiedTiles}/${firstFailFill.grid.totalTiles} tiles, < ${reqPct}%)`,
+        fmtT(worst.t),
+        `graphicFill ${beatDesc}at t=${fmtT(worst.t)}: non-text graphic grid coverage is ${pct}% (${worst.grid.occupiedTiles}/${worst.grid.totalTiles} tiles, < ${reqPct}%)${formatExtraBeats(sortedFails)}`,
         `enlarge drawn plot/figure elements to occupy >= ${Math.round(lim.graphicFillWarn * 100)}% of the safe 32x18 grid`,
       );
-    } else if (firstWarnFill) {
-      const pct = (firstWarnFill.grid.graphicFill * 100).toFixed(1);
+    } else if (warnByBeat.size > 0) {
+      const sortedWarns = Array.from(warnByBeat.values()).sort((a, b) => a.grid.graphicFill - b.grid.graphicFill);
+      const worst = sortedWarns[0];
+      const pct = (worst.grid.graphicFill * 100).toFixed(1);
       const tgtPct = Math.round(lim.graphicFillWarn * 100);
+      const beatDesc = worst.beatId ? `on beat ${JSON.stringify(worst.beatId)} ` : '';
       addWarn(
         warns,
         'graphicFill',
-        fmtT(firstWarnFill.t),
-        `graphicFill at t=${fmtT(firstWarnFill.t)}: non-text graphic coverage is ${pct}% (below ${tgtPct}% target)`,
+        fmtT(worst.t),
+        `graphicFill ${beatDesc}at t=${fmtT(worst.t)}: non-text graphic coverage is ${pct}% (below ${tgtPct}% target)${formatExtraBeats(sortedWarns)}`,
         `grow hero visual elements slightly so graphicFill >= ${tgtPct}%`,
       );
     }
@@ -1954,11 +3284,12 @@ export function evaluate(samples, opts = {}) {
       const sharePct = Math.round(firstQuadWaste.grid.maxQuadrantShare * 100);
       const fillPct = (firstQuadWaste.grid.graphicFill * 100).toFixed(1);
       const reportFn = enforceGraphicFill ? addFail : addWarn;
+      const beatDesc = firstQuadWaste.beatId ? `on beat ${JSON.stringify(firstQuadWaste.beatId)} ` : '';
       reportFn(
         enforceGraphicFill ? fails : warns,
         'quadrantWaste',
         fmtT(firstQuadWaste.t),
-        `quadrantWaste at t=${fmtT(firstQuadWaste.t)}: ${sharePct}% of occupied tiles sit in quadrant ${firstQuadWaste.grid.maxQuadrantIndex} while graphicFill is ${fillPct}% (< 35%)`,
+        `quadrantWaste ${beatDesc}at t=${fmtT(firstQuadWaste.t)}: ${sharePct}% of occupied tiles sit in quadrant ${firstQuadWaste.grid.maxQuadrantIndex} while graphicFill is ${fillPct}% (< 35%)`,
         'expand and balance the figure across the 1920x1080 plate instead of cramping into one quadrant',
       );
     }
@@ -2348,6 +3679,168 @@ export function evaluate(samples, opts = {}) {
     }
   }
 
+  // 26. Sprint 4 W2 attentionChoreography (clause-synced spotlight + dim on multi-clause formula/compound video beats)
+  let attentionFailCount = 0;
+  if (lim.attentionChoreography !== false) {
+    const acRes = checkAttentionChoreography(norm, opts);
+    attentionFailCount = acRes.count;
+    if (acRes.count > lim.attentionChoreography) {
+      for (const v of acRes.violations) {
+        addFail(
+          fails,
+          'attentionChoreography',
+          fmtT(v.t),
+          v.spotlightWithoutDim
+            ? `attentionChoreography on beat ${JSON.stringify(v.beatId)} at t=${fmtT(v.t)}: ${v.clauses} clauses focused only whole container (${v.contentItems} content items, 0 dimmed)`
+            : `attentionChoreography on beat ${JSON.stringify(v.beatId)} at t=${fmtT(v.t)}: flat ${v.clauses}-clause beat (${v.contentItems} content items, ${v.parts} parts) has no clause-synced focus+dim`,
+          'use scoped targets/tags in subCues (focus: [\'eq:num\', \'@tp\'] or spotlight: ...), \\focus{key}{expr} inside S.math, and ...ctx.spot(\'key\') on visual twins so inactive items dim automatically',
+        );
+      }
+    }
+    for (const w of acRes.warnings) {
+      addWarn(
+        warns,
+        'attentionChoreography',
+        fmtT(w.t),
+        `attentionChoreography on beat ${JSON.stringify(w.beatId)} at t=${fmtT(w.t)}: ${w.clauses}-clause beat stayed on one focus (${w.sig}) without shifting or zooming`,
+        'advance focus/spotlight targets or zoom across spoken clauses so viewer attention moves with narration',
+      );
+    }
+  }
+
+  // 27. Sprint 4 W3 canvasUtilization (unused space & empty outer bands)
+  const cuRes = checkCanvasUtilization(norm, { ...opts, comp, lim });
+  const enforceUtil = opts.enforceCanvasUtilization ?? opts.enforceGraphicFill ?? true;
+  if (cuRes.violations.length > 0) {
+    for (const v of cuRes.violations.slice(0, 3)) {
+      const reportFn = enforceUtil ? addFail : addWarn;
+      const beatDesc = v.beatId ? `on beat ${JSON.stringify(v.beatId)} ` : '';
+      reportFn(
+        enforceUtil ? fails : warns,
+        'canvasUtilization',
+        fmtT(v.t),
+        `canvasUtilization ${beatDesc}at t=${fmtT(v.t)}: ${v.reason}`,
+        v.fix,
+      );
+    }
+  } else if (cuRes.warnings.length > 0) {
+    const w = cuRes.warnings[0];
+    const beatDesc = w.beatId ? `on beat ${JSON.stringify(w.beatId)} ` : '';
+    addWarn(warns, 'canvasUtilization', fmtT(w.t), `canvasUtilization ${beatDesc}at t=${fmtT(w.t)}: ${w.reason}`, w.fix);
+  }
+
+  // 28. Sprint 4 W3 textScaleToSpace (small labels/math in open whitespace)
+  const tsRes = checkTextScaleToSpace(norm, { ...opts, comp, lim });
+  const enforceTextScale = opts.enforceTextScale ?? opts.enforceGraphicFill ?? true;
+  for (const v of tsRes.violations.slice(0, 4)) {
+    const reportFn = enforceTextScale ? addFail : addWarn;
+    const beatDesc = v.beatId ? `on beat ${JSON.stringify(v.beatId)} ` : '';
+    reportFn(
+      enforceTextScale ? fails : warns,
+      'textScaleToSpace',
+      fmtT(v.t),
+      `textScaleToSpace ${beatDesc}at t=${fmtT(v.t)}: ${v.kind} ${v.label} is ${v.size} px (< ${v.minSize} px) inside open space (${v.clearDesc})`,
+      `increase ${v.kind} size from ${v.size} px to >= ${v.recommendedSize} px and expand layout into unused region`,
+    );
+  }
+  for (const w of tsRes.warnings.slice(0, 4)) {
+    const beatDesc = w.beatId ? `on beat ${JSON.stringify(w.beatId)} ` : '';
+    addWarn(
+      warns,
+      'textScaleToSpace',
+      fmtT(w.t),
+      `textScaleToSpace ${beatDesc}at t=${fmtT(w.t)}: ${w.kind} ${w.label} is ${w.size} px (< ${w.targetSize} px) in wide open space (${w.clearDesc})`,
+      `increase ${w.kind} size from ${w.size} px to >= ${w.recommendedSize} px`,
+    );
+  }
+
+  // 29. Sprint 4 W3 restingContrast (composited fg vs paper WCAG contrast for visible resting labels/math)
+  let restingContrastCount = 0;
+  if (opts.enforceRestingContrast !== false) {
+    const rcRes = checkRestingContrast(norm, { ...opts, lim });
+    restingContrastCount = rcRes.violations.length;
+    for (const v of rcRes.violations) {
+      const beatDesc = v.beatId ? `on beat ${JSON.stringify(v.beatId)} ` : '';
+      addFail(
+        fails,
+        'restingContrast',
+        fmtT(v.t),
+        `restingContrast ${beatDesc}at t=${fmtT(v.t)}: resting ${v.name} (${v.c} @ a=${v.effA}, ${v.size} px) has ${v.contrast}:1 contrast on ${v.paperHex} (< ${v.required}:1)`,
+        `raise opacity to 1.0 or use a higher-contrast token (ink/mathInk/c2/c3) so resting contrast >= ${v.required}:1`,
+      );
+    }
+  }
+
+  // 30. Sprint 4 W6 motionLiveness (0 visual change across 25%/50%/75% of >= 2.0 s narrated beat speech)
+  const mlRes = checkMotionLiveness(norm, { ...opts, comp, lim });
+  for (const v of mlRes.violations) {
+    addFail(
+      fails,
+      'motionLiveness',
+      fmtT(v.t),
+      `motionLiveness on beat ${JSON.stringify(v.beatId)} (${v.speechWindow[0]}..${v.speechWindow[1]} s, ${v.activeSpeechDur} s speech): 0 visual change across ${v.sampleCount} mid-speech probes`,
+      'animate elements progressively across speech with pState.prog / ctx.speechP, Ink.motion primitives, or clause subCues',
+    );
+  }
+
+  // 31-34. Sprint 4 W1 Focus Look v2 (Rose resting hue kept, no flip on focus, P1..P4 only on live, Night no container glow)
+  let roseHueKeptCount = 0;
+  if (lim.roseHueKept !== false) {
+    const rhk = checkRoseHueKept(norm, { palette: opts.palette });
+    roseHueKeptCount = rhk.violations.length;
+    for (const v of rhk.violations) {
+      addFail(
+        fails,
+        'roseHueKept',
+        fmtT(v.t),
+        `roseHueKept at t=${fmtT(v.t)}: resting item ${v.name} (${v.c}) rendered ${v.actualHex} instead of ${v.expectedHex}`,
+        'preserve each Rose resting item’s own hue (over mix(hue, #000, 0.35) @ 0.50 multiply), never overwriting with mathInk',
+      );
+    }
+  }
+  let roseNoFlipCount = 0;
+  if (lim.roseNoFlip !== false) {
+    const rnf = checkRoseNoFlip(norm, { palette: opts.palette });
+    roseNoFlipCount = rnf.violations.length;
+    for (const v of rnf.violations) {
+      addFail(
+        fails,
+        'roseNoFlip',
+        fmtT(v.t),
+        `roseNoFlip at t=${fmtT(v.t)}: resting item ${v.name} flipped color (${v.expectedHex} -> ${v.actualHex}) while another item focused`,
+        'keep Rose duotone always on so focusing one item never flips resting colors',
+      );
+    }
+  }
+  let focusPaletteOnlyLiveCount = 0;
+  if (lim.focusPaletteOnlyLive !== false) {
+    const fpol = checkFocusPaletteOnlyLive(norm, { palette: opts.palette });
+    focusPaletteOnlyLiveCount = fpol.violations.length;
+    for (const v of fpol.violations) {
+      addFail(
+        fails,
+        'focusPaletteOnlyLive',
+        fmtT(v.t),
+        `focusPaletteOnlyLive at t=${fmtT(v.t)}: Rose focus palette color ${v.hex} appeared on resting item ${v.name}`,
+        'restrict Rose focus palettes P1..P4 exclusively to live > 0.05 items',
+      );
+    }
+  }
+  let noContainerGlowCount = 0;
+  if (lim.noContainerGlow !== false) {
+    const ncg = checkNoContainerGlow(norm, { lim, palette: opts.palette });
+    noContainerGlowCount = ncg.violations.length;
+    for (const v of ncg.violations) {
+      addFail(
+        fails,
+        'noContainerGlow',
+        fmtT(v.t),
+        `noContainerGlow at t=${fmtT(v.t)}: Night glow ${v.kind} (${v.shape || 'shape'}, area=${v.area} px^2, enclosed=${v.enclosedItems}) acts as a container ring`,
+        'glow only individual strokes/paths via explicit glowD/glowPts with area <= 0.08 * stageArea, never rounded-rect pState.box containers',
+      );
+    }
+  }
+
   return {
     pass: fails.length === 0,
     checks: {
@@ -2390,6 +3883,15 @@ export function evaluate(samples, opts = {}) {
       nightBandContrast: nightBandContrastFailCount,
       textBackdrop: textBackdropCount,
       nightFillStrength: nightFillStrengthCount,
+      attentionChoreography: attentionFailCount,
+      canvasUtilization: cuRes.violations.length,
+      textScaleToSpace: tsRes.violations.length,
+      restingContrast: restingContrastCount,
+      motionLiveness: mlRes.count,
+      roseHueKept: roseHueKeptCount,
+      roseNoFlip: roseNoFlipCount,
+      focusPaletteOnlyLive: focusPaletteOnlyLiveCount,
+      noContainerGlow: noContainerGlowCount,
       ...v4Totals,
     },
     fails,
@@ -2401,68 +3903,125 @@ export const lintSamples = evaluate;
 
 /**
  * Sample an open Inkpress page in Chrome and run all lint checks.
+ * Non-destructive and idempotent on live window.LL / Ink._activeCtrl state.
  * @param {object} page
  * @param {{comp?: string, target?: string, limits?: object, minFont?: number, rawSrc?: string, sample?: string}} [opts]
  * @returns {Promise<{pass: boolean, checks: object, fails: Array<{check: string, at: number|null, msg: string, fix: string}>, warns: Array<{check: string, at: number|null, msg: string, fix: string}>}>}
  */
 export async function runLint(page, opts = {}) {
+  const { lim } = resolveConfig(opts);
   const meta = typeof page.meta === 'function' ? await page.meta() : null;
+  const savedT = typeof page.eval === 'function'
+    ? await page.eval('(window.Ink && Ink._activeCtrl && typeof Ink._activeCtrl.t === "number") ? Ink._activeCtrl.t : null').catch(() => null)
+    : null;
   const isStatic = await page.eval('Boolean(window.__ink && window.__ink.static)');
   const comp = opts.comp || meta?.comp || (isStatic ? 'static' : 'timed');
   const target = opts.target || meta?.target || null;
   const dur = Number(await page.eval('(window.__ink && window.__ink.dur) || 0')) || 0;
   const holds = opts.holds ?? meta?.holds ?? await page.eval('(window.__ink && window.__ink.holds) || (window.Ink && Ink._holds && window.__ink && window.__ink.meta && Ink._holds[window.__ink.meta.id]) || null');
   const keyframes = opts.keyframes ?? meta?.keyframes ?? await page.eval('(window.__ink && window.__ink.keyframes) || (window.Ink && Ink._keyframes && window.__ink && window.__ink.meta && Ink._keyframes[window.__ink.meta.id]) || null');
+  const beats = opts.beats ?? meta?.beats ?? await page.eval('(window.__ink && window.__ink.beats) || (window.__inkVideo && window.__inkVideo.timeline && window.__inkVideo.timeline.beats) || (window.Ink && Ink._beats && window.__ink && window.__ink.meta && Ink._beats[window.__ink.meta.id]) || null');
   const motion = opts.motion ?? meta?.motion ?? null;
 
   const samples = [];
-  if (comp === 'static') {
-    const probe = await page.probe(0);
-    samples.push({ t: probe?.t ?? 0, probe });
-  } else if (opts.sample === 'keyframes') {
-    const kfs = resolveKeyframes(keyframes, dur);
-    for (const kf of kfs) {
-      const probe = await page.probe(kf.t);
-      samples.push({
-        t: probe?.t ?? kf.t,
-        probe,
-        kind: kf.kind,
-        beatId: kf.beatId,
-        settled: kf.settled,
-      });
-    }
-  } else {
-    for (let t = 0; t <= dur + 1e-6; t += 0.5) {
-      const tt = Math.min(dur, Math.round(t * 100) / 100);
-      const probe = await page.probe(tt);
-      samples.push({ t: probe?.t ?? tt, probe });
-    }
-  }
-
   let domTextCut = opts.domTextCut;
-  if (domTextCut === undefined && typeof page.eval === 'function') {
-    try {
-      const found = await page.eval(`(() => {
-        if (typeof document === 'undefined' || !document.querySelectorAll) return [];
-        const sels = ['#say', '.btn', '.dot', '.knob'];
-        const out = [];
-        for (const sel of sels) {
-          const nodes = document.querySelectorAll(sel);
-          for (let idx = 0; idx < nodes.length; idx++) {
-            const el = nodes[idx];
-            if (!el || el.offsetParent === null) continue;
-            const over = el.scrollWidth - el.clientWidth;
-            if (over > 1) {
-              const label = el.id ? '#' + el.id : sel + (nodes.length > 1 ? '[' + idx + ']' : '');
-              out.push({ selector: label, overflowPx: Math.ceil(over), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
+  try {
+    if (comp === 'static') {
+      const probe = await page.probe(0);
+      samples.push({ t: probe?.t ?? 0, probe });
+    } else if (opts.sample === 'keyframes') {
+      const kfs = resolveKeyframes(keyframes, dur);
+      for (const kf of kfs) {
+        const probe = await page.probe(kf.t);
+        samples.push({
+          t: probe?.t ?? kf.t,
+          probe,
+          kind: kf.kind,
+          beatId: kf.beatId,
+          settled: kf.settled,
+        });
+      }
+      if (Array.isArray(beats) && beats.length > 0) {
+        const minSpeech = lim.motionLivenessMinSpeechSec;
+        for (const bt of beats) {
+          if (!bt || bt.isSoloTitle || bt.kind === 'title') continue;
+          const ivs = computeActiveSpeechIntervals(bt);
+          const activeSpeechDur = ivs.reduce((acc, [a, b]) => acc + (b - a), 0);
+          if (!(activeSpeechDur >= minSpeech - 1e-4)) continue;
+          const swWin = [Number(bt.voiceStart), Number(bt.voiceEnd)];
+          for (const frac of [0.25, 0.50, 0.75]) {
+            let rem = activeSpeechDur * frac;
+            let tLive = ivs[0][0];
+            for (const [a, b] of ivs) {
+              const spanLen = b - a;
+              if (rem <= spanLen + 1e-6) {
+                tLive = Math.min(dur, Math.max(0, Math.round((a + rem) * 1000) / 1000));
+                break;
+              }
+              rem -= spanLen;
+            }
+            const reuse = samples.find((s) => Math.abs(s.t - tLive) < 0.02);
+            const liveMeta = { beatId: bt.id, speechWindow: swWin, activeSpeechDur: Number(activeSpeechDur.toFixed(3)), livenessFrac: frac };
+            if (reuse) {
+              if (!reuse.speechLiveness) reuse.speechLiveness = liveMeta;
+            } else {
+              const probe = await page.probe(tLive);
+              samples.push({
+                t: probe?.t ?? tLive,
+                probe,
+                kind: 'speech-liveness',
+                beatId: bt.id,
+                settled: false,
+                speechWindow: swWin,
+                livenessFrac: frac,
+                activeSpeechDur: Number(activeSpeechDur.toFixed(3)),
+                speechLiveness: liveMeta,
+              });
             }
           }
         }
-        return out;
-      })()`);
-      domTextCut = Array.isArray(found) ? found : [];
-    } catch {
-      domTextCut = [];
+        samples.sort((a, b) => a.t - b.t);
+      }
+    } else {
+      for (let t = 0; t <= dur + 1e-6; t += 0.5) {
+        const tt = Math.min(dur, Math.round(t * 100) / 100);
+        const probe = await page.probe(tt);
+        samples.push({ t: probe?.t ?? tt, probe });
+      }
+    }
+
+    if (domTextCut === undefined && typeof page.eval === 'function') {
+      try {
+        const found = await page.eval(`(() => {
+          if (typeof document === 'undefined' || !document.querySelectorAll) return [];
+          const sels = ['#say', '.btn', '.dot', '.knob'];
+          const out = [];
+          for (const sel of sels) {
+            const nodes = document.querySelectorAll(sel);
+            for (let idx = 0; idx < nodes.length; idx++) {
+              const el = nodes[idx];
+              if (!el || el.offsetParent === null) continue;
+              const over = el.scrollWidth - el.clientWidth;
+              if (over > 1) {
+                const label = el.id ? '#' + el.id : sel + (nodes.length > 1 ? '[' + idx + ']' : '');
+                out.push({ selector: label, overflowPx: Math.ceil(over), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
+              }
+            }
+          }
+          return out;
+        })()`);
+        domTextCut = Array.isArray(found) ? found : [];
+      } catch {
+        domTextCut = [];
+      }
+    }
+  } finally {
+    if (typeof savedT === 'number' && Number.isFinite(savedT)) {
+      if (typeof page.seek === 'function') await page.seek(savedT).catch(() => {});
+      else if (typeof page.eval === 'function') await page.eval(`window.Ink && Ink._activeCtrl && Ink._activeCtrl.seek(${savedT})`).catch(() => {});
+    }
+    if (typeof page.eval === 'function') {
+      await page.eval('if ("__inkRenderPrevParts" in window) window.__inkRenderPrevParts = null; true;').catch(() => {});
     }
   }
 
@@ -2477,12 +4036,18 @@ export async function runLint(page, opts = {}) {
     ...opts,
     comp,
     target,
+    kind: opts.kind || (meta && meta.kind) || undefined,
     dur,
     holds,
+    beats,
     motion,
     domTextCut,
     enforceGraphicFill: opts.enforceGraphicFill ?? isVideoPage,
+    enforceCanvasUtilization: opts.enforceCanvasUtilization ?? opts.enforceGraphicFill ?? isVideoPage,
+    enforceTextScale: opts.enforceTextScale ?? opts.enforceGraphicFill ?? isVideoPage,
+    enforceMotionLiveness: opts.enforceMotionLiveness ?? isVideoPage,
     enforceAntiCollage: opts.enforceAntiCollage ?? isVideoPage,
+    enforceAttention: opts.enforceAttention ?? isVideoPage,
     errors: page.errors || [],
   });
 }

@@ -68,6 +68,12 @@
     "workshops": [],
     "completedWorkshops": [
       {
+        "team": "integration",
+        "kind": "sprint4-regate-b-signoff",
+        "threadId": "thread:mcp:7882bac9-dd55-441b-8676-c3fc97766341:integ-s4-regate-b-user-review-v1:0",
+        "link": "[Sprint 4 Re-Gate B Sign-Off Review — Timed Cold Hydrogen & Opus 5.5 (L2 Rose ...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:7882bac9-dd55-441b-8676-c3fc97766341:integ-s4-regate-b-user-review-v1:0)"
+      },
+      {
         "team": "team2",
         "kind": "sprint4-w1-glow-workshop",
         "threadId": "thread:mcp:aa8e9665-d032-4213-babd-da98636af356:team2-sprint4-w1-glow-workshop-v1:0",

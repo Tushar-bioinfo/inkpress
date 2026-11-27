@@ -139,10 +139,10 @@
       const r = Math.min(L * 0.65, h * 0.22), cx = x + r;
       if (v) S.path([[cx - r, y], [cx - r * 0.25, y + r * 0.7], [cx + r, y - r * 0.85]], { c: 'c3', w: 'hero', a, draw: o.p, live, _focusGroup });
       else {
-        // V5: false is a quiet two-stroke mute cross (no hatched body).
-        const q = r * 0.7;
-        S.line(cx - q, y - q, cx + q, y + q, { c: 'mute', w: 'mark', a, live, _focusGroup });
-        S.line(cx - q, y + q, cx + q, y - q, { c: 'mute', w: 'mark', a, live, _focusGroup });
+        // Sprint 5 W2: false is a quiet mute hollow pip (zero crossing lines).
+        const pr = Math.max(6, r * 0.62);
+        if (has(S, 'pip')) S.pip(cx, y, pr, { c: 'mute', filled: false, a, live, _focusGroup });
+        else S.circle(cx, y, pr, { c: 'mute', fill: null, w: 'mark', overshoot: 0, a, live, _focusGroup });
       }
     } else {
       // V4 series (Set 8 PRICE): each row's sparkline is centred on its own start value v0 on a dashed start
@@ -312,7 +312,7 @@
                 if (lp > 0 && has(S, 'focusGlow')) S.focusGlow({ ...tb, r: 14 }, { tok: 'c3', live: lp });
               }
               cell(S, d.cols[j].type, v, `n${i}${j}`, Lo.xs[j], y, Lo.w[j], Lo.rowH, L, g.cols[j],
-                { a, p, fit, catName, chipS: Lo.chipS, live: isDimPeer ? undefined : lp, spotDimmed: isDimPeer, _focusGroup: focused && !isDimPeer ? ('tblrow:' + i) : undefined, hit: d.cols[j].type === 'series' && hit[1] === j && state.variant === 'lookup', c: d.cols[j].type === 'series' ? main : 'c1' });
+                { a, p, fit, catName, chipS: Lo.chipS, live: isDimPeer ? undefined : lp, spotDimmed: isDimPeer, _focusGroup: focused && !isDimPeer ? ('tbl#' + i + '_' + j) : undefined, hit: d.cols[j].type === 'series' && hit[1] === j && state.variant === 'lookup', c: d.cols[j].type === 'series' ? main : 'c1' });
             };
             if (isDimPeer) keepLit(drawCell); else drawCell();
           });

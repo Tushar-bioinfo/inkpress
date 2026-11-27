@@ -1,0 +1,60 @@
+{
+  "schema": "studio.manifest/1",
+  "project": "inkpress",
+  "activeSprintId": "sprint5",
+  "northStarPath": ".studio/NORTH-STAR.md",
+  "decisionsPath": ".studio/DECISIONS.md",
+  "northStarSha256": "deeddcb6c0195bb5aa1dd124f8db6bdf88dc9d55f7c5ff98cab6d2ea842fbbd7",
+  "limits": {
+    "maxWriteFilesPerBrief": 8,
+    "maxContextPctWarning": 65,
+    "maxContextPctRotate": 80,
+    "maxTurnsBeforeRotate": 25
+  },
+  "orchestratorAllowedWrites": [
+    ".studio/state/*.md",
+    ".studio/DECISIONS.md",
+    ".studio/backlog.md",
+    ".studio/threads.json"
+  ],
+  "docs": {
+    "ceilings": [
+      {
+        "path": ".studio/NORTH-STAR.md",
+        "maxLines": 80,
+        "maxBytes": 6000,
+        "required": true
+      },
+      {
+        "path": "docs/branch1/STUDIO-LEDGER.md",
+        "maxLines": 120,
+        "maxBytes": 20000,
+        "required": true
+      }
+    ],
+    "retiredTerms": [
+      "F4-C",
+      "scale: 1.08"
+    ]
+  },
+  "hardcoding": {
+    "forbiddenStrings": [],
+    "requireColdTest": true,
+    "coldTestRecordPath": ".studio/cold-test.json"
+  },
+  "visualPatterns": [
+    "engine/**",
+    "forms/**",
+    "patterns/**",
+    "ui/**",
+    "**/*.html",
+    "**/*.css",
+    "**/*.svg",
+    "**/*.png",
+    "**/*.mp4"
+  ],
+  "baseRef": "main",
+  "decisionsBaselineBytes": 2556,
+  "decisionsPrefixSha256": "25197befdd4c702d4dc2f44d0a7d20d102e0870449efa5b2acc29e7d3dcd4f89",
+  "northStarLockedAt": "2026-11-27T12:48:57.604Z"
+}

@@ -44,12 +44,12 @@
       paper: '#F4ECDD',
       paper2: '#EADFCB',
       ink: '#2B1A4F',
-      mathInk: '#3A2766',
-      mute: '#7A6A93',
-      c1: '#EE4C8B',
-      c2: '#6A4BA8',
-      c3: '#D4276F',
-      c4: '#4E3A9E',
+      mathInk: '#2B1A4F',
+      mute: '#7B6E88',
+      c1: '#6A4BA8',
+      c2: '#FF5FA2',
+      c3: '#C9A0FF',
+      c4: '#D9C2FF',
     },
     night: {
       id: 'night',
@@ -195,8 +195,16 @@
     };
 
     let PAL = resolvePal(cfg.pal);
-    let COL = Object.assign({ cz: PAL.c1, ce: PAL.c2, cs: mixHex(PAL.c3, PAL.c4, 0.55), cp: PAL.c3 }, cfg.colors || {});
+    let HTML_INK = { c1: PAL.c1, c2: PAL.c2, c3: PAL.c3, c4: PAL.c4 };
+    let COL = {};
     const warnings = [];
+
+    const roseUnder = (slot, fallback) => {
+      const riso = typeof window !== 'undefined' && window.Ink && window.Ink.riso;
+      const pens = riso && (riso.ROSE_PENS || (riso.ROSE_FOCUS && riso.ROSE_FOCUS.pens));
+      if (Array.isArray(pens) && pens[slot] && pens[slot].under) return pens[slot].under;
+      return fallback;
+    };
 
     doc.documentElement.classList.add('icls-page');
     if (STILL) doc.documentElement.classList.add('icls-still');
@@ -211,21 +219,35 @@
     root.classList.add('icls');
 
     const applyCssTokens = () => {
-      COL = Object.assign({ cz: PAL.c1, ce: PAL.c2, cs: mixHex(PAL.c3, PAL.c4, 0.55), cp: PAL.c3 }, cfg.colors || {});
       const isDark = Boolean(PAL.dark || PAL.id === 'night');
       const palId = isDark ? 'night' : 'rose';
-      const warm = PAL.mathInk || (isDark ? '#F5EAD3' : '#3A2766');
-      const mathEdge = isDark ? '0.5px 0.5px 0 rgba(7, 5, 18, 0.55)' : '0.4px 0.4px 0 rgba(58, 39, 102, 0.14)';
+      if (isDark) {
+        HTML_INK = { c1: PAL.c1, c2: PAL.c2, c3: PAL.c3, c4: PAL.c4 };
+        COL = Object.assign({ cz: PAL.c1, ce: PAL.c2, cs: mixHex(PAL.c3, PAL.c4, 0.55), cp: PAL.c3 }, cfg.colors || {});
+      } else {
+        const htmlC1 = PAL.c1;
+        const htmlC2 = roseUnder(1, '#6B0F2E');
+        const htmlC3 = roseUnder(2, '#3D1E7A');
+        const htmlC4 = roseUnder(3, '#C2187E');
+        HTML_INK = { c1: htmlC1, c2: htmlC2, c3: htmlC3, c4: htmlC4 };
+        COL = Object.assign({ cz: htmlC1, ce: htmlC2, cs: htmlC3, cp: htmlC4 }, cfg.colors || {});
+      }
+      const warm = PAL.mathInk || (isDark ? '#F5EAD3' : '#2B1A4F');
+      const mathEdge = isDark ? '0.5px 0.5px 0 rgba(7, 5, 18, 0.55)' : '0.4px 0.4px 0 rgba(43, 26, 79, 0.14)';
       const vars = {
         '--paper': PAL.paper,
         '--paper2': PAL.paper2,
         '--ink': PAL.ink,
         '--ink-warm': warm,
         '--math-edge': mathEdge,
-        '--c1': PAL.c1,
-        '--c2': PAL.c2,
-        '--c3': PAL.c3,
-        '--c4': PAL.c4,
+        '--c1': HTML_INK.c1,
+        '--c2': HTML_INK.c2,
+        '--c3': HTML_INK.c3,
+        '--c4': HTML_INK.c4,
+        '--c1-top': PAL.c1,
+        '--c2-top': PAL.c2,
+        '--c3-top': PAL.c3,
+        '--c4-top': PAL.c4,
         '--soft': PAL.mute || mixHex(PAL.ink, PAL.paper, 0.32),
         '--accent': PAL.c1,
         '--card': isDark ? mixHex(PAL.paper, PAL.paper2, 0.45) : mixHex(PAL.paper, PAL.paper2, 0.6),
@@ -251,13 +273,19 @@
     const K = (t, disp) => (typeof window !== 'undefined' && window.katex
       ? window.katex.renderToString(String(t), { throwOnError: false, strict: false, displayMode: !!disp, trust: false })
       : escHtml(String(t)));
-    const tc = (c, t) => `\\textcolor{${COL[c] || PAL[c] || c}}{${t}}`;
+    const tc = (c, t) => `\\textcolor{${COL[c] || HTML_INK[c] || PAL[c] || c}}{${t}}`;
     const colorOf = (c) => {
       if (!c) return null;
       if (COL[c]) return COL[c];
+      if (HTML_INK[c]) return HTML_INK[c];
       if (PAL[c]) return PAL[c];
       if (/^#[0-9a-f]{3,8}$/i.test(String(c))) return String(c);
       return null;
+    };
+    const cssColorOf = (c) => {
+      if (!c) return null;
+      if (c in COL || c in HTML_INK) return `var(--${c})`;
+      return colorOf(c);
     };
 
     const L3 = cfg.l3 || (cfg.episode && cfg.episode.class && cfg.episode.class.l3) || null;
@@ -311,7 +339,7 @@
       maskHtml: (id, v, placeholder) => `<span class="icls-mask-nowrap">${revealed.has(id) ? v : (placeholder || '(?)')}</span>`,
       sym: (key, label) => {
         const entry = symbolMap.get(String(key));
-        const col = entry && entry.color ? colorOf(entry.color) : null;
+        const col = entry && entry.color ? cssColorOf(entry.color) : null;
         const inner = label || (entry ? (entry.tex ? K(entry.tex) : escHtml(entry.sym || key)) : escHtml(key));
         return `<button type="button" class="icls-sym-ref" data-sym-key="${escAttr(key)}"${col ? ` style="--sc:${escAttr(col)}"` : ''}>${inner}</button>`;
       },
@@ -386,12 +414,12 @@
       }
       if (st.callout) {
         const co = typeof st.callout === 'string' ? { text: st.callout } : st.callout;
-        const col = co.tone ? colorOf(co.tone) : null;
+        const col = co.tone ? cssColorOf(co.tone) : null;
         bits.push(`<div class="icls-callout"${col ? ` style="--kc:${escAttr(col)}"` : ''}>${co.title ? `<div class="icls-callout-title">${escHtml(co.title)}</div>` : ''}<div class="icls-prose">${wrapNoWrapMasks(renderRichBlock(co.text || co, c))}</div></div>`);
       }
       if (Array.isArray(st.comparison) && st.comparison.length) {
         bits.push(`<div class="icls-comp-grid">${st.comparison.map((card) => {
-          const col = card.tone ? colorOf(card.tone) : null;
+          const col = card.tone ? cssColorOf(card.tone) : null;
           return `<div class="icls-comp-card"${col ? ` style="--kc:${escAttr(col)}"` : ''}>${card.title ? `<h4>${escHtml(card.title)}</h4>` : ''}<div class="icls-prose">${wrapNoWrapMasks(renderRichBlock(card.text || card.body || card, c))}</div></div>`;
         }).join('')}</div>`);
       }
@@ -500,7 +528,7 @@
               const leadHtml = workedCfg.lead ? `<div class="say">${wrapNoWrapMasks(call(workedCfg.lead, c, h))}</div>` : '';
               const foldHtml = workedCfg.formulaOrigin ? renderFold('more', Object.assign({ kick: 'Formula origin' }, typeof workedCfg.formulaOrigin === 'string' ? { title: 'Where this formula comes from', body: workedCfg.formulaOrigin } : workedCfg.formulaOrigin), c) : '';
               const rowsHtml = workedCfg.rows.map((row, idx) => {
-                const col = row.color ? colorOf(row.color) : null;
+                const col = row.color ? cssColorOf(row.color) : null;
                 const styleAttr = col ? ` style="--kc:${escAttr(col)}"` : '';
                 const v = vals[idx];
                 const prefixHtml = row.prefix ? `<span class="icls-worked-prefix">${escHtml(row.prefix)}</span>` : '';
@@ -637,7 +665,7 @@
               const rowsHtml = ledgerRowsRaw.map((row, idx) => {
                 const r = Array.isArray(row) ? { key: row[0], sym: row[0], name: row[1], now: row[2], unit: row[3], color: row[4] } : row;
                 const key = String(r.key || r.id || r.sym || r.tex || idx);
-                const col = r.color ? colorOf(r.color) : null;
+                const col = r.color ? cssColorOf(r.color) : null;
                 const symMarkup = r.tex ? K(r.tex) : (r.sym ? K(r.sym) : escHtml(key));
                 const liveNow = r.now != null ? call(r.now, c, h, ST) : (r.value != null ? call(r.value, c, h, ST) : '');
                 return `<tr><td class="sym icls-sym-cell"><button type="button" class="icls-sym-ref" data-sym-key="${escAttr(key)}"${col ? ` style="--sc:${escAttr(col)}"` : ''}>${symMarkup}</button></td>`
@@ -747,7 +775,7 @@
         const sym = Array.isArray(entry) ? entry[1] : (entry.sym || entry.key || '');
         const desc = Array.isArray(entry) ? entry[2] : (entry.name || entry.meaning || '');
         const key = Array.isArray(entry) ? (entry[3] || sym) : (entry.key || sym);
-        const col = colorOf(c) || 'var(--c1)';
+        const col = cssColorOf(c) || 'var(--c1)';
         if (L3 || cfg.symbolChips) {
           return `<button type="button" class="icls-sym-chip" data-sym-key="${escAttr(key)}" style="--c:${escAttr(col)};--sc:${escAttr(col)}"><i></i><b style="color:${escAttr(col)}">${sym}</b>&nbsp;${desc}</button>`;
         }
@@ -1026,7 +1054,7 @@
       const entry = symbolMap.get(activeChipKey);
       if (!entry) return;
       const c = calc();
-      const col = entry.color ? colorOf(entry.color) : null;
+      const col = entry.color ? cssColorOf(entry.color) : null;
       const symStr = entry.tex ? K(entry.tex) : escHtml(entry.sym || activeChipKey);
       const liveVal = resolveSymbolLive(entry, c);
       const unit = entry.unit ? ` ${escHtml(entry.unit)}` : '';
@@ -1251,7 +1279,7 @@
 
     // ---------------- sliders under the figure (label | track | value), URL follows them ----------------
     const KNOBS = (cfg.knobs || []).map((k) => Object.assign({ step: 0.1 }, k));
-    ctls.innerHTML = KNOBS.map((k) => `<div class="ctl"${k.color ? ` style="--kc:${COL[k.color] || PAL[k.color] || k.color}"` : ''}><span class="clab">${k.tex ? K(k.color ? tc(k.color, k.tex) : k.tex) : (k.label || k.id)}</span>`
+    ctls.innerHTML = KNOBS.map((k) => `<div class="ctl"${k.color ? ` style="--kc:${escAttr(cssColorOf(k.color))}"` : ''}><span class="clab">${k.tex ? K(k.color ? tc(k.color, k.tex) : k.tex) : (k.label || k.id)}</span>`
       + `<input id="ctl-${k.id}" type="range" min="${k.min}" max="${k.max}" step="${k.step}" value="${k.value}" aria-label="${k.aria || k.id}"><output for="ctl-${k.id}"></output></div>`).join('');
     const inpOf = (k) => ctls.querySelector(`#ctl-${cssEscape(k.id)}`);
     const setKnob = (k, v) => {

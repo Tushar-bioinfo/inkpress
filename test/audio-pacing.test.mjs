@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 import {
   PAUSE_BREATH_RANGE_SEC,
@@ -19,6 +21,8 @@ import {
   formatVtt,
   normalizeForSpeech,
   parsePauseSegments,
+  resolveEnginePointPauseSec,
+  resolvePointPauseSec,
   stripPauseTags,
 } from '../cli/audio-text.mjs';
 import {
@@ -712,5 +716,217 @@ describe('Subtle earcon peak cap (<= 0.14 / -17.1 dBFS)', () => {
     const tlPeak = measurePeak(tl);
     assert(tlPeak <= 0.1401, `timeline SFX exceeded 0.14 cap: ${tlPeak}`);
     assert(20 * Math.log10(tlPeak) < -16.0);
+  });
+});
+
+describe('[pause point] & resolvePointPauseSec single-source engine contract', () => {
+  test('parsePauseSegments, stripPauseTags, countSpokenWords, normalizeForSpeech, and formatPauseTag handle [pause point]', () => {
+    const engineDefault = resolveEnginePointPauseSec();
+    assert.ok(Number.isFinite(engineDefault) && engineDefault >= PAUSE_MIN_SEC && engineDefault <= PAUSE_MAX_SEC);
+
+    assert.equal(formatPauseTag('point'), `[pause ${engineDefault}]`);
+    assert.equal(formatPauseTag('POINT', { pointPauseSec: 2.25 }), '[pause 2.25]');
+    assert.equal(formatPauseTag('point', { pointPauseSec: 0.02 }), `[pause ${PAUSE_MIN_SEC}]`);
+    assert.equal(formatPauseTag('point', { pointPauseSec: 15 }), `[pause ${PAUSE_MAX_SEC}]`);
+
+    const segs = parsePauseSegments(
+      'First [pause point] second [pause short] third [pause] fourth [pause breath] fifth [pause 1.25] end.',
+      { pointPauseSec: 2.0 },
+    );
+    assert.deepEqual(segs, [
+      { kind: 'speech', text: 'First' },
+      { kind: 'pause', sec: 2.0, pauseKind: 'point' },
+      { kind: 'speech', text: 'second' },
+      { kind: 'pause', sec: 0.7 },
+      { kind: 'speech', text: 'third' },
+      { kind: 'pause', sec: 0.7 },
+      { kind: 'speech', text: 'fourth' },
+      { kind: 'pause', sec: 1.7 },
+      { kind: 'speech', text: 'fifth' },
+      { kind: 'pause', sec: 1.25 },
+      { kind: 'speech', text: 'end.' },
+    ]);
+    assert.equal('pauseKind' in segs[3], false);
+    assert.equal('pauseKind' in segs[5], false);
+    assert.equal('pauseKind' in segs[7], false);
+    assert.equal('pauseKind' in segs[9], false);
+
+    const caseInsensitive = parsePauseSegments('Zoom in [PAUSE POINT], look closely.');
+    assert.deepEqual(caseInsensitive, [
+      { kind: 'speech', text: 'Zoom in' },
+      { kind: 'pause', sec: engineDefault, pauseKind: 'point' },
+      { kind: 'speech', text: ', look closely.' },
+    ]);
+
+    assert.equal(stripPauseTags('Focus here [pause point], then check [PAUSE POINT]!'), 'Focus here, then check!');
+    assert.equal(countSpokenWords('Focus here [pause point] check [pause short].'), 3);
+    const spoken = normalizeForSpeech('Focus [pause point] on x̄ [PAUSE POINT] now.');
+    assert(!spoken.includes('pause') && !spoken.includes('point'));
+  });
+
+  test('resolveEnginePointPauseSec reads engine VM with mtimeMs cache invalidation and fallback precedence', () => {
+    const mockEnginePath = path.join(TMP, 'mock-video-stage.js');
+
+    // Absent POINT_PAUSE_SEC -> fallback 1.3
+    fs.writeFileSync(mockEnginePath, '(function(g){ g.Ink = { video: { DEFAULTS: {} } }; })(globalThis);\n', 'utf8');
+    assert.equal(resolveEnginePointPauseSec(mockEnginePath), 1.3);
+
+    // DEFAULTS.pointPauseSec -> picked up after mtimeMs/size change
+    fs.writeFileSync(mockEnginePath, '(function(g){ g.Ink = { video: { DEFAULTS: { pointPauseSec: 2.1 } } }; })(globalThis);\n', 'utf8');
+    fs.utimesSync(mockEnginePath, new Date(Date.now() + 2000), new Date(Date.now() + 2000));
+    assert.equal(resolveEnginePointPauseSec(mockEnginePath), 2.1);
+
+    // pointPauseSec beats DEFAULTS.pointPauseSec, and POINT_PAUSE_SEC beats both
+    fs.writeFileSync(mockEnginePath, '(function(g){ g.Ink = { video: { pointPauseSec: 2.4, DEFAULTS: { pointPauseSec: 2.1 } } }; })(globalThis);\n', 'utf8');
+    fs.utimesSync(mockEnginePath, new Date(Date.now() + 4000), new Date(Date.now() + 4000));
+    assert.equal(resolveEnginePointPauseSec(mockEnginePath), 2.4);
+
+    fs.writeFileSync(mockEnginePath, '(function(g){ g.Ink = { video: { POINT_PAUSE_SEC: 1.85, pointPauseSec: 2.4, DEFAULTS: { pointPauseSec: 2.1 } } }; })(globalThis);\n', 'utf8');
+    fs.utimesSync(mockEnginePath, new Date(Date.now() + 6000), new Date(Date.now() + 6000));
+    assert.equal(resolveEnginePointPauseSec(mockEnginePath), 1.85);
+
+    // Exact precedence: opts.pointPauseSec > episode.pointPauseSec > episode.audio.pointPauseSec > engine default
+    const epBoth = { pointPauseSec: 2.75, audio: { pointPauseSec: 1.25 } };
+    const epAudioOnly = { audio: { pointPauseSec: 1.25 } };
+    assert.equal(resolvePointPauseSec({ pointPauseSec: 3.1, episode: epBoth, enginePath: mockEnginePath }), 3.1);
+    assert.equal(resolvePointPauseSec({ episode: epBoth, enginePath: mockEnginePath }), 2.75);
+    assert.equal(resolvePointPauseSec({ episode: epAudioOnly, enginePath: mockEnginePath }), 1.25);
+    assert.equal(resolvePointPauseSec({ enginePath: mockEnginePath }), 1.85);
+
+    // Clamping [0.1, 8.0] and ignoring invalid non-positive/boolean/NaN overrides
+    assert.equal(resolvePointPauseSec({ pointPauseSec: 0.01, enginePath: mockEnginePath }), 0.1);
+    assert.equal(resolvePointPauseSec({ pointPauseSec: 25, enginePath: mockEnginePath }), 8.0);
+    assert.equal(resolvePointPauseSec({ pointPauseSec: -2, episode: { pointPauseSec: 0, audio: { pointPauseSec: false } }, enginePath: mockEnginePath }), 1.85);
+    assert.equal(resolvePointPauseSec({ pointPauseSec: Number.NaN, enginePath: mockEnginePath }), 1.85);
+  });
+
+  test('synthesizeNarrationWithPauses and buildEpisodeNarration splice exact silence & record pauseKind="point" across 1.0/1.3/2.0/3.0s', async () => {
+    for (const ppSec of [1.0, 1.3, 2.0, 3.0]) {
+      const sr = 24000;
+      const { synth } = createMockSynth({ baseWpmAtRate1: 145, sampleRate: sr });
+
+      const single = await synthesizeNarrationWithPauses(
+        'Look closely [pause point] at the curve [pause short] here.',
+        {
+          preset: 'calm-tutor',
+          adaptiveWpm: false,
+          sampleRate: sr,
+          pointPauseSec: ppSec,
+          cacheDir: path.join(TMP, `cache-pp-single-${ppSec}`),
+          synth,
+        },
+      );
+      assert.equal(single.pointPauseSec, ppSec);
+      assert.equal(single.pauses.length, 2);
+      assert.equal(single.pauses[0].pauseKind, 'point');
+      assert.equal(single.pauses[0].kind, 'point');
+      assert.equal(single.pauses[0].sec, ppSec);
+      assert.equal('pauseKind' in single.pauses[1], false);
+      assert.equal('kind' in single.pauses[1], false);
+      assert.equal(single.pauses[1].sec, 0.7);
+
+      const outDir = path.join(TMP, `ep-pp-${ppSec}`);
+      const epRes = await buildEpisodeNarration({
+        id: `pp-ep-${ppSec}`,
+        audio: { pointPauseSec: ppSec },
+        scenes: [{
+          id: 's01',
+          beats: [{
+            id: 's01.a',
+            narration: 'Zoom in on this point [pause point] then step back [pause breath] cleanly.',
+          }],
+        }],
+      }, {
+        preset: 'calm-tutor',
+        adaptiveWpm: false,
+        sampleRate: sr,
+        cacheDir: path.join(TMP, `cache-pp-ep-${ppSec}`),
+        outDir,
+        synth,
+      });
+
+      assert.equal(epRes.pointPauseSec, ppSec);
+      assert.equal(epRes.cues.pointPauseSec, ppSec);
+      const bCue = epRes.cues.beats['s01.a'];
+      assert.equal(bCue.pauses.length, 2);
+      assert.equal(bCue.pauses[0].pauseKind, 'point');
+      assert.equal(bCue.pauses[0].kind, 'point');
+      assert.equal(bCue.pauses[0].sec, ppSec);
+      assert.equal('pauseKind' in bCue.pauses[1], false);
+      assert.equal('kind' in bCue.pauses[1], false);
+      assert.equal(bCue.pauses[1].sec, 1.7);
+
+      const diskCues = JSON.parse(fs.readFileSync(epRes.files.cuesPath, 'utf8'));
+      assert.equal(diskCues.pointPauseSec, ppSec);
+      assert.equal(diskCues.beats['s01.a'].pauses[0].pauseKind, 'point');
+      assert.equal(diskCues.beats['s01.a'].pauses[0].kind, 'point');
+
+      const clipWav = readWav(epRes.files.clipPaths[0]);
+      const p0Start = Math.round(bCue.pauses[0].beatStartSec * sr);
+      const p0End = Math.round(bCue.pauses[0].beatEndSec * sr);
+      assert.equal(p0End - p0Start, Math.round(ppSec * sr));
+      for (let i = p0Start; i < p0End; i++) {
+        assert.equal(clipWav.samples[i], 0, `expected zero sample at ${i} for pointPauseSec=${ppSec}`);
+      }
+      assert.notEqual(clipWav.samples[p0Start - 1], 0);
+      assert.notEqual(clipWav.samples[p0End], 0);
+
+      assert.equal(epRes.vtt.includes('[pause'), false);
+      assert.equal(epRes.vtt.includes('point]'), false);
+      assert.ok(epRes.vtt.includes('Zoom in on this point then step back cleanly.'));
+    }
+  });
+
+  test('buildEpisodeNarration cues.json preserves [pause point] kind/pauseKind parity in Ink.video.compileTimeline', async () => {
+    const enginePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine', 'video-stage.js');
+    const ctx = vm.createContext({
+      Ink: {},
+      console: { warn() {}, log() {}, error() {} },
+    });
+    vm.runInContext(fs.readFileSync(enginePath, 'utf8'), ctx, { filename: enginePath });
+    assert.equal(ctx.Ink.video.POINT_PAUSE_SEC, 1.3);
+    assert.equal(resolveEnginePointPauseSec(), 1.3);
+    const engineDefaultSec = ctx.Ink.video.POINT_PAUSE_SEC;
+    assert.equal(resolveEnginePointPauseSec(), engineDefaultSec);
+
+    for (const { label, episodeExtra, expectedSec } of [
+      { label: 'default', episodeExtra: {}, expectedSec: engineDefaultSec },
+      { label: 'override', episodeExtra: { audio: { pointPauseSec: 2.0 } }, expectedSec: 2.0 },
+    ]) {
+      const { synth } = createMockSynth({ baseWpmAtRate1: 145, sampleRate: 24000 });
+      const ep = {
+        id: `pp-parity-${label}`,
+        ...episodeExtra,
+        scenes: [{
+          id: 's01',
+          beats: [{
+            id: 's01.a',
+            narration: 'Look closely at the curve [pause point] then check the slope [pause short] here.',
+          }],
+        }],
+      };
+
+      const epRes = await buildEpisodeNarration(ep, {
+        preset: 'calm-tutor',
+        adaptiveWpm: false,
+        sampleRate: 24000,
+        cacheDir: path.join(TMP, `cache-pp-parity-${label}`),
+        synth,
+      });
+
+      const tl = ctx.Ink.video.compileTimeline(ep, epRes.cues);
+      assert.equal(tl.isDraft, false);
+      assert.equal(epRes.cues.beats['s01.a'].pauses[0].pauseKind, 'point');
+      assert.equal(epRes.cues.beats['s01.a'].pauses[0].kind, 'point');
+      assert.equal(tl.beats[0].pauses[0].kind, 'point');
+      assert.equal(tl.beats[0].pauses[0].sec, expectedSec);
+      assert.equal('kind' in tl.beats[0].pauses[1], false);
+
+      const pauseHold = tl.holds.find((h) => h.kind === 'pause');
+      assert.ok(pauseHold);
+      assert.equal(pauseHold.pauseKind, 'point');
+      assert.equal(tl.pointPauseSec, epRes.pointPauseSec);
+      assert.equal(tl.pointPauseSec, expectedSec);
+    }
   });
 });

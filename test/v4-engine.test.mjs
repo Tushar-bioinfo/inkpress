@@ -87,7 +87,7 @@ test('tokens.json, tokens.js, and looks.js keep rose + night Candidate A hexes a
   assert.deepEqual([night.cat1, night.cat2, night.cat3, night.cat4], ['#F8348D', '#6880F1', '#4CC9F0', '#B95AF7']);
   assert.deepEqual([night.paper, night.paper2, night.ink, night.mute], ['#15122B', '#1F1A3D', '#F5EAD3', '#9D94BC']);
   const rose = ctx.Ink.palette('rose');
-  assert.deepEqual([rose.c1, rose.c2, rose.c3, rose.c4], ['#EE4C8B', '#6A4BA8', '#D4276F', '#4E3A9E'], 'rose unchanged');
+  assert.deepEqual([rose.c1, rose.c2, rose.c3, rose.c4], ['#6A4BA8', '#FF5FA2', '#C9A0FF', '#D9C2FF'], 'rose W1 4-pen palette');
 
   // plate.bg falls back cleanly in Node VM without canvas
   const fakeCtx = { save() {}, restore() {}, fillRect() {}, beginPath() {}, roundRect() {}, fill() {}, set fillStyle(_) {} };
@@ -642,25 +642,25 @@ test('V5/Sprint 3 theme-keyed focus: Rose empty focusMark + flipped duotone, Nig
     assert.equal(rm.reach, 0, `rose ${clsName}: zero reach`);
   }
   const roseBand = R.textBacking({ x: 10, y: 10, w: 100, h: 40 }, rose.c3, rose, { k: 1 });
-  assert.ok(roseBand.includes('data-riso="wax-band"') && roseBand.includes('#EE4C8B') && !roseBand.includes('rx='), 'rose textBacking uses ragged partial-height waxBand');
+  assert.ok(roseBand.includes('data-riso="wax-band"') && roseBand.includes('#6A4BA8') && !roseBand.includes('rx='), 'rose textBacking uses ragged partial-height waxBand');
   // Night (dark): G2 motion (disc, wire, large pip r>=22) and G3 data (body r<22, container); container+tag empty
   let m = R.focusMark('disc', { d, fill: true }, night.c3, night, { k: 1 });
-  assert.equal(ops(m.behind), 3, 'night disc: G2 3 layers');
-  assert.ok(m.behind.includes('data-glow-recipe="G2"') && m.def.includes('id="ink-glow-b22"'), 'night disc emits G2 ink-glow-b22 filter');
+  assert.equal(ops(m.behind), 2, 'night disc: G2 N1 2 layers');
+  assert.ok(m.behind.includes('data-glow-recipe="G2"') && m.def.includes('id="ink-glow-b8"'), 'night disc emits G2 ink-glow-b8 filter');
   m = R.focusMark('container', { d, box, r: 30, tag: true }, night.c3, night, { k: 1 });
   assert.equal(m.behind, '', 'night tag container retired (L3 open editorial label)');
   assert.equal(m.front, '', 'night tag hairline retired (L3 open editorial label)');
   m = R.focusMark('wire', { d: open }, night.c3, night, { k: 1 });
-  assert.equal(ops(m.behind), 3, 'night wire: G2 3 layers');
+  assert.equal(ops(m.behind), 2, 'night wire: G2 N1 2 layers');
   assert.ok(m.behind.includes('data-glow-recipe="G2"'));
   m = R.focusMark('body', { d: dSmall, fill: true }, night.c3, night, { k: 1 });
-  assert.equal(ops(m.behind), 3, 'night small bar / pip: G3 3 layers');
-  assert.ok(m.behind.includes('data-glow-recipe="G3"') && m.def.includes('id="ink-glow-b7"'));
+  assert.equal(ops(m.behind), 2, 'night small bar / pip: G3 N1 2 layers');
+  assert.ok(m.behind.includes('data-glow-recipe="G3"') && m.def.includes('id="ink-glow-b4_5"'));
   m = R.focusMark('body', { d, radius: 26, fill: true }, night.c3, night, { k: 1 });
   assert.ok(m.behind.includes('data-glow-recipe="G2"'), 'night large pip r>=22 upgrades to G2');
-  assert.equal(R.glowReach(night, 'disc'), 22);
-  assert.equal(R.glowReach(night, 'wire'), 22);
-  assert.equal(R.glowReach(night, 'body'), 9);
+  assert.equal(R.glowReach(night, 'disc'), 10);
+  assert.equal(R.glowReach(night, 'wire'), 10);
+  assert.equal(R.glowReach(night, 'body'), 6);
   assert.equal(R.glowReach(rose, 'wire'), 0);
   assert.equal(R.glowReach(rose, 'container'), 0);
 
@@ -694,10 +694,11 @@ test('V5/Sprint 3 theme-keyed focus: Rose empty focusMark + flipped duotone, Nig
     out[pal] = { p, html, cls };
     assert.ok(!/drop-shadow|feDropShadow/.test(html), pal + ': zero drop-shadow filters');
     if (pal === 'rose') {
-      assert.ok(!/blur\(|feGaussianBlur/.test(html), 'rose: zero blur filters');
-      const badFilters = [...html.matchAll(/filter="([^"]+)"/g)].map((fm) => fm[1]).filter((f) => f !== 'url(#crayon-c1-0)' && f !== 'url(#crayon-c1-sm)');
-      assert.deepEqual(badFilters, [], 'rose: only locked crayon tooth filters allowed on SVG elements');
-      assert.equal(p.glowCount, 0, 'rose: glowCount is 0 (flipped duotone active)');
+      assert.equal(p.focusBlurs.length, 0, 'rose: zero blur on focused/unfocused-non-dimmed elements');
+      const badFilters = [...html.matchAll(/filter="([^"]+)"/g)].map((fm) => fm[1]).filter((f) => f !== 'url(#crayon-c1-0)' && f !== 'url(#crayon-c1-sm)' && !/^url\(#ink-s2-blur-/.test(f));
+      assert.deepEqual(badFilters, [], 'rose: only locked crayon tooth or S2 blur filters allowed on SVG elements');
+      assert.equal(p.roseBreatheCount, 0, 'rose: zero breathe animations');
+      assert.equal(p.glowCount, 0, 'rose: glowCount is 0 (W1 duotone active)');
       assert.equal(p.glowAreaFrac, 0, 'rose: glowAreaFrac is 0');
       assert.equal(p.duotoneActive, true, 'rose: duotoneActive true');
       assert.ok(html.includes('data-riso="duotone"'), 'rose: emits flipped duotone under-passes');
@@ -708,8 +709,8 @@ test('V5/Sprint 3 theme-keyed focus: Rose empty focusMark + flipped duotone, Nig
       assert.equal(p.duotoneActive, false, 'night: duotoneActive false');
     }
   }
-  assert.deepEqual({ ...dims }, { rose: 0.20, night: 0.42 }, 'S.focus() default dim is theme-aware');
-  assert.ok(out.rose.html.includes('opacity="0.200"'), 'rose sibling dims to .20');
+  assert.deepEqual({ ...dims }, { rose: 0.30, night: 0.42 }, 'S.focus() default dim is theme-aware (W1 0.30 rose)');
+  assert.ok(out.rose.html.includes('opacity="0.300"'), 'rose sibling dims to .30');
   assert.ok(out.night.html.includes('opacity="0.420"'), 'night sibling dims to .42');
   assert.ok(!out.rose.cls.text, 'rose: L3 open live label uses flipped duotone + sibling dim only (zero glow container)');
   assert.ok(out.night.cls.text >= 1 && out.night.p.focusContainers.length === 0, 'night: L3 open live label uses G4 type glow + sibling dim only (zero backing container)');

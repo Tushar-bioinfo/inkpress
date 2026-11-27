@@ -286,9 +286,10 @@ test('Ink.micro: all primitives work on rose & night, enforce reg:true, open dat
   assert.equal(recCol.issues.length, 0);
 });
 
-test('Ink.cue: all 11 verbs, A->B->A, chronological 3+ queue conflict, half-open 10ms sweep, finite travel, dynamic carry, tightened circle, morph guards', () => {
+test('Ink.cue: all 13 active verbs (cross purged), A->B->A, chronological 3+ queue conflict, half-open 10ms sweep, finite travel, dynamic carry, tightened circle, morph guards', () => {
   const { Ink } = loadV2Engine();
-  assert.equal(Object.keys(Ink.cue.verbs()).length, 14);
+  assert.equal(Object.keys(Ink.cue.verbs()).length, 13);
+  assert.equal(Ink.cue.verbs().cross, undefined, 'W2: cross verb purged');
 
   // Focus conflict rejected without queue:true, resolved cleanly for 3+ overlapping cues with queue:true (Sol P1 #2)
   assert.throws(() => Ink.cue.compile([
@@ -366,7 +367,6 @@ test('Ink.cue: all 11 verbs, A->B->A, chronological 3+ queue conflict, half-open
     ['spotlight', 'boxB', { at: 3.0, dur: 0.7, until: 5.0 }],
     ['mark', 'boxA', 'circle', { at: 5.6, dur: 0.5, until: 7.0 }],
     ['annotate', 'boxA', 'VALUE', { at: 6.0, dur: 0.6 }],
-    ['cross', 'boxB', 'x', { at: 6.5, dur: 0.5 }],
     ['travel', 'boxA', 'boxB', { at: 7.2, dur: 0.8, carry: { from: 'a.readouts.val', dec: 0 }, trail: 3 }],
     ['morph', 'boxA', 'boxB', { at: 8.2, dur: 0.9 }],
     ['disappear', 'boxB', { at: 9.2, how: 'undraw', dur: 0.4 }],

@@ -906,21 +906,56 @@
     });
     return s;
   }
+  const ROSE_PENS = Object.freeze([
+    Object.freeze({ name: 'oldpurple-indigo', top: '#6A4BA8', under: '#2B1A4F' }),
+    Object.freeze({ name: 'hotpink-oxblood', top: '#FF5FA2', under: '#6B0F2E' }),
+    Object.freeze({ name: 'lilac-deepviolet', top: '#C9A0FF', under: '#3D1E7A' }),
+    Object.freeze({ name: 'lavender-magenta', top: '#D9C2FF', under: '#C2187E' }),
+  ]);
+  const ROSE_SLOT_OF = Object.freeze({
+    ink: 0, mathInk: 0, mute: 0, c1: 0, cat1: 0,
+    c2: 1, cat2: 1,
+    c3: 2, cat3: 2,
+    c4: 3, cat4: 3,
+  });
   const ROSE_FOCUS = Object.freeze({
-    rest: Object.freeze({ shade: 0.35, op: 0.50, inkUnder: 'c3', inkOp: 0.55 }),
-    pals: Object.freeze([
-      Object.freeze({ name: 'hotpink-oxblood', top: '#FF5FA2', under: '#6B0F2E' }),
-      Object.freeze({ name: 'lavender-magenta', top: '#D9C2FF', under: '#C2187E' }),
-      Object.freeze({ name: 'lilac-deepviolet', top: '#C9A0FF', under: '#3D1E7A' }),
-      Object.freeze({ name: 'heliotrope-grape', top: '#DF73FF', under: '#4A1670' }),
-    ]),
-    breathe: Object.freeze({ lo: 0.50, hi: 1.00, period: 2.2 }),
-    dim: 0.20,
+    rest: Object.freeze({ op: 0.85, inkUnder: '#2B1A4F', inkOp: 0.85 }),
+    focusUnderOp: 1.00,
+    pens: ROSE_PENS,
+    pals: ROSE_PENS,
+    slotOf: ROSE_SLOT_OF,
+    dim: 0.30,
+    blurPx: 2.5,
+    inSec: 1.8,
+    outSec: 2.4,
+    handoffSec: 1.4,
     fadeSec: 2.1,
     offsetScale: 0.75,
   });
+  function rosePenFor(tokOrHex) {
+    if (tokOrHex != null) {
+      const key = String(tokOrHex).trim();
+      if (key in ROSE_SLOT_OF) {
+        const slot = ROSE_SLOT_OF[key];
+        return { ...ROSE_PENS[slot], slot };
+      }
+      const clean = key.replace(/^data:/i, '').toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(clean)) {
+        const a = hex2rgb(clean);
+        let best = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < ROSE_PENS.length; i++) {
+          const b = hex2rgb(ROSE_PENS[i].top);
+          const d = (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
+          if (d < bestDist) { bestDist = d; best = i; }
+        }
+        return { ...ROSE_PENS[best], slot: best };
+      }
+    }
+    return { ...ROSE_PENS[0], slot: 0 };
+  }
   function shadowPink(pal) {
-    return mixHex((pal && pal.c3) || '#D4276F', '#000000', 0.35);
+    return rosePenFor((pal && pal.c3) || 'c3').under;
   }
   function focusHeroTxt(x, y, s, size, pal, o) {
     o = o || {};
@@ -932,10 +967,13 @@
     const cx = anchor === 'start' ? x + wRaw * 0.5 : anchor === 'end' ? x - wRaw * 0.5 : x;
     const inkL = cx - wRaw * 0.5, inkR = cx + wRaw * 0.5;
     const H = o.capH != null ? Number(o.capH) : 0.81 * sz;
-    const topHex = o.c || pal.c3;
-    const secondHex = o.secondHex || (dark ? '#5059C8' : shadowPink(pal));
+    const rosePen = !dark ? rosePenFor(o.c || 'c3') : null;
+    const topHex = dark ? (o.c || pal.c3) : rosePen.top;
+    const secondHex = dark
+      ? (o.secondHex || '#5059C8')
+      : (o.secondHex ? rosePenFor(o.secondHex).under : rosePen.under);
     const dx2 = 6 + 4 * k, dy2 = 5 + 3 * k;
-    const op2 = o.secondOp != null ? Number(o.secondOp) : (dark ? 0.45 : 0.85);
+    const op2 = o.secondOp != null ? Number(o.secondOp) : (dark ? 0.45 : (0.85 + 0.15 * k));
     const blend2 = dark ? 'screen' : 'multiply';
     const wb = waxBand({ left: inkL, right: inkR, baseY: y, H }, pal, {
       k,
@@ -1014,7 +1052,10 @@
     }
     const dark = isDark(pal), anchor = o.anchor || 'middle';
     const sz = o.maxW ? fitHero(s, size, o.maxW) : size;
-    const under = dark ? chalk(pal, pal.c1, 0.1) : pal.c1, top = dark ? mixHex(pal.c3, pal.ink, 0.12) : pal.c3, uop = dark ? 0.5 : 0.6;
+    const rosePen = !dark ? rosePenFor(o.c || 'c3') : null;
+    const under = dark ? chalk(pal, pal.c1, 0.1) : rosePen.under;
+    const top = dark ? mixHex(pal.c3, pal.ink, 0.12) : rosePen.top;
+    const uop = dark ? 0.5 : 0.85;
     return '<g filter="url(#crayon-c1-0)"><text x="' + f(x + 6) + '" y="' + f(y + 5) + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz) + '" fill="' + under + '" fill-opacity="' + uop + '">' + s + '</text>'
       + '<text data-k="hero" data-font="num" x="' + f(x) + '" y="' + f(y) + '" text-anchor="' + anchor + '" font-family="\'Big Shoulders Display\', sans-serif" font-weight="900" font-size="' + f(sz) + '" fill="' + top + '">' + s + '</text></g>';
   }
@@ -1540,47 +1581,42 @@
   const GLOW_RECIPES = {
     G4: {
       layers: [
-        { w: 16, blur: 10, op: 0.60, col: (_h, pal) => mixHex(pal.paper, pal.ink, 0.15), dy: -1 },
-        { w: 4, blur: 6, op: 0.55, col: (h) => h, blend: 'screen', dy: 4 },
+        { w: 6, blur: 5, op: 0.42, col: (h) => h, blend: 'screen' },
       ],
       core: 'hue',
-      shimmer: true,
+      shimmer: false,
     },
     G2: {
       layers: [
-        { w: 22, blur: 22, op: 0.30, col: (h) => h, blend: 'screen' },
-        { w: 8, blur: 10, op: 0.50, col: (h) => h, blend: 'screen' },
-        { w: 2, blur: 3, op: 0.60, col: (h) => h, blend: 'screen' },
+        { w: 10, blur: 8, op: 0.30, col: (h) => h, blend: 'screen' },
+        { w: 3, blur: 2, op: 0.5, col: (h) => h, blend: 'screen' },
       ],
       core: 'lit',
     },
     G3: {
       layers: [
-        { w: 9, blur: 8, op: 0.45, col: (h) => h, blend: 'screen' },
-        { w: 5, op: 0.34, col: (h) => h, blend: 'screen' },
-        { w: 2, op: 0.65, col: (h) => h, blend: 'screen' },
+        { w: 6, blur: 5, op: 0.36, col: (h) => h, blend: 'screen' },
+        { w: 2, op: 0.5, col: (h) => h, blend: 'screen' },
       ],
       core: 'lit',
       wireCore: true,
     },
   };
   function shimmerSvg(x0, x1, y, hue, pal, o) {
+    if (isDark(pal)) return '';
     o = o || {};
     if (typeof o.onFilter === 'function') o.onFilter(3.5);
     const def = o.withDef ? '<defs>' + glowFilterDef(3.5) + '</defs>' : '';
     const opK = o.op != null ? Math.max(0, Math.min(1, Number(o.op))) : 1;
     const opAttr = opK < 0.999 ? ' opacity="' + opK.toFixed(3) + '"' : '';
-    const breatheAttr = o.baseOp != null
-      ? ' data-ink-breathe="1" data-base-op="' + Math.max(0, Math.min(1, Number(o.baseOp))).toFixed(3) + '"'
-      : '';
     const soft = '<g opacity="0.55" filter="url(#' + glowFilterId(3.5) + ')" style="mix-blend-mode:screen"><path d="M'
       + f(x0) + ',' + f(y + 1) + 'L' + f(x1) + ',' + f(y + 1.6) + '" stroke="' + hue + '" stroke-width="9" stroke-linecap="round" fill="none"/></g>';
     const core = '<g opacity="0.9" filter="url(#crayon-c1-0)">' + taperLine(x0, x1, y, 3.4, 1.5, hue, pal, { seed: o.seed || 77 }) + '</g>';
-    return def + '<g data-riso="shimmer"' + breatheAttr + opAttr + '>' + soft + core + '</g>';
+    return def + '<g data-riso="shimmer"' + opAttr + '>' + soft + core + '</g>';
   }
   const GLOW_REACH_OF = {
     light: { disc: 0, text: 0, container: 0, wire: 0, body: 0, outline: 0 },
-    dark: { disc: 22, text: 16, container: 9, wire: 22, body: 9, outline: 9 },
+    dark: { disc: 10, text: 6, container: 6, wire: 10, body: 6, outline: 6 },
   };
   function glowReach(pal, cls) { const t = GLOW_REACH_OF[isDark(pal) ? 'dark' : 'light']; return t[cls] != null ? t[cls] : GLOW_REACH; }
   function glowRungs(pal) { return isDark(pal) ? GLOW_HYBRID.NB : GLOW_HYBRID.RA; }
@@ -1634,8 +1670,6 @@
     const rec = GLOW_RECIPES[recName];
     const sc = o.scale != null ? Number(o.scale) : (CLASS_SCALE[group] || 1);
     const fill = cls === 'disc' ? true : cls === 'body' ? sh.fill !== false : false;
-    const hasBreathe = o.baseK != null && Number.isFinite(Number(o.baseK));
-    const baseK = hasBreathe ? Math.max(0, Math.min(1, Number(o.baseK))) : k;
     let behindBody = '';
     for (const L of rec.layers) {
       const c = L.col(hex, pal);
@@ -1648,16 +1682,14 @@
       }
       const trAttr = (L.dx || L.dy) ? ' transform="translate(' + f((L.dx || 0) * sc) + ' ' + f((L.dy || 0) * sc) + ')"' : '';
       const blendAttr = L.blend && L.blend !== 'normal' ? ' style="mix-blend-mode:' + L.blend + '"' : '';
-      const breatheAttr = hasBreathe ? ' data-ink-breathe="1" data-base-op="' + Math.min(1, L.op * baseK).toFixed(3) + '"' : '';
-      behindBody += '<g opacity="' + opL.toFixed(3) + '"' + breatheAttr + filtAttr + trAttr + blendAttr + '>'
+      behindBody += '<g opacity="' + opL.toFixed(3) + '"' + filtAttr + trAttr + blendAttr + '>'
         + '<path d="' + d + '" fill="' + (fill ? c : 'none') + '" stroke="' + c + '" stroke-width="' + f(base + L.w * sc)
         + '" stroke-linejoin="round" stroke-linecap="round"/></g>';
     }
     let frontBody = '';
     if (rec.wireCore && cls === 'wire' && base > 0) {
-      const baseStrokeAttr = hasBreathe ? ' data-ink-breathe="1" data-base-stroke-op="' + Math.min(1, 0.9 * baseK).toFixed(3) + '"' : '';
       frontBody = '<path d="' + d + '" fill="none" stroke="' + litInk(pal, hex) + '" stroke-opacity="' + Math.min(1, 0.9 * k).toFixed(3)
-        + '"' + baseStrokeAttr + ' stroke-width="' + f(base * 0.42) + '" stroke-linejoin="round" stroke-linecap="round"/>';
+        + '" stroke-width="' + f(base * 0.42) + '" stroke-linejoin="round" stroke-linecap="round"/>';
     }
     const wrap = (inner) => (inner ? '<g data-riso="glow" data-glow="' + cls + '" data-glow-recipe="' + recName + '"'
       + (sh.transform ? ' transform="' + sh.transform + '"' : '') + '>' + inner + '</g>' : '');
@@ -1790,7 +1822,7 @@
     DEEP, CREAM, SH_OFF, VARIANTS, ROSE_FOCUS,
     rng, f, hex2rgb, mixHex, relLuminance, wcagContrast, bandContrast, smooth, hashStr, noiseFn, resample, arcLen, splitPolylineByDash, normals, displace, pathD, openLoop, extendEnds, ribbon, dashSeq, strands,
     draw, chalk, deepPaper, handPal, plateShadow, boxShadow, rrectD, plotFill, stockBase, stockTexture, stockPattern, stockRects, plotGround, edges,
-    blobPts, cell, pip, crayon, dotPatch, rrectPts, GLOW_RUNGS, GLOW_REACH, GLOW_HYBRID, GLOW_REACH_OF, GLOW_RECIPES, CLASS_SCALE, textGlowScale, textGlowOp, glowFilterId, glowFilterDef, shimmerSvg, shadowPink, glowReach, glowRungs, litInk, glowLadder, focusMark, textBacking, tagBody, barBody, tableRules, waxBandPts, waxBand, taperLine, focusHeroTxt, heroTxt, fitHero, textWidth, pencilizeHandText, paintPastelBg, figWeight, spreadTicks, placeLabel,
+    blobPts, cell, pip, crayon, dotPatch, rrectPts, GLOW_RUNGS, GLOW_REACH, GLOW_HYBRID, GLOW_REACH_OF, GLOW_RECIPES, CLASS_SCALE, textGlowScale, textGlowOp, glowFilterId, glowFilterDef, shimmerSvg, rosePenFor, shadowPink, glowReach, glowRungs, litInk, glowLadder, focusMark, textBacking, tagBody, barBody, tableRules, waxBandPts, waxBand, taperLine, focusHeroTxt, heroTxt, fitHero, textWidth, pencilizeHandText, paintPastelBg, figWeight, spreadTicks, placeLabel,
     get canvas() { return Boolean(makeCanvas(4, 4)); },
   };
   // restroke (pilot-only re-stroking of a rendered frame) is kept for pages that call it.

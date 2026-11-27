@@ -5,8 +5,8 @@
    - Metric-bound KaTeX pieces stay on KaTeX_Main / KaTeX_Size1..4 (weight 400).
    - Sharp wax crayon finish: #crayon-c1-0 on .katex (Rose & Night). */
 :root {
-  --ink-warm: #3A2766;
-  --math-edge: 0.4px 0.4px 0 rgba(58, 39, 102, 0.14);
+  --ink-warm: #2B1A4F;
+  --math-edge: 0.4px 0.4px 0 rgba(43, 26, 79, 0.14);
   --ink-island-scale: 1.12em;
   --ink-island-stem: 0.027em;
 }

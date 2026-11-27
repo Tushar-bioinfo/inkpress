@@ -1059,7 +1059,7 @@
         }, { dim: false });
         withReg(S, () => {
           mark = qMark(S, x0 + 6, y0 + 4, br, { style: 'cloud', a: textA, c: badgeC });
-        }, { live: textA });
+        }, { live: false, dim: false });
         if (!isMuted(S, o)) {
           withReg(S, () => {
             S.label(cx + 20, y0 + ch / 2, txt, {

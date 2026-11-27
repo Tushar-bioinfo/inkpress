@@ -2,9 +2,13 @@
 // Pattern checks in node vm, no Chrome: one-driver, follow-one, worked-calc, break-it.
 // Prints `PASS patterns (n/n)` and exits 0, or lists the failures and exits 1.   node test/patterns.test.mjs
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { withBrowser } from '../tools/chrome.mjs';
+import { runLint } from '../tools/lint.mjs';
+import { writeFigScript } from '../cli/kit.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -17,6 +21,9 @@ const Ink = ctx.Ink;
 const results = [];
 function check(name, fn) {
   try { const msg = fn(); results.push([name, msg === true || msg === undefined ? null : msg]); } catch (e) { results.push([name, 'threw: ' + e.message]); }
+}
+async function checkAsync(name, fn) {
+  try { const msg = await fn(); results.push([name, msg === true || msg === undefined ? null : msg]); } catch (e) { results.push([name, 'threw: ' + e.message]); }
 }
 const eq = (got, want) => (got === want ? true : `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
 const MINE = ['one-driver', 'follow-one', 'worked-calc', 'break-it'];
@@ -300,6 +307,154 @@ check('worked-calc matrix/multiply teach pace: term-by-term math, bias, holds, n
   if (!sawCalc) return 'never drew product terms on calc line';
   if (!sawBias) return 'never drew bias term on calc line';
   return true;
+});
+
+function sampleLiveWeights(b, t) {
+  const weights = {};
+  const base = fakeS().S;
+  const stack = [];
+  let lgOrd = 0;
+  const idPref = (id) => String(id).replace(/:.*$/, '');
+  const curGroup = () => {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (stack[i].fg) return stack[i].fg;
+    }
+    return null;
+  };
+  const curLive = () => {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (stack[i].live !== undefined) return stack[i].live;
+    }
+    return 0;
+  };
+  const normLive = (v) => (v === true ? 1 : v === false || v == null ? 0 : Math.max(0, Math.min(1, Number(v) || 0)));
+  const record = (opts) => {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const lv = o.live !== undefined ? normLive(o.live) : curLive();
+    if (!(lv > 0.002)) return;
+    const fg = o._focusGroup || curGroup() || (o.id ? 'id:' + idPref(o.id) : null);
+    if (fg) weights[fg] = Math.max(weights[fg] || 0, lv);
+  };
+  const S = new Proxy(base, {
+    get(target, k) {
+      if (k === 'g') {
+        return (o, fn) => {
+          if (typeof o === 'function') { o(); return; }
+          const opts = o && typeof o === 'object' ? o : {};
+          const prevFg = curGroup();
+          let fg = opts._focusGroup || (opts.id ? 'g:' + idPref(opts.id) : null);
+          const hasLive = opts.live !== undefined;
+          const lv = hasLive ? normLive(opts.live) : undefined;
+          if (!fg && hasLive && !prevFg && opts.live !== false && opts.live !== 0) {
+            fg = 'lg#' + (++lgOrd);
+          }
+          stack.push({ fg, live: lv });
+          try { fn?.(); } finally { stack.pop(); }
+        };
+      }
+      if (k === 'dim' || k === 'hero' || k === 'clip') {
+        return (o, fn) => (typeof o === 'function' ? o : fn)?.();
+      }
+      if (k === 'withNums') return target.withNums;
+      if (k === 'tw' || k === 'mix' || k === 'clamp' || k === 'enter' || k === 'key' || k === 'rnd') return target[k];
+      if (k === 'val') {
+        return (id, x, y, o) => {
+          record(o);
+          return target.val(id, x, y, o);
+        };
+      }
+      if (k === 'focusGlow') {
+        return (_box, o) => {
+          if (o && o.live != null) {
+            const lv = normLive(o.live);
+            if (lv > 0.002) weights[o._focusGroup || 'focusGlow'] = Math.max(weights[o._focusGroup || 'focusGlow'] || 0, lv);
+          }
+        };
+      }
+      return (...args) => {
+        for (const a of args) {
+          if (a && typeof a === 'object' && !Array.isArray(a)) record(a);
+        }
+        return target[k](...args);
+      };
+    },
+  });
+  b.draw(S, t);
+  return weights;
+}
+
+check('all 6 timed patterns bound 25 fps focus envelope deltas <= 0.056 across calm and step', () => {
+  const cases = [
+    ['build-up', JSON.parse(read('spec/examples/cli-plot-bars.json')), ['calm', 'step']],
+    ['follow-one', loadSpec('pat-follow-one.json'), ['calm', 'step']],
+    ['worked-calc-general', loadSpec('pat-worked-calc.json'), ['calm', 'step']],
+    ['worked-calc-matrix', { id: 'mt-fnj', pattern: 'worked-calc', form: 'test-mat-terms', data: {}, motion: 'teach' }, ['teach']],
+    ['break-it', loadSpec('pat-break-it.json'), ['calm', 'step']],
+    ['compare-two', JSON.parse(read('recipes/pca-axis.json')), ['calm', 'step']],
+    ['one-driver', loadSpec('pat-one-driver.json'), ['calm', 'step']],
+  ];
+  for (const [label, spec, motions] of cases) {
+    for (const motion of motions) {
+      const r = Ink.resolve({ ...spec, motion }, { comp: 'timed', target: 'video' });
+      if (!r.ok) return `${label} ${motion}: resolve failed: ${r.errors[0]}`;
+      const b = Ink.pattern(r.fig.spec.pattern).build(r.fig);
+      let prev = sampleLiveWeights(b, 0);
+      for (let t = 0.04; t <= b.dur + 1e-6; t += 0.04) {
+        const cur = sampleLiveWeights(b, Math.min(b.dur, t));
+        const keys = new Set([...Object.keys(prev), ...Object.keys(cur)]);
+        for (const k of keys) {
+          const d = Math.abs((cur[k] || 0) - (prev[k] || 0));
+          if (d > 0.056) return `${label} (${motion}) at t=${t.toFixed(2)}: key "${k}" jumped by ${d.toFixed(4)} (${prev[k] || 0} -> ${cur[k] || 0})`;
+        }
+        prev = cur;
+      }
+    }
+  }
+  return true;
+});
+
+await checkAsync('timed pattern Rose regression: build-up and one-driver pass Chromium runLint with focusNoJump === 0 and lightFilter === 0', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-pat-lint-'));
+  const specsToLint = [
+    ['build-up', JSON.parse(read('spec/examples/cli-plot-bars.json'))],
+    ['one-driver', loadSpec('pat-one-driver.json')],
+  ];
+  try {
+    const dirUrl = pathToFileURL(tmpDir + path.sep).href;
+    return await withBrowser(async (browser) => {
+      for (const [label, rawSpec] of specsToLint) {
+        const r = Ink.resolve({ ...rawSpec, look: 'plate', pal: 'rose' }, { comp: 'timed', target: 'video' });
+        if (!r.ok) return `${label}: resolve failed: ${r.errors[0]}`;
+        writeFigScript(r.fig, { dir: tmpDir, sourceLabel: 'test/patterns.test.mjs' });
+        const u = pathToFileURL(path.join(ROOT, 'fig.html'));
+        u.searchParams.set('scene', r.fig.id);
+        u.searchParams.set('dir', dirUrl);
+        u.searchParams.set('look', 'plate');
+        u.searchParams.set('pal', 'rose');
+        u.searchParams.set('comp', 'timed');
+        u.searchParams.set('target', 'video');
+        u.searchParams.set('ui', '0');
+        u.searchParams.set('t', '0');
+        const page = await browser.page(u.toString());
+        try {
+          const report = await runLint(page, { comp: 'timed', target: 'video' });
+          if ((report.checks?.focusNoJump ?? -1) !== 0) {
+            const detail = (report.fails || []).filter((f) => f.check === 'focusNoJump').map((f) => f.msg).slice(0, 3).join(' | ');
+            return `${label}: focusNoJump=${report.checks?.focusNoJump} (${detail})`;
+          }
+          if ((report.checks?.lightFilter ?? -1) !== 0) {
+            const detail = (report.fails || []).filter((f) => f.check === 'lightFilter').map((f) => f.msg).slice(0, 3).join(' | ');
+            return `${label}: lightFilter=${report.checks?.lightFilter} (${detail})`;
+          }
+        } finally {
+          await page.close();
+        }
+      }
+      return true;
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 const bad = results.filter(([, m]) => m);

@@ -59,7 +59,6 @@
     fx:        { dur: 0.9, ease: 'io',    focus: false, moving: true,  overlay: true },
     mark:      { dur: 0.5, ease: 'out',   focus: true,  moving: true,  overlay: true,  kinds: ['corners', 'circle', 'underline', 'bracket', 'box', 'highlight', 'tick'] },
     annotate:  { dur: 0.6, ease: 'out',   focus: false, moving: true,  overlay: true },
-    cross:     { dur: 0.5, ease: 'out',   focus: false, moving: true,  overlay: true,  kinds: ['strike', 'x', 'hatch'] },
     travel:    { dur: 1.4, ease: 'io',    focus: false, moving: true,  overlay: true },
     morph:     { dur: 0.9, ease: 'io',    focus: false, moving: true,  overlay: true },
   };
@@ -132,7 +131,7 @@
       }
     } else if (verb === 'annotate') {
       if (posEnd >= 3 && raw[2] != null) label = raw[2];
-    } else if (verb === 'mark' || verb === 'cross') {
+    } else if (verb === 'mark') {
       if (posEnd >= 3 && typeof raw[2] === 'string') kind = raw[2];
     }
 
@@ -143,7 +142,6 @@
         throw new Error(`Ink.cue[${idx}]: disappear with how:"fade" is banned for changing values`);
       }
     }
-    if (verb === 'cross') kind = kind || 'strike';
     if (spec.kinds && kind && !spec.kinds.includes(kind)) {
       throw new Error(`Ink.cue[${idx}]: invalid kind/how "${kind}" for ${verb}`);
     }
@@ -558,12 +556,6 @@
           // V5 (W2-A): glow lights the target in BOTH palettes (C1 ladder via S.g({ live }) / plotBox({ live })).
           live = Math.max(live, p);
         }
-      } else if (c.verb === 'cross' && c.kind === 'hatch') {
-        const p = cueStrength(c, t);
-        if (p > 0.002) {
-          activeVerbs.push('cross');
-          a *= mix(1, 0.50, p);
-        }
       } else if (c.verb === 'morph') {
         const p = clamp((t - c.start) / c.dur, 0, 1);
         if (t >= c.start) {
@@ -622,6 +614,8 @@
     macro: 2.2,
   });
 
+  const NOOP_ZOOM_MIN_SCALE = 1.08;
+
   function clampCameraCenter(cx, cy, s, box, safeArg) {
     const sc = Math.max(1.0, Number(s) || 1);
     const safe = safeArg || SAFE;
@@ -649,6 +643,13 @@
     return [outCx, outCy];
   }
 
+  function parseFiniteNum(v) {
+    if (v === null || v === undefined || typeof v === 'boolean') return null;
+    if (typeof v === 'string' && !v.trim()) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
   function cameraForBox(box, opts) {
     const o = opts || {};
     const tBox = boxOfAnchor(box);
@@ -657,7 +658,8 @@
     }
 
     const safe = o.safe || SAFE;
-    const pad = o.pad != null ? Number(o.pad) : 48;
+    const padNum = parseFiniteNum(o.pad);
+    const pad = padNum != null ? padNum : 48;
     const doClamp = o.clampToPlate !== false && o.clamp !== false;
     const preset = o.preset ? String(o.preset).toLowerCase() : null;
     const safeW = Math.max(40, safe.x1 - safe.x0);
@@ -669,31 +671,36 @@
     );
 
     const presetMax = (preset && PRESET_MAX_SCALE[preset]) || 3.2;
-    const reqZoom = o.zoom != null ? Number(o.zoom) : (o.scale != null ? Number(o.scale) : null);
+    const zoomNum = parseFiniteNum(o.zoom);
+    const scaleNum = parseFiniteNum(o.scale);
+    const reqZoom = zoomNum != null ? zoomNum : scaleNum;
+    const maxScaleNum = parseFiniteNum(o.maxScale);
     const maxScale = o.maxScale === 'safe'
       ? Math.max(1.0, sMaxFit)
-      : o.maxScale != null
-        ? clamp(Number(o.maxScale), 1.0, 5.0)
+      : maxScaleNum != null
+        ? clamp(maxScaleNum, 1.0, 5.0)
         : (reqZoom != null ? Math.max(presetMax, clamp(reqZoom, 1.0, 5.0)) : presetMax);
 
     let wantS;
     if (o.upToSafeFit || o.maxScale === 'safe') {
       wantS = Math.max(1.0, sMaxFit);
-    } else if (reqZoom != null && Number.isFinite(reqZoom)) {
+    } else if (reqZoom != null) {
       wantS = clamp(reqZoom, 1.0, maxScale);
     } else if (preset === 'detail' || preset === 'tail') {
-      const fit = clamp(o.fit != null ? Number(o.fit) : 0.78, 0.15, 0.95);
+      const fitRaw = parseFiniteNum(o.fit);
+      const fit = clamp(fitRaw != null ? fitRaw : 0.78, 0.15, 0.95);
       wantS = clamp(Math.min((safeW * fit) / Math.max(20, tBox.w), (safeH * fit) / Math.max(20, tBox.h)), 1.0, maxScale);
     } else {
-      const fit = clamp(o.fit != null ? Number(o.fit) : 0.62, 0.15, 0.95);
+      const fitRaw = parseFiniteNum(o.fit);
+      const fit = clamp(fitRaw != null ? fitRaw : 0.62, 0.15, 0.95);
       const effW = Math.max(20, tBox.w + pad * 2);
       const effH = Math.max(20, tBox.h + pad * 2);
       wantS = clamp(Math.min((STAGE_W * fit) / effW, (STAGE_H * fit) / effH), 1.0, maxScale);
     }
 
     const s = doClamp ? Math.max(1.0, Math.min(wantS, sMaxFit)) : wantS;
-    const cx0 = tBox.x + tBox.w * 0.5 + (Number(o.biasX) || 0);
-    const cy0 = tBox.y + tBox.h * 0.5 + (Number(o.biasY) || 0);
+    const cx0 = tBox.x + tBox.w * 0.5 + (parseFiniteNum(o.biasX) || 0);
+    const cy0 = tBox.y + tBox.h * 0.5 + (parseFiniteNum(o.biasY) || 0);
     const [cx, cy] = doClamp ? clampCameraCenter(cx0, cy0, s, tBox, safe) : [cx0, cy0];
 
     return {
@@ -705,6 +712,28 @@
       sMaxFit,
       active: s > 1.0001 || Math.abs(cx - STAGE_W * 0.5) > 0.1 || Math.abs(cy - STAGE_H * 0.5) > 0.1,
     };
+  }
+
+  function resolveZoomScale(box, opts) {
+    const o = opts || {};
+    const tBox = boxOfAnchor(box);
+    const valid = Boolean(tBox && tBox.w > 0 && tBox.h > 0);
+    const minNum = parseFiniteNum(o.minScale);
+    const minScale = (minNum != null && minNum > 0) ? minNum : NOOP_ZOOM_MIN_SCALE;
+    const cam = cameraForBox(box, o);
+    return {
+      valid,
+      scale: cam.scale,
+      sMaxFit: cam.sMaxFit,
+      minScale,
+      isNoop: !valid || !Number.isFinite(cam.scale) || cam.scale < minScale,
+      cam,
+    };
+  }
+
+  function checkNoopZoom(box, opts) {
+    const r = resolveZoomScale(box, opts);
+    return Object.assign({ ok: !r.isNoop }, r);
   }
 
   function lerpCamera(camA, camB, p, opts) {
@@ -803,45 +832,6 @@
       active: true,
       target: bestCue.target,
     };
-  }
-
-  function drawStrike(S, box, opts) {
-    if (!S || !box || !(box.w > 0 && box.h > 0)) return;
-    const o = opts || {};
-    const cc = o.c || 'c2';
-    const w = Math.max(6, Number(o.w != null ? o.w : 6.5));
-    const kind = o.kind || 'strike';
-    const p = o.p != null ? clamp(Number(o.p), 0, 1) : 1;
-    const a = o.a != null ? clamp(Number(o.a), 0, 1) : p;
-    if (p <= 0.002 || a <= 0.002) return;
-    const overhang = o.overhang != null ? Number(o.overhang) : 8;
-    const run = (fn) => (typeof S.g === 'function' ? S.g({ dim: false, reg: true }, fn) : fn());
-    const emitLine = (x1, y1, x2, y2, drawP) => {
-      const lineOpts = {
-        c: cc,
-        w,
-        strike: true,
-        role: 'strike',
-        'data-role': 'strike',
-        draw: drawP,
-        wobble: 0,
-        reg: true,
-        a,
-      };
-      if (typeof S.strike === 'function') S.strike(x1, y1, x2, y2, lineOpts);
-      else if (typeof S.line === 'function') S.line(x1, y1, x2, y2, lineOpts);
-    };
-
-    run(() => {
-      if (kind === 'x') {
-        const p1 = clamp(p * 2, 0, 1);
-        const p2 = clamp((p - 0.35) / 0.65, 0, 1);
-        if (p1 > 0.01) emitLine(box.x + 4, box.y + 4, box.x + box.w - 4, box.y + box.h - 4, p1);
-        if (p2 > 0.01) emitLine(box.x + box.w - 4, box.y + 4, box.x + 4, box.y + box.h - 4, p2);
-      } else {
-        emitLine(box.x - overhang, box.y + box.h * 0.78, box.x + box.w + overhang, box.y + box.h * 0.22, p);
-      }
-    });
   }
 
   function withCamera(S, cam, drawFn) {
@@ -952,11 +942,36 @@
   // ---------- Occupancy, Readout Carry Binding & Anchor Helpers ----------
   function boxOfAnchor(a) {
     if (!a) return null;
-    if (a.box) return a.box;
-    if (a.w != null && a.h != null && a.x != null && a.y != null) return { x: a.x, y: a.y, w: a.w, h: a.h };
+    if (Array.isArray(a)) {
+      if (a.length < 4) return null;
+      const x = Number(a[0]);
+      const y = Number(a[1]);
+      const w = Number(a[2]);
+      const h = Number(a[3]);
+      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(w) && Number.isFinite(h)) {
+        return { x, y, w, h };
+      }
+      return null;
+    }
+    if (a.box && a.box !== a) return boxOfAnchor(a.box);
+    if (a.w != null && a.h != null && a.x != null && a.y != null) {
+      const x = Number(a.x);
+      const y = Number(a.y);
+      const w = Number(a.w);
+      const h = Number(a.h);
+      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(w) && Number.isFinite(h)) {
+        return { x, y, w, h };
+      }
+      return null;
+    }
     if (a.cx != null && a.cy != null) {
-      const r = a.r != null ? a.r : 16;
-      return { x: a.cx - r, y: a.cy - r, w: r * 2, h: r * 2 };
+      const cx = Number(a.cx);
+      const cy = Number(a.cy);
+      const r = a.r != null ? Number(a.r) : 16;
+      if (Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(r)) {
+        return { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
+      }
+      return null;
     }
     return null;
   }
@@ -1180,16 +1195,6 @@
           if (tBox) resolved.box = tBox;
           if (c.to && anc[c.to]) resolved.to = anc[c.to];
           Ink.fx.run(S, c.kind, resolved, p, Object.assign({}, c.opts, { mute: muted }));
-        }
-      } else if (c.verb === 'cross') {
-        if (!tBox) continue;
-        const cc = c.opts.c || (c.kind === 'hatch' ? 'mute' : 'c2');
-        if (c.kind === 'hatch') {
-          Ink.micro.rectSharp(S, tBox.x, tBox.y, tBox.w, tBox.h, {
-            c: cc, fc: cc, fill: 'hatch', w: 0, a: p * 0.9,
-          });
-        } else {
-          drawStrike(S, tBox, { kind: c.kind, c: cc, w: c.opts.w, p, a: p, overhang: c.opts.overhang });
         }
       } else if (c.verb === 'annotate') {
         if (!tBox) continue;
@@ -1490,17 +1495,20 @@
     SAFE,
     PLATE,
     FOCUS_DIM,
+    NOOP_ZOOM_MIN_SCALE,
     focusDimFor,
     compile,
     state,
     overlay,
     camera,
     cameraForBox,
+    boxOfAnchor,
+    resolveZoomScale,
+    checkNoopZoom,
     lerpCamera,
     visibleRect,
     offFrameAlpha,
     withCamera,
-    drawStrike,
     targetMatches,
     isAncestorOf,
     verbs,

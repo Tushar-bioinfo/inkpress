@@ -41,7 +41,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   nightFillMaxScale: 0.55,
   nightFillMaxOp: 0.78,
   focusNoContainer: 0,
-  focusNoBlur: 0,
+  focusBlurOnlyDimmed: 0,
   waxBandMaxFrac: 0.8,
   nightBandMinContrast: 3.0,
   focusMaxScale: 1.0,
@@ -62,9 +62,19 @@ export const DEFAULT_LIMITS = Object.freeze({
   restingContrastLargePx: 36,
   motionLiveness: 0,
   motionLivenessMinSpeechSec: 2.0,
-  roseHueKept: 0,
-  roseNoFlip: 0,
-  focusPaletteOnlyLive: 0,
+  rosePensOnly: 0,
+  noBreathe: 0,
+  focusNoJump: 0,
+  focusNoJumpMaxDelta: 0.06,
+  focusNoDip: 0,
+  spotOnePlace: 0,
+  nightNoShimmer: 0,
+  nightNoBreathe: 0,
+  noCrossOrStrike: 0,
+  rejectBracketClear: 0,
+  rejectOveruseMax: 1,
+  rejectClearZone: 28,
+  multiLitFrame: 0,
   noContainerGlow: 0,
 });
 
@@ -140,7 +150,8 @@ function applyLimitPatch(out, patch) {
   if (patch.nightFillMaxScale != null) out.nightFillMaxScale = Number(patch.nightFillMaxScale);
   if (patch.nightFillMaxOp != null) out.nightFillMaxOp = Number(patch.nightFillMaxOp);
   if (patch.focusNoContainer != null) out.focusNoContainer = Number(patch.focusNoContainer);
-  if (patch.focusNoBlur != null) out.focusNoBlur = Number(patch.focusNoBlur);
+  if (patch.focusBlurOnlyDimmed != null) out.focusBlurOnlyDimmed = Number(patch.focusBlurOnlyDimmed);
+  else if (patch.focusNoBlur != null) out.focusBlurOnlyDimmed = Number(patch.focusNoBlur);
   if (patch.waxBandMaxFrac != null) out.waxBandMaxFrac = Number(patch.waxBandMaxFrac);
   if (patch.nightBandMinContrast != null) out.nightBandMinContrast = Number(patch.nightBandMinContrast);
   if (patch.focusMaxScale != null) out.focusMaxScale = Number(patch.focusMaxScale);
@@ -152,14 +163,18 @@ function applyLimitPatch(out, patch) {
     'canvasUtilMaxTopFrac', 'canvasUtilMaxBottomFrac', 'canvasUtilMaxSideFrac',
     'textScaleLabelFail', 'textScaleLabelWarn', 'textScaleMathFail', 'textScaleMathWarn',
     'restingContrastRegular', 'restingContrastLarge', 'restingContrastLargePx',
-    'motionLivenessMinSpeechSec',
+    'motionLivenessMinSpeechSec', 'focusNoJumpMaxDelta', 'rejectOveruseMax', 'rejectClearZone',
   ]) {
     if (patch[k] != null) out[k] = Number(patch[k]);
   }
   if (patch.motionLiveness != null) {
     out.motionLiveness = patch.motionLiveness === false ? false : Number(patch.motionLiveness);
   }
-  for (const k of ['roseHueKept', 'roseNoFlip', 'focusPaletteOnlyLive', 'noContainerGlow']) {
+  for (const k of [
+    'rosePensOnly', 'noBreathe', 'focusNoJump', 'focusNoDip', 'spotOnePlace',
+    'nightNoShimmer', 'nightNoBreathe', 'noCrossOrStrike', 'rejectBracketClear',
+    'multiLitFrame', 'noContainerGlow',
+  ]) {
     if (patch[k] != null) out[k] = patch[k] === false ? false : Number(patch[k]);
   }
 }
@@ -669,7 +684,7 @@ export function checkPaletteCollision(palette, semanticPairs = [], opts = {}) {
   };
 }
 
-export function isAllowedLightFilter(entry) {
+function isCrayonToothFilter(entry) {
   if (!entry) return true;
   if (typeof entry === 'string') {
     const s = entry.trim();
@@ -687,18 +702,81 @@ export function isAllowedLightFilter(entry) {
   return /^url\(\s*['"]?(?:[^'")#]*)?#crayon-c1-(?:0|sm)['"]?\s*\)$/i.test(val);
 }
 
-export function isAllowedNightGlowFilter(entry) {
-  if (!entry) return true;
-  if (isAllowedLightFilter(entry)) return true;
+function extractS2BlurId(entry) {
+  if (!entry) return '';
+  if (typeof entry === 'string') {
+    const m = /#(ink-s2-blur-\d+)/i.exec(entry);
+    return m ? m[1] : '';
+  }
+  const id = String(entry.id || '').trim();
+  if (/^ink-s2-blur-\d+$/i.test(id)) return id;
+  const m = /#(ink-s2-blur-\d+)/i.exec(String(entry.value || ''));
+  return m ? m[1] : '';
+}
+
+function isValidS2BlurFilter(entry) {
+  if (!entry) return false;
   if (typeof entry === 'string') {
     const s = entry.trim();
-    if (/drop-shadow|feDropShadow/i.test(s)) return false;
+    if (!s || /drop-shadow|feDropShadow/i.test(s) || !/#ink-s2-blur-\d+/i.test(s)) return false;
+    const leftover = s.replace(/url\(\s*['"]?(?:[^'")#]*)?#(?:crayon-c1-(?:0|sm)|ink-s2-blur-\d+)['"]?\s*\)/gi, '').trim();
+    return leftover === '';
+  }
+  if (entry.onFocused === true || entry.onStructure === true || entry.onUnlitInFocusedEq === true || entry.inFocusedEquation === true || entry.dimmed === false) {
+    return false;
+  }
+  if (entry.stdDeviation != null && Math.abs(Number(entry.stdDeviation) - 2.5) >= 1e-3) return false;
+  if (entry.s2Blur === false) return false;
+  const kind = String(entry.kind || '');
+  const id = String(entry.id || '').trim();
+  const val = String(entry.value || '').trim();
+  if (/drop-shadow|feDropShadow/i.test(val)) return false;
+  if (kind === 'svg-filter') {
+    if (!/^ink-s2-blur-\d+$/i.test(id)) return false;
+    if (/<feGaussianBlur/i.test(val)) {
+      const sdM = /stdDeviation\s*=\s*["']([^"']+)["']/i.exec(val);
+      const sd = sdM ? Number(sdM[1].trim().split(/[\s,]+/)[0]) : NaN;
+      if (!Number.isFinite(sd) || Math.abs(sd - 2.5) >= 1e-3) return false;
+      if (/<feComposite/i.test(val) && !/<feComposite\b[^>]*\boperator\s*=\s*["']arithmetic["']/i.test(val)) return false;
+    }
+    return true;
+  }
+  if (entry.s2Blur === true && (!val || /#ink-s2-blur-\d+/i.test(val))) {
+    if (!val) return /^ink-s2-blur-\d+$/i.test(id);
+    const leftover = val.replace(/url\(\s*['"]?(?:[^'")#]*)?#(?:crayon-c1-(?:0|sm)|ink-s2-blur-\d+)['"]?\s*\)/gi, '').trim();
+    return leftover === '';
+  }
+  if (!/#ink-s2-blur-\d+/i.test(val)) return false;
+  const leftover = val.replace(/url\(\s*['"]?(?:[^'")#]*)?#(?:crayon-c1-(?:0|sm)|ink-s2-blur-\d+)['"]?\s*\)/gi, '').trim();
+  return leftover === '';
+}
+
+function isValidS2Usage(u) {
+  if (!u || typeof u !== 'object') return false;
+  const v = String(u.value || '');
+  if (/drop-shadow|feDropShadow/i.test(v)) return false;
+  if (!/^ink-s2-blur-\d+$/i.test(String(u.id || '').trim()) && !isValidS2BlurFilter(v)) return false;
+  const sd = u.stdDeviation != null ? Number(u.stdDeviation) : NaN;
+  if (!Number.isFinite(sd) || Math.abs(sd - 2.5) >= 1e-3) return false;
+  return Boolean(u.dimmed === true && !u.onFocused && !u.onStructure && !u.onUnlitInFocusedEq && !u.inFocusedEquation);
+}
+
+export function isAllowedLightFilter(entry) {
+  return isCrayonToothFilter(entry) || isValidS2BlurFilter(entry);
+}
+
+export function isAllowedNightGlowFilter(entry) {
+  if (!entry) return true;
+  if (isCrayonToothFilter(entry)) return true;
+  if (typeof entry === 'string') {
+    const s = entry.trim();
+    if (/drop-shadow|feDropShadow|ink-s2-blur-/i.test(s)) return false;
     return /^url\(\s*['"]?(?:[^'")#]*)?#ink-glow-b\d+(?:_\d+)?['"]?\s*\)$/i.test(s);
   }
   const kind = String(entry.kind || '');
   const id = String(entry.id || '').trim();
   const val = String(entry.value || '').trim();
-  if (/drop-shadow|feDropShadow/i.test(val)) return false;
+  if (/drop-shadow|feDropShadow|ink-s2-blur-/i.test(val) || /^ink-s2-blur-/i.test(id)) return false;
   if (kind === 'svg-filter') {
     return (/^ink-glow-b\d+(?:_\d+)?$/.test(id) || /^url\(\s*['"]?(?:[^'")#]*)?#ink-glow-b\d+(?:_\d+)?['"]?\s*\)$/i.test(val)) && !/feDropShadow/i.test(val);
   }
@@ -711,10 +789,25 @@ export function checkLightPaletteFilters(filters, opts = {}) {
     return { pass: true, disallowed: [], allowed: Array.isArray(filters) ? filters.slice() : [] };
   }
   const list = Array.isArray(filters) ? filters : [];
+  const usageMap = new Map();
+  if (Array.isArray(opts.blurFilters)) {
+    for (const u of opts.blurFilters) {
+      const fid = extractS2BlurId(u);
+      if (!fid) continue;
+      if (!usageMap.has(fid)) usageMap.set(fid, []);
+      usageMap.get(fid).push(u);
+    }
+  }
   const disallowed = [];
   const allowed = [];
   for (const entry of list) {
-    if (isAllowedLightFilter(entry)) allowed.push(entry);
+    let ok = isAllowedLightFilter(entry);
+    if (ok && !isCrayonToothFilter(entry)) {
+      const fid = extractS2BlurId(entry);
+      const usages = fid ? usageMap.get(fid) : null;
+      if (usages && usages.length > 0 && !usages.every(isValidS2Usage)) ok = false;
+    }
+    if (ok) allowed.push(entry);
     else disallowed.push(entry);
   }
   return { pass: disallowed.length === 0, disallowed, allowed };
@@ -752,7 +845,8 @@ export function wcagContrast(hexA, hexB) {
 
 /**
  * Focus must keep scale <= focusMaxScale (1.0), use zero closed/rounded container behind text,
- * and keep zero blur on Rose while allowing only engine Night blur glow layers on Night.
+ * and on Rose allow fixed stdDeviation=2.5 S2 blur ONLY on dimmed siblings (never focused items,
+ * structure, unlit symbols inside a focused equation, non-2.5 sigma, or Night elements).
  */
 export function checkFocusRules(probe, opts = {}) {
   const maxScale = opts.focusMaxScale != null ? Number(opts.focusMaxScale) : DEFAULT_LIMITS.focusMaxScale;
@@ -766,23 +860,105 @@ export function checkFocusRules(probe, opts = {}) {
   if (Array.isArray(probe.focusContainers)) {
     for (const fc of probe.focusContainers) if (fc) containers.push(fc);
   }
+
+  const seenBlur = new Set();
+  const pushBlur = (rec, reason) => {
+    const obj = typeof rec === 'string' ? { kind: 'filter', value: rec } : { ...rec };
+    if (reason && !obj.reason) obj.reason = reason;
+    const key = `${obj.id || ''}:${obj.value || obj.kind || 'blur'}:${obj.reason || ''}`;
+    if (seenBlur.has(key)) return;
+    seenBlur.add(key);
+    blurs.push(obj);
+  };
+  const s2Reason = (u) => {
+    if (!u || typeof u !== 'object') return 'disallowed blur';
+    if (u.onFocused) return 'blur applied to focused item';
+    if (u.onStructure) return 'blur applied to structure (frame/axes/plotBox/washes)';
+    if (u.onUnlitInFocusedEq || u.inFocusedEquation) return 'blur applied to unlit symbol inside focused equation';
+    if (u.stdDeviation != null && Math.abs(Number(u.stdDeviation) - 2.5) >= 1e-3) {
+      return `non-2.5px stdDeviation=${u.stdDeviation}`;
+    }
+    if (u.dimmed === false) return 'blur applied to non-dimmed item';
+    return 'disallowed blur on Rose (only fixed 2.5px #ink-s2-blur-* on dimmed siblings allowed)';
+  };
+
+  const blurFilters = Array.isArray(probe.blurFilters) ? probe.blurFilters : [];
+  const s2UsagesById = new Map();
+  for (const bf of blurFilters) {
+    if (!bf || typeof bf !== 'object') continue;
+    const fid = extractS2BlurId(bf);
+    if (!fid) continue;
+    if (!s2UsagesById.has(fid)) s2UsagesById.set(fid, []);
+    s2UsagesById.get(fid).push(bf);
+  }
+
+  for (const bf of blurFilters) {
+    if (!bf) continue;
+    if (typeof bf === 'object' && (bf.inFocusedEquation === true || bf.onUnlitInFocusedEq === true)) {
+      pushBlur(bf, 'blur applied to unlit symbol inside focused equation');
+      continue;
+    }
+    if (isDark) {
+      if (!isAllowedNightGlowFilter(bf)) pushBlur(bf, 'blur is disallowed on Night');
+    } else if (!isValidS2Usage(bf)) {
+      pushBlur(bf, s2Reason(bf));
+    }
+  }
+
   if (Array.isArray(probe.focusBlurs)) {
     for (const fb of probe.focusBlurs) {
       if (!fb) continue;
-      if (isDark && isAllowedNightGlowFilter(fb)) continue;
-      blurs.push(fb);
+      if (typeof fb === 'object' && (fb.inFocusedEquation === true || fb.onUnlitInFocusedEq === true)) {
+        pushBlur(fb, 'blur applied to unlit symbol inside focused equation');
+        continue;
+      }
+      if (isDark) {
+        if (isAllowedNightGlowFilter(fb)) continue;
+        pushBlur(fb, 'disallowed Night blur/drop-shadow');
+        continue;
+      }
+      if (isValidS2BlurFilter(fb)) {
+        const fid = extractS2BlurId(fb);
+        const usages = fid ? s2UsagesById.get(fid) : null;
+        if (usages && usages.length > 0) {
+          if (usages.every(isValidS2Usage)) continue;
+          // Bad usage already recorded in blurFilters loop above
+          continue;
+        }
+      }
+      pushBlur(fb, s2Reason(typeof fb === 'object' ? fb : null));
     }
   }
+
   if (Array.isArray(probe.filters)) {
     for (const fl of probe.filters) {
       if (!fl) continue;
       const val = typeof fl === 'string' ? fl : String(fl.value || '');
-      if ((typeof fl === 'object' && fl.hasBlur) || BLUR_FILTER_RE.test(val)) {
-        if (isDark && isAllowedNightGlowFilter(fl)) continue;
-        blurs.push(typeof fl === 'string' ? { kind: 'filter', value: fl } : fl);
+      const hasAnyBlur = Boolean((typeof fl === 'object' && (fl.hasBlur || fl.s2Blur)) || BLUR_FILTER_RE.test(val) || /#ink-s2-blur-\d+/i.test(val));
+      if (!hasAnyBlur) continue;
+      if (typeof fl === 'object' && (fl.inFocusedEquation === true || fl.onUnlitInFocusedEq === true)) {
+        pushBlur(fl, 'blur applied to unlit symbol inside focused equation');
+        continue;
       }
+      if (isDark) {
+        if (isAllowedNightGlowFilter(fl)) continue;
+        pushBlur(fl, 'disallowed Night blur/drop-shadow');
+        continue;
+      }
+      if (isValidS2BlurFilter(fl)) {
+        const fid = extractS2BlurId(fl);
+        const usages = fid ? s2UsagesById.get(fid) : null;
+        if (usages && usages.length > 0) {
+          if (usages.every(isValidS2Usage)) continue;
+          // Bad usage already recorded in blurFilters loop above
+          continue;
+        }
+        if (blurFilters.length === 0 || !fid) continue;
+      }
+      pushBlur(fl, s2Reason(typeof fl === 'object' ? fl : null));
     }
   }
+
   if (Array.isArray(probe.focusItems)) {
     for (const fi of probe.focusItems) {
       if (!fi) continue;
@@ -1309,6 +1485,24 @@ function sampleBeatId(s) {
   return s?.beatId || s?.probe?.attention?.beatId || s?.probe?.beatId || null;
 }
 
+function isSoloOrZoomedVideoFrame(probe, lim = DEFAULT_LIMITS) {
+  const attn = probe && probe.attention && typeof probe.attention === 'object' ? probe.attention : null;
+  if (!attn) return false;
+  if (attn.zoomActive === true || Number(attn.camScale) > 1.05 || Number(probe.cam?.scale) > 1.05) {
+    return true;
+  }
+  if (attn.partCount != null && Number(attn.partCount) <= 1) {
+    const b = (probe.heroBox && probe.heroBox.w > 0 && probe.heroBox.h > 0)
+      ? probe.heroBox
+      : ((probe.inkBox && probe.inkBox.w > 0 && probe.inkBox.h > 0) ? probe.inkBox : null);
+    if (!b) return true;
+    const cx = (b.x + b.w * 0.5) / Number(lim.stageW || 1920);
+    const cy = (b.y + b.h * 0.5) / Number(lim.stageH || 1080);
+    return cx >= 0.30 && cx <= 0.70 && cy >= 0.28 && cy <= 0.72;
+  }
+  return false;
+}
+
 /**
  * W3 Canvas Utilization: detect under-filled safe frame, huge outer dead margins,
  * and empty outer bands on multi-element non-title settled content frames.
@@ -1319,7 +1513,8 @@ export function checkCanvasUtilization(samples, opts = {}) {
   const lim = opts.lim || resolveConfig(opts).lim;
   const safe = opts.safeBox || SAFE_BOX_TEACHING;
   const nonTitle = norm.filter(({ probe }) => (
-    probe && typeof probe === 'object' && !isSoloTitleFrame(probe) && !probe.transition && !(Number(probe.cam?.scale) > 1.35)
+    probe && typeof probe === 'object' && !isSoloTitleFrame(probe) && !probe.transition
+    && !(Number(probe.cam?.scale) > 1.35) && !isSoloOrZoomedVideoFrame(probe, lim)
   ));
 
   const frameBoxInfo = (probe) => {
@@ -1693,64 +1888,27 @@ function resolveDrawPalette(probe, fallbackPal) {
   return merged;
 }
 
-function strikeSegments(st) {
-  if (!st || typeof st !== 'object') return null;
-  const toFin = (vals) => {
-    const out = [];
-    for (const v of vals) {
-      if ((typeof v !== 'number' && typeof v !== 'string') || (typeof v === 'string' && v.trim() === '')) return null;
-      const n = Number(v);
-      if (!Number.isFinite(n)) return null;
-      out.push(n);
-    }
-    return out;
-  };
-  if (Array.isArray(st.segs) && st.segs.length) {
-    const out = [];
-    for (const seg of st.segs) {
-      if (Array.isArray(seg) && seg.length >= 4) {
-        const nums = toFin(seg.slice(0, 4));
-        if (nums) out.push(nums);
-      } else if (seg && typeof seg === 'object') {
-        const nums = toFin([seg.x1, seg.y1, seg.x2, seg.y2]);
-        if (nums) out.push(nums);
-      }
-    }
-    if (out.length) return out;
-  }
-  const nums = toFin([st.x1, st.y1, st.x2, st.y2]);
-  if (nums) return [nums];
-  return null;
-}
-
-function isStruckDimItem(it, effA, strikes) {
+function isRejectedDimItem(it, effA, rejectedItems) {
   if (!it || (Number(it.live) || 0) > 0.05 || !(effA < 0.85)) return false;
+  if (it.rejected === true) return true;
   const b = it.box;
-  if (!b || !(b.w > 0 && b.h > 0) || !Array.isArray(strikes) || !strikes.length) return false;
-  return strikes.some((st) => {
-    if (!st || typeof st !== 'object') return false;
-    if (st.effA != null && !(Number(st.effA) >= 0.35)) return false;
-    const pad = Math.max(2, Number(st.sw || 3) * 0.5);
-    const rx = b.x - pad;
-    const ry = b.y - pad;
-    const rw = b.w + pad * 2;
-    const rh = b.h + pad * 2;
-    const segs = strikeSegments(st);
-    if (segs) {
-      return segs.some(([x1, y1, x2, y2]) => segIntersectsRect(x1, y1, x2, y2, rx, ry, rw, rh));
-    }
-    if (!(st.w > 0 && st.h > 0)) return false;
-    if (Math.min(st.w, st.h) > Math.max(24, b.h * 0.6)) return false;
-    return st.x < b.x + b.w && st.x + st.w > b.x
-      && st.y < b.y + b.h && st.y + st.h > b.y;
+  if (!b || !(b.w > 0 && b.h > 0) || !Array.isArray(rejectedItems) || !rejectedItems.length) return false;
+  return rejectedItems.some((rj) => {
+    if (!rj || typeof rj !== 'object') return false;
+    if (rj.p != null && !(Number(rj.p) > 0.02)) return false;
+    if (it.id && rj.id && String(it.id) === String(rj.id)) return true;
+    const ib = rj.itemBox;
+    if (!ib || !(ib.w > 0 && ib.h > 0)) return false;
+    return ib.x < b.x + b.w + 2 && ib.x + ib.w + 2 > b.x
+      && ib.y < b.y + b.h + 2 && ib.y + ib.h + 2 > b.y;
   });
 }
 
 /**
  * W3 Resting Label Contrast: measure composited foreground-vs-paper WCAG contrast on
  * all visible non-spotlight-dimmed resting text/labels/tags/KaTeX items.
- * Exempts spotlight-dimmed siblings (spotDimmed), rejected/unknown states, struck-out dimmed items,
- * and brief entrance/exit fade ramps whose adjacent samples reach full readable opacity.
+ * Counts Rose 0.85 under-print contrast; exempts spotlight-dimmed siblings (spotDimmed),
+ * rejected/unknown items (re-keyed onto R3 rejectedItems), and R3 Slow fades (<= 2.5 s).
  */
 export function checkRestingContrast(samples, opts = {}) {
   const norm = normalizeSamples(samples);
@@ -1767,10 +1925,14 @@ export function checkRestingContrast(samples, opts = {}) {
     const clampedA = Math.min(1, Math.max(0, effA));
     const compHex = clampedA >= 0.999 ? fgHex : mixHexLinear(paperHex, fgHex, clampedA);
     let ratio = wcagContrast(compHex, paperHex);
-    if (!palObj.dark && (Number(it.live) || 0) > 0.05 && it.underColor) {
+    if (!palObj.dark && it.underColor) {
       const underHex = resolvePaletteColorHex(it.underColor, palObj);
       if (underHex) {
-        const underComp = clampedA >= 0.999 ? underHex : mixHexLinear(paperHex, underHex, clampedA);
+        const underOp = it.underOp != null && Number.isFinite(Number(it.underOp))
+          ? Math.min(1, Math.max(0, Number(it.underOp)))
+          : ((Number(it.live) || 0) > 0.05 ? 1.0 : 0.85);
+        const effUnderA = clampedA * underOp;
+        const underComp = effUnderA >= 0.999 ? underHex : mixHexLinear(paperHex, underHex, effUnderA);
         ratio = Math.max(ratio, wcagContrast(underComp, paperHex));
       }
     }
@@ -1786,7 +1948,7 @@ export function checkRestingContrast(samples, opts = {}) {
     for (let k = 0; k < norm.length; k++) {
       if (k === sampleIdx) continue;
       const other = norm[k];
-      if (Math.abs(other.t - cur.t) > 0.8) continue;
+      if (Math.abs(other.t - cur.t) > 2.5) continue;
       const palO = resolveDrawPalette(other.probe, fallbackPal);
       for (const oit of (Array.isArray(other.probe?.items) ? other.probe.items : [])) {
         if (!oit || oit.kind !== item.kind) continue;
@@ -1811,14 +1973,14 @@ export function checkRestingContrast(samples, opts = {}) {
     const palObj = resolveDrawPalette(probe, fallbackPal);
     if (!palObj) continue;
     const items = Array.isArray(probe.items) ? probe.items : [];
-    const strikes = Array.isArray(probe.strikes) ? probe.strikes : [];
+    const rejectedItems = Array.isArray(probe.rejectedItems) ? probe.rejectedItems : [];
     const beatId = sampleBeatId(s);
     for (let idx = 0; idx < items.length; idx++) {
       const it = items[idx];
-      if (!it || it.spotDimmed === true || it.rejected === true || it.unknown === true) continue;
+      if (!it || it.spotDimmed === true || it.unknown === true) continue;
       const ev = evalItemContrast(it, palObj);
       if (!ev || !(ev.ratio < ev.reqRatio - 1e-4)) continue;
-      if (isStruckDimItem(it, ev.effA, strikes)) continue;
+      if (isRejectedDimItem(it, ev.effA, rejectedItems)) continue;
       if (isTransientRamp(si, it)) continue;
       const name = itemName(it, idx);
       const key = `${name}:${ev.fgHex}:${ev.effA.toFixed(2)}`;
@@ -1852,56 +2014,56 @@ const DEFAULT_ROSE_PAL = Object.freeze({
   ..._tokRose,
 });
 
-let _cachedRoseFocusHexes = null;
-function loadRoseFocusHexes() {
-  if (_cachedRoseFocusHexes) return _cachedRoseFocusHexes;
-  const out = new Set();
+const FALLBACK_ROSE_PENS = Object.freeze([
+  Object.freeze({ name: 'oldpurple-indigo', top: '#6A4BA8', under: '#2B1A4F' }),
+  Object.freeze({ name: 'hotpink-oxblood', top: '#FF5FA2', under: '#6B0F2E' }),
+  Object.freeze({ name: 'lilac-deepviolet', top: '#C9A0FF', under: '#3D1E7A' }),
+  Object.freeze({ name: 'lavender-magenta', top: '#D9C2FF', under: '#C2187E' }),
+]);
+
+let _cachedRoseLockedSpec = null;
+function loadRoseLockedSpec() {
+  if (_cachedRoseLockedSpec) return _cachedRoseLockedSpec;
+  let pens = FALLBACK_ROSE_PENS.map((p) => ({ name: p.name, top: p.top.toLowerCase(), under: p.under.toLowerCase() }));
   const risoPath = path.join(ROOT, 'engine', 'riso.js');
   if (fs.existsSync(risoPath)) {
     const Ink = {};
     const ctx = vm.createContext({
-      globalThis: null,
-      window: null,
-      Ink,
-      console,
-      Math,
-      Number,
-      String,
-      Array,
-      Object,
-      Set,
-      Map,
+      globalThis: null, window: null, Ink, console, Math, Number, String, Array, Object, Set, Map,
     });
     ctx.globalThis = ctx;
     ctx.window = ctx;
     try {
       vm.runInContext(fs.readFileSync(risoPath, 'utf8'), ctx);
-      const pal = ctx.Ink?.riso?.ROSE_FOCUS?.pals;
-      if (Array.isArray(pal)) {
-        for (const p of pal) {
-          if (p?.top) out.add(String(p.top).toLowerCase());
-          if (p?.under) out.add(String(p.under).toLowerCase());
-        }
+      const loaded = ctx.Ink?.riso?.ROSE_FOCUS?.pens || ctx.Ink?.riso?.ROSE_FOCUS?.pals;
+      if (Array.isArray(loaded) && loaded.length === 4) {
+        pens = loaded.map((p) => ({
+          name: p.name || '',
+          top: String(p.top || '').toLowerCase(),
+          under: String(p.under || '').toLowerCase(),
+        }));
       }
     } catch {
-      // ignore if riso cannot be evaluated standalone
+      // fall back to FALLBACK_ROSE_PENS
     }
   }
-  _cachedRoseFocusHexes = out;
-  return out;
+  const baseHexes = new Set();
+  for (const p of pens) {
+    if (p.top) baseHexes.add(p.top);
+    if (p.under) baseHexes.add(p.under);
+  }
+  const muteHex = String(_tokRose.mute || '#7B6E88').toLowerCase();
+  const paperHex = String(_tokRose.paper || '#F4ECDD').toLowerCase();
+  const paper2Hex = String(_tokRose.paper2 || '#EADFCB').toLowerCase();
+  baseHexes.add(muteHex);
+  const paperHexes = [paperHex, paper2Hex, '#fbf7ee'].filter((h) => /^#[0-9a-f]{6}$/.test(h));
+  const baseRgbs = [...baseHexes].map((h) => parseHexRgb(h)).filter(Boolean);
+  const paperRgbs = paperHexes.map((h) => parseHexRgb(h)).filter(Boolean);
+  _cachedRoseLockedSpec = { pens, baseHexes, paperHexes, muteHex, baseRgbs, paperRgbs };
+  return _cachedRoseLockedSpec;
 }
 
-function getRoseFocusHexes(probe) {
-  const base = loadRoseFocusHexes();
-  const extra = probe && Array.isArray(probe.roseFocusPals) ? probe.roseFocusPals : null;
-  if (!extra || !extra.length) return base;
-  const merged = new Set(base);
-  for (const p of extra) {
-    if (p?.top) merged.add(String(p.top).toLowerCase());
-    if (p?.under) merged.add(String(p.under).toLowerCase());
-  }
-  return merged;
-}
+export const ROSE_LOCKED_PENS = FALLBACK_ROSE_PENS;
 
 function parseAnyRgb(val, palette) {
   if (typeof val !== 'string') return null;
@@ -1940,20 +2102,26 @@ function rgbMaxChannelDiff(a, b) {
   return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
 }
 
-function ensureLightTextContrastHex(hex, pal, size) {
-  if (!pal || pal.dark || !hex || !pal.paper || !pal.ink) return hex;
-  const pHex = normalizeColorHex(pal.paper, pal);
-  const iHex = normalizeColorHex(pal.ink, pal);
-  const isSmall = size != null && Number.isFinite(Number(size)) && Number(size) < 36;
-  const skipMin = isSmall ? 3.50 : 3.05;
-  const target = isSmall ? 3.55 : 3.15;
-  const c0 = wcagContrast(hex, pHex);
-  if (!Number.isFinite(c0) || c0 >= skipMin) return hex;
-  for (let p = 0.02; p <= 1.0001; p += 0.02) {
-    const cand = mixHexLinear(hex, iHex, Math.min(1, p));
-    if (cand && wcagContrast(cand, pHex) >= target) return cand;
+function isAllowedRosePenHex(hex, spec = loadRoseLockedSpec()) {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return false;
+  for (const pr of spec.paperRgbs) {
+    if (rgbMaxChannelDiff(rgb, pr) <= 3) return true;
   }
-  return iHex || hex;
+  for (const br of spec.baseRgbs) {
+    if (rgbMaxChannelDiff(rgb, br) <= 3) return true;
+    for (const pr of spec.paperRgbs) {
+      const dx = pr[0] - br[0];
+      const dy = pr[1] - br[1];
+      const dz = pr[2] - br[2];
+      const lenSq = dx * dx + dy * dy + dz * dz;
+      let t = lenSq > 0 ? ((rgb[0] - br[0]) * dx + (rgb[1] - br[1]) * dy + (rgb[2] - br[2]) * dz) / lenSq : 0;
+      t = Math.max(0, Math.min(1, t));
+      const proj = [Math.round(br[0] + dx * t), Math.round(br[1] + dy * t), Math.round(br[2] + dz * t)];
+      if (rgbMaxChannelDiff(rgb, proj) <= 3) return true;
+    }
+  }
+  return false;
 }
 
 function toSampleList(input) {
@@ -1964,21 +2132,7 @@ function toSampleList(input) {
 
 function mergeWithDefaultRose(rawPal) {
   if (!rawPal) return DEFAULT_ROSE_PAL;
-  const out = { ...DEFAULT_ROSE_PAL, ...rawPal };
-  const isRoseId = !rawPal.id || rawPal.id === DEFAULT_ROSE_PAL.id;
-  const isSwappedC12 = eqHex(rawPal.c1, DEFAULT_ROSE_PAL.c2) && eqHex(rawPal.c2, DEFAULT_ROSE_PAL.c1);
-  const c1MatchesRose = rawPal.c1 == null || eqHex(rawPal.c1, DEFAULT_ROSE_PAL.c1) || isSwappedC12;
-  const c2MatchesRose = rawPal.c2 == null || eqHex(rawPal.c2, DEFAULT_ROSE_PAL.c2) || isSwappedC12;
-  const c3MatchesRose = rawPal.c3 == null || eqHex(rawPal.c3, DEFAULT_ROSE_PAL.c3);
-  const c4MatchesRose = rawPal.c4 == null || eqHex(rawPal.c4, DEFAULT_ROSE_PAL.c4);
-  const isRosePal = Boolean(isRoseId && c1MatchesRose && c2MatchesRose && c3MatchesRose && c4MatchesRose);
-  if (!isRosePal) {
-    for (let k = 1; k <= 4; k++) {
-      const catKey = `cat${k}`;
-      if (rawPal[catKey] == null) delete out[catKey];
-    }
-  }
-  return out;
+  return { ...DEFAULT_ROSE_PAL, ...rawPal };
 }
 
 function isHueTokenSpec(tok) {
@@ -1988,13 +2142,13 @@ function isHueTokenSpec(tok) {
 }
 
 /**
- * Focus Look v2: On Rose (light palette), resting hue items (c1..c4, cat*, data:)
- * must preserve their own hue (accounting for W3 resting contrast lift on text/math),
- * never overwritten by mathInk / ink.
+ * W1 §3 & §8: On Rose, every item's rendered top/under color must be one of the 4 locked pen
+ * colors (P1–P4), mute #7B6E88, paper/paper2, or a mix of a locked pen toward paper.
  */
-export function checkRoseHueKept(probeOrSamples, opts = {}) {
+export function checkRosePensOnly(probeOrSamples, opts = {}) {
   const norm = toSampleList(probeOrSamples);
   const fallbackPal = opts.palette && typeof opts.palette === 'object' ? opts.palette : null;
+  const spec = loadRoseLockedSpec();
   const violations = [];
   const seen = new Set();
 
@@ -2002,69 +2156,60 @@ export function checkRoseHueKept(probeOrSamples, opts = {}) {
     const probe = s.probe;
     if (!probe || typeof probe !== 'object') continue;
     const rawPal = resolveDrawPalette(probe, fallbackPal);
-    if (rawPal && rawPal.dark) continue;
+    if (rawPal && (rawPal.dark || (rawPal.id && rawPal.id !== 'rose'))) continue;
     const pal = mergeWithDefaultRose(rawPal);
-    const inkHex = normalizeColorHex(pal.ink, pal);
-    const mathInkHex = normalizeColorHex(pal.mathInk || pal.ink, pal);
-    const inkRgbs = [inkHex, mathInkHex].filter(Boolean).map((h) => parseHexRgb(h)).filter(Boolean);
 
-    const checkList = (arr, isTextArr) => {
+    const scanList = (arr, isPainted) => {
       if (!Array.isArray(arr)) return;
-      for (let idx = 0; idx < arr.length; idx++) {
-        const it = arr[idx];
-        if (!it || it.rejected === true || it.unknown === true || it.isAxis === true) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (!it || it.unknown === true) continue;
         const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
         if (!(effA > 0.05)) continue;
-        if ((Number(it.live) || 0) > 0.05) continue;
 
-        const tok = String(it.c || '').trim();
-        if (!isHueTokenSpec(tok)) continue;
-        const tokHex = normalizeColorHex(tok, pal);
-        const rendHex = normalizeColorHex(it.color, pal);
-        if (!tokHex || !rendHex) continue;
-
-        const tokIsInk = inkRgbs.some((ir) => rgbMaxChannelDiff(ir, parseHexRgb(tokHex)) <= 3);
-        if (tokIsInk) continue;
-
-        const isTextLike = isTextArr || it.str != null || it.kind === 'label' || it.kind === 'tag' || it.kind === 'note' || it.kind === 'math' || it.kind === 'num' || it.kind === 'title' || it.kind === 'cell';
-        const allowedHexes = [tokHex];
-        if (isTextLike) {
-          const lifted = ensureLightTextContrastHex(tokHex, pal, it.size);
-          if (lifted && !allowedHexes.includes(lifted)) allowedHexes.push(lifted);
-          if (it.contrastLifted && it.rawColor) {
-            const rawH = normalizeColorHex(it.rawColor, pal);
-            if (rawH) {
-              const rawLifted = ensureLightTextContrastHex(rawH, pal, it.size);
-              if (rawLifted && !allowedHexes.includes(rawLifted)) allowedHexes.push(rawLifted);
-            }
-          }
+        const checks = [
+          ['color', it.color],
+          ['underColor', it.underColor],
+        ];
+        if (isPainted) {
+          checks.push(['fillColor', it.fillColor], ['strokeColor', it.strokeColor]);
         }
-        const rendRgb = parseHexRgb(rendHex);
-        const ok = allowedHexes.some((ah) => rgbMaxChannelDiff(rendRgb, parseHexRgb(ah)) <= 3);
-        if (!ok) {
-          const name = itemName(it, idx);
-          const key = `${name}:${tok}:${rendHex}`;
+        for (const [field, rawVal] of checks) {
+          if (typeof rawVal !== 'string' || !rawVal.trim()) continue;
+          const trimmed = rawVal.trim();
+          if (/^url\(/i.test(trimmed) || trimmed.toLowerCase() === 'none') continue;
+          const hex = normalizeColorHex(trimmed, pal);
+          if (!hex || isAllowedRosePenHex(hex, spec)) continue;
+          const name = itemName(it, i);
+          const key = `${name}:${field}:${hex}`;
           if (seen.has(key)) continue;
           seen.add(key);
           violations.push({
             t: s.t,
             name,
-            c: tok,
-            expectedHex: allowedHexes[allowedHexes.length - 1],
-            actualHex: rendHex,
+            field,
+            c: it.c || null,
+            hex,
             box: it.box || null,
           });
         }
       }
     };
-    checkList(probe.items, true);
-    checkList(probe.paintedItems, false);
+    scanList(probe.items, false);
+    scanList(probe.paintedItems, true);
   }
   return { pass: violations.length === 0, violations };
 }
 
 /**
- * Focus Look v2: On Rose (light palette), enabling focus on one item must NEVER flip
+ * Deprecated Sprint 4 alias retained for external callers; delegates to W1 checkRosePensOnly on Rose.
+ */
+export function checkRoseHueKept(probeOrSamples, opts = {}) {
+  return checkRosePensOnly(probeOrSamples, opts);
+}
+
+/**
+ * Focus Look: On Rose (light palette), enabling focus on one item must NEVER flip
  * the color of resting non-focused siblings/items compared to resting frames.
  */
 export function checkRoseNoFlip(samples, opts = {}) {
@@ -2108,8 +2253,6 @@ export function checkRoseNoFlip(samples, opts = {}) {
     if (rawPal && rawPal.dark) continue;
     const pal = mergeWithDefaultRose(rawPal);
     const ml = frameMaxLive(probe);
-    const inkHex = normalizeColorHex(pal.ink, pal);
-    const mathInkHex = normalizeColorHex(pal.mathInk || pal.ink, pal);
 
     const recordBaseline = (arr, listTag) => {
       if (!Array.isArray(arr)) return;
@@ -2198,55 +2341,845 @@ export function checkRoseNoFlip(samples, opts = {}) {
 }
 
 /**
- * Focus Look v2: On Rose, the locked focus palette colors (P1..P4 tops and under-prints)
- * may only appear on live > 0.05 items, never on resting items.
+ * Deprecated Sprint 4 alias retained for external callers; delegates to W1 checkRosePensOnly on Rose.
  */
 export function checkFocusPaletteOnlyLive(probeOrSamples, opts = {}) {
+  return checkRosePensOnly(probeOrSamples, opts);
+}
+
+/**
+ * W1 §3 & W2 §1: Zero breathing on both Rose and Night.
+ */
+export function checkNoBreathe(probeOrSamples, _opts = {}) {
   const norm = toSampleList(probeOrSamples);
-  const fallbackPal = opts.palette && typeof opts.palette === 'object' ? opts.palette : null;
+  const violations = [];
+  const seen = new Set();
+
+  for (const s of norm) {
+    const p = s.probe;
+    if (!p || typeof p !== 'object') continue;
+    const rc = Number(p.roseBreatheCount || 0);
+    const nc = Number(p.nightBreatheCount || 0);
+    const bc = Number(p.breatheCount || 0);
+    const hasSvg = typeof p.svgHtml === 'string' && /data-ink-breathe/i.test(p.svgHtml);
+    const itemHit = [...(Array.isArray(p.items) ? p.items : []), ...(Array.isArray(p.paintedItems) ? p.paintedItems : [])]
+      .find((it) => it && (it.breathe === true || it.breathing === true));
+    if (rc > 0 || nc > 0 || bc > 0 || p.hasBreathe === true || hasSvg || itemHit) {
+      const dark = Boolean(p.palette?.dark);
+      const count = Math.max(rc, nc, bc, (p.hasBreathe || hasSvg || itemHit) ? 1 : 0);
+      const key = `${dark ? 'night' : 'rose'}:${fmtT(s.t)}:${count}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      violations.push({
+        t: s.t,
+        dark,
+        roseBreatheCount: rc,
+        nightBreatheCount: nc,
+        count,
+      });
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+/**
+ * W1 §4: Sample focusWeights at ~25 fps (dt <= 0.06 s); fail if any item's weight jumps > 0.06 in one frame.
+ */
+export function checkFocusNoJump(samples, opts = {}) {
+  const norm = normalizeSamples(samples)
+    .filter((s) => s.kind !== 'speech-liveness' && s.probe && typeof s.probe === 'object')
+    .sort((a, b) => a.t - b.t);
+  const maxDelta = opts.focusNoJumpMaxDelta != null
+    ? Number(opts.focusNoJumpMaxDelta)
+    : Number(opts.lim?.focusNoJumpMaxDelta ?? DEFAULT_LIMITS.focusNoJumpMaxDelta);
+  const maxStepDt = opts.maxStepDt != null ? Number(opts.maxStepDt) : 0.06;
+  const violations = [];
+  const seen = new Set();
+
+  const weightsOf = (probe) => {
+    const fw = probe.focusWeights && typeof probe.focusWeights === 'object'
+      ? probe.focusWeights
+      : (probe.attention?.focusWeights && typeof probe.attention.focusWeights === 'object' ? probe.attention.focusWeights : null);
+    return fw;
+  };
+
+  for (let i = 1; i < norm.length; i++) {
+    const prev = norm[i - 1];
+    const cur = norm[i];
+    const dt = cur.t - prev.t;
+    if (!(dt > 1e-4 && dt <= maxStepDt + 1e-6)) continue;
+    const pw = weightsOf(prev.probe);
+    const cw = weightsOf(cur.probe);
+    if (!pw || !cw) continue;
+    const keys = new Set([...Object.keys(pw), ...Object.keys(cw)]);
+    for (const k of keys) {
+      const v0 = Number(pw[k] ?? 0);
+      const v1 = Number(cw[k] ?? 0);
+      if (!Number.isFinite(v0) || !Number.isFinite(v1)) continue;
+      const delta = Math.abs(v1 - v0);
+      if (delta > maxDelta + 1e-6) {
+        const dKey = `${k}:${fmtT(cur.t)}`;
+        if (seen.has(dKey)) continue;
+        seen.add(dKey);
+        violations.push({
+          t: cur.t,
+          prevT: prev.t,
+          dt: Number(dt.toFixed(4)),
+          key: k,
+          prevW: Number(v0.toFixed(4)),
+          curW: Number(v1.toFixed(4)),
+          delta: Number(delta.toFixed(4)),
+          maxDelta,
+        });
+      }
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+/**
+ * W1 §4: While spotlight remains active across a hand-off (neither frame releasing),
+ * the dimmed siblings' dim level (dimOthers) must not rise (dip back up) between targets.
+ */
+export function checkFocusNoDip(samples, opts = {}) {
+  const norm = normalizeSamples(samples)
+    .filter((s) => s.kind !== 'speech-liveness' && s.probe && typeof s.probe === 'object')
+    .sort((a, b) => a.t - b.t);
+  const eps = opts.eps != null ? Number(opts.eps) : 0.015;
+  const violations = [];
+  const seen = new Set();
+
+  const attnDim = (probe) => {
+    const a = probe.attention && typeof probe.attention === 'object' ? probe.attention : probe;
+    const spot = a.spotlightActive === true;
+    const rel = a.releasing === true;
+    const dim = a.dimOthers != null ? Number(a.dimOthers) : NaN;
+    return { spot, rel, dim };
+  };
+
+  for (let i = 1; i < norm.length; i++) {
+    const prev = norm[i - 1];
+    const cur = norm[i];
+    if (!(cur.t > prev.t + 1e-4)) continue;
+    const a0 = attnDim(prev.probe);
+    const a1 = attnDim(cur.probe);
+    if (!a0.spot || !a1.spot || a0.rel || a1.rel) continue;
+    if (!Number.isFinite(a0.dim) || !Number.isFinite(a1.dim)) continue;
+    if (a1.dim > a0.dim + eps) {
+      const key = `${fmtT(prev.t)}->${fmtT(cur.t)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      violations.push({
+        t: cur.t,
+        prevT: prev.t,
+        prevDim: Number(a0.dim.toFixed(3)),
+        curDim: Number(a1.dim.toFixed(3)),
+        rise: Number((a1.dim - a0.dim).toFixed(3)),
+      });
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+function clusterBoxDist(a, b) {
+  return Math.hypot(
+    Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w)),
+    Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h)),
+  );
+}
+
+/**
+ * W1 §6: One spot key must light one place (one contiguous cluster within 160 px).
+ * Fails if one spot key lights disjoint clusters separated across the plate.
+ */
+export function checkSpotOnePlace(probeOrSamples, opts = {}) {
+  const norm = toSampleList(probeOrSamples);
+  const maxGapPx = opts.maxGapPx != null ? Number(opts.maxGapPx) : 160;
   const violations = [];
   const seen = new Set();
 
   for (const s of norm) {
     const probe = s.probe;
     if (!probe || typeof probe !== 'object') continue;
-    const rawPal = resolveDrawPalette(probe, fallbackPal);
-    if (rawPal && rawPal.dark) continue;
-    const pal = mergeWithDefaultRose(rawPal);
-
-    const scanList = (arr) => {
-      if (!Array.isArray(arr)) return;
-      const focusHexSet = getRoseFocusHexes(probe);
-      for (let i = 0; i < arr.length; i++) {
-        const it = arr[i];
-        if (!it) continue;
-        const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
-        if (!(effA > 0.05)) continue;
-        if ((Number(it.live) || 0) > 0.05) continue;
-        const tok = String(it.c || '').trim();
-        const explicitDataHex = /^data:/i.test(tok) ? normalizeColorHex(tok.slice(5), pal) : null;
-        const cHex = normalizeColorHex(it.color, pal);
-        const uHex = normalizeColorHex(it.underColor, pal);
-        const explicitDataShade = explicitDataHex ? mixHexLinear(explicitDataHex, '#000000', 0.35) : null;
-        const liftedDataShade = (explicitDataHex && cHex && cHex !== explicitDataHex)
-          ? mixHexLinear(cHex, '#000000', 0.35)
-          : null;
-        let badHex = null;
-        if (cHex && focusHexSet.has(cHex) && cHex !== explicitDataHex) badHex = cHex;
-        else if (uHex && focusHexSet.has(uHex) && uHex !== explicitDataShade && uHex !== liftedDataShade) badHex = uHex;
-        if (badHex) {
-          const name = itemName(it, i);
-          const key = `${name}:${badHex}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          violations.push({ t: s.t, name, c: tok || null, hex: badHex, box: it.box || null });
+    const focusTargets = new Set(Array.isArray(probe.attention?.focusTargets) ? probe.attention.focusTargets.map(String) : []);
+    const clusters = Array.isArray(probe.spotClusters) && probe.spotClusters.length > 0
+      ? probe.spotClusters
+      : (() => {
+        const byKey = new Map();
+        const all = [...(Array.isArray(probe.items) ? probe.items : []), ...(Array.isArray(probe.paintedItems) ? probe.paintedItems : [])];
+        for (const it of all) {
+          if (!it || !it.box || !(it.box.w > 0 || it.box.h > 0)) continue;
+          const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
+          if (!(effA > 0.02)) continue;
+          const k = it.focusKey || it._focusGroup;
+          if (!k) continue;
+          if (!byKey.has(k)) byKey.set(k, { key: k, live: Number(it.live || 0), boxes: [] });
+          const g = byKey.get(k);
+          if (Number(it.live || 0) > g.live) g.live = Number(it.live || 0);
+          g.boxes.push(it.box);
         }
+        const out = [];
+        for (const g of byKey.values()) {
+          const bs = g.boxes;
+          const vis = new Uint8Array(bs.length);
+          let clusterCount = 0;
+          let maxGap = 0;
+          for (let i = 0; i < bs.length; i++) {
+            for (let j = i + 1; j < bs.length; j++) {
+              maxGap = Math.max(maxGap, clusterBoxDist(bs[i], bs[j]));
+            }
+            if (vis[i]) continue;
+            clusterCount += 1;
+            const q = [i];
+            vis[i] = 1;
+            while (q.length) {
+              const ci = q.shift();
+              for (let j = 0; j < bs.length; j++) {
+                if (!vis[j] && clusterBoxDist(bs[ci], bs[j]) <= maxGapPx) {
+                  vis[j] = 1;
+                  q.push(j);
+                }
+              }
+            }
+          }
+          out.push({ key: g.key, live: g.live, clusterCount, maxGapPx: Number(maxGap.toFixed(1)), bbox: unionBoxes(bs) });
+        }
+        return out;
+      })();
+
+    for (const cl of clusters) {
+      if (!cl || !cl.key) continue;
+      const kStr = String(cl.key);
+      if (/^(?:id:|(?:arr|num|tag|note|bar|tbl)#)/.test(kStr) && !focusTargets.has(kStr)) continue;
+      if (cl.live != null && Number(cl.live) <= 0.05) continue;
+      const cc = cl.clusterCount != null ? Number(cl.clusterCount) : (Array.isArray(cl.clusters) ? cl.clusters.length : 1);
+      const gap = cl.maxGapPx != null ? Number(cl.maxGapPx) : Infinity;
+      if (cc >= 2 && gap > maxGapPx) {
+        if (seen.has(kStr)) continue;
+        seen.add(kStr);
+        violations.push({
+          t: s.t,
+          key: kStr,
+          clusterCount: cc,
+          maxGapPx: Number.isFinite(gap) ? Math.round(gap) : null,
+          bbox: cl.bbox || null,
+        });
       }
-    };
-    scanList(probe.items);
-    scanList(probe.paintedItems);
+    }
   }
   return { pass: violations.length === 0, violations };
+}
+
+/**
+ * W2 §1 N1: On Night, fail if any shimmer/underline focus layer is present.
+ */
+export function checkNightNoShimmer(probeOrSamples, opts = {}) {
+  const norm = toSampleList(probeOrSamples);
+  const fallbackPal = opts.palette && typeof opts.palette === 'object' ? opts.palette : null;
+  const violations = [];
+  const seen = new Set();
+
+  for (const s of norm) {
+    const p = s.probe;
+    if (!p || typeof p !== 'object') continue;
+    const pal = resolveDrawPalette(p, fallbackPal);
+    const isDark = Boolean(opts.dark ?? pal?.dark);
+    if (!isDark) continue;
+    const sc = Number(p.nightShimmerCount || 0);
+    const glHit = (Array.isArray(p.glowLayers) ? p.glowLayers : []).some((g) => g && (g.kind === 'shimmer' || g.cls === 'shimmer' || g.shimmer === true));
+    const arrHit = Array.isArray(p.nightShimmers) && p.nightShimmers.length > 0;
+    const svgHit = typeof p.svgHtml === 'string' && /data-riso="shimmer"/i.test(p.svgHtml);
+    if (sc > 0 || p.hasNightShimmer === true || glHit || arrHit || svgHit) {
+      const count = Math.max(sc, (glHit || arrHit || svgHit || p.hasNightShimmer) ? 1 : 0);
+      const key = `${fmtT(s.t)}:${count}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      violations.push({ t: s.t, count });
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+/**
+ * W2 §1 N1: On Night, fail on data-ink-breathe or when Night glow opacity varies over time while live is constant.
+ */
+export function checkNightNoBreathe(probeOrSamples, opts = {}) {
+  const norm = toSampleList(probeOrSamples).filter((s) => s.kind !== 'speech-liveness').sort((a, b) => a.t - b.t);
+  const fallbackPal = opts.palette && typeof opts.palette === 'object' ? opts.palette : null;
+  const violations = [];
+  const seen = new Set();
+  const darkWithOps = [];
+
+  const liveSigOf = (p) => {
+    const fw = p.focusWeights && typeof p.focusWeights === 'object'
+      ? p.focusWeights
+      : (p.attention?.focusWeights && typeof p.attention.focusWeights === 'object' ? p.attention.focusWeights : null);
+    if (fw) {
+      const pairs = Object.entries(fw)
+        .filter(([, v]) => Number(v) > 0.01)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${k}:${Number(v).toFixed(3)}`);
+      if (pairs.length > 0) return { active: true, sig: pairs.join('|') };
+    }
+    const items = [...(Array.isArray(p.items) ? p.items : []), ...(Array.isArray(p.paintedItems) ? p.paintedItems : [])];
+    const lives = items.filter((it) => it && Number(it.live) > 0.01).map((it) => Number(it.live).toFixed(3));
+    const maxL = Number(p.attention?.maxLive || (lives.length ? Math.max(...lives.map(Number)) : 0));
+    return { active: maxL > 0.05 || lives.length > 0, sig: `${maxL.toFixed(3)}:${lives.join(',')}` };
+  };
+
+  for (const s of norm) {
+    const p = s.probe;
+    if (!p || typeof p !== 'object') continue;
+    const pal = resolveDrawPalette(p, fallbackPal);
+    const isDark = Boolean(opts.dark ?? pal?.dark);
+    if (!isDark) continue;
+    const nb = Number(p.nightBreatheCount || 0);
+    const svgHit = typeof p.svgHtml === 'string' && /data-ink-breathe/i.test(p.svgHtml);
+    if (nb > 0 || p.hasNightBreathe === true || svgHit) {
+      const key = `attr:${fmtT(s.t)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        violations.push({ t: s.t, reason: 'data-ink-breathe node present on Night', count: Math.max(nb, 1) });
+      }
+    }
+    if (Array.isArray(p.nightGlowOps) && p.nightGlowOps.length > 0) {
+      darkWithOps.push({ t: s.t, ops: p.nightGlowOps.map(Number), ...liveSigOf(p) });
+    }
+  }
+
+  for (let i = 1; i < darkWithOps.length; i++) {
+    const a = darkWithOps[i - 1];
+    const b = darkWithOps[i];
+    if (!(b.t > a.t + 1e-4)) continue;
+    if (!a.active || !b.active || a.sig !== b.sig || a.ops.length !== b.ops.length) continue;
+    let maxDiff = 0;
+    let pair = null;
+    for (let k = 0; k < a.ops.length; k++) {
+      const d = Math.abs(b.ops[k] - a.ops[k]);
+      if (d > maxDiff) { maxDiff = d; pair = [a.ops[k], b.ops[k]]; }
+    }
+    if (maxDiff > 0.015) {
+      const key = `ops:${fmtT(a.t)}->${fmtT(b.t)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      violations.push({
+        t: b.t,
+        prevT: a.t,
+        reason: 'Night glow opacity varied while live stayed constant',
+        prevOp: pair[0],
+        curOp: pair[1],
+        diff: Number(maxDiff.toFixed(3)),
+      });
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+const CROSS_STRIKE_EXEMPT_KINDS = new Set([
+  'axis', 'plotBox', 'table', 'table-ground', 'table-rule', 'grid', 'arrow',
+  'brace', 'wave', 'arc', 'circle', 'wedge', 'rect', 'poly', 'bar', 'crayon', 'pip', 'cell', 'dot', 'sticker',
+]);
+
+function straightSegFromPts(pts) {
+  if (!Array.isArray(pts) || pts.length < 2) return null;
+  const p0 = pts[0];
+  const p1 = pts[pts.length - 1];
+  const x1 = Number(p0[0]), y1 = Number(p0[1]);
+  const x2 = Number(p1[0]), y2 = Number(p1[1]);
+  if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) return null;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (!(len >= 24)) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const tol = Math.max(6, len * 0.04);
+  let lastProj = -1;
+  for (let i = 0; i < pts.length; i++) {
+    const px = Number(pts[i][0]), py = Number(pts[i][1]);
+    if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
+    const vx = px - x1;
+    const vy = py - y1;
+    const proj = vx * ux + vy * uy;
+    const perp = Math.abs(vx * uy - vy * ux);
+    if (perp > tol || proj < lastProj - 4 || proj > len + 4) return null;
+    lastProj = proj;
+  }
+  return { x1, y1, x2, y2, dx, dy, len, ux, uy };
+}
+
+function segCrossInterior(A, B) {
+  const den = A.dx * B.dy - A.dy * B.dx;
+  if (Math.abs(den) < 1e-6) return null;
+  const rx = B.x1 - A.x1;
+  const ry = B.y1 - A.y1;
+  const u = (rx * B.dy - ry * B.dx) / den;
+  const v = (rx * A.dy - ry * A.dx) / den;
+  if (u < 0.15 || u > 0.85 || v < 0.15 || v > 0.85) return null;
+  const dot = Math.abs(A.ux * B.ux + A.uy * B.uy);
+  const angleDeg = (Math.acos(Math.max(0, Math.min(1, dot))) * 180) / Math.PI;
+  if (angleDeg < 35) return null;
+  return { ix: A.x1 + u * A.dx, iy: A.y1 + u * A.dy, tA: u, tB: v, angleDeg: Number(angleDeg.toFixed(1)) };
+}
+
+/**
+ * W2 §3: Fail on any strike/cross residue, rawSrc S.strike/cross, hand-drawn X over a drawn item,
+ * or hand-drawn strikethrough running through the 30%–70% middle height band of a text/math box.
+ */
+export function checkNoCrossOrStrike(probeOrSamples, opts = {}) {
+  const norm = toSampleList(probeOrSamples);
+  const violations = [];
+  const seen = new Set();
+
+  if (opts.rawSrc) {
+    const cleanSrc = String(opts.rawSrc).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    const srcChecks = [
+      [/\bS\.strike\s*\(/, 'S.strike() call'],
+      [/\bInk\.cue\.drawStrike\b/, 'Ink.cue.drawStrike reference'],
+      [/\[\s*['"]cross['"]\s*,/, 'cue verb "cross"'],
+      [/\bstrike\s*:\s*true\b/, 'strike: true option'],
+      [/data-role\s*=\s*["']strike["']/, 'data-role="strike"'],
+      [/\bink-math-strike\b/, '.ink-math-strike'],
+    ];
+    for (const [re, label] of srcChecks) {
+      if (re.test(cleanSrc)) {
+        const key = `src:${label}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          violations.push({ t: null, kind: 'source', what: label });
+        }
+      }
+    }
+  }
+
+  for (const s of norm) {
+    const p = s.probe;
+    if (!p || typeof p !== 'object') continue;
+    const allItems = [...(Array.isArray(p.items) ? p.items : []), ...(Array.isArray(p.paintedItems) ? p.paintedItems : [])];
+    const itemStrike = allItems.find((it) => it && (it.strike === true || it.role === 'strike' || it.kind === 'strike'));
+    const svgStrike = typeof p.svgHtml === 'string' && /data-role="strike"|data-riso="strike"|ink-math-strike/i.test(p.svgHtml);
+    if (p.hasStrikeOrCross === true || (Array.isArray(p.strikes) && p.strikes.length > 0) || itemStrike || svgStrike) {
+      const key = `flag:${fmtT(s.t)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        violations.push({
+          t: s.t,
+          kind: 'strike-flag',
+          what: (Array.isArray(p.strikes) && p.strikes.length > 0) ? 'probe.strikes present' : 'strike/cross residue present',
+        });
+      }
+    }
+
+    const segs = [];
+    const collectSeg = (entry) => {
+      if (!entry || typeof entry !== 'object') return;
+      if (
+        entry.isAxis || entry.isGrid || entry.isTableRule || entry.isBeam || entry.noCut
+        || entry.dash
+        || (entry.a != null && Number(entry.a) < 0.45)
+        || entry.role === 'reject-bracket'
+        || entry.role === 'guide' || entry.role === 'axis' || entry.role === 'grid'
+        || entry.role === 'projection' || entry.role === 'bio-anatomy'
+      ) return;
+      if (entry.kind && entry.kind !== 'line' && entry.kind !== 'path' && CROSS_STRIKE_EXEMPT_KINDS.has(entry.kind)) return;
+      if (entry.kind && entry.kind !== 'line' && entry.kind !== 'path') return;
+      const seg = straightSegFromPts(entry.pts);
+      if (seg) segs.push(seg);
+    };
+    for (const g of (Array.isArray(p.graphicBoxes) ? p.graphicBoxes : [])) collectSeg(g);
+    for (const ln of (Array.isArray(p.drawnLines) ? p.drawnLines : [])) collectSeg(ln);
+    for (const ln of (Array.isArray(p.lines) ? p.lines : [])) collectSeg(ln);
+
+    if (!segs.length) continue;
+
+    // Candidate target boxes for hand-drawn X
+    const targetBoxes = [];
+    for (const it of (Array.isArray(p.items) ? p.items : [])) {
+      if (!it || it.isAxis || it.isTitle || !it.box || !(it.box.w > 0 && it.box.h > 0)) continue;
+      const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
+      if (effA <= 0.05) continue;
+      targetBoxes.push({ name: itemName(it, targetBoxes.length), box: it.box });
+    }
+    for (const g of (Array.isArray(p.graphicBoxes) ? p.graphicBoxes : [])) {
+      if (!g || g.kind === 'plotBox' || g.kind === 'axis' || g.kind === 'line') continue;
+      if (!(g.w > 0 && g.h > 0 && g.w < 900 && g.h < 600)) continue;
+      targetBoxes.push({ name: g.kind || 'shape', box: { x: g.x, y: g.y, w: g.w, h: g.h } });
+    }
+    for (const sh of (Array.isArray(p.shapes) ? p.shapes : [])) {
+      if (!sh || !(sh.w > 0 && sh.h > 0 && sh.w < 900 && sh.h < 600)) continue;
+      targetBoxes.push({ name: 'shape', box: sh });
+    }
+
+    // 1) Hand-drawn X: two straight segments >= 40 px crossing in interiors at 35..145 deg over a drawn item
+    const longSegs = segs.filter((seg) => seg.len >= 40);
+    for (let i = 0; i < longSegs.length; i++) {
+      for (let j = i + 1; j < longSegs.length; j++) {
+        const A = longSegs[i];
+        const B = longSegs[j];
+        const hit = segCrossInterior(A, B);
+        if (!hit) continue;
+        if (hit.tA < 0.18 || hit.tA > 0.82 || hit.tB < 0.18 || hit.tB > 0.82) continue;
+        const aHoriz = Math.abs(A.dy) <= 2, aVert = Math.abs(A.dx) <= 2;
+        const bHoriz = Math.abs(B.dy) <= 2, bVert = Math.abs(B.dx) <= 2;
+        const isOrthoCross = (aHoriz && bVert) || (aVert && bHoriz);
+        const tbHit = targetBoxes.find(({ box: tb }) => {
+          if (hit.ix < tb.x - 8 || hit.ix > tb.x + tb.w + 8 || hit.iy < tb.y - 8 || hit.iy > tb.y + tb.h + 8) return false;
+          const maxSide = Math.max(tb.w, tb.h);
+          if (Math.max(A.len, B.len) > maxSide * 3.5) return false;
+          if (isOrthoCross) {
+            const diag = Math.hypot(tb.w, tb.h);
+            return A.len <= diag * 1.8 && B.len <= diag * 1.8;
+          }
+          return true;
+        });
+        if (tbHit) {
+          const key = `x:${Math.round(hit.ix / 8)},${Math.round(hit.iy / 8)}:${tbHit.name}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          violations.push({
+            t: s.t,
+            kind: 'hand-drawn-x',
+            what: `crossing segments (${hit.angleDeg} deg) over ${tbHit.name}`,
+            box: tbHit.box,
+          });
+        }
+      }
+    }
+
+    // 2) Hand-drawn strikethrough: straight segment running through 30%-70% height band of a text/math box
+    const items = Array.isArray(p.items) ? p.items : [];
+    for (let idx = 0; idx < items.length; idx++) {
+      const it = items[idx];
+      if (!it || it.isAxis || it.isTitle || !it.box || !(it.box.w >= 16 && it.box.h >= 16)) continue;
+      const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
+      if (effA <= 0.05) continue;
+      const b = it.box;
+      const bandY0 = b.y + b.h * 0.30;
+      const bandY1 = b.y + b.h * 0.70;
+      for (const seg of segs) {
+        if (seg.len < Math.max(24, b.w * 0.40) || Math.abs(seg.dx) < Math.max(16, Math.abs(seg.dy) * 0.7)) continue;
+        const tA = (b.x - seg.x1) / seg.dx;
+        const tB = (b.x + b.w - seg.x1) / seg.dx;
+        const tMin = Math.max(0, Math.min(tA, tB));
+        const tMax = Math.min(1, Math.max(tA, tB));
+        if (tMax <= tMin) continue;
+        const xSpan = Math.abs((tMax - tMin) * seg.dx);
+        if (xSpan < b.w * 0.40) continue;
+        const yMid = seg.y1 + ((tMin + tMax) * 0.5) * seg.dy;
+        if (yMid >= bandY0 && yMid <= bandY1) {
+          const name = itemName(it, idx);
+          const key = `strike-line:${name}:${fmtBox(b)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          violations.push({
+            t: s.t,
+            kind: 'hand-drawn-strike',
+            what: `straight line across middle band of ${name}`,
+            box: b,
+          });
+        }
+      }
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+function boxGap(a, b) {
+  if (!a || !b) return Infinity;
+  const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w));
+  const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h));
+  if (dx === 0 && dy === 0) return -1;
+  return Math.hypot(dx, dy);
+}
+
+function boxesCloseApprox(a, b, tol = 6) {
+  return Boolean(
+    a && b
+    && Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol
+    && Math.abs(a.w - b.w) <= tol * 2 && Math.abs(a.h - b.h) <= tol * 2,
+  );
+}
+
+function normalizeRejectedEntries(probe) {
+  const list = Array.isArray(probe.rejectedItems) && probe.rejectedItems.length > 0
+    ? probe.rejectedItems
+    : (Array.isArray(probe.rejectBrackets) ? probe.rejectBrackets.map((rb) => ({ ...rb, bracketBox: rb.bracketBox || rb.box || null })) : []);
+  return list.filter((rj) => rj && (rj.p == null || Number(rj.p) > 0.02));
+}
+
+/**
+ * W2 §3b: For R3 Margin brackets, fail if bracketBox or noteBox overlaps other ink,
+ * exits the safe area [68, 68, stageW - 68, stageH - 68], or breaks the 28 px label clear zone.
+ */
+export function checkRejectBracketClear(probeOrSamples, opts = {}) {
+  const norm = toSampleList(probeOrSamples);
+  const lim = opts.lim || resolveConfig(opts).lim;
+  const safeX0 = 68;
+  const safeY0 = 68;
+  const safeX1 = Number(lim.stageW || 1920) - 68;
+  const safeY1 = Number(lim.stageH || 1080) - 68;
+  const clearPx = opts.rejectClearZone != null ? Number(opts.rejectClearZone) : Number(lim.rejectClearZone ?? 28);
+  const violations = [];
+  const seen = new Set();
+
+  const outOfSafeMsg = (b) => {
+    const dirs = [];
+    if (b.x < safeX0 - 1) dirs.push(`left ${Math.ceil(safeX0 - b.x)} px`);
+    if (b.y < safeY0 - 1) dirs.push(`top ${Math.ceil(safeY0 - b.y)} px`);
+    if (b.x + b.w > safeX1 + 1) dirs.push(`right ${Math.ceil((b.x + b.w) - safeX1)} px`);
+    if (b.y + b.h > safeY1 + 1) dirs.push(`bottom ${Math.ceil((b.y + b.h) - safeY1)} px`);
+    return dirs.length ? dirs.join(', ') : null;
+  };
+
+  for (const s of norm) {
+    const p = s.probe;
+    if (!p || typeof p !== 'object') continue;
+    const entries = normalizeRejectedEntries(p);
+    if (!entries.length) continue;
+
+    const items = Array.isArray(p.items) ? p.items : [];
+    const graphics = Array.isArray(p.graphicBoxes) ? p.graphicBoxes : [];
+
+    for (let idx = 0; idx < entries.length; idx++) {
+      const rj = entries[idx];
+      const label = rj.id || `reject#${idx}`;
+      const ib = rj.itemBox;
+      const bb = rj.bracketBox;
+      const nb = rj.noteBox;
+
+      const otherTexts = items.filter((it) => {
+        if (!it || !it.box || !(it.box.w > 0 && it.box.h > 0)) return false;
+        const effA = it.effA != null ? Number(it.effA) : (it.a != null ? Number(it.a) : 1);
+        if (effA <= 0.05) return false;
+        if (it.kind === 'reject-note' && ((rj.id && it.id === `${rj.id}:reject-note`) || (nb && boxesCloseApprox(it.box, nb)))) {
+          return false;
+        }
+        if (rj.id && it.id && String(it.id) === String(rj.id)) return false;
+        if (ib && boxGap(it.box, ib) < 0) return false;
+        return true;
+      });
+
+      const otherGraphics = graphics.filter((g) => {
+        if (!g || g.kind === 'plotBox' || !(g.w > 0 && g.h > 0)) return false;
+        if (g.w >= 1700 && g.h >= 900) return false;
+        if (bb && boxesCloseApprox(g, bb)) return false;
+        if (ib && g.x >= ib.x - 4 && g.y >= ib.y - 4 && g.x + g.w <= ib.x + ib.w + 4 && g.y + g.h <= ib.y + ib.h + 4) return false;
+        return true;
+      });
+
+      const record = (part, why, box) => {
+        const key = `${label}:${part}:${why}:${fmtBox(box)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        violations.push({ t: s.t, id: label, part, why, box: box || null });
+      };
+
+      if (bb && bb.w > 0 && bb.h > 0) {
+        const safeErr = outOfSafeMsg(bb);
+        if (safeErr) record('bracketBox', `exits safe area (${safeErr})`, bb);
+        if (ib && boxGap(bb, ib) < 0) record('bracketBox', `overlaps its rejected item ${fmtBox(ib)}`, bb);
+        for (const ot of otherTexts) {
+          if (nb && boxesCloseApprox(ot.box, nb)) continue;
+          const gap = boxGap(bb, ot.box);
+          if (gap < 0) record('bracketBox', `overlaps label ${itemName(ot, 0)}`, bb);
+          else if (gap < clearPx - 1) record('bracketBox', `within ${Math.round(gap)} px (< ${clearPx} px) of label ${itemName(ot, 0)}`, bb);
+        }
+        for (const og of otherGraphics) {
+          if (boxGap(bb, og) < 0) record('bracketBox', `overlaps graphic ${fmtBox(og)}`, bb);
+        }
+      }
+
+      if (nb && nb.w > 0 && nb.h > 0) {
+        const safeErr = outOfSafeMsg(nb);
+        if (safeErr) record('noteBox', `exits safe area (${safeErr})`, nb);
+        if (ib) {
+          const gItem = boxGap(nb, ib);
+          if (gItem < 0) record('noteBox', `overlaps its rejected item ${fmtBox(ib)}`, nb);
+          else if (gItem < clearPx - 1) record('noteBox', `within ${Math.round(gItem)} px (< ${clearPx} px) of rejected item`, nb);
+        }
+        if (bb) {
+          const gBr = boxGap(nb, bb);
+          if (gBr < 0) record('noteBox', `overlaps bracket ${fmtBox(bb)}`, nb);
+          else if (gBr < clearPx - 1) record('noteBox', `within ${Math.round(gBr)} px (< ${clearPx} px) of bracket`, nb);
+        }
+        for (const ot of otherTexts) {
+          const gap = boxGap(nb, ot.box);
+          if (gap < 0) record('noteBox', `overlaps label ${itemName(ot, 0)}`, nb);
+          else if (gap < clearPx - 1) record('noteBox', `within ${Math.round(gap)} px (< ${clearPx} px) of label ${itemName(ot, 0)}`, nb);
+        }
+        for (const og of otherGraphics) {
+          if (boxGap(nb, og) < 0) record('noteBox', `overlaps graphic ${fmtBox(og)}`, nb);
+        }
+      }
+
+      for (let j = idx + 1; j < entries.length; j++) {
+        const other = entries[j];
+        if (bb && other.bracketBox && boxGap(bb, other.bracketBox) < 0) record('bracketBox', 'overlaps another reject bracket', bb);
+        if (nb && other.noteBox && boxGap(nb, other.noteBox) < 0) record('noteBox', 'overlaps another reject note', nb);
+        if (nb && other.bracketBox && boxGap(nb, other.bracketBox) < 0) record('noteBox', 'overlaps another reject bracket', nb);
+      }
+    }
+  }
+  return { pass: violations.length === 0, violations };
+}
+
+function sampleSceneKey(s) {
+  const p = s && s.probe;
+  const a = p && p.attention && typeof p.attention === 'object' ? p.attention : null;
+  if (a && a.sceneId != null && String(a.sceneId).trim() !== '') return String(a.sceneId).trim();
+  if (p && p.sceneId != null && String(p.sceneId).trim() !== '') return String(p.sceneId).trim();
+  if (s && s.sceneId != null && String(s.sceneId).trim() !== '') return String(s.sceneId).trim();
+  const beatId = (a && a.beatId != null) ? String(a.beatId) : sampleBeatId(s);
+  if (beatId && beatId.includes('.')) return beatId.split('.')[0];
+  return '_scene';
+}
+
+function rejectItemKey(rj, idx) {
+  if (rj && rj.id != null && String(rj.id).trim() !== '') return `id:${String(rj.id).trim()}`;
+  const b = (rj && (rj.itemBox || rj.bracketBox || rj.box)) || null;
+  if (b && b.w > 0 && b.h > 0) {
+    const q = (v) => Math.round(Number(v || 0) / 8) * 8;
+    return `box:${q(b.x)},${q(b.y)},${q(b.w)},${q(b.h)}`;
+  }
+  if (rj && rj.note != null && String(rj.note).trim() !== '') return `note:${String(rj.note).trim()}`;
+  return `anon:${idx}`;
+}
+
+/**
+ * W2 §3b: Warn when more than 1 distinct rejected item appears in a frame or across sequential beats of one scene.
+ */
+export function checkRejectOveruse(probeOrSamples, opts = {}) {
+  const norm = toSampleList(probeOrSamples).slice().sort((a, b) => a.t - b.t);
+  const maxRejected = opts.rejectOveruseMax != null ? Number(opts.rejectOveruseMax) : DEFAULT_LIMITS.rejectOveruseMax;
+  const warnings = [];
+  const seen = new Set();
+  const byScene = new Map();
+
+  for (const s of norm) {
+    const p = s.probe;
+    if (!p || typeof p !== 'object') continue;
+    const entries = normalizeRejectedEntries(p);
+    if (entries.length === 0) continue;
+    const beatId = sampleBeatId(s);
+    const sceneKey = sampleSceneKey(s);
+    if (!byScene.has(sceneKey)) {
+      byScene.set(sceneKey, { items: new Set(), firstOverT: null, firstOverBeatId: null, frameWarned: false });
+    }
+    const st = byScene.get(sceneKey);
+    for (let idx = 0; idx < entries.length; idx++) {
+      st.items.add(rejectItemKey(entries[idx], idx));
+      if (st.items.size > maxRejected && st.firstOverT === null) {
+        st.firstOverT = s.t;
+        st.firstOverBeatId = beatId;
+      }
+    }
+    if (entries.length > maxRejected) {
+      st.frameWarned = true;
+      const key = `${sceneKey}:${beatId || fmtT(s.t)}:${entries.length}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      warnings.push({
+        t: s.t,
+        beatId,
+        sceneId: sceneKey !== '_scene' ? sceneKey : null,
+        scope: 'frame',
+        count: entries.length,
+        maxRejected,
+      });
+    }
+  }
+
+  for (const [sceneKey, st] of byScene.entries()) {
+    if (st.items.size > maxRejected && !st.frameWarned) {
+      warnings.push({
+        t: st.firstOverT,
+        beatId: st.firstOverBeatId,
+        sceneId: sceneKey !== '_scene' ? sceneKey : null,
+        scope: 'scene',
+        count: st.items.size,
+        maxRejected,
+        items: [...st.items],
+      });
+    }
+  }
+
+  return { pass: warnings.length === 0, count: warnings.length, warnings };
+}
+
+/**
+ * W3 T2-9: Flag (warning) sampled frames with > 1 undeclared lit focus group on one sentence,
+ * exempting explicitly declared twins and W1's allKnown comparison exception.
+ */
+export function checkMultiLitFrame(samples, opts = {}) {
+  const norm = normalizeSamples(samples).filter((s) => s.kind !== 'speech-liveness').sort((a, b) => a.t - b.t);
+  const comp = opts.comp || 'timed';
+  if (comp === 'static' || opts.kind === 'still' || opts.target === 'still') {
+    return { pass: true, count: 0, warnings: [] };
+  }
+  const soloSeenByScene = new Map();
+  const warnings = [];
+  const seen = new Set();
+
+  for (const s of norm) {
+    const p = s.probe;
+    if (!p || typeof p !== 'object' || !p.attention || isSoloTitleFrame(p) || p.static === true) continue;
+    const a = p.attention;
+    const beatId = a.beatId != null ? String(a.beatId) : sampleBeatId(s);
+    const sceneKey = sampleSceneKey(s);
+    if (!soloSeenByScene.has(sceneKey)) soloSeenByScene.set(sceneKey, new Set());
+    const knownSet = soloSeenByScene.get(sceneKey);
+
+    const targets = Array.isArray(a.focusTargets) ? [...new Set(a.focusTargets.filter(Boolean).map(String))] : [];
+    const hasTwins = Boolean((Array.isArray(a.twins) && a.twins.length > 0) || a.hasTwins === true);
+    const isComparison = Boolean(a.allKnown === true || a.comparison === true);
+
+    if (targets.length === 1) {
+      knownSet.add(targets[0]);
+      continue;
+    }
+
+    let litGroups = null;
+    if (targets.length > 1) {
+      const allPriorKnown = targets.every((tk) => knownSet.has(tk));
+      if (!hasTwins && !isComparison && !allPriorKnown) {
+        litGroups = targets;
+      } else {
+        for (const tk of targets) knownSet.add(tk);
+      }
+    } else if (targets.length === 0 && !hasTwins && !isComparison) {
+      const steadyKeys = [];
+      if (Array.isArray(p.spotClusters) && p.spotClusters.length > 0) {
+        for (const cl of p.spotClusters) {
+          if (!cl || !cl.key) continue;
+          if (/^(?:id:|(?:arr|num|tag|note|bar|tbl)#)/.test(String(cl.key))) continue;
+          if (Number(cl.live || 0) >= 0.85) steadyKeys.push(String(cl.key));
+        }
+      } else if (a.focusWeights && typeof a.focusWeights === 'object') {
+        for (const [k, w] of Object.entries(a.focusWeights)) {
+          if (Number(w) >= 0.85) steadyKeys.push(k);
+        }
+      }
+      const uniq = [...new Set(steadyKeys)];
+      if (uniq.length > 1 && !uniq.every((tk) => knownSet.has(tk))) {
+        litGroups = uniq;
+      }
+    }
+
+    if (litGroups && litGroups.length > 1) {
+      const cIdx = a.clauseIdx != null ? a.clauseIdx : null;
+      const key = `${sceneKey}:${beatId || '_beat'}:${cIdx ?? 'none'}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      warnings.push({
+        t: s.t,
+        beatId,
+        sceneId: sceneKey !== '_scene' ? sceneKey : null,
+        clauseIdx: cIdx,
+        groups: litGroups,
+      });
+    }
+  }
+  return { pass: warnings.length === 0, count: warnings.length, warnings };
 }
 
 /**
@@ -3204,10 +4137,12 @@ export function evaluate(samples, opts = {}) {
     );
   }
 
-  // 12. P2 graphicFill (32x18 occupancy grid) & quadrantWaste (enforced when graphicBoxes is present)
+  // 12. P2 graphicFill (32x18 occupancy grid) & quadrantWaste (enforced when graphicBoxes is present; exempt solo/zoomed frames)
   let graphicFillResult = null;
   let quadrantWasteCount = 0;
-  const nonTitleGraphicSamples = norm.filter(({ probe }) => Array.isArray(probe.graphicBoxes) && !isSoloTitleFrame(probe));
+  const nonTitleGraphicSamples = norm.filter(({ probe }) => (
+    Array.isArray(probe.graphicBoxes) && !isSoloTitleFrame(probe) && !isSoloOrZoomedVideoFrame(probe, lim)
+  ));
   if (nonTitleGraphicSamples.length > 0) {
     const enforceGraphicFill = opts.enforceGraphicFill !== false;
     const evalTargets = resolveEvalTargets(
@@ -3295,13 +4230,22 @@ export function evaluate(samples, opts = {}) {
     }
   }
 
-  // 13. P2 ghostChips (non-opt-in: visible paper/pastel knockout pills with zero intersecting content)
+  // 13. P2 ghostChips (non-opt-in: visible paper/pastel knockout pills with zero intersecting content;
+  // structural prop glass/dial knockouts enclosing bounded prop glyphs are populated)
   let ghostChipsCount = 0;
   const seenGhostChips = new Set();
   for (const { t, probe } of norm) {
     const rects = Array.isArray(probe.knockoutRects) ? probe.knockoutRects : [];
+    const gfx = Array.isArray(probe.graphicBoxes) ? probe.graphicBoxes : [];
     for (const kr of rects) {
       if (!kr || kr.hasContent !== false) continue;
+      const hasBoundedPropGlyph = gfx.some((g) => (
+        g && g.kind !== 'plotBox' && g.kind !== 'axis'
+        && g.x >= kr.x - 12 && g.y >= kr.y - 12
+        && g.x + g.w <= kr.x + kr.w + 12 && g.y + g.h <= kr.y + kr.h + 12
+        && g.w <= kr.w + 24 && g.h <= kr.h + 24
+      ));
+      if (hasBoundedPropGlyph) continue;
       ghostChipsCount += 1;
       const boxStr = fmtBox(kr);
       if (seenGhostChips.has(boxStr)) continue;
@@ -3393,7 +4337,7 @@ export function evaluate(samples, opts = {}) {
     }
   }
 
-  // 16. P2 lightFilter (#crayon-c1-0 allowlist on light palettes; blur/drop-shadow/unknown filters fail)
+  // 16. P2 lightFilter (#crayon-c1-0/-sm and valid S2 #ink-s2-blur-* on dimmed Rose items allowlist; other blur/drop-shadow/unknown filters fail)
   let lightFilterFailCount = 0;
   const seenDisallowedFilters = new Set();
   const filterChecks = [];
@@ -3401,6 +4345,7 @@ export function evaluate(samples, opts = {}) {
     filterChecks.push({
       t: null,
       filters: opts.filters,
+      blurFilters: opts.blurFilters || null,
       dark: Boolean(opts.dark ?? opts.palette?.dark),
     });
   }
@@ -3409,11 +4354,12 @@ export function evaluate(samples, opts = {}) {
     filterChecks.push({
       t,
       filters: probe.filters,
+      blurFilters: probe.blurFilters || null,
       dark: Boolean(opts.dark ?? probe.palette?.dark ?? opts.palette?.dark),
     });
   }
   for (const fc of filterChecks) {
-    const res = checkLightPaletteFilters(fc.filters, { dark: fc.dark });
+    const res = checkLightPaletteFilters(fc.filters, { dark: fc.dark, blurFilters: fc.blurFilters });
     for (const bad of res.disallowed) {
       lightFilterFailCount += 1;
       const desc = typeof bad === 'string' ? bad : (bad.value || bad.id || bad.kind || 'filter');
@@ -3424,8 +4370,8 @@ export function evaluate(samples, opts = {}) {
         fails,
         'lightFilter',
         at,
-        `lightFilter${at == null ? '' : ` at t=${at}`}: disallowed light-palette filter ${JSON.stringify(singleLine(desc))} (only #crayon-c1-0 / #crayon-c1-sm are allowlisted)`,
-        'remove blur/drop-shadow/unknown filters on light palettes; only #crayon-c1-0 and #crayon-c1-sm wax tooth are allowed',
+        `lightFilter${at == null ? '' : ` at t=${at}`}: disallowed light-palette filter ${JSON.stringify(singleLine(desc))} (only #crayon-c1-0/-sm and dimmed Rose #ink-s2-blur-* allowed)`,
+        'remove disallowed blur/drop-shadow/unknown filters on light palettes; only #crayon-c1-0/-sm wax tooth and dimmed Rose #ink-s2-blur-* are allowed',
       );
     }
   }
@@ -3479,7 +4425,7 @@ export function evaluate(samples, opts = {}) {
     );
   }
 
-  // 19. focusNoContainer & focusNoBlur (scale <= 1.0, zero pill/box behind focused text; Rose strict zero blur, Night allows only engine ink-glow-b* blur)
+  // 19. focusNoContainer & focusBlurOnlyDimmed (scale <= 1.0, zero pill/box behind focused text; S2 2.5px blur only on dimmed Rose siblings)
   let focusContainerCount = 0;
   let focusBlurCount = 0;
   const seenFocusContainer = new Set();
@@ -3496,7 +4442,7 @@ export function evaluate(samples, opts = {}) {
         'focusNoContainer',
         fmtT(t),
         `focusNoContainer at t=${fmtT(t)}: focused text has container ${JSON.stringify(desc)}`,
-        'use flipped duotone (Rose) or G4 glow + wax band <= 0.8*H (Night) at scale 1.0, never a pill or stroked box',
+        'use Rose 4-pen duotone (0.85->1.00) or Night N1 quiet halo + wax band <= 0.8*H at scale 1.0, never a pill or stroked box',
       );
     }
     for (const sv of fr.scaleViolations) {
@@ -3512,18 +4458,22 @@ export function evaluate(samples, opts = {}) {
         `cap focus scale at <= ${sv.maxScale}x`,
       );
     }
-    for (const fb of fr.blurs) {
-      focusBlurCount += 1;
-      const desc = singleLine(fb.value || fb.kind || 'blur');
-      if (seenFocusBlur.has(desc)) continue;
-      seenFocusBlur.add(desc);
-      addFail(
-        fails,
-        'focusNoBlur',
-        fmtT(t),
-        `focusNoBlur at t=${fmtT(t)}: blur/drop-shadow filter ${JSON.stringify(desc)} is disallowed on focus`,
-        'use zero blur on Rose (flipped duotone) and only engine ink-glow-b* blur layers on Night',
-      );
+    if (lim.focusBlurOnlyDimmed !== false) {
+      for (const fb of fr.blurs) {
+        focusBlurCount += 1;
+        const desc = singleLine(fb.value || fb.kind || 'blur');
+        const why = fb.reason ? ` (${fb.reason})` : '';
+        const key = `${desc}${why}`;
+        if (seenFocusBlur.has(key)) continue;
+        seenFocusBlur.add(key);
+        addFail(
+          fails,
+          'focusBlurOnlyDimmed',
+          fmtT(t),
+          `focusBlurOnlyDimmed at t=${fmtT(t)}: filter ${JSON.stringify(desc)}${why}`,
+          'allow fixed stdDeviation=2.5 #ink-s2-blur-* arithmetic blur only on dimmed Rose siblings; never blur focused items, structure, unlit equation symbols, or Night elements',
+        );
+      }
     }
   }
 
@@ -3783,48 +4733,150 @@ export function evaluate(samples, opts = {}) {
     );
   }
 
-  // 31-34. Sprint 4 W1 Focus Look v2 (Rose resting hue kept, no flip on focus, P1..P4 only on live, Night no container glow)
-  let roseHueKeptCount = 0;
-  if (lim.roseHueKept !== false) {
-    const rhk = checkRoseHueKept(norm, { palette: opts.palette });
-    roseHueKeptCount = rhk.violations.length;
-    for (const v of rhk.violations) {
+  // 31-42. Sprint 5 W1/W2/W3 (Rose 4 pens only, no breathe, no jump, no dip, spot one place, Night N1, R3 Margin bracket, T2-9 multiLitFrame)
+  let rosePensOnlyCount = 0;
+  if (lim.rosePensOnly !== false) {
+    const rpo = checkRosePensOnly(norm, { palette: opts.palette });
+    rosePensOnlyCount = rpo.violations.length;
+    for (const v of rpo.violations) {
       addFail(
         fails,
-        'roseHueKept',
+        'rosePensOnly',
         fmtT(v.t),
-        `roseHueKept at t=${fmtT(v.t)}: resting item ${v.name} (${v.c}) rendered ${v.actualHex} instead of ${v.expectedHex}`,
-        'preserve each Rose resting item’s own hue (over mix(hue, #000, 0.35) @ 0.50 multiply), never overwriting with mathInk',
+        `rosePensOnly at t=${fmtT(v.t)}: item ${v.name} ${v.field} ${v.hex} is outside the 4 locked Rose pens (or mixes toward paper)`,
+        'use only the 4 locked Rose duotone pens (P1 #6A4BA8/#2B1A4F, P2 #FF5FA2/#6B0F2E, P3 #C9A0FF/#3D1E7A, P4 #D9C2FF/#C2187E), mute #7B6E88, or paper mixes',
       );
     }
   }
-  let roseNoFlipCount = 0;
-  if (lim.roseNoFlip !== false) {
-    const rnf = checkRoseNoFlip(norm, { palette: opts.palette });
-    roseNoFlipCount = rnf.violations.length;
-    for (const v of rnf.violations) {
+  let noBreatheCount = 0;
+  if (lim.noBreathe !== false) {
+    const nb = checkNoBreathe(norm, opts);
+    noBreatheCount = nb.violations.length;
+    for (const v of nb.violations) {
       addFail(
         fails,
-        'roseNoFlip',
+        'noBreathe',
         fmtT(v.t),
-        `roseNoFlip at t=${fmtT(v.t)}: resting item ${v.name} flipped color (${v.expectedHex} -> ${v.actualHex}) while another item focused`,
-        'keep Rose duotone always on so focusing one item never flips resting colors',
+        `noBreathe at t=${fmtT(v.t)}: ${v.count} breathing node(s) detected on ${v.dark ? 'Night' : 'Rose'}`,
+        'remove focus breathing / data-ink-breathe from Rose and Night; use steady R3 Slow smootherstep envelopes',
       );
     }
   }
-  let focusPaletteOnlyLiveCount = 0;
-  if (lim.focusPaletteOnlyLive !== false) {
-    const fpol = checkFocusPaletteOnlyLive(norm, { palette: opts.palette });
-    focusPaletteOnlyLiveCount = fpol.violations.length;
-    for (const v of fpol.violations) {
+  const focusSeries = Array.isArray(opts.focusSamples) && opts.focusSamples.length >= 2 ? opts.focusSamples : norm;
+  let focusNoJumpCount = 0;
+  if (lim.focusNoJump !== false) {
+    const fnj = checkFocusNoJump(focusSeries, { lim, focusNoJumpMaxDelta: opts.focusNoJumpMaxDelta });
+    focusNoJumpCount = fnj.violations.length;
+    for (const v of fnj.violations) {
       addFail(
         fails,
-        'focusPaletteOnlyLive',
+        'focusNoJump',
         fmtT(v.t),
-        `focusPaletteOnlyLive at t=${fmtT(v.t)}: Rose focus palette color ${v.hex} appeared on resting item ${v.name}`,
-        'restrict Rose focus palettes P1..P4 exclusively to live > 0.05 items',
+        `focusNoJump at t=${fmtT(v.t)}: focus weight "${v.key}" jumped by ${v.delta} (${v.prevW} -> ${v.curW} in ${v.dt} s, > ${v.maxDelta})`,
+        `seed envelope v0 from on-screen value and use R3 Slow smootherstep (1.8/2.4/1.4 s) so 25 fps delta <= ${v.maxDelta}`,
       );
     }
+  }
+  let focusNoDipCount = 0;
+  if (lim.focusNoDip !== false) {
+    const fnd = checkFocusNoDip(focusSeries, opts);
+    focusNoDipCount = fnd.violations.length;
+    for (const v of fnd.violations) {
+      addFail(
+        fails,
+        'focusNoDip',
+        fmtT(v.t),
+        `focusNoDip at t=${fmtT(v.t)}: dimmed sibling floor rose from ${v.prevDim} to ${v.curDim} (+${v.rise}) during spotlight hand-off`,
+        'keep dimmed siblings at the dim floor throughout hand-offs without dipping back up',
+      );
+    }
+  }
+  let spotOnePlaceCount = 0;
+  if (lim.spotOnePlace !== false) {
+    const sop = checkSpotOnePlace(norm, opts);
+    spotOnePlaceCount = sop.violations.length;
+    for (const v of sop.violations) {
+      addFail(
+        fails,
+        'spotOnePlace',
+        fmtT(v.t),
+        `spotOnePlace at t=${fmtT(v.t)}: spot key ${JSON.stringify(v.key)} lights ${v.clusterCount} disjoint clusters (maxGap=${v.maxGapPx} px)`,
+        `split spot key ${JSON.stringify(v.key)} into separate keys (one key = one place on the plate) and list targets in speech order`,
+      );
+    }
+  }
+  let nightNoShimmerCount = 0;
+  if (lim.nightNoShimmer !== false) {
+    const nns = checkNightNoShimmer(norm, { palette: opts.palette, dark: opts.dark });
+    nightNoShimmerCount = nns.violations.length;
+    for (const v of nns.violations) {
+      addFail(
+        fails,
+        'nightNoShimmer',
+        fmtT(v.t),
+        `nightNoShimmer at t=${fmtT(v.t)}: ${v.count} Night shimmer/underline element(s) detected`,
+        'use N1 Quiet Halo (single-layer G4 own-hue halo + own-hue core) with zero shimmer or focus underline',
+      );
+    }
+  }
+  let nightNoBreatheCount = 0;
+  if (lim.nightNoBreathe !== false) {
+    const nnb = checkNightNoBreathe(norm, { palette: opts.palette, dark: opts.dark });
+    nightNoBreatheCount = nnb.violations.length;
+    for (const v of nnb.violations) {
+      addFail(
+        fails,
+        'nightNoBreathe',
+        fmtT(v.t),
+        `nightNoBreathe at t=${fmtT(v.t)}: ${v.reason}`,
+        'keep Night glow opacity strictly equal to live with zero time-varying breathing',
+      );
+    }
+  }
+  let noCrossOrStrikeCount = 0;
+  if (lim.noCrossOrStrike !== false) {
+    const ncs = checkNoCrossOrStrike(norm, { rawSrc: opts.rawSrc });
+    noCrossOrStrikeCount = ncs.violations.length;
+    for (const v of ncs.violations) {
+      addFail(
+        fails,
+        'noCrossOrStrike',
+        v.t == null ? null : fmtT(v.t),
+        `noCrossOrStrike${v.t == null ? '' : ` at t=${fmtT(v.t)}`}: ${v.what}`,
+        'replace X crosses and strikethroughs with rejected: 1 (+ optional rejectNote) for the R3 Margin bracket',
+      );
+    }
+  }
+  let rejectBracketClearCount = 0;
+  if (lim.rejectBracketClear !== false) {
+    const rbc = checkRejectBracketClear(norm, { lim, rejectClearZone: opts.rejectClearZone });
+    rejectBracketClearCount = rbc.violations.length;
+    for (const v of rbc.violations) {
+      addFail(
+        fails,
+        'rejectBracketClear',
+        fmtT(v.t),
+        `rejectBracketClear at t=${fmtT(v.t)}: ${v.id} ${v.part} ${v.why}`,
+        'give the rejected item left margin inside [68,68,1852,1012] or let rejectNote fall back below/right with >= 28 px clearance',
+      );
+    }
+  }
+  let rejectOveruseCount = 0;
+  const rou = checkRejectOveruse(norm, { lim, rejectOveruseMax: opts.rejectOveruseMax });
+  rejectOveruseCount = rou.count;
+  for (const w of rou.warnings) {
+    const sceneDesc = w.sceneId ? `in scene ${JSON.stringify(w.sceneId)} ` : '';
+    const beatDesc = w.beatId ? `on beat ${JSON.stringify(w.beatId)} ` : '';
+    const msg = w.scope === 'scene'
+      ? `rejectOveruse ${sceneDesc}${beatDesc}at t=${fmtT(w.t)}: ${w.count} distinct rejected items (> ${w.maxRejected}) across scene`
+      : `rejectOveruse ${sceneDesc}${beatDesc}at t=${fmtT(w.t)}: ${w.count} rejected items (> ${w.maxRejected}) on screen`;
+    addWarn(
+      warns,
+      'rejectOveruse',
+      fmtT(w.t),
+      msg,
+      'limit each scene to at most 1 rejected item',
+    );
   }
   let noContainerGlowCount = 0;
   if (lim.noContainerGlow !== false) {
@@ -3837,6 +4889,22 @@ export function evaluate(samples, opts = {}) {
         fmtT(v.t),
         `noContainerGlow at t=${fmtT(v.t)}: Night glow ${v.kind} (${v.shape || 'shape'}, area=${v.area} px^2, enclosed=${v.enclosedItems}) acts as a container ring`,
         'glow only individual strokes/paths via explicit glowD/glowPts with area <= 0.08 * stageArea, never rounded-rect pState.box containers',
+      );
+    }
+  }
+  let multiLitFrameCount = 0;
+  if (lim.multiLitFrame !== false) {
+    const mlf = checkMultiLitFrame(norm, opts);
+    multiLitFrameCount = mlf.count;
+    for (const w of mlf.warnings) {
+      const beatDesc = w.beatId ? `on beat ${JSON.stringify(w.beatId)}` : 'in frame';
+      const clDesc = w.clauseIdx != null ? ` clause:${w.clauseIdx}` : '';
+      addWarn(
+        warns,
+        'multiLitFrame',
+        fmtT(w.t),
+        `multiLitFrame ${beatDesc}${clDesc} at t=${fmtT(w.t)}: > 1 undeclared lit group (${w.groups.join(', ')})`,
+        'light one item per sentence, declare twins explicitly, or introduce each target alone before comparing together',
       );
     }
   }
@@ -3875,6 +4943,7 @@ export function evaluate(samples, opts = {}) {
       activePanelCount: maxActivePanels,
       wireframeTextBox: maxWireframeTextBox,
       focusNoContainer: focusContainerCount,
+      focusBlurOnlyDimmed: focusBlurCount,
       focusNoBlur: focusBlurCount,
       waxBandHeight: waxBandHeightFailCount,
       labelContainer: labelContainerCount,
@@ -3888,10 +4957,18 @@ export function evaluate(samples, opts = {}) {
       textScaleToSpace: tsRes.violations.length,
       restingContrast: restingContrastCount,
       motionLiveness: mlRes.count,
-      roseHueKept: roseHueKeptCount,
-      roseNoFlip: roseNoFlipCount,
-      focusPaletteOnlyLive: focusPaletteOnlyLiveCount,
+      rosePensOnly: rosePensOnlyCount,
+      noBreathe: noBreatheCount,
+      focusNoJump: focusNoJumpCount,
+      focusNoDip: focusNoDipCount,
+      spotOnePlace: spotOnePlaceCount,
+      nightNoShimmer: nightNoShimmerCount,
+      nightNoBreathe: nightNoBreatheCount,
+      noCrossOrStrike: noCrossOrStrikeCount,
+      rejectBracketClear: rejectBracketClearCount,
+      rejectOveruse: rejectOveruseCount,
       noContainerGlow: noContainerGlowCount,
+      multiLitFrame: multiLitFrameCount,
       ...v4Totals,
     },
     fails,
@@ -3900,6 +4977,256 @@ export function evaluate(samples, opts = {}) {
 }
 
 export const lintSamples = evaluate;
+
+function toCoarseFocusEntry(s) {
+  const p = (s && s.probe && typeof s.probe === 'object') ? s.probe : {};
+  const a = p.attention && typeof p.attention === 'object' ? p.attention : {};
+  const fw = (p.focusWeights && typeof p.focusWeights === 'object')
+    ? p.focusWeights
+    : (a.focusWeights && typeof a.focusWeights === 'object' ? a.focusWeights : {});
+  return {
+    t: Number(s.t),
+    sceneId: a.sceneId ?? p.sceneId ?? null,
+    focusWeights: fw,
+    dimOthers: a.dimOthers != null ? Number(a.dimOthers) : 1,
+    spotlightActive: Boolean(a.spotlightActive),
+    releasing: Boolean(a.releasing),
+  };
+}
+
+function mergeFocusIntervals(ivs, dur) {
+  if (!ivs.length) return [];
+  const padded = ivs
+    .map(([a, b]) => [Math.max(0, Math.min(dur, Number(a) - 0.04)), Math.max(0, Math.min(dur, Number(b) + 0.04))])
+    .filter(([a, b]) => b > a + 1e-4)
+    .sort((x, y) => x[0] - y[0]);
+  if (!padded.length) return [];
+  const out = [padded[0]];
+  for (let i = 1; i < padded.length; i++) {
+    const prev = out[out.length - 1];
+    const cur = padded[i];
+    if (cur[0] <= prev[1] + 0.08) prev[1] = Math.max(prev[1], cur[1]);
+    else out.push(cur);
+  }
+  return out;
+}
+
+function detectFocusChangeIntervals(list, excludeKeys, checkDimAndSpot) {
+  const ivs = [];
+  for (let i = 1; i < list.length; i++) {
+    const prev = list[i - 1];
+    const cur = list[i];
+    let changed = false;
+    const pw = prev.focusWeights || {};
+    const cw = cur.focusWeights || {};
+    const keys = new Set([...Object.keys(pw), ...Object.keys(cw)]);
+    for (const k of keys) {
+      if (excludeKeys && excludeKeys.has(k)) continue;
+      const v0 = Number(pw[k] ?? 0);
+      const v1 = Number(cw[k] ?? 0);
+      if (Number.isFinite(v0) && Number.isFinite(v1) && Math.abs(v1 - v0) > 1e-4) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed && checkDimAndSpot) {
+      if (Math.abs((cur.dimOthers ?? 1) - (prev.dimOthers ?? 1)) > 1e-4
+        || cur.spotlightActive || prev.spotlightActive) {
+        changed = true;
+      }
+    }
+    if (changed) ivs.push([prev.t, cur.t]);
+  }
+  return ivs;
+}
+
+async function sampleInPageFocusMicro(page, intervals, dur, excludeKeys = null, checkDimAndSpot = true) {
+  const payload = JSON.stringify({
+    intervals,
+    dur,
+    excludeKeys: excludeKeys ? [...excludeKeys] : [],
+    checkDimAndSpot: Boolean(checkDimAndSpot),
+  });
+  const expr = `((cfg) => {
+    if (!window.Ink || !Ink._activeCtrl || typeof Ink._activeCtrl.probe !== 'function') return null;
+    if (typeof Ink._activeCtrl.pause === 'function') Ink._activeCtrl.pause();
+    const ctrl = Ink._activeCtrl;
+    const dur = Number(cfg.dur) || 0;
+    const excl = new Set(cfg.excludeKeys || []);
+    const checkDS = Boolean(cfg.checkDimAndSpot);
+    const round4 = (v) => Math.round(v * 10000) / 10000;
+    const extract = (p, tt) => {
+      const a = (p && p.attention && typeof p.attention === 'object') ? p.attention : {};
+      const srcFw = (p && p.focusWeights && typeof p.focusWeights === 'object')
+        ? p.focusWeights
+        : (a.focusWeights && typeof a.focusWeights === 'object' ? a.focusWeights : {});
+      const fw = {};
+      for (const k of Object.keys(srcFw)) {
+        if (!excl.has(k)) fw[k] = Number(srcFw[k]);
+      }
+      return {
+        t: tt,
+        sceneId: a.sceneId != null ? a.sceneId : (p && p.sceneId != null ? p.sceneId : null),
+        focusWeights: fw,
+        dimOthers: a.dimOthers != null ? Number(a.dimOthers) : 1,
+        spotlightActive: Boolean(a.spotlightActive),
+        releasing: Boolean(a.releasing),
+      };
+    };
+    const hasDiff = (e0, e1) => {
+      const pw = e0.focusWeights || {};
+      const cw = e1.focusWeights || {};
+      const keys = new Set([...Object.keys(pw), ...Object.keys(cw)]);
+      for (const k of keys) {
+        if (Math.abs(Number(cw[k] ?? 0) - Number(pw[k] ?? 0)) > 1e-4) return true;
+      }
+      if (checkDS && (Math.abs((e1.dimOthers ?? 1) - (e0.dimOthers ?? 1)) > 1e-4 || e0.spotlightActive || e1.spotlightActive)) {
+        return true;
+      }
+      return false;
+    };
+    const refineInterval = (a, b) => {
+      if (b - a <= 2.5) return [[a, b]];
+      const grid = [];
+      for (let t = a; t < b - 1e-4; t += 0.5) grid.push(round4(t));
+      grid.push(round4(b));
+      const pts = grid.map((tt) => extract(ctrl.probe(tt), tt));
+      const sub = [];
+      for (let i = 1; i < pts.length; i++) {
+        if (hasDiff(pts[i - 1], pts[i])) {
+          const sa = Math.max(a, pts[i - 1].t - 0.04);
+          const sb = Math.min(b, pts[i].t + 0.04);
+          if (sub.length && sa <= sub[sub.length - 1][1] + 0.08) sub[sub.length - 1][1] = Math.max(sub[sub.length - 1][1], sb);
+          else sub.push([sa, sb]);
+        }
+      }
+      return sub.length ? sub : [[a, Math.min(b, a + 2.5)]];
+    };
+
+    let ivs = Array.isArray(cfg.intervals) ? cfg.intervals : [];
+    if (!ivs.length && dur > 0) {
+      const scanEnd = Math.min(dur, 20);
+      const grid = [];
+      for (let t = 0; t < scanEnd - 1e-4; t += 0.5) grid.push(round4(t));
+      if (!grid.length || Math.abs(grid[grid.length - 1] - scanEnd) > 1e-4) grid.push(round4(scanEnd));
+      const pts = grid.map((tt) => extract(ctrl.probe(tt), tt));
+      const detected = [];
+      for (let i = 1; i < pts.length; i++) {
+        if (hasDiff(pts[i - 1], pts[i])) {
+          const sa = Math.max(0, pts[i - 1].t - 0.04);
+          const sb = Math.min(dur, pts[i].t + 0.04);
+          if (detected.length && sa <= detected[detected.length - 1][1] + 0.08) detected[detected.length - 1][1] = Math.max(detected[detected.length - 1][1], sb);
+          else detected.push([sa, sb]);
+        }
+      }
+      if (!detected.length) return null;
+      ivs = detected;
+    }
+
+    const fineIvs = [];
+    for (const pair of ivs) {
+      for (const r of refineInterval(Number(pair[0]), Number(pair[1]))) {
+        if (fineIvs.length && r[0] <= fineIvs[fineIvs.length - 1][1] + 0.08) {
+          fineIvs[fineIvs.length - 1][1] = Math.max(fineIvs[fineIvs.length - 1][1], r[1]);
+        } else {
+          fineIvs.push([r[0], r[1]]);
+        }
+      }
+    }
+
+    const out = [];
+    const seenT = new Set();
+    const MAX_STEPS = 250;
+    for (const [a, b] of fineIvs) {
+      for (let rawT = a; rawT <= b + 1e-6; rawT += 0.04) {
+        if (out.length >= MAX_STEPS) break;
+        const tt = rawT >= b - 1e-6 ? round4(Math.min(dur, b)) : round4(Math.min(dur, rawT));
+        const keyT = Math.round(tt * 10000);
+        if (seenT.has(keyT)) {
+          if (rawT >= b - 1e-6) break;
+          continue;
+        }
+        seenT.add(keyT);
+        out.push(extract(ctrl.probe(tt), tt));
+        if (rawT >= b - 1e-6) break;
+      }
+      if (out.length >= MAX_STEPS) break;
+    }
+    return out;
+  })(${payload})`;
+  const res = await page.eval(expr).catch(() => null);
+  if (!Array.isArray(res) || !res.length) return null;
+  if (!res.every((r) => r && typeof r.t === 'number' && Number.isFinite(r.t) && r.focusWeights && typeof r.focusWeights === 'object')) {
+    return null;
+  }
+  return res;
+}
+
+async function collectFocusTimelineSamples(page, samples, dur) {
+  const coarseFocus = samples
+    .filter((s) => s && s.kind !== 'speech-liveness' && s.probe && typeof s.probe === 'object')
+    .sort((a, b) => a.t - b.t)
+    .map(toCoarseFocusEntry);
+
+  const rawTl = await page.eval('(() => (window.__ink && typeof window.__ink.evalFocusTimeline === "function") ? window.__ink.evalFocusTimeline(0.04) : null)()').catch(() => null);
+  const hasValidTl = Array.isArray(rawTl)
+    && rawTl.length >= 2
+    && rawTl.every((r) => r && typeof r.t === 'number' && Number.isFinite(r.t) && r.focusWeights && typeof r.focusWeights === 'object');
+
+  if (hasValidTl) {
+    const tlKeys = new Set();
+    for (const r of rawTl) {
+      for (const k of Object.keys(r.focusWeights)) tlKeys.add(k);
+    }
+    const untrackedIvs = mergeFocusIntervals(detectFocusChangeIntervals(coarseFocus, tlKeys, false), dur);
+    if (!untrackedIvs.length) return rawTl;
+
+    const extraMicro = await sampleInPageFocusMicro(page, untrackedIvs, dur, tlKeys, false);
+    if (!extraMicro || !extraMicro.length) return rawTl;
+
+    const merged = rawTl.map((r) => ({ ...r, focusWeights: { ...r.focusWeights } }));
+    for (const ms of extraMicro) {
+      if (!ms.focusWeights || !Object.keys(ms.focusWeights).length) continue;
+      let best = null;
+      let bestDist = Infinity;
+      for (const e of merged) {
+        const d = Math.abs(e.t - ms.t);
+        if (d < bestDist) {
+          bestDist = d;
+          best = e;
+        }
+      }
+      if (best && bestDist <= 0.025) {
+        Object.assign(best.focusWeights, ms.focusWeights);
+      } else {
+        merged.push({
+          t: ms.t,
+          sceneId: ms.sceneId ?? best?.sceneId ?? null,
+          focusWeights: { ...ms.focusWeights },
+          dimOthers: best?.dimOthers ?? ms.dimOthers ?? 1,
+          spotlightActive: best?.spotlightActive ?? ms.spotlightActive ?? false,
+          releasing: best?.releasing ?? ms.releasing ?? false,
+        });
+      }
+    }
+    merged.sort((a, b) => a.t - b.t);
+    return merged;
+  }
+
+  const ivs = mergeFocusIntervals(detectFocusChangeIntervals(coarseFocus, null, true), dur);
+  const hasSparseGaps = coarseFocus.length < 2 || coarseFocus.some((c, i) => i > 0 && (c.t - coarseFocus[i - 1].t) > 0.55);
+  if (!ivs.length && !hasSparseGaps) return undefined;
+
+  const micro = await sampleInPageFocusMicro(page, ivs, dur, null, true);
+  if (!micro || !micro.length) return undefined;
+
+  const merged = micro.slice();
+  for (const ce of coarseFocus) {
+    if (!merged.some((m) => Math.abs(m.t - ce.t) <= 1e-4)) merged.push(ce);
+  }
+  merged.sort((a, b) => a.t - b.t);
+  return merged;
+}
 
 /**
  * Sample an open Inkpress page in Chrome and run all lint checks.
@@ -3924,6 +5251,7 @@ export async function runLint(page, opts = {}) {
   const motion = opts.motion ?? meta?.motion ?? null;
 
   const samples = [];
+  let focusSamples = opts.focusSamples;
   let domTextCut = opts.domTextCut;
   try {
     if (comp === 'static') {
@@ -3990,6 +5318,16 @@ export async function runLint(page, opts = {}) {
       }
     }
 
+    if (
+      opts.focusSamples === undefined
+      && comp !== 'static'
+      && dur > 0
+      && (lim.focusNoJump !== false || lim.focusNoDip !== false)
+      && typeof page.eval === 'function'
+    ) {
+      focusSamples = await collectFocusTimelineSamples(page, samples, dur);
+    }
+
     if (domTextCut === undefined && typeof page.eval === 'function') {
       try {
         const found = await page.eval(`(() => {
@@ -4042,6 +5380,7 @@ export async function runLint(page, opts = {}) {
     beats,
     motion,
     domTextCut,
+    ...(Array.isArray(focusSamples) ? { focusSamples } : {}),
     enforceGraphicFill: opts.enforceGraphicFill ?? isVideoPage,
     enforceCanvasUtilization: opts.enforceCanvasUtilization ?? opts.enforceGraphicFill ?? isVideoPage,
     enforceTextScale: opts.enforceTextScale ?? opts.enforceGraphicFill ?? isVideoPage,

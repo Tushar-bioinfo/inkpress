@@ -8,6 +8,19 @@
   // Colour roles on the calc line (W3-C pick C): A factors c1, B factors c4, bias c2, the result c3; each
   // coloured number also stands on a coloured underline bar. The result flies to its cell on a lit c3 pill.
   const Ink = global.Ink;
+
+  const ss = (u) => {
+    const c = Math.max(0, Math.min(1, u));
+    return c * c * c * (c * (c * 6 - 15) + 10);
+  };
+  function smoothPulse(t, s0, e0, maxAmp = 1) {
+    const L = e0 - s0;
+    if (!(L > 0) || t <= s0 || t >= e0) return 0;
+    const dIn = Math.min(1.8, L * 0.5);
+    const dOut = L >= 3.2 ? Math.min(2.4, L - dIn) : Math.min(1.4, L * 0.5);
+    const amp = Math.min(maxAmp, (1.35 * Math.min(dIn, dOut)) / 1.875);
+    return amp * Math.min(ss((t - s0) / dIn), 1 - ss((t - (e0 - dOut)) / dOut));
+  }
   // A coloured factor on its own underline bar of the same colour (the macro wraps the underline, so the rule
   // takes the colour too).
   const bar = (mac, s) => `${mac}{\\underline{${mac}{${s}}}}`;
@@ -133,7 +146,7 @@
         if (!R || a <= 0.01) return;
         S.hero(() => {
           if (c.readoutLabel) S.math(cx, yLabel, c.readoutLabel, { size: 110, a, id: 'ro-label' });
-          S.g({ x: cx, y: yHero, scale: S.mix(0.82, 1, a), a, live: live > 0.01 ? live : undefined }, () => S.withNums(c, () => S.val(R, 0, 0, { hero: true, size: 210, c: 'c3' })));
+          S.g({ x: cx, y: yHero, scale: S.mix(0.82, 1, a), a, ...(live > 0.002 ? { live, _focusGroup: 'id:wc-hero' } : {}) }, () => S.withNums(c, () => S.val(R, 0, 0, { hero: true, size: 210, c: 'c3' })));
         });
       }
 
@@ -223,20 +236,11 @@
             if (k >= 0) {
               const sc = sched[k];
               activeFocus = walk[k].focus;
+              liveP = smoothPulse(t, sc.t0, sc.tEnd);
               if (t < sc.tDot) {
-                const j = Math.min(sc.nT - 1, Math.floor((t - sc.t0) / termStep));
-                termK = j;
-                const lt = t - (sc.t0 + j * termStep);
-                liveP = 0.45 + 0.55 * Math.sin(Math.PI * Math.min(1, lt / termStep));
+                termK = Math.min(sc.nT - 1, Math.floor((t - sc.t0) / termStep));
               } else if (sc.tBias != null && t >= sc.tBias && t < sc.tFly) {
                 biasActive = true;
-                liveP = Math.min(1, S.tw(t, sc.tBias, sc.tBias + termEnter));
-              } else if (t < sc.tFly) {
-                liveP = 0.55 + 0.45 * S.tw(t, sc.tDot, sc.tDot + termEnter);
-              } else if (t < sc.tLand) {
-                liveP = 1 - 0.35 * S.tw(t, sc.tFly, sc.tLand);
-              } else {
-                liveP = Math.max(0, 1 - S.tw(t, sc.tEnd - 0.25, sc.tEnd));
               }
             }
 
@@ -289,7 +293,7 @@
                 const pillA = p < 0.06 ? S.tw(p, 0, 0.06) : p > 0.94 ? 1 - S.tw(p, 0.94, 1) : 1;
                 if (pillA > 0.05) {
                   // V6 L3 open floating result value in c3 (capsule pill retired)
-                  S.withNums(c, () => S.val(w.num, fx, fy, { size: flyS, c: 'c3', a: pillA, live: pillA }));
+                  S.withNums(c, () => S.val(w.num, fx, fy, { size: flyS, c: 'c3', a: pillA }));
                 }
               }
             }
@@ -319,10 +323,10 @@
           let k = -1;
           while (k < n - 1 && t >= tk(k + 1)) k++;
           const walking = k >= 0 && t < tF;
-          const liveP = walking ? Math.min(S.tw(t, tk(k), tk(k) + M.move), 1 - S.tw(t, tk(k + 1) - 0.25, tk(k + 1))) : 0;
+          const liveP = walking ? smoothPulse(t, tk(k), tk(k + 1)) : 0;
           const marks = {};
           const markFn = (i, x, y) => { marks[i] = { x, y }; };
-          Ink.formIn(S, fig, sl.hero, st(S.tw(t, tDraw[0], tDraw[1], 'lin'), liveP > 0.01 ? walk[k].focus : null, liveP, markFn, { stepMark: markFn }));
+          Ink.formIn(S, fig, sl.hero, st(S.tw(t, tDraw[0], tDraw[1], 'lin'), liveP > 0.002 ? walk[k].focus : null, liveP, markFn, { stepMark: markFn }));
           let flyK = -1, flyP = 1;
           walk.forEach((w, j) => {
             if (w.row < 0 || t < tk(j) + M.move) return;
@@ -338,7 +342,7 @@
             const fy = u * u * from.y + 2 * u * flyP * ctrlY + flyP * flyP * yHero;
             if (a > 0.01) S.withNums(c, () => S.val(w.num, fx, fy, { size: RS, c: 'c1', a }));
           }
-          hero(S, S.tw(t, tF, tF + M.enter, 'back'), Math.max(0, Math.min(S.tw(t, tF + M.enter, tF + M.enter + 0.45), 1 - S.tw(t, tF + M.enter + resHold - 0.3, tF + M.enter + resHold))));
+          hero(S, S.tw(t, tF, tF + M.enter, 'back'), smoothPulse(t, tF + M.enter, tF + M.enter + resHold));
         },
       };
     },

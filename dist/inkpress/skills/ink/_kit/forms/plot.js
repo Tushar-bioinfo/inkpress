@@ -239,9 +239,9 @@
       const side = d.points.map((pt) => { const q = P(pt); return (q[0] - cx) * nx + (q[1] - cy) * ny; });
       const mkOff = Math.round(bm.lerp(36, 58)), tipOff = Math.round(bm.lerp(42, 70));
       const marks = { axis: off(U(sg * (half - tipOff)), -mkOff), spread: [cx - g.sd * rk - Math.round(bm.lerp(26, 44)), ry - Math.round(bm.lerp(26, 40))], cloud: off(P(d.points[side.indexOf(Math.max(...side))]), mkOff) };
-      on('drops', (p) => d.points.forEach((pt, i) => S.line(...P(pt), ...feet[i], { c: 'mute', w: wGuide, dash: true, draw: p })));
+      on('drops', (p) => d.points.forEach((pt, i) => S.line(...P(pt), ...feet[i], { c: 'mute', w: wGuide, dash: true, draw: p, role: 'projection' })));
       on('axis', (p) => {
-        S.line(...U(-half), ...U(half), { c: 'c4', w: wHero, draw: p });
+        S.line(...U(-half), ...U(half), { c: 'c4', w: wHero, draw: p, isAxis: true });
         // The angle sits on a compact c4 chip in open air: upper axis end -> lower axis end -> clearest box corner.
         const angVal = bm.angle != null ? bm.angle : Math.round(Math.atan2(u[1], u[0]) * 180 / Math.PI);
         const angStr = String(angVal) + '°';

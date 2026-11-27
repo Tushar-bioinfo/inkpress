@@ -21,10 +21,16 @@ import { loadProfile } from './kit.mjs';
 import { TEX_FIELD_KEYS, findInlineSlashFractions } from './lesson-lint.mjs';
 import {
   MAX_NEW_IDEAS_PER_PART,
+  getSeriesDir,
   validateEpisodeReachBack,
   validateSeriesPlan,
   validateVisualsRepetition,
 } from './series.mjs';
+
+export const DEFAULT_POINT_PAUSE_SEC = 1.3;
+export const POINT_PAUSE_SEC = DEFAULT_POINT_PAUSE_SEC;
+export const NOOP_ZOOM_MIN_SCALE = 1.08;
+export const SHOT_VERBS = Object.freeze(['center', 'lean', 'walk', 'back', 'cut']);
 
 export {
   CALM_TUTOR_HOLDS,
@@ -34,6 +40,108 @@ export {
   PAUSE_DEFAULT_RANGE_SEC,
   PAUSE_DEFAULT_SEC,
 };
+
+const ENGINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine');
+let cachedEngineHelpers = null;
+let cachedPartsEngine = null;
+
+function loadPartsEngineSource() {
+  const partsPath = path.join(ENGINE_DIR, 'parts.js');
+  const stat = fs.statSync(partsPath);
+  if (cachedPartsEngine && cachedPartsEngine.mtimeMs === stat.mtimeMs && cachedPartsEngine.size === stat.size) {
+    return cachedPartsEngine;
+  }
+  const src = fs.readFileSync(partsPath, 'utf8');
+  cachedPartsEngine = { partsPath, src, mtimeMs: stat.mtimeMs, size: stat.size };
+  return cachedPartsEngine;
+}
+
+function loadVideoEngineHelpers() {
+  const cuePath = path.join(ENGINE_DIR, 'cue.js');
+  const stagePath = path.join(ENGINE_DIR, 'video-stage.js');
+  const cueStat = fs.statSync(cuePath);
+  const stageStat = fs.statSync(stagePath);
+  if (
+    cachedEngineHelpers
+    && cachedEngineHelpers.cueMtimeMs === cueStat.mtimeMs
+    && cachedEngineHelpers.cueSize === cueStat.size
+    && cachedEngineHelpers.stageMtimeMs === stageStat.mtimeMs
+    && cachedEngineHelpers.stageSize === stageStat.size
+  ) {
+    return cachedEngineHelpers.helpers;
+  }
+
+  const ctx = vm.createContext({
+    Ink: {},
+    console: { log() {}, warn() {}, error() {} },
+  });
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.runInContext(fs.readFileSync(cuePath, 'utf8'), ctx, { filename: cuePath });
+  vm.runInContext(fs.readFileSync(stagePath, 'utf8'), ctx, { filename: stagePath });
+
+  const cueApi = ctx.Ink?.cue || {};
+  const videoApi = ctx.Ink?.video || {};
+  const resolveZoomScale = typeof videoApi.resolveZoomScale === 'function'
+    ? videoApi.resolveZoomScale
+    : cueApi.resolveZoomScale;
+  const checkNoopZoom = typeof videoApi.checkNoopZoom === 'function'
+    ? videoApi.checkNoopZoom
+    : cueApi.checkNoopZoom;
+  const draftBeatTiming = typeof videoApi.draftBeatTiming === 'function'
+    ? videoApi.draftBeatTiming
+    : null;
+  const minScale = toFiniteNumber(videoApi.NOOP_ZOOM_MIN_SCALE ?? cueApi.NOOP_ZOOM_MIN_SCALE) ?? NOOP_ZOOM_MIN_SCALE;
+  const shotVerbs = Array.isArray(videoApi.SHOT_VERBS) && videoApi.SHOT_VERBS.length
+    ? Object.freeze(videoApi.SHOT_VERBS.map((v) => String(v).toLowerCase()))
+    : SHOT_VERBS;
+
+  const helpers = {
+    resolveZoomScale,
+    checkNoopZoom,
+    draftBeatTiming,
+    NOOP_ZOOM_MIN_SCALE: minScale,
+    SHOT_VERBS: shotVerbs,
+  };
+  cachedEngineHelpers = {
+    cueMtimeMs: cueStat.mtimeMs,
+    cueSize: cueStat.size,
+    stageMtimeMs: stageStat.mtimeMs,
+    stageSize: stageStat.size,
+    helpers,
+  };
+  return helpers;
+}
+
+function clampLintPauseSec(raw) {
+  return Number(Math.min(audioText.PAUSE_MAX_SEC, Math.max(audioText.PAUSE_MIN_SEC, raw)).toFixed(4));
+}
+
+function toPositiveFiniteNumber(v) {
+  const n = toFiniteNumber(v);
+  return n != null && n > 0 ? n : null;
+}
+
+/**
+ * Resolve `[pause point]` duration (Phase 0 locked default `1.3` s), honoring:
+ * `opts.pointPauseSec ?? cues?.pointPauseSec ?? episode.pointPauseSec ?? episode.audio?.pointPauseSec`
+ * (positive finite only, accepting `cues` via `opts.cues` or the 3rd argument),
+ * then use the positive `Ink.video.POINT_PAUSE_SEC` from the engine.
+ */
+export function resolveLintPointPauseSec(episode = null, opts = {}, cues = null) {
+  const o = isPlainObject(opts) ? opts : {};
+  const ep = isPlainObject(episode) ? episode : (isPlainObject(o.episode) ? o.episode : null);
+  const cuesObj = isPlainObject(cues) ? cues : (isPlainObject(o.cues) ? o.cues : null);
+  const direct = toPositiveFiniteNumber(o.pointPauseSec)
+    ?? toPositiveFiniteNumber(cuesObj?.pointPauseSec)
+    ?? toPositiveFiniteNumber(ep?.pointPauseSec)
+    ?? toPositiveFiniteNumber(ep?.audio?.pointPauseSec);
+  if (direct != null) {
+    return clampLintPauseSec(direct);
+  }
+  const enginePause = toPositiveFiniteNumber(audioText.resolveEnginePointPauseSec(o.enginePath));
+  return enginePause == null ? DEFAULT_POINT_PAUSE_SEC : clampLintPauseSec(enginePause);
+}
 
 export const GATE6_PILLARS = Object.freeze([
   'sayItShowIt',
@@ -50,13 +158,13 @@ export const GATE6_STORY_CHECKS = Object.freeze([
 ]);
 
 export const GATE6_RUBRICS = Object.freeze({
-  sayItShowIt: 'Every spoken claim binds to a drawing/spotlight/reveal within +/-0.25s; zero spoilers; zero ghost chips; rejections struck cleanly above 70% digits in c2.',
+  sayItShowIt: 'Every spoken claim binds to a drawing/spotlight/reveal within +/-0.25s; one thing lit per sentence unless twins declared; zero spoilers; zero ghost chips; rejected parts marked with a c2 margin bracket (rejected: 1 for S.* draw items, no X/strikethrough).',
   zeroImagination: 'Zero-Imagination watch audit: no causal, geometric, or area sentence leaves the viewer on a static table/card picturing geometry in their head; includes >= 1 micro-mechanism cutaway.',
   firstPrinciples: 'Concrete study/toy first; Formula-First Named Recipe -> Operand-by-Operand Provenance (waived only if prereqKnows >= 2); <= 3 new ideas; explicit break beat; reachBack in scenes 1-3 for part >= 2.',
   fourAngleIntuition: 'All 4 transfer intuition angles (Logical, Mathematical, Visual, Geometrical) organically proven and mapped via meta.angles or beat angles[].',
   qualifiedNaming: 'Keep real technical terms and unpack generously; exact "of what" qualifiers across speech, bare L3 plate labels (S1), and Symbol Ledger.',
-  calmPacing: 'Warm friend-over-coffee voice, divided breathing beats (30-65 words), [pause 0.7] short + [pause 1.5]-[pause 2.0] / [pause breath] (1.7s) breathing pauses, 0.30/1.50/1.70s holds (1.80s/2.00s inter-beat gaps), [112, 155] spoken WPM (target 135, warn >158, fail >168, rate 0.87), clean captions.vtt.',
-  fullPlateCraft: 'paintPastelBg oil-pastel ground, engine-automatic live: 1 1.0x focus (Rose own-hue rest + P1-P4 focus no glow, Night glow no container rings, dim 0.20/0.42), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera, W1-W3 gates (attentionChoreography, canvasUtilization, textScaleToSpace, restingContrast, motionLiveness, roseHueKept, roseNoFlip, focusPaletteOnlyLive, noContainerGlow).',
+  calmPacing: 'Warm friend-over-coffee voice, Natural Flow (connected sentences), divided breathing beats (30-65 words), [pause point] (1.3s), [pause 0.7] short + [pause 1.5]-[pause 2.0] / [pause breath] (1.7s) breathing pauses, 0.30/1.50/1.70s holds (1.80s/2.00s inter-beat gaps), [112, 155] spoken WPM (target 135, warn >158, fail >168, rate 0.87), clean captions.vtt.',
+  fullPlateCraft: 'paintPastelBg oil-pastel ground, custom-drawn assets (S.path/S.poly/ctx.spot), engine-automatic live: 1 1.0x focus (Rose 4 locked duotone pens P1-P4 own-hue rest 0.85->1.00 no glow, Night N1 quiet halo no shimmer/breathe/container rings, dim 0.30+blur/0.42), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera (zoom >= 1.08x), W1-W3 gates (attentionChoreography, canvasUtilization, textScaleToSpace, restingContrast, motionLiveness, rosePensOnly, focusBlurOnlyDimmed, spotOnePlace, noCrossOrStrike, noContainerGlow).',
   l3ClassFidelity: 'All 9 L3+ sections complete in offline class.html, live toy.compute sliders, per-move Kokoro Listen .mk sync, mobile Expand >= 820px, zero stretching.',
 });
 
@@ -86,6 +194,7 @@ export const CALM_PACING_BOUNDS = Object.freeze({
   pauseDefaultSec: PAUSE_DEFAULT_SEC,
   pauseBreathSec: PAUSE_BREATH_SEC,
   pauseBreathRangeSec: PAUSE_BREATH_RANGE_SEC,
+  pointPauseSec: DEFAULT_POINT_PAUSE_SEC,
 });
 
 export const BEAT_PACING_BOUNDS = Object.freeze({
@@ -106,7 +215,8 @@ const VIDEO_TEX_FIELDS = new Set([...TEX_FIELD_KEYS, 'formulaTex', 'pluggedTex']
 const PANEL_KINDS = new Set(['panel', 'card', 'figure', 'plot', 'table', 'box']);
 const NON_PANEL_KINDS = new Set([
   'label', 'marker', 'annotation', 'axis', 'callout', 'tag', 'chip',
-  'dot', 'dots', 'line', 'bracket', 'mark', 'arrow', 'strike', 'legend', 'badge', 'title',
+  'dot', 'dots', 'line', 'bracket', 'mark', 'arrow', 'rejected', 'margin-bracket',
+  'legend', 'badge', 'title',
 ]);
 
 const STATIC_PLATE_KINDS = new Set([
@@ -116,8 +226,7 @@ const STATIC_PLATE_KINDS = new Set([
 export const GEOMETRY_PART_KINDS = new Set([
   'plot', 'curve', 'figure', 'graph', 'chart', 'dist', 'distribution',
   'histogram', 'scatter', 'density', 'ramp', 'function', 'axes', 'axis',
-  'bars', 'bar', 'dots', 'dot', 'pip', 'pips', 'wedge', 'tail', 'numberline',
-  'roc', 'auc',
+  'bars', 'bar', 'dots', 'dot', 'pip', 'pips', 'wedge', 'numberline',
   'vector', 'vectors', 'matrix-space', 'subspace', 'projection', 'plane',
   'field', 'wave', 'waves', 'signal', 'spectrum',
   'diagram', 'schematic', 'anatomy', 'molecule', 'enzyme', 'pocket',
@@ -597,9 +706,85 @@ function alignVttCuesToBeats(vttCues, authoredBeats, cues) {
 }
 
 function toList(val) {
-  if (val == null) return [];
-  if (Array.isArray(val)) return val.filter((x) => x != null && x !== '').map(String);
+  if (val == null || val === false || val === '') return [];
+  if (Array.isArray(val)) return val.filter((x) => x != null && x !== false && x !== '').map(String);
   return [String(val)];
+}
+
+function dedupStringList(items) {
+  const out = [];
+  const seen = new Set();
+  for (const item of toList(items)) {
+    if (!seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function extractPartIds(val) {
+  const out = [];
+  const seen = new Set();
+  for (const item of toList(val)) {
+    const parsed = parseFocusTarget(item);
+    if (parsed.partId && !seen.has(parsed.partId)) {
+      seen.add(parsed.partId);
+      out.push(parsed.partId);
+    }
+  }
+  return out;
+}
+
+function isRejectedTruthy(val) {
+  if (val == null || val === false || val === '' || val === 0) return false;
+  if (val === true) return true;
+  if (typeof val === 'number') return Number.isFinite(val) && val > 0;
+  if (typeof val === 'string') {
+    const s = val.trim().toLowerCase();
+    return Boolean(s) && s !== 'false' && s !== '0' && s !== 'no' && s !== 'none';
+  }
+  if (Array.isArray(val)) return val.some((entry) => isRejectedTruthy(entry));
+  if (isPlainObject(val)) {
+    if (val.rejected === false || val.rejected === 0) return false;
+    return Boolean(
+      val.id || val.target || val.part || val.rejectNote || val.note || val.tag || val.rejected,
+    );
+  }
+  return false;
+}
+
+function toLintRectBox(box) {
+  if (!box) return null;
+  if (Array.isArray(box)) {
+    if (box.length < 4) return null;
+    const x = Number(box[0]);
+    const y = Number(box[1]);
+    const w = Number(box[2]);
+    const h = Number(box[3]);
+    return (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(w) && Number.isFinite(h))
+      ? { x, y, w, h }
+      : null;
+  }
+  if (isPlainObject(box.box) && box.box !== box) return toLintRectBox(box.box);
+  if (box.w != null && box.h != null && box.x != null && box.y != null) {
+    const x = Number(box.x);
+    const y = Number(box.y);
+    const w = Number(box.w);
+    const h = Number(box.h);
+    return (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(w) && Number.isFinite(h))
+      ? { x, y, w, h }
+      : null;
+  }
+  if (box.cx != null && box.cy != null) {
+    const cx = Number(box.cx);
+    const cy = Number(box.cy);
+    const r = box.r != null ? Number(box.r) : 16;
+    return (Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(r))
+      ? { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }
+      : null;
+  }
+  return null;
 }
 
 export function resolveEpisodePaths(epInput) {
@@ -618,6 +803,8 @@ export function resolveEpisodePaths(epInput) {
 
 function makeStubStage(numbers) {
   const noopBox = { x: 100, y: 100, w: 400, h: 300, anchors: {} };
+  const clampFn = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const mixFn = (a, b, t) => a + (b - a) * t;
   const handler = {
     get(_t, prop) {
       if (prop === 'W') return 1920;
@@ -625,20 +812,29 @@ function makeStubStage(numbers) {
       if (prop === 'pal') {
         return {
           id: 'rose',
+          kind: 'light, 2-ink',
           dark: false,
           paper: '#F4ECDD',
           paper2: '#EADFCB',
           ink: '#2B1A4F',
-          mathInk: '#3A2766',
-          mute: '#7A6A93',
-          c1: '#EE4C8B',
-          c2: '#6A4BA8',
-          c3: '#D4276F',
-          c4: '#4E3A9E',
+          mathInk: '#2B1A4F',
+          mute: '#7B6E88',
+          c1: '#6A4BA8',
+          c2: '#FF5FA2',
+          c3: '#C9A0FF',
+          c4: '#D9C2FF',
+          cat1: '#6A4BA8',
+          cat2: '#FF5FA2',
+          cat3: '#C9A0FF',
+          cat4: '#D9C2FF',
         };
       }
       if (prop === 'dark') return false;
       if (prop === 'numbers') return numbers || {};
+      if (prop === 'tw') return (val, a = 0, b = 1) => (b > a ? clampFn((Number(val) - a) / (b - a), 0, 1) : 1);
+      if (prop === 'mix') return mixFn;
+      if (prop === 'clamp') return clampFn;
+      if (prop === 'data') return () => 'c1';
       if (prop === 'g' || prop === 'dim' || prop === 'clip') {
         return (...args) => {
           const fn = [...args].reverse().find((a) => typeof a === 'function');
@@ -650,6 +846,155 @@ function makeStubStage(numbers) {
     },
   };
   return new Proxy({}, handler);
+}
+
+const PROBE_SHAPE_METHODS = new Set([
+  'path', 'poly', 'circle', 'arc', 'wedge', 'brace', 'crayon', 'sticker', 'rect', 'ring',
+]);
+const PROBE_CHART_METHODS = new Set([
+  'plotBox', 'axes', 'axis', 'bars', 'bar', 'scatter', 'hist', 'histogram',
+]);
+
+function extractMathTextFromArgs(args) {
+  const out = [];
+  for (const arg of args) {
+    if (typeof arg === 'string' && arg.trim()) out.push(arg);
+    else if (isPlainObject(arg)) {
+      const tex = arg.tex ?? arg.latex;
+      if (typeof tex === 'string' && tex.trim()) out.push(tex);
+    }
+  }
+  return out;
+}
+
+function probePartDraw(def, numbers, inkObj, trackingState) {
+  const info = {
+    mathTexts: [],
+    partCalls: new Set(),
+    shapeOps: new Set(),
+    shapeOpCount: 0,
+    chartOps: new Set(),
+    threw: false,
+  };
+  if (!isPlainObject(def) || typeof def.draw !== 'function') return info;
+
+  const clampFn = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const mixFn = (a, b, t) => a + (b - a) * t;
+  const noopBox = { x: 100, y: 100, w: 400, h: 300, anchors: {} };
+  const pal = makeStubStage(numbers).pal;
+
+  const probeS = new Proxy({}, {
+    get(_t, prop) {
+      if (prop === 'W') return 1920;
+      if (prop === 'H') return 1080;
+      if (prop === 'pal') return pal;
+      if (prop === 'dark') return false;
+      if (prop === 'numbers') return numbers || {};
+      if (prop === 'tw') return (val, a = 0, b = 1) => (b > a ? clampFn((Number(val) - a) / (b - a), 0, 1) : 1);
+      if (prop === 'mix') return mixFn;
+      if (prop === 'clamp') return clampFn;
+      if (prop === 'data') return () => 'c1';
+      if (prop === 'g' || prop === 'dim' || prop === 'clip') {
+        return (...args) => {
+          const fn = [...args].reverse().find((a) => typeof a === 'function');
+          if (fn) return fn();
+          return noopBox;
+        };
+      }
+      if (prop === 'part') {
+        return (name, _x, _y, size, params) => {
+          const key = String(name || '').trim();
+          const fn = inkObj.part(key);
+          return fn(probeS, params || {}, size || 100);
+        };
+      }
+      if (prop === 'math' || prop === 'eq') {
+        return (...args) => {
+          const texList = extractMathTextFromArgs(args);
+          if (prop === 'math' && typeof args[2] === 'string' && args[2].trim()) {
+            info.mathTexts.push(args[2]);
+          } else {
+            info.mathTexts.push(...texList);
+          }
+          return noopBox;
+        };
+      }
+      if (PROBE_SHAPE_METHODS.has(prop)) {
+        return () => {
+          info.shapeOps.add(prop);
+          info.shapeOpCount += 1;
+          return noopBox;
+        };
+      }
+      if (PROBE_CHART_METHODS.has(prop)) {
+        return () => {
+          info.chartOps.add(prop);
+          return noopBox;
+        };
+      }
+      return () => noopBox;
+    },
+  });
+
+  const probePState = {
+    t: 1,
+    age: 1,
+    prog: 1,
+    enteredAt: 0,
+    nextRetireAt: null,
+    effA: 1,
+    a: 1,
+    visible: true,
+    enterP: 1,
+    retireP: 0,
+    dx: 0,
+    dy: 0,
+    docked: false,
+  };
+  const probeCtx = {
+    t: 1,
+    numbers: numbers || {},
+    pal,
+    dark: false,
+    beat: { id: 's01.a' },
+    beatT: 1,
+    beatDur: 4,
+    beatP: 0.5,
+    speechP: 0.5,
+    clause: { index: 0, text: '' },
+    clauseIdx: 0,
+    clauseT: 1,
+    clauseDur: 2,
+    clauseP: 0.5,
+    knobs: {},
+    live: 1,
+    isFocused: true,
+    dim: 1,
+    focusKeys: [],
+    hasSubFocus: false,
+    spot: (_k, opts) => ({ ...(isPlainObject(opts) ? opts : {}), live: 1 }),
+    sub: () => 0.5,
+    subSpeech: () => 0.5,
+    motion: {
+      subSpan: () => 0.5,
+      tweenValue: (a = 0, b = 1, p = 0.5) => mixFn(a, b, p),
+      followCurve: () => ({ x: 0, y: 0, angle: 0 }),
+      morphPts: (a) => a || [],
+      stepPath: () => ({ pts: [] }),
+      drawStepPath: () => {},
+      drawRollAlong: () => {},
+    },
+  };
+
+  trackingState.active = info;
+  try {
+    def.draw(probeS, probePState, probeCtx);
+  } catch {
+    info.threw = true;
+  } finally {
+    trackingState.active = null;
+  }
+  return info;
 }
 
 function transformEsmForSandbox(src) {
@@ -666,60 +1011,103 @@ function transformEsmForSandbox(src) {
   return code;
 }
 
-function normalizeAssetChunk(raw, ctx) {
+function normalizeAssetChunk(raw, ctx, probeFn = null) {
   let resolved = raw;
   if (typeof resolved === 'function') resolved = resolved(ctx);
   else if (resolved && typeof resolved.build === 'function') resolved = resolved.build(ctx);
   else if (resolved && typeof resolved.createAssets === 'function') resolved = resolved.createAssets(ctx);
-  if (!isPlainObject(resolved)) return { parts: {}, anchors: {}, order: [], targets: new Set() };
+  if (!isPlainObject(resolved)) return { parts: {}, anchors: {}, order: [], targets: new Set(), partProbes: {} };
 
   const parts = isPlainObject(resolved.parts) ? resolved.parts : {};
-  const anchors = { ...(isPlainObject(resolved.anchors) ? resolved.anchors : {}) };
+  const rawAnchors = isPlainObject(resolved.anchors) ? resolved.anchors : {};
+  const anchors = { ...rawAnchors };
+  const partProbes = {};
   for (const [id, def] of Object.entries(parts)) {
     if (isPlainObject(def)) {
-      const box = def.box || (def.x != null && def.y != null && def.w != null && def.h != null
-        ? { x: def.x, y: def.y, w: def.w, h: def.h }
-        : null);
-      if (box && !anchors[id]) anchors[id] = box;
-      if (!box && def.anchor && anchors[def.anchor] && !anchors[id]) anchors[id] = anchors[def.anchor];
+      const box = toLintRectBox(def.box)
+        || (def.x != null && def.y != null && def.w != null && def.h != null
+          ? toLintRectBox({ x: def.x, y: def.y, w: def.w, h: def.h })
+          : null);
+      if (box && anchors[id] == null) anchors[id] = box;
+      if (!box && def.anchor && anchors[def.anchor] != null && anchors[id] == null) anchors[id] = anchors[def.anchor];
+      if (typeof probeFn === 'function') {
+        partProbes[id] = probeFn(def);
+      }
     }
   }
   const order = Array.isArray(resolved.order) && resolved.order.length
     ? resolved.order.map(String)
     : Object.keys(parts);
   const targets = new Set([...Object.keys(parts), ...Object.keys(anchors)]);
-  return { parts, anchors, order, targets };
+  return { parts, anchors, order, targets, partProbes };
+}
+
+function emptyAssetsInspection(assetsPath, error, rawSrc = null) {
+  return {
+    ok: false,
+    assetsPath,
+    rawSrc,
+    error,
+    global: { parts: {}, anchors: {}, order: [], targets: new Set(), partProbes: {} },
+    byScene: {},
+    explicitScenes: new Set(),
+    allParts: {},
+    allAnchors: {},
+    allTargets: new Set(),
+    registeredCustomParts: [],
+    mathFields: [],
+  };
 }
 
 /**
  * Safely inspect `assets.js` in a restricted Node VM and extract declared parts, anchors,
- * panel metadata, and math fields (supporting global, function-builder, and per-scene maps).
+ * panel metadata, and math fields (supporting global, function-builder, and per-scene maps,
+ * plus `Ink.part` registry and `engine/parts.js` starter-kit prop lookup).
  */
 export function inspectEpisodeAssets(epDir, numbers = {}, episode = null) {
   const relAsset = typeof episode?.assets === 'string' ? episode.assets : 'assets.js';
   const assetsPath = path.isAbsolute(relAsset) ? relAsset : path.join(epDir, relAsset);
   if (!fs.existsSync(assetsPath)) {
-    return {
-      ok: false,
-      assetsPath,
-      rawSrc: null,
-      error: `assets.js not found at ${assetsPath}`,
-      global: { parts: {}, anchors: {}, order: [], targets: new Set() },
-      byScene: {},
-      allParts: {},
-      allAnchors: {},
-      allTargets: new Set(),
-      mathFields: [],
-    };
+    return emptyAssetsInspection(assetsPath, `assets.js not found at ${assetsPath}`);
   }
 
   const rawSrc = fs.readFileSync(assetsPath, 'utf8');
   const transformed = transformEsmForSandbox(rawSrc);
   const moduleObj = { exports: {} };
+  const clampFn = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const mixFn = (a, b, t) => a + (b - a) * t;
+  const rawParts = Object.create(null);
+  const trackingState = { active: null };
+  const wrapTrackedPart = (name, fn) => {
+    if (typeof fn !== 'function') return fn;
+    return function trackedPart(...args) {
+      const info = trackingState.active;
+      const beforeShapes = info ? info.shapeOpCount : 0;
+      const result = fn.apply(this, args);
+      if (info && info.shapeOpCount > beforeShapes) {
+        info.partCalls.add(String(name));
+      }
+      return result;
+    };
+  };
   const inkObj = {
+    _parts: rawParts,
+    partsMeta: {},
     videoAssets: null,
+    clamp: clampFn,
+    mix: mixFn,
     palette: () => makeStubStage(numbers).pal,
     look: () => ({ id: 'plate', fonts: {} }),
+    part(name, draw, meta) {
+      if (draw === undefined) {
+        const fn = rawParts[name];
+        if (!fn) throw new Error(`Unknown part: ${name}`);
+        return wrapTrackedPart(name, fn);
+      }
+      rawParts[name] = draw;
+      if (meta !== undefined) inkObj.partsMeta[name] = meta;
+      return draw;
+    },
   };
   const windowObj = { Ink: inkObj, __INK_VIDEO_ASSETS: null };
   const sandbox = {
@@ -742,6 +1130,15 @@ export function inspectEpisodeAssets(epDir, numbers = {}, episode = null) {
     console: { log() {}, warn() {}, error() {} },
   };
   sandbox.globalThis = sandbox;
+  const vmCtx = vm.createContext(sandbox);
+
+  try {
+    const partsEngine = loadPartsEngineSource();
+    vm.runInContext(partsEngine.src, vmCtx, { filename: partsEngine.partsPath, timeout: 500 });
+  } catch (err) {
+    return emptyAssetsInspection(assetsPath, `error loading starter-kit parts: ${err.message}`, rawSrc);
+  }
+  const builtinPartNames = new Set(Object.keys(rawParts));
 
   // Capture named function declarations (e.g. createAssets) if ESM stripped export keyword
   const fnMatch = /\bfunction\s+(createAssets|buildAssets|build)\b/.exec(transformed);
@@ -750,43 +1147,9 @@ export function inspectEpisodeAssets(epDir, numbers = {}, episode = null) {
     : '';
 
   try {
-    vm.runInNewContext(`${transformed}\n${tailExpose}`, sandbox, { filename: assetsPath, timeout: 500 });
+    vm.runInContext(`${transformed}\n${tailExpose}`, vmCtx, { filename: assetsPath, timeout: 500 });
   } catch (err) {
-    return {
-      ok: false,
-      assetsPath,
-      rawSrc,
-      error: `error evaluating ${path.basename(assetsPath)}: ${err.message}`,
-      global: { parts: {}, anchors: {}, order: [], targets: new Set() },
-      byScene: {},
-      allParts: {},
-      allAnchors: {},
-      allTargets: new Set(),
-      mathFields: [],
-    };
-  }
-
-  let exported = null;
-  if (windowObj.__INK_VIDEO_ASSETS != null) exported = windowObj.__INK_VIDEO_ASSETS;
-  else if (sandbox.__INK_VIDEO_ASSETS != null) exported = sandbox.__INK_VIDEO_ASSETS;
-  else if (inkObj.videoAssets != null) exported = inkObj.videoAssets;
-  else if (typeof moduleObj.exports === 'function') exported = moduleObj.exports;
-  else if (isPlainObject(moduleObj.exports) && Object.keys(moduleObj.exports).length > 0) exported = moduleObj.exports;
-  else if (isPlainObject(moduleObj.exports?.default) || typeof moduleObj.exports?.default === 'function') exported = moduleObj.exports.default;
-
-  if (!exported) {
-    return {
-      ok: false,
-      assetsPath,
-      rawSrc,
-      error: `${path.basename(assetsPath)} did not export parts/anchors or a builder function`,
-      global: { parts: {}, anchors: {}, order: [], targets: new Set() },
-      byScene: {},
-      allParts: {},
-      allAnchors: {},
-      allTargets: new Set(),
-      mathFields: [],
-    };
+    return emptyAssetsInspection(assetsPath, `error evaluating ${path.basename(assetsPath)}: ${err.message}`, rawSrc);
   }
 
   const ctx = {
@@ -798,79 +1161,127 @@ export function inspectEpisodeAssets(epDir, numbers = {}, episode = null) {
     knobs: {},
   };
 
-  const isGlobalAssetModule = typeof exported === 'function'
-    || typeof exported.build === 'function'
-    || typeof exported.createAssets === 'function'
-    || isPlainObject(exported.parts)
-    || isPlainObject(exported.anchors);
+  const probeCache = new WeakMap();
+  const probeFn = (def) => {
+    if (!isPlainObject(def)) return null;
+    if (probeCache.has(def)) return probeCache.get(def);
+    const res = probePartDraw(def, numbers, inkObj, trackingState);
+    probeCache.set(def, res);
+    return res;
+  };
 
-  const globalAssets = isGlobalAssetModule
-    ? normalizeAssetChunk(exported, ctx)
-    : { parts: {}, anchors: {}, order: [], targets: new Set() };
-
+  let globalAssets;
   const byScene = {};
+  const explicitScenes = new Set();
   const sceneIds = Array.isArray(episode?.scenes)
     ? episode.scenes.map((sc) => sc?.id).filter(Boolean)
     : [];
 
-  if (isPlainObject(exported)) {
-    for (const [k, v] of Object.entries(exported)) {
-      if (['parts', 'anchors', 'order', 'build', 'createAssets', 'default'].includes(k)) continue;
-      if (isPlainObject(v) || typeof v === 'function') {
-        byScene[k] = normalizeAssetChunk(v, { ...ctx, sceneId: k });
+  try {
+    let exported = null;
+    if (windowObj.__INK_VIDEO_ASSETS != null) exported = windowObj.__INK_VIDEO_ASSETS;
+    else if (sandbox.__INK_VIDEO_ASSETS != null) exported = sandbox.__INK_VIDEO_ASSETS;
+    else if (inkObj.videoAssets != null) exported = inkObj.videoAssets;
+    else if (typeof moduleObj.exports === 'function') exported = moduleObj.exports;
+    else if (isPlainObject(moduleObj.exports) && Object.keys(moduleObj.exports).length > 0) exported = moduleObj.exports;
+    else if (isPlainObject(moduleObj.exports?.default) || typeof moduleObj.exports?.default === 'function') exported = moduleObj.exports.default;
+
+    if (!exported) {
+      return emptyAssetsInspection(assetsPath, `${path.basename(assetsPath)} did not export parts/anchors or a builder function`, rawSrc);
+    }
+
+    const isGlobalAssetModule = typeof exported === 'function'
+      || typeof exported.build === 'function'
+      || typeof exported.createAssets === 'function'
+      || isPlainObject(exported.parts)
+      || isPlainObject(exported.anchors);
+
+    globalAssets = isGlobalAssetModule
+      ? normalizeAssetChunk(exported, ctx, probeFn)
+      : { parts: {}, anchors: {}, order: [], targets: new Set(), partProbes: {} };
+
+    if (isPlainObject(exported)) {
+      for (const [k, v] of Object.entries(exported)) {
+        if (['parts', 'anchors', 'order', 'build', 'createAssets', 'default'].includes(k)) continue;
+        if (isPlainObject(v) || typeof v === 'function') {
+          byScene[k] = normalizeAssetChunk(v, { ...ctx, sceneId: k }, probeFn);
+          explicitScenes.add(k);
+        }
       }
     }
-  }
-  for (const sid of sceneIds) {
-    if (!byScene[sid]) {
-      byScene[sid] = normalizeAssetChunk(exported, { ...ctx, sceneId: sid });
-    }
-  }
-
-  const allParts = { ...globalAssets.parts };
-  const allAnchors = { ...globalAssets.anchors };
-  const allTargets = new Set(globalAssets.targets);
-  for (const chunk of Object.values(byScene)) {
-    Object.assign(allParts, chunk.parts);
-    Object.assign(allAnchors, chunk.anchors);
-    for (const t of chunk.targets) allTargets.add(t);
-  }
-
-  const mathFields = [];
-  for (const [id, def] of Object.entries(allParts)) {
-    if (!isPlainObject(def)) continue;
-    if (def.math != null) {
-      const tex = typeof def.math === 'string' ? def.math : (def.math.tex ?? def.math.latex ?? '');
-      if (typeof tex === 'string' && tex.trim()) {
-        mathFields.push({ path: `assets.parts.${id}.math`, tex });
+    for (const sid of sceneIds) {
+      if (!byScene[sid]) {
+        byScene[sid] = normalizeAssetChunk(exported, { ...ctx, sceneId: sid }, probeFn);
       }
     }
-    for (const k of ['formulaTex', 'pluggedTex']) {
-      if (typeof def[k] === 'string' && def[k].trim()) {
-        mathFields.push({ path: `assets.parts.${id}.${k}`, tex: def[k] });
-      }
-    }
-  }
 
-  return {
-    ok: true,
-    assetsPath,
-    rawSrc,
-    error: null,
-    global: globalAssets,
-    byScene,
-    allParts,
-    allAnchors,
-    allTargets,
-    mathFields,
-  };
+    const allParts = { ...globalAssets.parts };
+    const allAnchors = { ...globalAssets.anchors };
+    const allTargets = new Set(globalAssets.targets);
+    for (const chunk of Object.values(byScene)) {
+      Object.assign(allParts, chunk.parts);
+      Object.assign(allAnchors, chunk.anchors);
+      for (const t of chunk.targets) allTargets.add(t);
+    }
+
+    const mathFields = [];
+    const seenMathEntries = new Set();
+    const pushMathField = (fieldPath, tex) => {
+      if (typeof tex !== 'string' || !tex.trim()) return;
+      const dedupKey = `${fieldPath}::${tex}`;
+      if (seenMathEntries.has(dedupKey)) return;
+      seenMathEntries.add(dedupKey);
+      mathFields.push({ path: fieldPath, tex });
+    };
+    const collectChunkMathFields = (chunk) => {
+      for (const [id, def] of Object.entries(chunk?.parts || {})) {
+        if (!isPlainObject(def)) continue;
+        if (def.math != null) {
+          const tex = typeof def.math === 'string' ? def.math : (def.math.tex ?? def.math.latex ?? '');
+          pushMathField(`assets.parts.${id}.math`, tex);
+        }
+        for (const k of ['formulaTex', 'pluggedTex']) {
+          pushMathField(`assets.parts.${id}.${k}`, def[k]);
+        }
+        const probe = chunk?.partProbes?.[id];
+        if (probe && Array.isArray(probe.mathTexts)) {
+          for (const tex of probe.mathTexts) {
+            pushMathField(`assets.parts.${id}.math`, tex);
+          }
+        }
+      }
+    };
+    collectChunkMathFields(globalAssets);
+    for (const chunk of Object.values(byScene)) {
+      collectChunkMathFields(chunk);
+    }
+
+    const registeredCustomParts = Object.keys(rawParts).filter((k) => !builtinPartNames.has(k));
+
+    return {
+      ok: true,
+      assetsPath,
+      rawSrc,
+      error: null,
+      global: globalAssets,
+      byScene,
+      explicitScenes,
+      allParts,
+      allAnchors,
+      allTargets,
+      registeredCustomParts,
+      mathFields,
+    };
+  } catch (err) {
+    return emptyAssetsInspection(assetsPath, `error building ${path.basename(assetsPath)}: ${err.message}`, rawSrc);
+  }
 }
 
-function getBeatSpeechAndPauseCounts(beat) {
+function getBeatSpeechAndPauseCounts(beat, pointPauseSec = DEFAULT_POINT_PAUSE_SEC) {
   const raw = Array.isArray(beat?.narration)
     ? beat.narration.join(' ')
     : String(beat?.narration ?? beat?.say ?? '');
-  const segs = parsePauseSegments(raw);
+  const segs = parsePauseSegments(raw, { pointPauseSec });
   return {
     raw,
     clauseCount: segs.filter((s) => s.kind === 'speech').length,
@@ -884,7 +1295,7 @@ function toFiniteNumber(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-export function estimateBeatMaxSec(beat, beatCue) {
+export function estimateBeatMaxSec(beat, beatCue, opts = {}) {
   const cueDur = toFiniteNumber(beatCue?.durSec);
   if (cueDur != null && cueDur > 0) {
     return cueDur + 0.5;
@@ -893,8 +1304,9 @@ export function estimateBeatMaxSec(beat, beatCue) {
   if (beatDur != null && beatDur > 0) {
     return beatDur + 0.5;
   }
+  const pointPauseSec = resolveLintPointPauseSec(opts?.episode || null, opts);
   const text = collectBeatNarrationText(beat);
-  const segs = parsePauseSegments(text);
+  const segs = parsePauseSegments(text, { pointPauseSec });
   const words = countSpokenWords(text);
   const pauseSum = segs.reduce((s, x) => s + (x.kind === 'pause' ? x.sec : 0), 0);
   const lead = toFiniteNumber(beat?.holds?.leadSec) ?? toFiniteNumber(beat?.audioLead) ?? CALM_PACING_BOUNDS.leadSec;
@@ -910,7 +1322,7 @@ export function estimateBeatMaxSec(beat, beatCue) {
   return Math.max(12, Math.ceil(Number(((words / 1.4) + pauseSum + Math.max(0, lead) + post + 4).toFixed(6))));
 }
 
-function validateCueAt(atSpec, beat, fieldPath, fails, beatCue = null) {
+function validateCueAt(atSpec, beat, fieldPath, fails, beatCue = null, pointPauseSec = DEFAULT_POINT_PAUSE_SEC, episode = null) {
   if (atSpec == null || atSpec === '') {
     fails.push({
       field: fieldPath,
@@ -924,7 +1336,7 @@ function validateCueAt(atSpec, beat, fieldPath, fails, beatCue = null) {
       fails.push({ field: fieldPath, msg: `invalid numeric timing ${atSpec}`, fix: `use a finite number >= 0 at ${fieldPath}` });
       return;
     }
-    const maxSec = estimateBeatMaxSec(beat, beatCue);
+    const maxSec = estimateBeatMaxSec(beat, beatCue, { pointPauseSec, episode });
     if (atSpec > maxSec) {
       fails.push({
         field: fieldPath,
@@ -938,7 +1350,7 @@ function validateCueAt(atSpec, beat, fieldPath, fails, beatCue = null) {
   if (['start', 'end', 'settled', 'beatStart', 'beatEnd', 'voiceStart', 'voiceEnd', 'post', 'hold'].includes(raw)) {
     return;
   }
-  const { clauseCount, pauseCount } = getBeatSpeechAndPauseCounts(beat);
+  const { clauseCount, pauseCount } = getBeatSpeechAndPauseCounts(beat, pointPauseSec);
   const mClause = /^clause:(\d+)(?::(start|mid|end))?(?:\s*[+-]\s*[\d.]+)?$/i.exec(raw);
   if (mClause) {
     const idx = Number(mClause[1]);
@@ -957,8 +1369,8 @@ function validateCueAt(atSpec, beat, fieldPath, fails, beatCue = null) {
     if (idx >= pauseCount) {
       fails.push({
         field: fieldPath,
-        msg: `${raw} references pause ${idx}, but beat has only ${pauseCount} [pause X] / [pause breath] tag(s)`,
-        fix: `add [pause X] or [pause breath] tag(s) in narration or adjust ${fieldPath}`,
+        msg: `${raw} references pause ${idx}, but beat has only ${pauseCount} [pause X] / [pause point] / [pause breath] tag(s)`,
+        fix: `add [pause X], [pause point], or [pause breath] tag(s) in narration or adjust ${fieldPath}`,
       });
     }
     return;
@@ -1044,14 +1456,21 @@ function collectPlaceholderViolations(node, numbers, at, out, depth = 0) {
 }
 
 function boxOfPart(id, parts, anchors) {
-  const def = isPlainObject(parts[id]) ? parts[id] : null;
-  if (def && isPlainObject(def.box)) return def.box;
-  if (def && def.x != null && def.y != null && def.w != null && def.h != null) {
-    return { x: def.x, y: def.y, w: def.w, h: def.h };
+  const anchorBox = anchors?.[id] != null ? toLintRectBox(anchors[id]) : null;
+  if (anchorBox) return anchorBox;
+  const def = isPlainObject(parts?.[id]) ? parts[id] : null;
+  if (!def) return null;
+  const defBox = toLintRectBox(def.box);
+  if (defBox) return defBox;
+  if (def.x != null && def.y != null && def.w != null && def.h != null) {
+    const xywh = toLintRectBox({ x: def.x, y: def.y, w: def.w, h: def.h });
+    if (xywh) return xywh;
   }
-  if (isPlainObject(anchors[id])) return anchors[id];
-  if (def && isPlainObject(def.plotBox)) return def.plotBox;
-  return null;
+  if (def.anchor && anchors?.[def.anchor] != null) {
+    const linked = toLintRectBox(anchors[def.anchor]);
+    if (linked) return linked;
+  }
+  return toLintRectBox(def.plotBox);
 }
 
 function boxesOverlapFraction(a, b) {
@@ -1157,28 +1576,166 @@ export function parseFocusTarget(raw) {
   return { raw: s, kind: 'part', partId: s, subKey: null, tag: null };
 }
 
+const SHOT_MERGE_FIELDS = [
+  'target', 'part', 'to', 'show', 'focus', 'spotlight', 'frame', 'twins',
+  'zoom', 'scale', 'camera', 'cam', 'dur', 'preset', 'pad', 'fit',
+  'pause', 'release', 'retireOthers', 'returnAt', 'returnDur',
+  'holdAcrossBeats', 'holdAcrossScenes', 'c', 'spotDim', 'dim', 'glowClass', 'brackets',
+  'retireDur', 'breathSec', 'enterDur', 'center',
+];
+
+function normalizeLintShotSpec(sc) {
+  if (!isPlainObject(sc) || sc.shot == null) return null;
+  const raw = sc.shot;
+  const obj = isPlainObject(raw) ? raw : null;
+  const verbRaw = obj
+    ? (obj.verb !== undefined ? obj.verb : (obj.kind !== undefined ? obj.kind : obj.type))
+    : raw;
+  if (typeof verbRaw !== 'string') {
+    return { invalid: true, raw: verbRaw, obj, isObj: Boolean(obj) };
+  }
+  const verb = verbRaw.trim().toLowerCase();
+  const { SHOT_VERBS: allowedVerbs } = loadVideoEngineHelpers();
+  if (!allowedVerbs.includes(verb)) {
+    return { invalid: true, raw: verbRaw, verb, obj, isObj: Boolean(obj) };
+  }
+  const merged = { invalid: false, verb, isObj: Boolean(obj), obj };
+  for (const key of SHOT_MERGE_FIELDS) {
+    if (obj && obj[key] !== undefined) {
+      merged[key] = obj[key];
+    } else if (sc[key] !== undefined) {
+      merged[key] = sc[key];
+    }
+  }
+  return merged;
+}
+
+function buildLintShotCameraSpec(shot, fallbackTarget) {
+  if (!shot || shot.camera === false || shot.cam === false) return null;
+  const camField = shot.camera !== undefined ? shot.camera : shot.cam;
+  if (camField === 'wide' || camField === '*' || (isPlainObject(camField) && camField.wide)) {
+    return 'wide';
+  }
+  if (shot.frame === 'wide' || shot.frame === '*') {
+    return 'wide';
+  }
+  const base = isPlainObject(camField)
+    ? { ...camField }
+    : Array.isArray(camField)
+      ? (toLintRectBox(camField) ? { box: toLintRectBox(camField) } : {})
+      : (isPlainObject(shot.zoom) ? { ...shot.zoom } : {});
+  if (typeof camField === 'string' && !base.target && !base.to) base.target = camField;
+  const zoomNum = toFiniteNumber(shot.zoom);
+  if (typeof shot.zoom === 'string' && zoomNum == null && !base.target && !base.to) base.target = shot.zoom;
+  if (zoomNum != null && base.zoom == null) base.zoom = zoomNum;
+  const scaleNum = toFiniteNumber(shot.scale);
+  if (scaleNum != null && base.scale == null && base.zoom == null) base.scale = scaleNum;
+  if (shot.frame != null && shot.frame !== false) {
+    if (typeof shot.frame === 'string') {
+      const fStr = shot.frame.trim();
+      if (fStr === 'wide' || fStr === '*') return 'wide';
+      if (fStr) base.target = fStr;
+    } else if (Array.isArray(shot.frame)) {
+      const rb = toLintRectBox(shot.frame);
+      if (rb) base.box = rb;
+    } else if (isPlainObject(shot.frame)) {
+      if (shot.frame.wide) return 'wide';
+      const isRectOrCircle = (
+        (shot.frame.x != null && shot.frame.y != null && shot.frame.w != null && shot.frame.h != null)
+        || (shot.frame.cx != null && shot.frame.cy != null)
+      );
+      if (isRectOrCircle) {
+        const rb = toLintRectBox(shot.frame);
+        if (rb) base.box = rb;
+        for (const k of Object.keys(shot.frame)) {
+          if (!['x', 'y', 'w', 'h', 'cx', 'cy', 'r'].includes(k)) {
+            base[k] = shot.frame[k];
+          }
+        }
+      } else {
+        Object.assign(base, shot.frame);
+      }
+    }
+  }
+  if (!base.target && base.to) base.target = base.to;
+  if (!base.target && base.box == null) base.target = fallbackTarget || null;
+  const durNum = toFiniteNumber(shot.dur);
+  if (durNum != null && base.dur == null) base.dur = durNum;
+  if (shot.preset != null && base.preset == null) base.preset = shot.preset;
+  const padNum = toFiniteNumber(shot.pad);
+  if (padNum != null && base.pad == null) base.pad = padNum;
+  const fitNum = toFiniteNumber(shot.fit);
+  if (fitNum != null && base.fit == null) base.fit = fitNum;
+  if (shot.brackets != null && base.brackets == null) base.brackets = shot.brackets;
+  if (shot.returnAt != null && base.returnAt == null) base.returnAt = shot.returnAt;
+  if (shot.returnDur != null && base.returnDur == null) base.returnDur = shot.returnDur;
+  return base;
+}
+
+function extractTargetStrings(rawSpec) {
+  if (rawSpec == null || rawSpec === false || rawSpec === '*') return [];
+  const items = Array.isArray(rawSpec) ? rawSpec : [rawSpec];
+  return items
+    .map((x) => (isPlainObject(x) ? String(x.target ?? x.id ?? '').trim() : (x === false || x == null ? '' : String(x).trim())))
+    .filter((s) => s && s !== '*');
+}
+
+function getShotTwins(ev, shot, spotlight) {
+  const mergedTwins = shot ? shot.twins : ev?.twins;
+  return mergedTwins ?? spotlight?.twins;
+}
+
 function extractFocusEvent(ev) {
-  if (!isPlainObject(ev)) return { hasOp: false, isRelease: false, targets: [] };
+  if (!isPlainObject(ev)) return { hasOp: false, isRelease: false, targets: [], twins: [] };
+  const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+  if (shot && !shot.invalid) {
+    const spObj = isPlainObject(shot.spotlight) ? shot.spotlight : null;
+    const shotFocusRaw = shot.focus !== undefined
+      ? shot.focus
+      : (spObj
+        ? (spObj.targets !== undefined ? spObj.targets : (spObj.focus !== undefined ? spObj.focus : spObj.target))
+        : (shot.spotlight !== undefined && shot.spotlight !== false ? shot.spotlight : undefined));
+    const rawTwins = getShotTwins(ev, shot, spObj);
+    const declaredTwins = dedupStringList(extractTargetStrings(rawTwins));
+    const isRelease = shot.release === true
+      || (spObj && spObj.release === true)
+      || shot.spotlight === false
+      || shotFocusRaw === '*'
+      || (Array.isArray(shotFocusRaw) && shotFocusRaw.length === 0 && declaredTwins.length === 0);
+    if (isRelease) return { hasOp: true, isRelease: true, targets: [], twins: [] };
+    const usesTargetFallback = shot.verb === 'lean' || shot.verb === 'walk';
+    const baseFocus = shotFocusRaw !== undefined ? shotFocusRaw : (usesTargetFallback ? shot.target : undefined);
+    const hasBaseFocus = baseFocus != null && baseFocus !== false && baseFocus !== '*' && (!Array.isArray(baseFocus) || baseFocus.length > 0);
+    if (hasBaseFocus || declaredTwins.length > 0) {
+      const targets = dedupStringList(
+        (hasBaseFocus ? extractTargetStrings(baseFocus) : []).concat(declaredTwins),
+      );
+      return { hasOp: true, isRelease: false, targets, twins: declaredTwins };
+    }
+    return { hasOp: false, isRelease: false, targets: [], twins: declaredTwins };
+  }
+
   const spObj = isPlainObject(ev.spotlight) ? ev.spotlight : null;
   const rawFocusSpec = ev.focus !== undefined
     ? ev.focus
     : (spObj
       ? (spObj.targets !== undefined ? spObj.targets : (spObj.focus !== undefined ? spObj.focus : spObj.target))
       : ev.spotlight);
+  const rawTwins = ev.twins !== undefined ? ev.twins : (spObj && spObj.twins !== undefined ? spObj.twins : undefined);
+  const declaredTwins = dedupStringList(extractTargetStrings(rawTwins));
   const isRelease = ev.release === true
     || (spObj && spObj.release === true)
     || ev.spotlight === false
     || rawFocusSpec === '*'
-    || (Array.isArray(rawFocusSpec) && rawFocusSpec.length === 0);
-  if (isRelease) return { hasOp: true, isRelease: true, targets: [] };
-  if (rawFocusSpec != null) {
-    const items = Array.isArray(rawFocusSpec) ? rawFocusSpec : [rawFocusSpec];
-    const targets = items
-      .map((x) => (isPlainObject(x) ? String(x.target ?? x.id ?? '').trim() : String(x ?? '').trim()))
-      .filter(Boolean);
-    return { hasOp: true, isRelease: false, targets };
+    || (Array.isArray(rawFocusSpec) && rawFocusSpec.length === 0 && declaredTwins.length === 0);
+  if (isRelease) return { hasOp: true, isRelease: true, targets: [], twins: [] };
+  if ((rawFocusSpec != null && rawFocusSpec !== false) || declaredTwins.length > 0) {
+    const targets = dedupStringList(
+      (rawFocusSpec != null && rawFocusSpec !== false ? extractTargetStrings(rawFocusSpec) : []).concat(declaredTwins),
+    );
+    return { hasOp: true, isRelease: false, targets, twins: declaredTwins };
   }
-  return { hasOp: false, isRelease: false, targets: [] };
+  return { hasOp: false, isRelease: false, targets: [], twins: [] };
 }
 
 function isFocusedTarget(partId, focusTargets) {
@@ -1212,12 +1769,55 @@ function runAntiCollageCheck(episode, assetsInfo, fails) {
     };
   };
 
-  const applyEvent = (ev, sceneParts, sceneAnchors) => {
+  const applyEvent = (ev) => {
     if (!ev || typeof ev !== 'object') return;
     if (Array.isArray(ev.landmarks)) {
       for (const lm of ev.landmarks) landmarks.add(String(lm));
     }
-    if (isPlainObject(ev.replace)) {
+    const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+    const isStructuralShot = Boolean(shot && !shot.invalid && (shot.verb === 'center' || shot.verb === 'cut'));
+    if (isStructuralShot) {
+      if (shot.verb === 'center') {
+        const rawTarget = shot.target ?? shot.part ?? shot.to ?? shot.show ?? null;
+        const targetPartIds = extractPartIds(rawTarget);
+        const targetSet = new Set(targetPartIds);
+        const revealSet = new Set(toList(ev.reveal));
+        if (shot.retireOthers !== false && targetPartIds.length > 0) {
+          for (const curId of Array.from(active)) {
+            if (!targetSet.has(curId) && !revealSet.has(curId) && !landmarks.has(curId) && !docked.has(curId)) {
+              active.delete(curId);
+              docked.delete(curId);
+              dimmedStreak.delete(curId);
+            }
+          }
+        }
+        for (const id of [...targetPartIds, ...revealSet]) {
+          active.add(id);
+          docked.delete(id);
+        }
+      } else if (shot.verb === 'cut') {
+        const rawTo = shot.to ?? shot.target ?? shot.part ?? shot.show ?? null;
+        const inIds = extractPartIds(rawTo);
+        const inSet = new Set(inIds);
+        const revealSet = new Set(toList(ev.reveal));
+        if (shot.returnAt == null) {
+          if (inIds.length > 0 && shot.retireOthers !== false) {
+            for (const curId of Array.from(active)) {
+              if (!inSet.has(curId) && !revealSet.has(curId) && !landmarks.has(curId) && !docked.has(curId)) {
+                active.delete(curId);
+                docked.delete(curId);
+                dimmedStreak.delete(curId);
+              }
+            }
+          }
+          for (const id of [...inIds, ...revealSet]) {
+            active.add(id);
+            docked.delete(id);
+          }
+        }
+      }
+    }
+    if (!isStructuralShot && isPlainObject(ev.replace)) {
       for (const outId of toList(ev.replace.out)) {
         active.delete(outId);
         docked.delete(outId);
@@ -1228,7 +1828,7 @@ function runAntiCollageCheck(episode, assetsInfo, fails) {
         docked.delete(inId);
       }
     }
-    if (ev.solo) {
+    if (!isStructuralShot && ev.solo) {
       const soloObj = isPlainObject(ev.solo) ? ev.solo : null;
       const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : ev.solo);
       const soloSet = new Set(soloIds);
@@ -1259,9 +1859,11 @@ function runAntiCollageCheck(episode, assetsInfo, fails) {
         }
       }
     }
-    for (const id of [...toList(ev.reveal), ...toList(ev.show), ...toList(ev.unknown)]) {
-      active.add(id);
-      docked.delete(id);
+    if (!isStructuralShot) {
+      for (const id of [...toList(ev.reveal), ...toList(ev.show), ...toList(ev.unknown)]) {
+        active.add(id);
+        docked.delete(id);
+      }
     }
 
     const fEv = extractFocusEvent(ev);
@@ -1304,7 +1906,14 @@ function runAntiCollageCheck(episode, assetsInfo, fails) {
         spotlight: beat.spotlight,
         focus: beat.focus,
         release: beat.release,
-      }, scParts, scAnchors);
+        shot: beat.shot,
+        target: beat.target,
+        part: beat.part,
+        to: beat.to,
+        twins: beat.twins,
+        retireOthers: beat.retireOthers,
+        returnAt: beat.returnAt,
+      });
 
       let beatMaxPanels = countDistinctActivePanels(
         new Set([...active].filter((id) => !docked.has(id))),
@@ -1316,7 +1925,7 @@ function runAntiCollageCheck(episode, assetsInfo, fails) {
 
       const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
       for (const sub of subCues) {
-        applyEvent(sub, scParts, scAnchors);
+        applyEvent(sub);
         const snap = countDistinctActivePanels(
           new Set([...active].filter((id) => !docked.has(id))),
           scParts,
@@ -1412,14 +2021,29 @@ function runStaticTableCausalClaimCheck(episode, assetsInfo, fails) {
 
   const applyStageEvent = (ev, beatStageIds) => {
     if (!isPlainObject(ev)) return;
-    if (isPlainObject(ev.replace)) {
+    const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+    const isStructuralShot = Boolean(shot && !shot.invalid && (shot.verb === 'center' || shot.verb === 'cut'));
+    if (isStructuralShot) {
+      const rawT = shot.verb === 'cut'
+        ? (shot.to ?? shot.target ?? shot.part ?? shot.show)
+        : (shot.target ?? shot.part ?? shot.to ?? shot.show);
+      const ids = extractPartIds(rawT);
+      if (ids.length > 0 && shot.retireOthers !== false) {
+        active.clear();
+      }
+      for (const id of [...ids, ...toList(ev.reveal)]) {
+        active.add(id);
+        beatStageIds.add(id);
+      }
+    }
+    if (!isStructuralShot && isPlainObject(ev.replace)) {
       for (const outId of toList(ev.replace.out)) active.delete(outId);
       for (const inId of toList(ev.replace.in)) {
         active.add(inId);
         beatStageIds.add(inId);
       }
     }
-    if (ev.solo != null) {
+    if (!isStructuralShot && ev.solo != null) {
       const soloObj = isPlainObject(ev.solo) ? ev.solo : null;
       const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : ev.solo);
       active.clear();
@@ -1429,9 +2053,11 @@ function runStaticTableCausalClaimCheck(episode, assetsInfo, fails) {
       }
     }
     for (const rId of toList(ev.retire)) active.delete(rId);
-    for (const id of [...toList(ev.reveal), ...toList(ev.show), ...toList(ev.unknown)]) {
-      active.add(id);
-      beatStageIds.add(id);
+    if (!isStructuralShot) {
+      for (const id of [...toList(ev.reveal), ...toList(ev.show), ...toList(ev.unknown)]) {
+        active.add(id);
+        beatStageIds.add(id);
+      }
     }
   };
 
@@ -1553,12 +2179,16 @@ function evaluateMechanismCutaway(episode, assetsInfo) {
         reason = `lookup table part "${id}"`;
         break;
       }
+      if (isRejectedTruthy(def.rejected)) {
+        reason = `rejected lookup/trap part "${id}"`;
+        break;
+      }
     }
   }
 
   if (!reason) {
     for (const b of allBeats) {
-      if (toList(b.rejected).length > 0 || (Array.isArray(b.subCues) && b.subCues.some((sub) => toList(sub?.rejected).length > 0))) {
+      if (isRejectedTruthy(b.rejected) || (Array.isArray(b.subCues) && b.subCues.some((sub) => isRejectedTruthy(sub?.rejected)))) {
         reason = `rejected lookup/trap candidate in beat "${b.id || '?'}"`;
         break;
       }
@@ -1688,20 +2318,20 @@ function isSymbolicFormulaPart(partId, partDef) {
 
 function countValidProvenanceCues(beat) {
   let count = 0;
-  const subCues = Array.isArray(beat?.subCues) ? beat.subCues : [];
-  for (const sub of subCues) {
-    const p = sub?.provenance;
-    if (isPlainObject(p) && typeof p.symbol === 'string' && p.symbol.trim() && (p.meaning || p.color)) {
-      count += 1;
-    }
-  }
-  if (Array.isArray(beat?.provenance)) {
-    for (const p of beat.provenance) {
+  const countList = (raw) => {
+    if (raw == null) return;
+    const list = Array.isArray(raw) ? raw : [raw];
+    for (const p of list) {
       if (isPlainObject(p) && typeof p.symbol === 'string' && p.symbol.trim() && (p.meaning || p.color)) {
         count += 1;
       }
     }
+  };
+  const subCues = Array.isArray(beat?.subCues) ? beat.subCues : [];
+  for (const sub of subCues) {
+    countList(sub?.provenance);
   }
+  countList(beat?.provenance);
   return count;
 }
 
@@ -1725,11 +2355,20 @@ function runFormulaProvenanceCheck(episode, assetsInfo, fails) {
       if (!isPlainObject(beat)) continue;
       const bp = `scenes[${si}].beats[${bi}]`;
 
+      const extractShotPartIds = (ev) => {
+        const shot = ev?.shot != null ? normalizeLintShotSpec(ev) : null;
+        if (!shot || shot.invalid) return [];
+        if (shot.verb === 'center') return extractPartIds(shot.target ?? shot.part ?? shot.to ?? shot.show);
+        if (shot.verb === 'cut') return extractPartIds(shot.to ?? shot.target ?? shot.part ?? shot.show);
+        return [];
+      };
+
       const beatPartIds = new Set([
         ...toList(beat.reveal),
         ...toList(beat.show),
         ...toList(beat.solo?.parts ?? beat.solo?.in ?? beat.solo),
         ...toList(beat.replace?.in),
+        ...extractShotPartIds(beat),
         ...(Array.isArray(beat.shows) ? beat.shows.flatMap((sh) => (isPlainObject(sh) ? toList(sh.target) : [])) : []),
       ]);
       const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
@@ -1740,6 +2379,7 @@ function runFormulaProvenanceCheck(episode, assetsInfo, fails) {
           ...toList(sub.show),
           ...toList(sub.solo?.parts ?? sub.solo?.in ?? sub.solo),
           ...toList(sub.replace?.in),
+          ...extractShotPartIds(sub),
         ]) beatPartIds.add(id);
       }
 
@@ -1971,11 +2611,18 @@ function resolveLintPostHoldSec(beat, preset = CALM_PRESET) {
   return preset.holdSec ?? CALM_PACING_BOUNDS.holdSec;
 }
 
-function computeBeatDurationEstimate(beat, { sceneId = 's01', beatIndex = 0, preset = CALM_PRESET, targetWpm = CALM_TUTOR_WPM_BOUNDS.target, numbers = null } = {}) {
+function computeBeatDurationEstimate(beat, {
+  sceneId = 's01',
+  beatIndex = 0,
+  preset = CALM_PRESET,
+  targetWpm = CALM_TUTOR_WPM_BOUNDS.target,
+  numbers = null,
+  pointPauseSec = DEFAULT_POINT_PAUSE_SEC,
+} = {}) {
   const beatId = String(beat?.id || beat?.name || `${sceneId}.${String.fromCharCode(97 + beatIndex)}`);
   const rawText = collectBeatNarrationText(beat);
   const text = isPlainObject(numbers) ? interpolateNumbersInText(rawText, numbers) : rawText;
-  const segs = parsePauseSegments(text);
+  const segs = parsePauseSegments(text, { pointPauseSec });
   const words = countSpokenWords(text);
   const spokenSecRaw = words > 0 ? (words * 60) / targetWpm : 0;
   const pauseSecRaw = segs.reduce((sum, s) => sum + (s.kind === 'pause' ? s.sec : 0), 0);
@@ -2009,12 +2656,14 @@ export function estimateBeatDuration(beat, opts = {}) {
   const episode = opts.episode || null;
   const resolved = resolveLintAudioPreset(episode, opts);
   const targetWpm = resolveDraftTargetWpm(episode, resolved.presetName, resolved.preset, opts);
+  const pointPauseSec = resolveLintPointPauseSec(episode, opts);
   const { entry } = computeBeatDurationEstimate(beat, {
     sceneId: String(opts.sceneId || beat?.sceneId || 's01'),
     beatIndex: Number.isInteger(opts.beatIndex) ? opts.beatIndex : 0,
     preset: resolved.preset,
     targetWpm,
     numbers: opts.numbers || null,
+    pointPauseSec,
   });
   return entry;
 }
@@ -2026,6 +2675,7 @@ export function estimateBeatDuration(beat, opts = {}) {
 export function estimateEpisodeDuration(episode, opts = {}) {
   const resolved = resolveLintAudioPreset(episode, opts);
   const targetWpm = resolveDraftTargetWpm(episode, resolved.presetName, resolved.preset, opts);
+  const pointPauseSec = resolveLintPointPauseSec(episode, opts);
   const scenes = Array.isArray(episode?.scenes)
     ? episode.scenes
     : (Array.isArray(episode?.beats) ? [{ id: 's01', beats: episode.beats }] : []);
@@ -2046,6 +2696,7 @@ export function estimateEpisodeDuration(episode, opts = {}) {
         preset: resolved.preset,
         targetWpm,
         numbers: opts.numbers || null,
+        pointPauseSec,
       });
       beats.push(entry);
       totalDurRaw += rawDurSec;
@@ -2116,11 +2767,12 @@ function buildLintBeatTiming(beat, beatCue, startCursor, timingOpts = {}) {
 
   const preset = timingOpts.preset || CALM_PRESET;
   const wpm = toFiniteNumber(timingOpts.targetWpm) || BEAT_PACING_BOUNDS.draftTargetWpm;
+  const pointPauseSec = resolveLintPointPauseSec(timingOpts.episode || null, timingOpts);
   const rawNarration = collectBeatNarrationText(beat);
   const narration = isPlainObject(timingOpts.numbers)
     ? interpolateNumbersInText(rawNarration, timingOpts.numbers)
     : rawNarration;
-  const segs = parsePauseSegments(narration);
+  const segs = parsePauseSegments(narration, { pointPauseSec });
   const hasSpeech = segs.some((s) => s.kind === 'speech');
   const hasAnySeg = segs.length > 0;
   const leadSec = resolveLintLeadSec(beat, preset, hasAnySeg);
@@ -2187,7 +2839,7 @@ function resolveLintCueTime(atSpec, bt, leadAdvance = RUNTIME_PACING_DEFAULTS.at
   const vEnd = bt.voiceEnd;
   const adv = leadAdvance != null ? Number(leadAdvance) : RUNTIME_PACING_DEFAULTS.attentionLeadSec;
 
-  if (atSpec == null || atSpec === 'start' || atSpec === 'beatStart') {
+  if (atSpec == null || atSpec === 'start' || atSpec === 'beatStart' || atSpec === 'enter') {
     return { t: bStart, isPostCue: false };
   }
   if (typeof atSpec === 'number' && Number.isFinite(atSpec)) {
@@ -2244,6 +2896,87 @@ function resolveLintCueTime(atSpec, bt, leadAdvance = RUNTIME_PACING_DEFAULTS.at
   return { t: bStart, isPostCue: false };
 }
 
+function resolveLintClauseBucket(atSpec, bt, leadAdvance = RUNTIME_PACING_DEFAULTS.attentionLeadSec) {
+  const adv = leadAdvance != null ? Number(leadAdvance) : RUNTIME_PACING_DEFAULTS.attentionLeadSec;
+  const clauses = Array.isArray(bt?.clauses) ? bt.clauses : [];
+  const pauses = Array.isArray(bt?.pauses) ? bt.pauses : [];
+
+  if (atSpec === undefined || atSpec === null || atSpec === '') {
+    return clauses.length > 0 ? 'clause:0' : 'start';
+  }
+
+  const mapTimeToBucket = (t) => {
+    if (clauses.length > 0 && t < clauses[0].start - 1e-4) {
+      return 'clause:0';
+    }
+    for (const cl of clauses) {
+      if (t >= cl.start - adv - 1e-4 && t <= cl.end + 1e-4) {
+        return `clause:${cl.index}`;
+      }
+    }
+    for (const p of pauses) {
+      if (t >= p.start - 1e-4 && t <= p.end + 1e-4) {
+        return `pause:${p.index}`;
+      }
+    }
+    if (bt && t >= bt.voiceEnd - 1e-4) {
+      return 'post';
+    }
+    return `num:${roundLintSec(t)}`;
+  };
+
+  if (typeof atSpec === 'number') {
+    if (!Number.isFinite(atSpec)) return clauses.length > 0 ? 'clause:0' : 'start';
+    const { t } = resolveLintCueTime(atSpec, bt, adv);
+    return mapTimeToBucket(t);
+  }
+
+  const raw = String(atSpec).trim().toLowerCase();
+  if (!raw || raw === 'start' || raw === 'beatstart' || raw === 'enter' || raw === 'voicestart') {
+    return clauses.length > 0 ? 'clause:0' : 'start';
+  }
+  if (raw === 'end' || raw === 'settled' || raw === 'beatend' || raw === 'post' || raw === 'hold' || raw === 'voiceend') {
+    return 'post';
+  }
+
+  const mClause = /^clause:(\d+)(?::(start|mid|end))?(?:\s*([+-]\s*[\d.]+))?$/i.exec(raw);
+  if (mClause) {
+    const idx = Number(mClause[1]);
+    const offset = mClause[3] ? Number(mClause[3].replace(/\s+/g, '')) : 0;
+    if (!Number.isFinite(offset) || Math.abs(offset) <= 1e-6) {
+      return `clause:${idx}`;
+    }
+    const { t } = resolveLintCueTime(atSpec, bt, adv);
+    const clSelf = clauses[idx];
+    if (clSelf && t >= clSelf.start - adv - 1e-4 && t <= clSelf.end + 1e-4) {
+      return `clause:${idx}`;
+    }
+    return mapTimeToBucket(t);
+  }
+
+  const mPause = /^pause:(\d+)(?::(start|mid|end))?(?:\s*([+-]\s*[\d.]+))?$/i.exec(raw);
+  if (mPause) {
+    const idx = Number(mPause[1]);
+    const offset = mPause[3] ? Number(mPause[3].replace(/\s+/g, '')) : 0;
+    if (!Number.isFinite(offset) || Math.abs(offset) <= 1e-6) {
+      return `pause:${idx}`;
+    }
+    const { t } = resolveLintCueTime(atSpec, bt, adv);
+    const pSelf = pauses[idx];
+    if (pSelf && t >= pSelf.start - 1e-4 && t <= pSelf.end + 1e-4) {
+      return `pause:${idx}`;
+    }
+    return mapTimeToBucket(t);
+  }
+
+  const num = Number(raw);
+  if (Number.isFinite(num)) {
+    const { t } = resolveLintCueTime(num, bt, adv);
+    return mapTimeToBucket(t);
+  }
+  return raw;
+}
+
 function isFormulaVisualPart(partId, partDef, beat) {
   if (toList(beat?.formulaPart).includes(partId)) return true;
   if (Array.isArray(beat?.shows)) {
@@ -2298,10 +3031,12 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns, tim
   const allSpans = [];
   const resolvedPreset = resolveLintAudioPreset(episode, timingOpts);
   const resolvedTargetWpm = resolveDraftTargetWpm(episode, resolvedPreset.presetName, resolvedPreset.preset, timingOpts);
+  const pointPauseSec = resolveLintPointPauseSec(episode, timingOpts, cues);
   const beatTimingOpts = {
     preset: resolvedPreset.preset,
     targetWpm: resolvedTargetWpm,
     numbers: timingOpts.numbers || null,
+    pointPauseSec,
   };
 
   const partsForScene = (sceneId) => {
@@ -2402,14 +3137,17 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns, tim
 
       const events = [];
       const hasBeatDirectives = beat.reveal || beat.show || beat.retire || beat.replace || beat.solo
-        || beat.dockChip || beat.cutaway || beat.contrast || beat.split || beat.unknown;
+        || beat.dockChip || beat.cutaway || beat.contrast || beat.split || beat.unknown
+        || beat.shot != null || beat.twins != null;
       if (hasBeatDirectives) {
+        const beatShot = beat.shot != null ? normalizeLintShotSpec({ shot: beat.shot }) : null;
+        const skipBeatShowAsReveal = Boolean(beatShot && !beatShot.invalid && (beatShot.verb === 'center' || beatShot.verb === 'cut'));
         events.push({
           t: bt.start,
           isPostCue: false,
           order: 0,
           spec: {
-            reveal: beat.reveal || beat.show,
+            reveal: skipBeatShowAsReveal ? beat.reveal : (beat.reveal || beat.show),
             retire: beat.retire,
             replace: beat.replace,
             solo: beat.solo,
@@ -2421,6 +3159,16 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns, tim
             landmarks: beat.landmarks,
             enterDur: beat.enterDur,
             retireDur: beat.retireDur,
+            shot: beat.shot,
+            target: beat.target,
+            part: beat.part,
+            to: beat.to,
+            show: beat.show,
+            focus: beat.focus,
+            twins: beat.twins,
+            retireOthers: beat.retireOthers,
+            returnAt: beat.returnAt,
+            breathSec: beat.breathSec,
           },
         });
       }
@@ -2439,20 +3187,146 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns, tim
       for (const ev of events) {
         const scSpec = ev.spec;
         const t0 = ev.t;
+        const shot = scSpec.shot != null ? normalizeLintShotSpec(scSpec) : null;
+        const isStructuralShot = Boolean(shot && !shot.invalid && (shot.verb === 'center' || shot.verb === 'cut'));
 
         if (Array.isArray(scSpec.landmarks)) {
           for (const lm of scSpec.landmarks) landmarks.add(String(lm));
         }
 
         const hasStructuredTransition = Boolean(
-          (scSpec.replace && isPlainObject(scSpec.replace))
+          isStructuralShot
+          || (scSpec.replace && isPlainObject(scSpec.replace))
           || scSpec.solo
           || scSpec.cutaway
           || scSpec.contrast
           || scSpec.split,
         );
 
-        if (scSpec.replace && isPlainObject(scSpec.replace)) {
+        if (isStructuralShot) {
+          if (shot.verb === 'center') {
+            const spObj = isPlainObject(shot.spotlight) ? shot.spotlight : null;
+            const shotFocusRaw = shot.focus !== undefined
+              ? shot.focus
+              : (spObj ? (spObj.targets ?? spObj.focus ?? spObj.target) : (shot.spotlight !== undefined && shot.spotlight !== false ? shot.spotlight : undefined));
+            const declaredTwins = extractTargetStrings(getShotTwins(scSpec, shot, spObj));
+            const focusTargets = (shotFocusRaw != null && shotFocusRaw !== false && shotFocusRaw !== '*')
+              ? extractTargetStrings(shotFocusRaw).concat(declaredTwins)
+              : declaredTwins;
+            const firstFocusPart = extractPartIds(focusTargets)[0] || null;
+            const rawTarget = shot.target ?? shot.part ?? shot.to ?? shot.show ?? firstFocusPart;
+            const targetPartIds = extractPartIds(rawTarget);
+            const structuralRevealIds = toList(scSpec.reveal);
+            const targetSet = new Set(targetPartIds);
+            const revSet = new Set(structuralRevealIds);
+            const rDur = toFiniteNumber(shot.retireDur) ?? RUNTIME_PACING_DEFAULTS.retireDurSec;
+            const bDur = toFiniteNumber(shot.breathSec) ?? RUNTIME_PACING_DEFAULTS.breathSec;
+            const eDurNum = toFiniteNumber(shot.enterDur);
+            const eDur = eDurNum ?? RUNTIME_PACING_DEFAULTS.enterDurSec;
+            const outIds = [];
+            if (shot.retireOthers !== false && targetPartIds.length > 0) {
+              for (const curId of Array.from(active)) {
+                if (!targetSet.has(curId) && !revSet.has(curId) && !landmarks.has(curId) && !docked.has(curId)) {
+                  outIds.push(curId);
+                }
+              }
+              for (const id of outIds) {
+                active.delete(id);
+                docked.delete(id);
+                closeSpan(id, t0);
+              }
+            }
+            const enterAt = roundLintSec(t0 + (outIds.length ? rDur + bDur : 0));
+            const enterIds = [];
+            for (const id of targetPartIds) {
+              if (!active.has(id)) {
+                active.add(id);
+                docked.delete(id);
+                openSpan(id, enterAt, outIds.length ? eDur : (eDurNum ?? 0), ev.isPostCue);
+                enterIds.push(id);
+              }
+            }
+            for (const id of structuralRevealIds) {
+              if (!active.has(id)) {
+                active.add(id);
+                docked.delete(id);
+                openSpan(id, enterAt, toFiniteNumber(scSpec.enterDur) ?? RUNTIME_PACING_DEFAULTS.revealDurSec, ev.isPostCue);
+              }
+            }
+            if (anyMajor(outIds) && anyMajor(enterIds)) {
+              recordTransition(enterIds);
+              beatMeta.manualMajorRetiredInBeat = false;
+            }
+          } else if (shot.verb === 'cut') {
+            const rawTo = shot.to ?? shot.target ?? shot.part ?? shot.show;
+            const inIds = extractPartIds(rawTo);
+            const structuralRevealIds = toList(scSpec.reveal);
+            const inSet = new Set(inIds);
+            const revSet = new Set(structuralRevealIds);
+            const cutDur = toFiniteNumber(shot.dur);
+            const rDur = toFiniteNumber(shot.retireDur) ?? cutDur ?? 0.25;
+            const bDur = toFiniteNumber(shot.breathSec) ?? (cutDur != null ? 0 : 0.08);
+            const eDur = toFiniteNumber(shot.enterDur) ?? cutDur ?? 0.30;
+            const outIds = [];
+            if (inIds.length > 0 && shot.retireOthers !== false) {
+              for (const curId of Array.from(active)) {
+                if (!inSet.has(curId) && !revSet.has(curId) && !landmarks.has(curId) && !docked.has(curId)) {
+                  outIds.push(curId);
+                }
+              }
+              for (const id of outIds) {
+                active.delete(id);
+                docked.delete(id);
+                closeSpan(id, t0);
+              }
+            }
+            const enterAt = roundLintSec(t0 + (outIds.length ? rDur + bDur : 0));
+            const enterIds = [];
+            for (const id of inIds) {
+              if (!active.has(id)) {
+                active.add(id);
+                docked.delete(id);
+                openSpan(id, enterAt, eDur, ev.isPostCue);
+                if (!landmarks.has(id) && !docked.has(id)) enterIds.push(id);
+              }
+            }
+            for (const id of structuralRevealIds) {
+              if (!active.has(id)) {
+                active.add(id);
+                docked.delete(id);
+                openSpan(id, enterAt, toFiniteNumber(scSpec.enterDur) ?? RUNTIME_PACING_DEFAULTS.revealDurSec, ev.isPostCue);
+              }
+            }
+            if (anyMajor(outIds) && anyMajor(enterIds)) {
+              recordTransition(enterIds);
+              beatMeta.manualMajorRetiredInBeat = false;
+            }
+            if (shot.returnAt != null && enterIds.length > 0) {
+              const retRes = resolveLintCueTime(shot.returnAt, bt, 0);
+              if (retRes && retRes.t > enterAt) {
+                for (const id of enterIds) {
+                  active.delete(id);
+                  docked.delete(id);
+                  closeSpan(id, retRes.t);
+                }
+                const restoreAt = roundLintSec(retRes.t + rDur + bDur);
+                for (const id of outIds) {
+                  if (!active.has(id)) {
+                    active.add(id);
+                    docked.delete(id);
+                    openSpan(id, restoreAt, eDur, retRes.isPostCue);
+                  }
+                }
+                if (anyMajor(enterIds) || anyMajor(outIds)) {
+                  recordTransition(outIds.length ? outIds : enterIds);
+                  beatMeta.manualMajorRetiredInBeat = false;
+                }
+              }
+            }
+          }
+        }
+
+        if (!isStructuralShot && scSpec.replace && isPlainObject(scSpec.replace)) {
           const outIds = toList(scSpec.replace.out);
           const inIds = toList(scSpec.replace.in);
           const rDur = scSpec.replace.retireDur != null ? Number(scSpec.replace.retireDur) : RUNTIME_PACING_DEFAULTS.retireDurSec;
@@ -2475,7 +3349,7 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns, tim
           }
         }
 
-        if (scSpec.solo) {
+        if (!isStructuralShot && scSpec.solo) {
           const soloObj = isPlainObject(scSpec.solo) ? scSpec.solo : null;
           const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : scSpec.solo);
           const soloSet = new Set(soloIds);
@@ -2528,7 +3402,7 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns, tim
           }
         }
 
-        const revealIds = [...toList(scSpec.reveal), ...toList(scSpec.show), ...toList(scSpec.unknown)];
+        const revealIds = isStructuralShot ? [] : [...toList(scSpec.reveal), ...toList(scSpec.show), ...toList(scSpec.unknown)];
         if (revealIds.length > 0) {
           const eDur = scSpec.enterDur != null ? Number(scSpec.enterDur) : RUNTIME_PACING_DEFAULTS.revealDurSec;
           const newlyShownMajor = [];
@@ -2546,7 +3420,7 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns, tim
           }
         }
 
-        if (scSpec.cutaway) {
+        if (!isStructuralShot && scSpec.cutaway) {
           const isReturn = scSpec.cutaway === 'return' || (isPlainObject(scSpec.cutaway) && scSpec.cutaway.return === true);
           if (isReturn) {
             const popped = cutawayStack.pop();
@@ -2633,7 +3507,7 @@ function runBeatPacingAndDwellCheck(episode, assetsInfo, cues, fails, warns, tim
           }
         }
 
-        if (scSpec.contrast || scSpec.split) {
+        if (!isStructuralShot && (scSpec.contrast || scSpec.split)) {
           const cfg = scSpec.contrast
             ? (isPlainObject(scSpec.contrast) ? scSpec.contrast : { parts: toList(scSpec.contrast) })
             : (isPlainObject(scSpec.split) ? scSpec.split : { parts: toList(scSpec.split) });
@@ -2827,6 +3701,1569 @@ function isPillarPassing(val) {
     return /^pass$/i.test(status);
   }
   return false;
+}
+
+function normalizeAtSlotKey(atSpec) {
+  if (atSpec == null || atSpec === '') return 'start';
+  if (typeof atSpec === 'number') return `num:${atSpec}`;
+  const raw = String(atSpec).trim().toLowerCase();
+  if (!raw) return 'start';
+  const mClause = /^(clause:\d+)/i.exec(raw);
+  if (mClause) return mClause[1].toLowerCase();
+  const mPause = /^(pause:\d+)/i.exec(raw);
+  if (mPause) return mPause[1].toLowerCase();
+  return raw;
+}
+
+function extractAuthoredFocusAndTwins(ev) {
+  if (!isPlainObject(ev)) {
+    return { hasFocus: false, isRelease: false, targets: [], declaredTwins: new Set() };
+  }
+  const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+  if (shot && !shot.invalid) {
+    const spObj = isPlainObject(shot.spotlight) ? shot.spotlight : null;
+    const shotFocusRaw = shot.focus !== undefined
+      ? shot.focus
+      : (spObj
+        ? (spObj.targets !== undefined ? spObj.targets : (spObj.focus !== undefined ? spObj.focus : spObj.target))
+        : (shot.spotlight !== undefined && shot.spotlight !== false ? shot.spotlight : undefined));
+    const declaredTwins = new Set(extractTargetStrings(getShotTwins(ev, shot, spObj)));
+    const isRelease = shot.release === true
+      || (spObj && spObj.release === true)
+      || shot.spotlight === false
+      || shotFocusRaw === '*'
+      || (Array.isArray(shotFocusRaw) && shotFocusRaw.length === 0 && declaredTwins.size === 0);
+    if (isRelease) return { hasFocus: true, isRelease: true, targets: [], declaredTwins };
+    const usesTargetFallback = shot.verb === 'lean' || shot.verb === 'walk';
+    const baseFocus = shotFocusRaw !== undefined ? shotFocusRaw : (usesTargetFallback ? shot.target : undefined);
+    const hasBaseFocus = baseFocus != null
+      && baseFocus !== false
+      && baseFocus !== '*'
+      && (!Array.isArray(baseFocus) || baseFocus.length > 0);
+    if (!hasBaseFocus && declaredTwins.size === 0) {
+      return { hasFocus: false, isRelease: false, targets: [], declaredTwins };
+    }
+    const targets = dedupStringList(hasBaseFocus ? extractTargetStrings(baseFocus) : []);
+    return { hasFocus: true, isRelease: false, targets, declaredTwins };
+  }
+
+  const spObj = isPlainObject(ev.spotlight) ? ev.spotlight : null;
+  const rawFocusSpec = ev.focus !== undefined
+    ? ev.focus
+    : (spObj
+      ? (spObj.targets !== undefined ? spObj.targets : (spObj.focus !== undefined ? spObj.focus : spObj.target))
+      : (ev.spotlight !== undefined
+        ? ev.spotlight
+        : (isPlainObject(ev.cutaway) && ev.cutaway.focus !== undefined
+          ? ev.cutaway.focus
+          : (isPlainObject(ev.contrast) && ev.contrast.focus !== undefined ? ev.contrast.focus : undefined))));
+  const declaredTwins = new Set(extractTargetStrings(ev.twins !== undefined ? ev.twins : spObj?.twins));
+  const isRelease = ev.release === true
+    || (spObj && spObj.release === true)
+    || ev.spotlight === false
+    || rawFocusSpec === '*'
+    || (Array.isArray(rawFocusSpec) && rawFocusSpec.length === 0 && declaredTwins.size === 0);
+  if (isRelease) return { hasFocus: true, isRelease: true, targets: [], declaredTwins };
+  if ((rawFocusSpec == null || rawFocusSpec === false) && declaredTwins.size === 0) {
+    return { hasFocus: false, isRelease: false, targets: [], declaredTwins };
+  }
+  const targets = dedupStringList(rawFocusSpec != null && rawFocusSpec !== false ? extractTargetStrings(rawFocusSpec) : []);
+  return { hasFocus: true, isRelease: false, targets, declaredTwins };
+}
+
+function resolveCameraTargetBox(push, scParts, scAnchors) {
+  if (push.box != null) {
+    const rb = toLintRectBox(push.box);
+    return { box: rb && rb.w > 0 && rb.h > 0 ? rb : null, fellBackToParent: false, resolvedId: push.target || null };
+  }
+  const targetLabel = typeof push.target === 'string' ? push.target.trim() : '';
+  if (!targetLabel) return { box: null, fellBackToParent: false, resolvedId: null };
+  const direct = boxOfPart(targetLabel, scParts, scAnchors);
+  if (direct) return { box: direct, fellBackToParent: false, resolvedId: targetLabel };
+  const colIdx = targetLabel.indexOf(':');
+  if (colIdx > 0) {
+    const parentId = targetLabel.slice(0, colIdx).trim();
+    const parentBox = parentId ? boxOfPart(parentId, scParts, scAnchors) : null;
+    if (parentBox) return { box: parentBox, fellBackToParent: true, resolvedId: parentId };
+  }
+  return { box: null, fellBackToParent: false, resolvedId: null };
+}
+
+function getEffectiveNonShotCameraSpec(ev, evPath) {
+  const spObj = isPlainObject(ev.spotlight) ? ev.spotlight : null;
+  if (ev.camera !== undefined) return { spec: ev.camera, fieldPath: `${evPath}.camera` };
+  if (ev.cam !== undefined) return { spec: ev.cam, fieldPath: `${evPath}.cam` };
+  if (ev.zoom !== undefined) return { spec: ev.zoom, fieldPath: `${evPath}.zoom` };
+  if (spObj) {
+    if (spObj.camera !== undefined) return { spec: spObj.camera, fieldPath: `${evPath}.spotlight.camera` };
+    if (spObj.cam !== undefined) return { spec: spObj.cam, fieldPath: `${evPath}.spotlight.cam` };
+    if (spObj.zoom !== undefined) return { spec: spObj.zoom, fieldPath: `${evPath}.spotlight.zoom` };
+  }
+  return { spec: undefined, fieldPath: `${evPath}.camera` };
+}
+
+function extractCameraPushesFromEvent(ev, evPath) {
+  const pushes = [];
+  if (!isPlainObject(ev)) return pushes;
+
+  if (ev.shot != null) {
+    const shot = normalizeLintShotSpec(ev);
+    if (!shot || shot.invalid) return pushes;
+    if (shot.camera === false || shot.cam === false) return pushes;
+    const spObj = isPlainObject(shot.spotlight) ? shot.spotlight : null;
+    const shotFocusRaw = shot.focus !== undefined
+      ? shot.focus
+      : (spObj
+        ? (spObj.targets !== undefined ? spObj.targets : (spObj.focus !== undefined ? spObj.focus : spObj.target))
+        : (shot.spotlight !== undefined && shot.spotlight !== false ? shot.spotlight : undefined));
+    const declaredTwins = extractTargetStrings(getShotTwins(ev, shot, spObj));
+    const hasExplicitShotCam = (shot.frame != null && shot.frame !== false)
+      || (shot.camera != null && shot.camera !== false)
+      || (shot.cam != null && shot.cam !== false)
+      || (shot.zoom != null && shot.zoom !== false);
+
+    if (shot.verb === 'lean' || (['center', 'walk', 'cut'].includes(shot.verb) && hasExplicitShotCam)) {
+      let fallback = null;
+      if (shot.verb === 'lean') {
+        const baseFocus = shotFocusRaw !== undefined ? shotFocusRaw : shot.target;
+        const focusTargets = (baseFocus != null && baseFocus !== false && baseFocus !== '*')
+          ? extractTargetStrings(baseFocus).concat(declaredTwins)
+          : declaredTwins;
+        const firstFocusPart = extractPartIds(focusTargets)[0] || null;
+        const scopedTarget = typeof shot.target === 'string' && shot.target.indexOf(':') > 0
+          ? shot.target.trim()
+          : null;
+        const targetPartFallback = scopedTarget || (typeof shot.target === 'string'
+          ? parseFocusTarget(shot.target).partId
+          : (extractPartIds(shot.target)[0] || null));
+        const frameTarget = typeof shot.frame === 'string' ? shot.frame : null;
+        fallback = frameTarget || shot.part || targetPartFallback || firstFocusPart;
+      } else if (shot.verb === 'center') {
+        const focusTargets = (shotFocusRaw != null && shotFocusRaw !== false && shotFocusRaw !== '*')
+          ? extractTargetStrings(shotFocusRaw).concat(declaredTwins)
+          : declaredTwins;
+        const firstFocusPart = extractPartIds(focusTargets)[0] || null;
+        fallback = extractPartIds(shot.target ?? shot.part ?? shot.to ?? shot.show ?? firstFocusPart)[0] || null;
+      } else if (shot.verb === 'walk') {
+        const baseFocus = shotFocusRaw !== undefined ? shotFocusRaw : shot.target;
+        const focusTargets = (baseFocus != null && baseFocus !== false && baseFocus !== '*')
+          ? extractTargetStrings(baseFocus).concat(declaredTwins)
+          : declaredTwins;
+        fallback = extractPartIds(focusTargets)[0] || null;
+      } else if (shot.verb === 'cut') {
+        fallback = extractPartIds(shot.to ?? shot.target ?? shot.part ?? shot.show)[0] || null;
+      }
+      const cObj = buildLintShotCameraSpec(shot, fallback);
+      if (cObj && cObj !== 'wide' && (cObj.box != null || (cObj.target != null && cObj.target !== 'wide' && cObj.target !== '*'))) {
+        const fieldSuffix = shot.frame != null
+          ? 'frame'
+          : (shot.camera != null ? 'camera' : (shot.cam != null ? 'cam' : (shot.zoom != null ? 'zoom' : 'shot')));
+        pushes.push({
+          target: cObj.target || null,
+          box: cObj.box,
+          camOpts: cObj,
+          fieldPath: `${evPath}.${fieldSuffix}`,
+        });
+      }
+    }
+    return pushes;
+  }
+
+  const focusEv = extractFocusEvent(ev);
+  const firstFocusPart = focusEv.targets.map((ft) => parseFocusTarget(ft).partId).find(Boolean) || null;
+  const camEntries = [];
+  const mainCam = getEffectiveNonShotCameraSpec(ev, evPath);
+  if (mainCam.spec !== undefined && mainCam.spec !== null && mainCam.spec !== false) {
+    camEntries.push(mainCam);
+  }
+  if (isPlainObject(ev.cutaway) && ev.cutaway.return !== true) {
+    const cwFallback = toList(ev.cutaway.to || ev.cutaway.parts || ev.cutaway.target || ev.cutaway.in)[0] || null;
+    if (ev.cutaway.camera !== undefined && ev.cutaway.camera !== null && ev.cutaway.camera !== false) {
+      camEntries.push({ spec: ev.cutaway.camera, fieldPath: `${evPath}.cutaway.camera`, fallback: cwFallback, isCutaway: true });
+    } else if (ev.cutaway.zoom !== undefined && ev.cutaway.zoom !== null && ev.cutaway.zoom !== false) {
+      camEntries.push({ spec: ev.cutaway.zoom, fieldPath: `${evPath}.cutaway.zoom`, fallback: cwFallback, isCutaway: true });
+    }
+  }
+
+  for (const entry of camEntries) {
+    const rawSpec = entry.spec;
+    if (rawSpec === 'wide' || rawSpec === '*') continue;
+    if (rawSpec === true) {
+      const target = entry.fallback || firstFocusPart;
+      if (target) pushes.push({ target, box: null, camOpts: {}, fieldPath: entry.fieldPath });
+      continue;
+    }
+    if (typeof rawSpec === 'number') {
+      // Bare numeric non-shot camera/zoom yields cObj = { ...num } without target/box -> 0 camera ops in compileTimeline.
+      continue;
+    }
+    if (typeof rawSpec === 'string') {
+      const t = rawSpec.trim();
+      if (t && t !== 'wide' && t !== '*') {
+        pushes.push({ target: t, box: null, camOpts: {}, fieldPath: entry.fieldPath });
+      }
+      continue;
+    }
+    if (Array.isArray(rawSpec)) {
+      if (!entry.isCutaway) {
+        const rb = toLintRectBox(rawSpec);
+        if (rb) pushes.push({ target: null, box: rb, camOpts: {}, fieldPath: entry.fieldPath });
+      }
+      continue;
+    }
+    if (isPlainObject(rawSpec)) {
+      if (rawSpec.wide) continue;
+      const t = rawSpec.target || rawSpec.to || entry.fallback || null;
+      if (rawSpec.box != null || (t && t !== 'wide' && t !== '*')) {
+        pushes.push({ target: t, box: rawSpec.box, camOpts: rawSpec, fieldPath: entry.fieldPath });
+      }
+    }
+  }
+  return pushes;
+}
+
+function runCameraNoopZoomCheck(episode, assetsInfo, fails) {
+  const { checkNoopZoom, NOOP_ZOOM_MIN_SCALE: engineMinScale } = loadVideoEngineHelpers();
+  if (typeof checkNoopZoom !== 'function') return;
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    const scChunk = assetsInfo.byScene?.[sc.id];
+    const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
+    const scAnchors = { ...assetsInfo.global.anchors, ...(scChunk?.anchors || {}) };
+
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const evList = [{ ev: beat, evPath: bp }];
+      if (Array.isArray(beat.subCues)) {
+        beat.subCues.forEach((sub, sci) => {
+          if (isPlainObject(sub)) evList.push({ ev: sub, evPath: `${bp}.subCues[${sci}]` });
+        });
+      }
+
+      for (const { ev, evPath } of evList) {
+        const pushes = extractCameraPushesFromEvent(ev, evPath);
+        for (const push of pushes) {
+          const camOpts = push.camOpts || {};
+          const targetLabel = typeof push.target === 'string' ? push.target.trim() : '';
+          const reqZoom = toFiniteNumber(camOpts.zoom) ?? toFiniteNumber(camOpts.scale);
+          if (reqZoom != null && !camOpts.upToSafeFit && camOpts.maxScale !== 'safe' && reqZoom < engineMinScale) {
+            const label = targetLabel || 'camera.box';
+            fails.push({
+              rule: 'camera-noop-zoom',
+              field: `${push.fieldPath}.camera-noop-zoom`,
+              msg: `camera/lean target "${label}" requests explicit zoom ${reqZoom.toFixed(2)}x (< ${engineMinScale.toFixed(2)}x minimum)`,
+              fix: `part "${label}" requested ${reqZoom.toFixed(2)}x (< ${engineMinScale.toFixed(2)}x minimum): give it its own smaller part (or frame a sub-key like "${targetLabel.split(':')[0] || 'partId'}:<key>") so resolved zoom >= ${engineMinScale.toFixed(2)}x`,
+            });
+            continue;
+          }
+
+          const resolved = resolveCameraTargetBox(push, scParts, scAnchors);
+          if (!resolved.box) continue;
+          const zoomRes = checkNoopZoom(resolved.box, camOpts);
+          if (!zoomRes.ok) {
+            const label = targetLabel || 'camera.box';
+            const dims = (Number.isFinite(resolved.box.w) && Number.isFinite(resolved.box.h))
+              ? `${Math.round(resolved.box.w)}x${Math.round(resolved.box.h)}`
+              : 'invalid-box';
+            const obsScale = Number.isFinite(zoomRes.scale) ? zoomRes.scale.toFixed(2) : '1.00';
+            const minScale = Number.isFinite(zoomRes.minScale) ? zoomRes.minScale.toFixed(2) : NOOP_ZOOM_MIN_SCALE.toFixed(2);
+            const fallbackNote = resolved.fellBackToParent ? ` (no declared anchor; fell back to "${resolved.resolvedId}")` : '';
+            fails.push({
+              rule: 'camera-noop-zoom',
+              field: `${push.fieldPath}.camera-noop-zoom`,
+              msg: `camera/lean target "${label}"${fallbackNote} (${dims}) resolves to ${obsScale}x zoom (< ${minScale}x minimum)`,
+              fix: `part "${label}" resolved to ${obsScale}x (< ${minScale}x minimum): give it its own smaller part (or declare/frame a smaller sub-key anchor like "${targetLabel.split(':')[0] || 'partId'}:<key>") so resolved zoom >= ${minScale}x`,
+            });
+          }
+        }
+      }
+    }
+  }
+}
+
+function runMultiLitSentenceCheck(episode, cues, pointPauseSec, fails) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  let cursorSec = 0;
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const beatId = String(beat.id || bp);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec });
+      cursorSec = bt.end;
+
+      const clauseBuckets = new Map();
+      const events = [{ fieldPath: bp, atSpec: undefined, leadAdvance: undefined, ev: beat }];
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (let sci = 0; sci < subCues.length; sci++) {
+        const sub = subCues[sci];
+        if (!isPlainObject(sub)) continue;
+        events.push({
+          fieldPath: `${bp}.subCues[${sci}]`,
+          atSpec: sub.at,
+          leadAdvance: sub.leadAdvance,
+          ev: sub,
+        });
+      }
+
+      for (const item of events) {
+        const fEv = extractAuthoredFocusAndTwins(item.ev);
+        if (!fEv.hasFocus || fEv.isRelease) continue;
+
+        const undeclared = fEv.targets.filter((k) => !fEv.declaredTwins.has(k));
+        let flaggedSingle = false;
+        if (undeclared.length > 1) {
+          flaggedSingle = true;
+          fails.push({
+            rule: 'multi-lit-sentence',
+            field: `${item.fieldPath}.multi-lit-sentence`,
+            msg: `beat "${beatId}" (${item.fieldPath}) lights ${undeclared.length} undeclared focus keys in one sentence (${undeclared.join(', ')}; limit 1 unless declared in twins)`,
+            fix: `observed ${undeclared.length} keys (${undeclared.join(', ')}) vs limit 1 per sentence: split into separate [pause point] subCues lighting 1 key each, or declare partners in twins: [${undeclared.slice(1).map((k) => JSON.stringify(k)).join(', ')}]`,
+          });
+        }
+
+        if (fEv.targets.length > 0) {
+          const bucket = resolveLintClauseBucket(item.atSpec, bt, item.leadAdvance);
+          if (!clauseBuckets.has(bucket)) clauseBuckets.set(bucket, []);
+          clauseBuckets.get(bucket).push({ fieldPath: item.fieldPath, fEv, undeclared, flaggedSingle });
+        }
+      }
+
+      for (const [bucket, entries] of clauseBuckets.entries()) {
+        if (entries.length < 2 || entries.some((e) => e.flaggedSingle)) continue;
+        const combinedUndeclared = [];
+        for (const e of entries) {
+          for (const t of e.undeclared) {
+            if (!combinedUndeclared.includes(t)) combinedUndeclared.push(t);
+          }
+        }
+        if (combinedUndeclared.length > 1) {
+          const lastEntry = entries[entries.length - 1];
+          fails.push({
+            rule: 'multi-lit-sentence',
+            field: `${lastEntry.fieldPath}.multi-lit-sentence`,
+            msg: `beat "${beatId}" lights ${combinedUndeclared.length} undeclared focus keys at resolved clause "${bucket}" across stacked cues (${combinedUndeclared.join(', ')}; limit 1 unless declared in twins)`,
+            fix: `observed ${combinedUndeclared.length} keys (${combinedUndeclared.join(', ')}) at "${bucket}" vs limit 1 per sentence: move the second key to another clause/[pause point] or declare partners in twins: [${combinedUndeclared.slice(1).map((k) => JSON.stringify(k)).join(', ')}]`,
+          });
+        }
+      }
+    }
+  }
+}
+
+const VERBAL_TIC_GLUE_WORDS = new Set([
+  'a', 'an', 'the', 'in', 'on', 'at', 'to', 'of', 'for', 'by', 'with', 'from', 'as',
+  'it', 'this', 'that', 'these', 'those', 'we', 'you', 'they', 'he', 'she', 'i',
+  'is', 'are', 'was', 'were', 'be', 'been', 'being', 'has', 'have', 'had', 'do', 'does', 'did',
+  'can', 'could', 'will', 'would', 'shall', 'should', 'may', 'might', 'must',
+]);
+const TIC_SUBORDINATORS = new Set([
+  'if', 'when', 'whenever', 'while', 'whilst', 'although', 'though', 'because',
+  'since', 'unless', 'until', 'before', 'after', 'once', 'as', 'where', 'wherever', 'whether',
+]);
+const TIC_PREPOSITIONS = new Set([
+  'in', 'on', 'at', 'to', 'of', 'for', 'by', 'with', 'without', 'from', 'under', 'over',
+  'across', 'between', 'through', 'inside', 'outside', 'along', 'around', 'during',
+  'above', 'below', 'beside', 'near', 'into', 'onto', 'toward', 'towards',
+]);
+const TIC_COORD_CONNECTORS = new Set([
+  'and', 'but', 'or', 'yet', 'nor', 'then', 'also', 'still', 'however', 'therefore', 'instead', 'meanwhile',
+]);
+
+function isDetachableOpenerWords(words) {
+  if (!Array.isArray(words) || words.length < 1 || words.length > 4) return false;
+  const first = words[0];
+  if (TIC_SUBORDINATORS.has(first) || TIC_PREPOSITIONS.has(first) || TIC_COORD_CONNECTORS.has(first)) {
+    return false;
+  }
+  if (words.length === 1 && VERBAL_TIC_GLUE_WORDS.has(first)) return false;
+  if (words.length === 2 && words.every((w) => VERBAL_TIC_GLUE_WORDS.has(w))) return false;
+  return true;
+}
+
+function normalizeTicPhrase(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/["'“”‘’()[\]]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokenizeTicWords(raw) {
+  return normalizeTicPhrase(raw)
+    .replace(/[?,.;:!—–-]+$/g, '')
+    .replace(/^[?,.;:!—–-]+/g, '')
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^a-z0-9]+|[^a-z0-9']+$/gi, ''))
+    .filter(Boolean);
+}
+
+function buildPrefixCandidates(words) {
+  const out = [];
+  for (const len of [4, 3, 2]) {
+    if (words.length >= len) {
+      const slice = words.slice(0, len);
+      if (!isDetachableOpenerWords(slice)) continue;
+      out.push(slice.join(' '));
+    }
+  }
+  return out;
+}
+
+function extractBeatTicCandidates(plainText) {
+  const text = String(plainText || '').replace(/\s+/g, ' ').trim();
+  const tags = [];
+  const openers = [];
+  let firstSentenceWords = [];
+  let firstSentencePunctOpener = null;
+  if (!text) return { tags, openers, firstSentenceWords, firstSentencePunctOpener, plainPrefixes: [] };
+
+  let sentStart = 0;
+  let sentIdx = 0;
+  for (let i = 0; i <= text.length; i++) {
+    const ch = text[i];
+    const isEnd = i === text.length || ch === '.' || ch === '!' || ch === '?';
+    if (!isEnd) continue;
+    const rawSeg = text.slice(sentStart, i).trim();
+    if (sentIdx === 0 && rawSeg) {
+      firstSentenceWords = tokenizeTicWords(rawSeg);
+    }
+    if (ch === '?' && rawSeg) {
+      const segWords = tokenizeTicWords(rawSeg);
+      if (segWords.length >= 1 && segWords.length <= 4) {
+        tags.push({ phrase: `${segWords.join(' ')}?`, offset: sentStart, isFirstSentence: sentIdx === 0 });
+      } else {
+        const parts = rawSeg.split(/[,;—–:]/);
+        if (parts.length > 1) {
+          const tailWords = tokenizeTicWords(parts[parts.length - 1]);
+          if (tailWords.length >= 1 && tailWords.length <= 4) {
+            const tailOffset = sentStart + rawSeg.lastIndexOf(parts[parts.length - 1]);
+            tags.push({ phrase: `${tailWords.join(' ')}?`, offset: Math.max(sentStart, tailOffset), isFirstSentence: sentIdx === 0 });
+          }
+        }
+      }
+    }
+    if (rawSeg) {
+      const openerMatch = /^([^,.;:!?—–]+?)(?:[,—–:!])/.exec(rawSeg);
+      const rawCandidate = openerMatch ? openerMatch[1] : (ch === '!' ? rawSeg : null);
+      if (rawCandidate) {
+        const openerWords = tokenizeTicWords(rawCandidate);
+        if (isDetachableOpenerWords(openerWords)) {
+          const phrase = openerWords.join(' ');
+          const entry = { phrase, offset: sentStart, isFirstSentence: sentIdx === 0 };
+          openers.push(entry);
+          if (sentIdx === 0 && !firstSentencePunctOpener) {
+            firstSentencePunctOpener = phrase;
+          }
+        }
+      }
+    }
+    if (rawSeg || ch === '.' || ch === '!' || ch === '?') sentIdx += 1;
+    sentStart = i + 1;
+  }
+
+  const plainPrefixes = buildPrefixCandidates(firstSentenceWords);
+  return { tags, openers, firstSentenceWords, firstSentencePunctOpener, plainPrefixes };
+}
+
+function resolveEpisodeEntryMatch(entry, manifestDir, epDir, episodePath, curId) {
+  if (!isPlainObject(entry)) return false;
+  if (curId && entry.id && String(entry.id) === curId) return true;
+  const rawRef = entry.path;
+  if (typeof rawRef !== 'string' || !rawRef.trim()) return false;
+  const bases = [manifestDir, epDir, process.cwd()].filter(Boolean);
+  for (const base of bases) {
+    const resolved = path.isAbsolute(rawRef) ? path.resolve(rawRef) : path.resolve(base, rawRef);
+    const epCandidate = resolved.endsWith('.json') ? resolved : path.join(resolved, 'episode.json');
+    if (epCandidate === episodePath || resolved === epDir) return true;
+  }
+  return false;
+}
+
+function loadSeriesManifestForEpisode(epDir, episodePath, episode, localSeriesDoc, opts = {}) {
+  if (typeof opts.seriesFile === 'string' && opts.seriesFile.trim()) {
+    const abs = path.resolve(epDir, opts.seriesFile.trim());
+    if (fs.existsSync(abs)) {
+      try {
+        const doc = JSON.parse(fs.readFileSync(abs, 'utf8'));
+        if (isPlainObject(doc)) return { doc, manifestDir: path.dirname(abs) };
+      } catch {}
+    }
+  }
+
+  const epSeriesFile = episode?.series?.file || episode?.meta?.seriesFile;
+  if (typeof epSeriesFile === 'string' && epSeriesFile.trim()) {
+    const abs = path.resolve(epDir, epSeriesFile.trim());
+    if (fs.existsSync(abs)) {
+      try {
+        const doc = JSON.parse(fs.readFileSync(abs, 'utf8'));
+        if (isPlainObject(doc)) return { doc, manifestDir: path.dirname(abs) };
+      } catch {}
+    }
+  }
+
+  if (isPlainObject(localSeriesDoc)) {
+    return { doc: localSeriesDoc, manifestDir: epDir };
+  }
+
+  const parentSeriesPath = path.join(path.dirname(epDir), 'series.json');
+  if (fs.existsSync(parentSeriesPath)) {
+    try {
+      const doc = JSON.parse(fs.readFileSync(parentSeriesPath, 'utf8'));
+      if (isPlainObject(doc) && Array.isArray(doc.episodes)) {
+        const curId = String(episode?.meta?.id || episode?.id || '');
+        const manifestDir = path.dirname(parentSeriesPath);
+        if (doc.episodes.some((e) => resolveEpisodeEntryMatch(e, manifestDir, epDir, episodePath, curId))) {
+          return { doc, manifestDir };
+        }
+      }
+    } catch {}
+  }
+
+  const seriesDir = getSeriesDir(opts.env || process.env);
+  const rawSlug = typeof episode?.series === 'string'
+    ? episode.series
+    : (episode?.series?.slug || episode?.series?.name || episode?.series?.id || episode?.meta?.series || '');
+  const slug = String(rawSlug || '').trim();
+  if (slug) {
+    const slugPath = path.join(seriesDir, `${slug}.json`);
+    if (fs.existsSync(slugPath)) {
+      try {
+        const doc = JSON.parse(fs.readFileSync(slugPath, 'utf8'));
+        if (isPlainObject(doc)) return { doc, manifestDir: seriesDir };
+      } catch {}
+    }
+  }
+
+  if (fs.existsSync(seriesDir)) {
+    try {
+      const curId = String(episode?.meta?.id || episode?.id || '');
+      for (const fname of fs.readdirSync(seriesDir)) {
+        if (!fname.endsWith('.json')) continue;
+        const full = path.join(seriesDir, fname);
+        try {
+          const doc = JSON.parse(fs.readFileSync(full, 'utf8'));
+          if (isPlainObject(doc) && Array.isArray(doc.episodes)) {
+            if (doc.episodes.some((e) => resolveEpisodeEntryMatch(e, seriesDir, epDir, episodePath, curId))) {
+              return { doc, manifestDir: seriesDir };
+            }
+          }
+        } catch {}
+      }
+    } catch {}
+  }
+
+  return null;
+}
+
+function readEpisodeOpeningNarrationFromEntry(entry, manifestDir, epDir) {
+  const rawRef = entry.path;
+  if (typeof rawRef !== 'string' || !rawRef.trim()) return null;
+  const bases = [manifestDir, epDir, process.cwd()].filter(Boolean);
+  let targetJsonPath = null;
+  for (const base of bases) {
+    const cand = path.isAbsolute(rawRef) ? path.resolve(rawRef) : path.resolve(base, rawRef);
+    if (fs.existsSync(cand)) {
+      const st = fs.statSync(cand);
+      if (st.isFile() && path.extname(cand).toLowerCase() === '.json') {
+        targetJsonPath = cand;
+        break;
+      }
+      if (st.isDirectory()) {
+        const inner = path.join(cand, 'episode.json');
+        if (fs.existsSync(inner)) {
+          targetJsonPath = inner;
+          break;
+        }
+      }
+    }
+  }
+  if (!targetJsonPath) return null;
+
+  let prevEp;
+  try {
+    prevEp = JSON.parse(fs.readFileSync(targetJsonPath, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(prevEp)) return null;
+
+  const prevDir = path.dirname(targetJsonPath);
+  const numRel = typeof prevEp.numbersFile === 'string'
+    ? prevEp.numbersFile
+    : (typeof prevEp.meta?.numbersFile === 'string' ? prevEp.meta.numbersFile : 'numbers.json');
+  const numPath = path.isAbsolute(numRel) ? numRel : path.join(prevDir, numRel);
+  let prevNumbers = null;
+  if (fs.existsSync(numPath)) {
+    try {
+      const parsedNums = JSON.parse(fs.readFileSync(numPath, 'utf8'));
+      if (isPlainObject(parsedNums)) prevNumbers = parsedNums;
+    } catch {}
+  }
+
+  const prevBeats = collectEpisodeAuthoredBeats(prevEp, prevNumbers);
+  return prevBeats.length > 0 ? prevBeats[0].authoredPlain : null;
+}
+
+function resolvePreviousSeriesOpener(episode, epDir, episodePath, seriesCtx) {
+  const rawPart = episode?.meta?.part ?? episode?.part ?? episode?.series?.part;
+  let curPart = toFiniteNumber(rawPart);
+  const curId = String(episode?.meta?.id || episode?.id || '');
+  const epList = Array.isArray(seriesCtx?.doc?.episodes) ? seriesCtx.doc.episodes : [];
+  if (curPart == null && epList.length) {
+    const matched = epList.find((e) => resolveEpisodeEntryMatch(e, seriesCtx.manifestDir, epDir, episodePath, curId));
+    if (matched) curPart = toFiniteNumber(matched.part);
+  }
+  if (curPart != null && (!Number.isInteger(curPart) || curPart < 2)) {
+    return null;
+  }
+
+  const direct = episode?.meta?.prevOpener
+    ?? episode?.meta?.previousOpener
+    ?? episode?.series?.prevOpener
+    ?? episode?.series?.previousOpener
+    ?? episode?.prevOpener;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+
+  if (!epList.length || !Number.isInteger(curPart) || curPart < 2) return null;
+  const prevEntry = epList.find((e) => Number(e?.part) === curPart - 1) || null;
+  if (!isPlainObject(prevEntry)) return null;
+
+  const cand = prevEntry.opener ?? prevEntry.openingLine ?? prevEntry.firstBeatNarration ?? prevEntry.hook;
+  if (typeof cand === 'string' && cand.trim()) return cand.trim();
+
+  return readEpisodeOpeningNarrationFromEntry(prevEntry, seriesCtx?.manifestDir || epDir, epDir);
+}
+
+function runVerbalTicCheck(episode, epDir, episodePath, seriesCtx, durationEst, cues, numbers, warns) {
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const beatDurMap = new Map();
+  if (Array.isArray(durationEst?.beats)) {
+    for (const b of durationEst.beats) {
+      if (b?.beatId) beatDurMap.set(b.beatId, Number(b.estDurSec) || 0);
+    }
+  }
+
+  const beatsInfo = [];
+  let cursor = 0;
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const beatId = String(beat.id || `${sc.id || 's'}.b${bi + 1}`);
+      const rawText = interpolateNumbersInText(collectBeatNarrationText(beat), numbers);
+      const plain = stripPauseTags(rawText);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const cueWin = getCueBeatWindow(beatCue);
+      const estDur = beatDurMap.get(beatId) ?? Math.max(4, countSpokenWords(plain) * (60 / 135));
+      const tStart = cueWin ? cueWin.startSec : cursor;
+      const tEnd = cueWin ? cueWin.endSec : cursor + estDur;
+      cursor = Math.max(cursor + estDur, tEnd);
+
+      const extracted = extractBeatTicCandidates(plain);
+      const timeAtOffset = (offset) => {
+        const frac = plain.length > 0 ? Math.min(1, Math.max(0, offset / plain.length)) : 0;
+        return tStart + (tEnd - tStart) * frac;
+      };
+      beatsInfo.push({
+        beatIndex: beatsInfo.length,
+        bp,
+        beatId,
+        plain,
+        tStart,
+        tEnd,
+        tags: extracted.tags.map((x) => ({ phrase: x.phrase, t: timeAtOffset(x.offset), isFirstSentence: x.isFirstSentence })),
+        openers: extracted.openers.map((x) => ({ phrase: x.phrase, t: timeAtOffset(x.offset), isFirstSentence: x.isFirstSentence })),
+        firstSentencePunctOpener: extracted.firstSentencePunctOpener,
+        plainPrefixes: extracted.plainPrefixes,
+      });
+    }
+  }
+
+  if (beatsInfo.length === 0) return;
+
+  const emitted = new Set();
+  const emitTic = (key, field, msg, fix) => {
+    if (emitted.has(key)) return;
+    emitted.add(key);
+    warns.push({ rule: 'verbal-tic', field, msg, fix });
+  };
+
+  // Unified pass (a) & (b): tags & detachable openers within <= 90s OR consecutive beats (deduplicated per recurrence)
+  const occByPhrase = new Map();
+  for (const bi of beatsInfo) {
+    for (const item of [...bi.tags.map((t) => ({ ...t, kind: 'tag' })), ...bi.openers.map((o) => ({ ...o, kind: 'opener' }))]) {
+      if (!occByPhrase.has(item.phrase)) occByPhrase.set(item.phrase, []);
+      occByPhrase.get(item.phrase).push({ t: item.t, beatIndex: bi.beatIndex, beatId: bi.beatId, bp: bi.bp, kind: item.kind });
+    }
+  }
+  const matchedPairOpeners = new Map();
+  for (const [phrase, occs] of occByPhrase.entries()) {
+    if (occs.length < 2) continue;
+    occs.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.beatIndex - b.beatIndex));
+    for (let i = 1; i < occs.length; i++) {
+      const prev = occs[i - 1];
+      const cur = occs[i];
+      const gap = cur.t - prev.t;
+      const isConsec = cur.beatIndex === prev.beatIndex + 1;
+      if (!isConsec && gap > 90) continue;
+
+      const pairKey = `${prev.beatIndex}->${cur.beatIndex}`;
+      if (!matchedPairOpeners.has(pairKey)) matchedPairOpeners.set(pairKey, new Set());
+      matchedPairOpeners.get(pairKey).add(phrase);
+
+      const label = cur.kind === 'tag' ? 'tag' : 'opener';
+      if (isConsec) {
+        emitTic(
+          `recur:${phrase}:${pairKey}`,
+          `${cur.bp}.verbal-tic`,
+          `consecutive beats "${prev.beatId}" and "${cur.beatId}" repeat ${label} ${JSON.stringify(phrase)} (${gap.toFixed(1)}s apart)`,
+          `observed ${JSON.stringify(phrase)} in consecutive beats "${prev.beatId}" and "${cur.beatId}": vary the check-in/opener on "${cur.beatId}"`,
+        );
+      } else {
+        emitTic(
+          `recur:${phrase}:${pairKey}`,
+          `${cur.bp}.verbal-tic`,
+          `repeated ${label} ${JSON.stringify(phrase)} used ${occs.length} times (${gap.toFixed(1)}s apart across beats ${prev.beatId} -> ${cur.beatId}; <= 1 per 90s)`,
+          `observed ${JSON.stringify(phrase)} twice within ${gap.toFixed(1)}s (limit <= 1 per 90s): rephrase or vary one check-in/opener`,
+        );
+      }
+    }
+  }
+
+  // Shared beat-start plain opener prefixes across consecutive beats and non-consecutive <= 90s beats
+  for (let i = 1; i < beatsInfo.length; i++) {
+    const cur = beatsInfo[i];
+    const curCands = dedupStringList([
+      ...(cur.firstSentencePunctOpener ? [cur.firstSentencePunctOpener] : []),
+      ...cur.plainPrefixes,
+    ]);
+    if (curCands.length === 0) continue;
+
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = beatsInfo[j];
+      const isConsec = j === i - 1;
+      const gap = cur.tStart - prev.tStart;
+      if (!isConsec && gap > 90) continue;
+
+      const pairKey = `${prev.beatIndex}->${cur.beatIndex}`;
+      const prevCands = new Set([
+        ...(prev.firstSentencePunctOpener ? [prev.firstSentencePunctOpener] : []),
+        ...prev.plainPrefixes,
+      ]);
+      const shared = curCands.find((p) => prevCands.has(p));
+      if (!shared) continue;
+
+      const alreadyMatched = matchedPairOpeners.get(pairKey);
+      if (alreadyMatched && Array.from(alreadyMatched).some((m) => m === shared || shared.startsWith(`${m} `) || m.startsWith(`${shared} `))) {
+        continue;
+      }
+
+      if (isConsec) {
+        emitTic(
+          `recur:${shared}:${pairKey}`,
+          `${cur.bp}.verbal-tic`,
+          `consecutive beats "${prev.beatId}" and "${cur.beatId}" start with the same ${shared.split(' ').length}-word opener ${JSON.stringify(shared)}`,
+          `observed ${JSON.stringify(shared)} starting consecutive beats "${prev.beatId}" and "${cur.beatId}": vary the opening phrasing of "${cur.beatId}"`,
+        );
+      } else {
+        emitTic(
+          `recur:${shared}:${pairKey}`,
+          `${cur.bp}.verbal-tic`,
+          `repeated opener ${JSON.stringify(shared)} across beats "${prev.beatId}" -> "${cur.beatId}" (${gap.toFixed(1)}s apart; <= 1 per 90s)`,
+          `observed ${JSON.stringify(shared)} opening beats within ${gap.toFixed(1)}s (limit <= 1 per 90s): vary the opening phrasing of "${cur.beatId}"`,
+        );
+      }
+      break;
+    }
+  }
+
+  // (c) Episode first spoken opener matching previous series part (part - 1) first spoken opener
+  const prevRaw = resolvePreviousSeriesOpener(episode, epDir, episodePath, seriesCtx);
+  if (prevRaw) {
+    const prevExt = extractBeatTicCandidates(stripPauseTags(prevRaw));
+    const first = beatsInfo[0];
+    const seriesOpener = (candidates) => {
+      const question = candidates.tags.find((tag) => tag.isFirstSentence && /^[^ ]+\?$/.test(tag.phrase));
+      return candidates.firstSentencePunctOpener ?? question?.phrase.slice(0, -1);
+    };
+    const firstOpener = seriesOpener(first);
+    const prevOpener = seriesOpener(prevExt);
+    if (firstOpener && firstOpener === prevOpener) {
+      const phrase = firstOpener;
+      emitTic(
+        `series:${phrase}`,
+        `${first.bp}.verbal-tic`,
+        `episode opener ${JSON.stringify(phrase)} in beat "${first.beatId}" matches the previous series episode's opener`,
+        `observed opener ${JSON.stringify(phrase)} repeating prior episode's opening: use a fresh opening hook in "${first.beatId}"`,
+      );
+    } else {
+      const prevPrefs = new Set([
+        ...(prevOpener ? [prevOpener] : []),
+        ...prevExt.plainPrefixes,
+      ]);
+      const curPrefs = dedupStringList([
+        ...(firstOpener ? [firstOpener] : []),
+        ...first.plainPrefixes,
+      ]);
+      const shared = curPrefs.find((p) => prevPrefs.has(p));
+      if (shared) {
+        emitTic(
+          `series-pref:${shared}`,
+          `${first.bp}.verbal-tic`,
+          `episode opening ${JSON.stringify(shared)} in beat "${first.beatId}" matches the previous series episode's opener`,
+          `observed opening ${JSON.stringify(shared)} repeating prior episode's opening: use a fresh opening hook in "${first.beatId}"`,
+        );
+      }
+    }
+  }
+}
+
+function extractEquationFocusKeys(partDef, probeInfo = null) {
+  if (!isPlainObject(partDef)) return [];
+  const texts = [];
+  if (typeof partDef.math === 'string') texts.push(partDef.math);
+  else if (isPlainObject(partDef.math)) {
+    if (typeof partDef.math.tex === 'string') texts.push(partDef.math.tex);
+    if (typeof partDef.math.latex === 'string') texts.push(partDef.math.latex);
+  }
+  for (const k of ['formulaTex', 'pluggedTex', 'tex']) {
+    if (typeof partDef[k] === 'string') texts.push(partDef[k]);
+  }
+  if (probeInfo && Array.isArray(probeInfo.mathTexts)) {
+    for (const tex of probeInfo.mathTexts) {
+      if (typeof tex === 'string') texts.push(tex);
+    }
+  }
+  if (typeof partDef.draw === 'function') {
+    texts.push(String(partDef.draw));
+  }
+  const keys = [];
+  const seen = new Set();
+  const re = /\\+focus\s*\{\s*([A-Za-z0-9_.-]+)\s*\}/g;
+  for (const txt of texts) {
+    for (const m of txt.matchAll(re)) {
+      const key = m[1].trim();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        keys.push(key);
+      }
+    }
+  }
+  return keys;
+}
+
+function runEquationNotWalkedCheck(episode, assetsInfo, cues, pointPauseSec, warns) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const globalKeys = new Map();
+  for (const [id, def] of Object.entries(assetsInfo.global.parts || {})) {
+    const keys = extractEquationFocusKeys(def, assetsInfo.global.partProbes?.[id]);
+    if (keys.length >= 1) {
+      globalKeys.set(id, { total: keys.length, keys, keySet: new Set(keys), sig: keys.join('\u0000') });
+    }
+  }
+
+  const firstSpans = new Map();
+  const finishedSpanIds = new Set();
+  const activeSpanIds = new Map(); // partId -> spanKey
+  let cursorSec = 0;
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    const scChunk = assetsInfo.byScene?.[sc.id];
+    const isExplicitScene = Boolean(sc.id && assetsInfo.explicitScenes?.has(sc.id));
+    const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
+    const scProbes = { ...(assetsInfo.global.partProbes || {}), ...(scChunk?.partProbes || {}) };
+
+    const sceneKeysByPart = new Map();
+    for (const [id, def] of Object.entries(scParts)) {
+      const keys = extractEquationFocusKeys(def, scProbes[id]);
+      if (keys.length >= 1) {
+        const sig = keys.join('\u0000');
+        const gMeta = globalKeys.get(id);
+        const isSceneLocal = isExplicitScene || Boolean(scChunk?.parts?.[id] && (!gMeta || gMeta.sig !== sig));
+        const spanKey = isSceneLocal ? `scene:${sc.id || si}::${id}` : `global::${id}`;
+        sceneKeysByPart.set(id, { total: keys.length, keys, keySet: new Set(keys), spanKey });
+      }
+    }
+
+    const pendingOpens = [];
+
+    const ensureSpanOpen = (pid, bp, beatId) => {
+      const meta = sceneKeysByPart.get(pid);
+      if (!meta || finishedSpanIds.has(meta.spanKey)) return;
+      if (!firstSpans.has(meta.spanKey)) {
+        firstSpans.set(meta.spanKey, {
+          spanKey: meta.spanKey,
+          partId: pid,
+          meta,
+          bp,
+          beatId,
+          clauseFocusMap: new Map(),
+        });
+      }
+      activeSpanIds.set(pid, meta.spanKey);
+    };
+
+    const flushPendingOpens = (upToT) => {
+      if (!pendingOpens.length) return;
+      const remaining = [];
+      for (const item of pendingOpens) {
+        if (upToT == null || item.enterAt <= upToT + 1e-6) {
+          ensureSpanOpen(item.partId, item.bp, item.beatId);
+        } else {
+          remaining.push(item);
+        }
+      }
+      pendingOpens.length = 0;
+      pendingOpens.push(...remaining);
+    };
+
+    const closePartIfActive = (pid) => {
+      const spanKey = activeSpanIds.get(pid);
+      if (!spanKey) return;
+      activeSpanIds.delete(pid);
+      if (firstSpans.has(spanKey)) finishedSpanIds.add(spanKey);
+    };
+
+    const recordFocusForEvent = (ev, beatId, clauseBucket) => {
+      const fEv = extractAuthoredFocusAndTwins(ev);
+      if (!fEv.hasFocus || fEv.isRelease) return;
+      const allRawTargets = dedupStringList([...fEv.targets, ...fEv.declaredTwins]);
+      for (const rawT of allRawTargets) {
+        const parsed = parseFocusTarget(rawT);
+        if (parsed.kind !== 'scoped' || !parsed.partId || !parsed.subKey) continue;
+        const meta = sceneKeysByPart.get(parsed.partId);
+        if (!meta || !meta.keySet.has(parsed.subKey)) continue;
+        if (activeSpanIds.get(parsed.partId) !== meta.spanKey) continue;
+        const span = firstSpans.get(meta.spanKey);
+        const slotId = `${beatId}@${clauseBucket}`;
+        if (!span.clauseFocusMap.has(slotId)) {
+          span.clauseFocusMap.set(slotId, { allKeys: new Set(), primaryKeys: new Set() });
+        }
+        const entry = span.clauseFocusMap.get(slotId);
+        entry.allKeys.add(parsed.subKey);
+        if (!fEv.declaredTwins.has(rawT)) {
+          entry.primaryKeys.add(parsed.subKey);
+        }
+      }
+    };
+
+    const applyEventToParts = (ev, bp, beatId, clauseBucket, eventT, isBeat) => {
+      if (!isPlainObject(ev)) return;
+      flushPendingOpens(eventT);
+      const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+      const isStructuralShot = Boolean(shot && !shot.invalid && (shot.verb === 'center' || shot.verb === 'cut'));
+      if (isStructuralShot) {
+        const rawT = shot.verb === 'cut'
+          ? (shot.to ?? shot.target ?? shot.part ?? shot.show)
+          : (shot.target ?? shot.part ?? shot.to ?? shot.show ?? extractFocusEvent(ev).targets[0]);
+        const ids = extractPartIds(rawT);
+        const revIds = toList(ev.reveal);
+        const keepSet = new Set([...ids, ...revIds]);
+        if (ids.length > 0 && shot.retireOthers !== false) {
+          for (const cur of Array.from(activeSpanIds.keys())) {
+            if (!keepSet.has(cur)) closePartIfActive(cur);
+          }
+        }
+        for (const id of keepSet) ensureSpanOpen(id, bp, beatId);
+      } else {
+        if (isPlainObject(ev.replace)) {
+          const outIds = toList(ev.replace.out);
+          const inIds = toList(ev.replace.in);
+          for (const outId of outIds) closePartIfActive(outId);
+          const rDur = Math.max(0, toFiniteNumber(ev.replace.retireDur) ?? RUNTIME_PACING_DEFAULTS.retireDurSec);
+          const bDur = Math.max(0, toFiniteNumber(ev.replace.breathSec) ?? RUNTIME_PACING_DEFAULTS.breathSec);
+          const enterAt = roundLintSec(eventT + (outIds.length ? rDur + bDur : 0));
+          for (const inId of inIds) {
+            if (enterAt <= eventT + 1e-6) ensureSpanOpen(inId, bp, beatId);
+            else pendingOpens.push({ partId: inId, enterAt, bp, beatId });
+          }
+        }
+        if (ev.solo) {
+          const soloObj = isPlainObject(ev.solo) ? ev.solo : null;
+          const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : ev.solo);
+          const soloSet = new Set(soloIds);
+          for (const cur of Array.from(activeSpanIds.keys())) {
+            if (!soloSet.has(cur)) closePartIfActive(cur);
+          }
+          for (const id of soloIds) ensureSpanOpen(id, bp, beatId);
+        }
+        if (ev.cutaway && ev.cutaway !== 'return' && ev.cutaway.return !== true) {
+          const cutaway = isPlainObject(ev.cutaway) ? ev.cutaway : { to: ev.cutaway };
+          const toIds = toList(cutaway.to || cutaway.parts || cutaway.target || cutaway.in);
+          const toSet = new Set([...toIds, ...toList(cutaway.dock)]);
+          const fromIds = cutaway.from ? toList(cutaway.from) : activeSpanIds.keys();
+          for (const id of fromIds) {
+            if (!toSet.has(id)) closePartIfActive(id);
+          }
+          for (const id of toIds) ensureSpanOpen(id, bp, beatId);
+        }
+        for (const cfgKey of ['contrast', 'split']) {
+          if (!ev[cfgKey]) continue;
+          const cfg = isPlainObject(ev[cfgKey]) ? ev[cfgKey] : { parts: toList(ev[cfgKey]) };
+          const cIds = [];
+          if (cfg.left) cIds.push(String(cfg.left));
+          if (cfg.right) cIds.push(String(cfg.right));
+          for (const id of toList(cfg.parts)) {
+            if (!cIds.includes(id)) cIds.push(id);
+          }
+          const pairIds = cIds.slice(0, 2);
+          const pairSet = new Set(pairIds);
+          if (cfg.retireOthers !== false) {
+            for (const cur of Array.from(activeSpanIds.keys())) {
+              if (!pairSet.has(cur)) closePartIfActive(cur);
+            }
+          }
+          for (const id of pairIds) ensureSpanOpen(id, bp, beatId);
+        }
+        const revealSrc = isBeat ? (ev.reveal ?? ev.show) : ev.reveal;
+        for (const id of [...toList(revealSrc), ...toList(ev.unknown)]) {
+          ensureSpanOpen(id, bp, beatId);
+        }
+      }
+      for (const rId of toList(ev.retire)) closePartIfActive(rId);
+      recordFocusForEvent(ev, beatId, clauseBucket);
+    };
+
+    const scBp = `scenes[${si}].beats[0]`;
+    const firstBeatId = String(sc.beats[0]?.id || `${sc.id || 's'}.b1`);
+    for (const id of toList(sc.initialParts)) {
+      ensureSpanOpen(id, scBp, firstBeatId);
+    }
+
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const beatId = String(beat.id || `${sc.id || 's'}.b${bi + 1}`);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec });
+      cursorSec = bt.end;
+
+      const events = [{ ev: beat, bp, t: bt.start, order: 0, isBeat: true }];
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (let sci = 0; sci < subCues.length; sci++) {
+        const sub = subCues[sci];
+        if (!isPlainObject(sub)) continue;
+        const { t } = resolveLintCueTime(sub.at, bt, sub.leadAdvance);
+        events.push({ ev: sub, bp: `${bp}.subCues[${sci}]`, at: sub.at, t, order: sci + 1, isBeat: false });
+      }
+      events.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.order - b.order));
+      for (const event of events) {
+        const bucket = resolveLintClauseBucket(event.at, bt, event.ev.leadAdvance);
+        applyEventToParts(event.ev, event.bp, beatId, bucket, event.t, event.isBeat);
+      }
+    }
+
+    flushPendingOpens(null);
+    for (const cur of Array.from(activeSpanIds.keys())) {
+      closePartIfActive(cur);
+    }
+  }
+
+  for (const span of firstSpans.values()) {
+    const meta = span.meta;
+    const claimedKeys = new Set();
+    for (const { allKeys, primaryKeys } of span.clauseFocusMap.values()) {
+      if (allKeys.size === 1) {
+        claimedKeys.add([...allKeys][0]);
+      } else if (allKeys.size > 1 && primaryKeys.size === 1) {
+        claimedKeys.add([...primaryKeys][0]);
+      }
+    }
+    const walkedCount = claimedKeys.size;
+    const required = Math.min(meta.total, 4);
+    if (walkedCount < required) {
+      warns.push({
+        rule: 'equation-not-walked',
+        field: `${span.bp}.equation-not-walked`,
+        msg: `formula "${span.partId}" defines ${meta.total} \\focus{} keys (${meta.keys.join(', ')}) but first appearance receives only ${walkedCount} distinct-key focus sentence(s) (min ${required})`,
+        fix: `observed ${walkedCount}/${required} walked keys on "${span.partId}" (min(${meta.total}, 4) = ${required}): add separate [pause point] subCues focusing "${span.partId}:<key>" for at least ${required} distinct keys`,
+      });
+    }
+  }
+}
+
+export const CHART_ONLY_KINDS = new Set([
+  'plot', 'chart', 'bar', 'bars', 'graph', 'histogram', 'scatter', 'density',
+  'dist', 'distribution', 'curve', 'axes', 'axis', 'numberline', 'dots', 'dot',
+  'pip', 'pips', 'heatmap', 'boxplot', 'violin',
+]);
+export const TEXT_OR_CHROME_KINDS = new Set([
+  'table', 'text', 'card', 'panel', 'box', 'plate', 'prose',
+  'equation', 'formula', 'recipe', 'worked', 'title', 'badge', 'chip',
+  'label', 'callout', 'note', 'summary', 'legend', 'tag', 'marker',
+  'annotation', 'line', 'bracket', 'mark', 'arrow', 'rejected',
+  'margin-bracket',
+]);
+
+function collectSceneReferencedParts(sc, { visibleOnly = false } = {}) {
+  const referencedIds = new Set(toList(sc?.initialParts));
+  const collectRefsFromEv = (ev, isBeat = false) => {
+    if (!isPlainObject(ev)) return;
+    const add = (ref) => {
+      for (const id of extractPartIds(ref)) referencedIds.add(id);
+    };
+    const shot = normalizeLintShotSpec(ev);
+    const structural = shot && !shot.invalid && (shot.verb === 'center' || shot.verb === 'cut');
+    add(ev.reveal);
+    if (!visibleOnly) {
+      add(ev.show);
+    } else if (isBeat && !structural && !ev.reveal) {
+      add(ev.show);
+    }
+    add(ev.unknown);
+    if (!visibleOnly || !structural) {
+      add(ev.replace?.in);
+      if (ev.solo) {
+        const solo = ev.solo;
+        add(isPlainObject(solo) ? (solo.parts || solo.in || solo.id) : solo);
+      }
+      if (ev.cutaway && ev.cutaway !== 'return' && ev.cutaway.return !== true) {
+        const cutaway = isPlainObject(ev.cutaway) ? ev.cutaway : { to: ev.cutaway };
+        add(cutaway.to || cutaway.parts || cutaway.target || cutaway.in);
+      }
+    }
+    if (!visibleOnly) {
+      for (const k of ['retire', 'chosen', 'settled', 'landmarks']) add(ev[k]);
+      add(ev.replace?.out);
+      for (const k of ['to', 'parts', 'target', 'in', 'from', 'dock']) add(ev.cutaway?.[k]);
+    }
+    if (structural) {
+      const focus = extractFocusEvent(ev);
+      add(shot.verb === 'cut'
+        ? (shot.to ?? shot.target ?? shot.part ?? shot.show)
+        : (shot.target ?? shot.part ?? shot.to ?? shot.show ?? focus.targets[0]));
+    }
+    if (visibleOnly && structural) return;
+    for (const cfgKey of ['contrast', 'split']) {
+      if (isPlainObject(ev[cfgKey])) {
+        for (const id of [...extractPartIds(ev[cfgKey].left), ...extractPartIds(ev[cfgKey].right), ...extractPartIds(ev[cfgKey].parts)]) {
+          referencedIds.add(id);
+        }
+      } else {
+        for (const id of extractPartIds(ev[cfgKey])) referencedIds.add(id);
+      }
+    }
+    if (visibleOnly) return;
+    for (const id of extractPartIds(ev.dockChip)) referencedIds.add(id);
+    for (const id of extractPartIds(ev.focus)) referencedIds.add(id);
+    if (isPlainObject(ev.spotlight)) {
+      for (const k of ['targets', 'focus', 'target', 'camera', 'cam', 'zoom']) {
+        if (typeof ev.spotlight[k] === 'string' && !['wide', '*'].includes(ev.spotlight[k].trim())) {
+          for (const id of extractPartIds(ev.spotlight[k])) referencedIds.add(id);
+        } else if (Array.isArray(ev.spotlight[k])) {
+          for (const id of extractPartIds(ev.spotlight[k])) referencedIds.add(id);
+        }
+      }
+    } else {
+      for (const id of extractPartIds(ev.spotlight)) referencedIds.add(id);
+    }
+    for (const ck of ['camera', 'cam', 'zoom']) {
+      const cv = ev[ck];
+      if (typeof cv === 'string' && !['wide', '*'].includes(cv.trim())) {
+        for (const id of extractPartIds(cv)) referencedIds.add(id);
+      } else if (isPlainObject(cv) && typeof (cv.target || cv.to) === 'string') {
+        for (const id of extractPartIds(cv.target || cv.to)) referencedIds.add(id);
+      }
+    }
+    if (ev.shot != null) {
+      const shot = normalizeLintShotSpec(ev);
+      if (shot && !shot.invalid) {
+        for (const k of ['target', 'part', 'to', 'show', 'focus', 'twins', 'frame']) {
+          if (typeof shot[k] === 'string' && ['wide', '*'].includes(shot[k].trim())) continue;
+          for (const id of extractPartIds(shot[k])) referencedIds.add(id);
+        }
+      }
+    }
+  };
+
+  const beats = Array.isArray(sc?.beats) ? sc.beats : [];
+  for (const beat of beats) {
+    if (!isPlainObject(beat)) continue;
+    if (!visibleOnly && Array.isArray(beat.shows)) {
+      for (const sh of beat.shows) {
+        if (isPlainObject(sh)) {
+          for (const id of [...extractPartIds(sh.target), ...extractPartIds(sh.targets)]) referencedIds.add(id);
+        }
+      }
+    }
+    collectRefsFromEv(beat, true);
+    if (Array.isArray(beat.subCues)) {
+      for (const sub of beat.subCues) collectRefsFromEv(sub, false);
+    }
+  }
+  return referencedIds;
+}
+
+function isCustomDrawnPicturePart(def, probeInfo) {
+  if (!probeInfo || probeInfo.threw || probeInfo.shapeOps.size === 0) return false;
+  if (probeInfo.partCalls.size > 0) return true;
+  if (def.customPicture === true) return true;
+
+  const kind = String(def.kind || '').trim().toLowerCase();
+  const role = String(def.role || '').trim().toLowerCase();
+  return !CHART_ONLY_KINDS.has(kind) && !CHART_ONLY_KINDS.has(role)
+    && !TEXT_OR_CHROME_KINDS.has(kind) && !TEXT_OR_CHROME_KINDS.has(role)
+    && !isPlainObject(def.plotBox) && probeInfo.chartOps.size === 0;
+}
+
+function runChartOnlyEpisodeCheck(episode, assetsInfo, warns) {
+  if (!assetsInfo?.ok) return;
+  const scenes = Array.isArray(episode?.scenes) ? episode.scenes : [];
+  const referencedDefs = [];
+  const kindsFound = new Set();
+
+  for (const sc of scenes) {
+    if (!isPlainObject(sc)) continue;
+    const scChunk = assetsInfo.byScene?.[sc.id];
+    const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
+    const scProbes = { ...(assetsInfo.global.partProbes || {}), ...(scChunk?.partProbes || {}) };
+    const visibleIds = collectSceneReferencedParts(sc, { visibleOnly: true });
+    for (const pid of collectSceneReferencedParts(sc)) {
+      const def = scParts[pid];
+      if (!isPlainObject(def)) continue;
+      referencedDefs.push({ def, probe: scProbes[pid], visible: visibleIds.has(pid) });
+    }
+  }
+
+  if (referencedDefs.length === 0) return;
+
+  for (const { def, probe, visible } of referencedDefs) {
+    const k = String(def.kind || '').trim().toLowerCase();
+    const r = String(def.role || '').trim().toLowerCase();
+    if (k) kindsFound.add(k);
+    if (r) kindsFound.add(r);
+    if (visible && isCustomDrawnPicturePart(def, probe)) return;
+  }
+
+  const kindsLabel = kindsFound.size > 0 ? Array.from(kindsFound).join(', ') : 'unspecified';
+  warns.push({
+    rule: 'chart-only-episode',
+    field: 'assets.js.chart-only-episode',
+    msg: `episode references ${referencedDefs.length} part slot(s) using only generic chart/table/text kinds (${kindsLabel}) with 0 custom-drawn pictures or props`,
+    fix: `observed 0 drawn custom pictures/props across referenced parts (rule: >= 1 drawn everyday picture or prop per episode): draw a referenced non-chart picture part in assets.js using S.path/S.poly/S.circle/S.arc/S.wedge/S.brace + ctx.spot(...) or a registered prop via Ink.part(name) or S.part(name, ...).`,
+  });
+}
+
+function runSceneWithoutLeanBackCheck(episode, assetsInfo, cues, pointPauseSec, warns) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const { checkNoopZoom, NOOP_ZOOM_MIN_SCALE: engineMinScale } = loadVideoEngineHelpers();
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  let cursorSec = 0;
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats) || sc.beats.length === 0) continue;
+    const sp = `scenes[${si}]`;
+    const sceneId = String(sc.id || sp);
+    const scChunk = assetsInfo.byScene?.[sc.id];
+    const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
+    const scAnchors = { ...assetsInfo.global.anchors, ...(scChunk?.anchors || {}) };
+    const referencedIds = collectSceneReferencedParts(sc);
+
+    let hasEffectiveLean = false;
+    let activePushTime = null;
+    let activeFromSubCue = false;
+    let hasLeanThenReturn = false;
+
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `${sp}.beats[${bi}]`;
+      const beatId = String(beat.id || `${sc.id || 's'}.b${bi + 1}`);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec });
+      cursorSec = bt.end;
+
+      const rawEvents = [{ order: 0, t: bt.start, ev: beat, evPath: bp, isSubCue: false }];
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (let sci = 0; sci < subCues.length; sci++) {
+        const sub = subCues[sci];
+        if (!isPlainObject(sub)) continue;
+        const { t } = resolveLintCueTime(sub.at, bt, sub.leadAdvance);
+        rawEvents.push({ order: sci + 1, t, ev: sub, evPath: `${bp}.subCues[${sci}]`, isSubCue: true });
+      }
+      rawEvents.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.order - b.order));
+
+      const camActions = [];
+      for (const item of rawEvents) {
+        const ev = item.ev;
+        if (ev.shot != null) {
+          const shot = normalizeLintShotSpec(ev);
+          if (!shot || shot.invalid || shot.camera === false || shot.cam === false) continue;
+          const isExplicitWide = buildLintShotCameraSpec(shot, null) === 'wide';
+          const centerResetsWide = shot.verb === 'center'
+            && [shot.frame, shot.camera, shot.cam, shot.zoom].every((v) => v == null || v === false);
+          if (shot.verb === 'back' || isExplicitWide || centerResetsWide) {
+            camActions.push({ t: item.t, order: item.order, kind: 'return', isSubCue: item.isSubCue });
+            continue;
+          }
+          const pushes = extractCameraPushesFromEvent(ev, item.evPath);
+          for (const push of pushes) {
+            const camOpts = push.camOpts || {};
+            const reqZoom = toFiniteNumber(camOpts.zoom) ?? toFiniteNumber(camOpts.scale);
+            const impossible = reqZoom != null && !camOpts.upToSafeFit && camOpts.maxScale !== 'safe' && reqZoom < engineMinScale;
+            const resolved = resolveCameraTargetBox(push, scParts, scAnchors);
+            const effective = !impossible && Boolean(resolved.box) && typeof checkNoopZoom === 'function' && checkNoopZoom(resolved.box, camOpts).ok;
+            camActions.push({ t: item.t, order: item.order, kind: 'push', effective, isSubCue: item.isSubCue });
+            if (effective && shot.returnAt != null) {
+              const retT = resolveLintCueTime(shot.returnAt, bt, 0).t;
+              if (retT > item.t + 1e-6) {
+                camActions.push({ t: retT, order: item.order + 0.5, kind: 'return', isSubCue: true });
+              }
+            }
+          }
+          continue;
+        }
+
+        const spObj = isPlainObject(ev.spotlight) ? ev.spotlight : null;
+        const mainCam = getEffectiveNonShotCameraSpec(ev, item.evPath).spec;
+        if (mainCam === 'wide' || mainCam === '*' || (isPlainObject(mainCam) && mainCam.wide)) {
+          camActions.push({ t: item.t, order: item.order, kind: 'return', isSubCue: item.isSubCue });
+        }
+        if (ev.cutaway === 'return' || (isPlainObject(ev.cutaway) && ev.cutaway.return === true)) {
+          camActions.push({ t: item.t, order: item.order, kind: 'return', isSubCue: item.isSubCue });
+        }
+        const pushes = extractCameraPushesFromEvent(ev, item.evPath);
+        for (const push of pushes) {
+          const camOpts = push.camOpts || {};
+          const reqZoom = toFiniteNumber(camOpts.zoom) ?? toFiniteNumber(camOpts.scale);
+          const impossible = reqZoom != null && !camOpts.upToSafeFit && camOpts.maxScale !== 'safe' && reqZoom < engineMinScale;
+          const resolved = resolveCameraTargetBox(push, scParts, scAnchors);
+          const effective = !impossible && Boolean(resolved.box) && typeof checkNoopZoom === 'function' && checkNoopZoom(resolved.box, camOpts).ok;
+          camActions.push({ t: item.t, order: item.order, kind: 'push', effective, isSubCue: item.isSubCue });
+          const retAt = camOpts.returnAt ?? (isPlainObject(ev.cutaway) ? ev.cutaway.returnAt : null);
+          if (effective && retAt != null) {
+            const retT = resolveLintCueTime(retAt, bt, 0).t;
+            if (retT > item.t + 1e-6) {
+              camActions.push({ t: retT, order: item.order + 0.5, kind: 'return', isSubCue: true });
+            }
+          }
+        }
+        const isRelease = ev.release === true || (spObj && spObj.release === true) || ev.spotlight === false;
+        if (item.isSubCue && isRelease && mainCam == null) {
+          camActions.push({ t: item.t, order: item.order, kind: 'release-return', isSubCue: true });
+        }
+      }
+
+      camActions.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.order - b.order));
+      for (const act of camActions) {
+        if (act.kind === 'push') {
+          if (act.effective) {
+            hasEffectiveLean = true;
+            activePushTime = act.t;
+            activeFromSubCue = act.isSubCue;
+          }
+        } else if (activePushTime != null && (act.kind === 'return' || activeFromSubCue)) {
+          if (act.t > activePushTime) hasLeanThenReturn = true;
+          activePushTime = null;
+          activeFromSubCue = false;
+        }
+      }
+    }
+
+    const zoomableParts = [];
+    if (typeof checkNoopZoom === 'function') {
+      for (const pid of referencedIds) {
+        const def = isPlainObject(scParts[pid]) ? scParts[pid] : null;
+        if (!def) continue;
+        const kind = String(def.kind || '').toLowerCase();
+        const role = String(def.role || '').toLowerCase();
+        if (NON_PANEL_KINDS.has(kind) || NON_PANEL_KINDS.has(role)) continue;
+        const box = boxOfPart(pid, scParts, scAnchors);
+        if (box && checkNoopZoom(box).ok) {
+          zoomableParts.push(pid);
+        }
+      }
+    }
+
+    if (!hasLeanThenReturn) {
+      const samplePart = zoomableParts[0] || [...referencedIds][0] || 'heroPart';
+      const fixAction = zoomableParts.length === 0
+        ? `split full-page asset "${samplePart}" into a smaller part or frame a smaller sub-key anchor ("${samplePart}:<key>") so lean reaches >= ${engineMinScale.toFixed(2)}x, then pair lean with { at: "clause:1", shot: "back" } in scene "${sceneId}"`
+        : (!hasEffectiveLean
+          ? `add an effective lean { at: "clause:0", shot: "lean", target: "${samplePart}" } followed by { at: "clause:1", shot: "back" } in scene "${sceneId}"`
+          : `add { at: "clause:1", shot: "back" } (or camera: "wide" / returnAt) AFTER the lean in scene "${sceneId}"`);
+      warns.push({
+        rule: 'scene-without-lean-back',
+        field: `${sp}.scene-without-lean-back`,
+        msg: `scene "${sceneId}" (${sc.beats.length} beat(s), ${zoomableParts.length} zoomable part(s)) lacks effective lean/camera push followed by back/wide pull-back choreography (lean=${hasEffectiveLean ? 'yes' : 'no'}, lean->back=${hasLeanThenReturn ? 'yes' : 'no'})`,
+        fix: `observed lean=${hasEffectiveLean ? 'yes' : 'no'}, lean->back=${hasLeanThenReturn ? 'yes' : 'no'} (rule: every scene pairs an effective >= ${engineMinScale.toFixed(2)}x lean with a subsequent back/wide return): ${fixAction}`,
+      });
+    }
+  }
+}
+
+const BRIEF_PLACEHOLDER_RE = /\b(?:TODO|TBD|FIXME|PLACEHOLDER|FILL\s*IN|REPLACE\s*ME)\b/i;
+const BRIEF_BRACKET_PROMPT_RE = /\[[^\]]*(?:todo|tbd|fill|write|describe|answer|insert|your\s+|here|\.\.\.)[^\]]*\]/i;
+const BRIEF_ANGLE_PROMPT_RE = /<\s*(?:todo|tbd|fill|write|describe|answer|insert|your\s+|here|\.\.\.)[^>]*>/i;
+const BRIEF_ONLY_WRAPPER_RE = /^\s*(?:\[[^\]]+\]|<[^>]+>|\.{3,}|_+|-+|n\/a|none)\s*$/i;
+const BRIEF_BARE_PROMPT_RE = /(?:what is really happening(?:\s*,\s*in my own words)?|wrong guess a beginner makes|what the viewer will see(?:\s+that shows the guess is wrong)?|one everyday picture(?:\s*,?\s*why it behaves like the math)?|the real situation it lives in|question\s*->\s*surprise\s*->\s*payoff)\s*[?:]*\s*$/i;
+
+function extractTeachingBriefAnswer(rawItem) {
+  let text = String(rawItem || '').replace(/\s+/g, ' ').trim();
+  text = text.replace(/^(?:\(\s*\d+\s*\)|\d+\s*[.)]|[-*+])\s+/, '').trim();
+  const boldQMatch = /^\*\*([^*]+)\*\*\s*(.*)$/.exec(text);
+  if (boldQMatch && /[:?]$/.test(boldQMatch[1].trim())) {
+    text = boldQMatch[2].trim();
+  } else {
+    const colonMatch = /^([^:\n]{2,90}):\s*([\s\S]*)$/.exec(text);
+    if (colonMatch) {
+      text = colonMatch[2].trim();
+    }
+  }
+  return text.replace(/^\*\*|\*\*$/g, '').trim();
+}
+
+function isTeachingBriefAnswerFilled(answer) {
+  const s = String(answer || '').trim();
+  if (!s || s.replace(/\s+/g, '').length < 4) return false;
+  if (/\[\s*\]/.test(s)) return false;
+  if (BRIEF_PLACEHOLDER_RE.test(s) || BRIEF_BRACKET_PROMPT_RE.test(s) || BRIEF_ANGLE_PROMPT_RE.test(s)) return false;
+  if (BRIEF_ONLY_WRAPPER_RE.test(s)) return false;
+  if (BRIEF_BARE_PROMPT_RE.test(s)) return false;
+  const words = s.match(/[A-Za-z0-9]{1,}/g) || [];
+  return words.length >= 2;
+}
+
+function runTeachingBriefEmptyCheck(epDir, warns) {
+  const spinePath = path.join(epDir, 'SPINE.md');
+  const fixText = 'observed 0/6 filled Teaching Brief lines (required 6/6): add a "## Teaching Brief" section at the top of SPINE.md with 6 numbered concrete answers (core mechanism, beginner wrong guess, visible disproof, everyday picture + limit, real situation, arc)';
+  if (!fs.existsSync(spinePath)) {
+    warns.push({
+      rule: 'teaching-brief-empty',
+      field: 'SPINE.md.teaching-brief-empty',
+      msg: 'SPINE.md is missing (0/6 Teaching Brief lines filled; required 6/6)',
+      fix: fixText,
+    });
+    return;
+  }
+  const lines = fs.readFileSync(spinePath, 'utf8').split(/\r\n?|\n/);
+  let fence = null;
+  const noFenceLines = lines.map((line) => {
+    if (fence) {
+      const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (closing && closing[0] === fence[0] && closing.length >= fence.length) fence = null;
+      return '';
+    }
+    const opening = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line);
+    fence = opening?.[1] ?? opening?.[2] ?? null;
+    return fence ? '' : line;
+  });
+  const cleanRaw = noFenceLines.join('\n').replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ''));
+  const headingMatch = /^#{1,3}\s*(?:\d+\s*[.\-):]\s*)?teaching\s+brief\b[^\n]*(?:\n|$)/im.exec(cleanRaw);
+  if (!headingMatch) {
+    warns.push({
+      rule: 'teaching-brief-empty',
+      field: 'SPINE.md.teaching-brief-empty',
+      msg: 'SPINE.md lacks a "## Teaching Brief" section (0/6 lines filled; required 6/6)',
+      fix: fixText,
+    });
+    return;
+  }
+
+  const headingLineIdx = headingMatch.index === 0 ? 0 : cleanRaw.slice(0, headingMatch.index).split('\n').length - 1;
+  let preamble = lines.slice(0, headingLineIdx).join('\n');
+  preamble = preamble.replace(/^---\n[\s\S]*?\n---\n?/, '');
+  preamble = preamble.replace(/<!--[\s\S]*?-->/g, '');
+  const preambleLines = preamble.split('\n').map((l) => l.trim()).filter(Boolean);
+  const nonTitlePreamble = preambleLines.filter((l, idx) => !(idx === 0 && /^#\s+\S/.test(l)));
+  if (nonTitlePreamble.length > 0) {
+    warns.push({
+      rule: 'teaching-brief-empty',
+      field: 'SPINE.md.teaching-brief-empty',
+      msg: 'SPINE.md "## Teaching Brief" must sit at the top of SPINE.md (found prior sections or content before it)',
+      fix: 'move "## Teaching Brief" (6/6 numbered answers) to the top of SPINE.md immediately beneath the document title',
+    });
+    return;
+  }
+
+  const afterHeading = cleanRaw.slice(headingMatch.index + headingMatch[0].length);
+  const stopRe = /^(?:#{1,4}\s+|(?:\*\*\s*)?(?:5\s+)?(?:yes\s*\/\s*no|self[- ]?checks?|checklist)\b|---+\s*$)/im;
+  const stopMatch = stopRe.exec(afterHeading);
+  const body = stopMatch ? afterHeading.slice(0, stopMatch.index) : afterHeading;
+
+  const slotLines = new Map();
+  let lastSlot = null;
+  for (const line of body.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      lastSlot = null;
+      continue;
+    }
+    const mNum = /^(?:\(\s*(\d+)\s*\)|(\d+)\s*[.)])\s+(.*)$/.exec(trimmed);
+    if (mNum) {
+      const slotNum = Number(mNum[1] ?? mNum[2]);
+      if (Number.isInteger(slotNum) && slotNum >= 1 && slotNum <= 6 && !slotLines.has(slotNum)) {
+        slotLines.set(slotNum, trimmed);
+        lastSlot = slotNum;
+      } else {
+        lastSlot = null;
+      }
+      continue;
+    }
+    if (/^[-*+]\s+/.test(trimmed)) {
+      lastSlot = null;
+      continue;
+    }
+    if (lastSlot != null && /^\s{2,}/.test(line)) {
+      slotLines.set(lastSlot, `${slotLines.get(lastSlot)} ${trimmed}`);
+    } else {
+      lastSlot = null;
+    }
+  }
+
+  const filledSlots = [];
+  const missingSlots = [];
+  const uniqueNorms = new Set();
+  for (let slot = 1; slot <= 6; slot++) {
+    const rawItem = slotLines.get(slot);
+    if (!rawItem) {
+      missingSlots.push(slot);
+      continue;
+    }
+    const ans = extractTeachingBriefAnswer(rawItem);
+    if (!isTeachingBriefAnswerFilled(ans)) {
+      missingSlots.push(slot);
+      continue;
+    }
+    filledSlots.push(slot);
+    const norm = ans.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (norm) uniqueNorms.add(norm);
+  }
+
+  if (filledSlots.length < 6) {
+    warns.push({
+      rule: 'teaching-brief-empty',
+      field: 'SPINE.md.teaching-brief-empty',
+      msg: `SPINE.md Teaching Brief has ${filledSlots.length}/6 filled numbered lines (missing slot(s): ${missingSlots.join(', ')}; required 6/6 non-placeholder answers)`,
+      fix: `observed ${filledSlots.length}/6 filled Teaching Brief lines in SPINE.md (missing slot(s) ${missingSlots.join(', ')}; required 6/6): fill all 6 numbered Teaching Brief prompts 1..6 with distinct concrete episode-specific answers`,
+    });
+  } else if (uniqueNorms.size < 6) {
+    warns.push({
+      rule: 'teaching-brief-empty',
+      field: 'SPINE.md.teaching-brief-empty',
+      msg: `SPINE.md Teaching Brief repeats identical answers across numbered slots (${uniqueNorms.size}/6 distinct answers; required 6/6 distinct answers)`,
+      fix: `observed ${uniqueNorms.size}/6 distinct Teaching Brief answers in SPINE.md (required 6/6): replace copy-pasted placeholders with 6 distinct episode-specific answers`,
+    });
+  }
 }
 
 /**
@@ -3143,6 +5580,7 @@ export function lintVideoEpisode(epInput, opts = {}) {
 
   const seenSceneIds = new Set();
   const seenBeatIds = new Set();
+  const pointPauseSec = resolveLintPointPauseSec(episode, opts, cues);
 
   if (Array.isArray(episode.scenes)) {
     episode.scenes.forEach((sc, si) => {
@@ -3164,6 +5602,7 @@ export function lintVideoEpisode(epInput, opts = {}) {
         ...(assetsInfo.byScene?.[sc.id]?.targets || []),
       ]);
 
+      const scParts = { ...assetsInfo.global.parts, ...assetsInfo.byScene?.[sc.id]?.parts };
       const checkTarget = (targetId, fieldPath) => {
         if (!assetsInfo.ok) return;
         if (typeof targetId !== 'string' || !targetId.trim()) {
@@ -3204,7 +5643,7 @@ export function lintVideoEpisode(epInput, opts = {}) {
         checkTarget(parsed.partId, fieldPath);
       };
 
-      const checkCameraTarget = (camSpec, fieldPath, { allowBool = false } = {}) => {
+      const checkCameraTarget = (camSpec, fieldPath, { allowBool = false, allowNumber = false, allowBoxArray = false, allowBareRect = false } = {}) => {
         if (camSpec == null || camSpec === 'wide' || camSpec === '*') return;
         if (typeof camSpec === 'boolean') {
           if (allowBool) return;
@@ -3212,6 +5651,19 @@ export function lintVideoEpisode(epInput, opts = {}) {
             field: fieldPath,
             msg: `invalid boolean camera target at ${fieldPath}`,
             fix: `set ${fieldPath} to "wide", a declared partId, or { target, zoom }`,
+          });
+          return;
+        }
+        if (typeof camSpec === 'number') {
+          if (allowNumber && Number.isFinite(camSpec) && camSpec >= 1.0) return;
+          fails.push({
+            field: fieldPath,
+            msg: allowNumber
+              ? `invalid numeric zoom factor ${camSpec} at ${fieldPath} (must be >= 1.0)`
+              : `invalid numeric camera target ${camSpec} at ${fieldPath}`,
+            fix: allowNumber
+              ? `observed zoom ${camSpec} (minimum 1.0): set ${fieldPath} to a finite number >= 1.0 or a declared partId`
+              : `set ${fieldPath} to "wide", a declared partId, or { target, zoom }`,
           });
           return;
         }
@@ -3241,16 +5693,39 @@ export function lintVideoEpisode(epInput, opts = {}) {
           checkTarget(s, fieldPath);
           return;
         }
+        if (Array.isArray(camSpec)) {
+          const rb = allowBoxArray ? toLintRectBox(camSpec) : null;
+          if (rb && rb.w > 0 && rb.h > 0) return;
+          fails.push({
+            field: fieldPath,
+            msg: `invalid camera/zoom array at ${fieldPath}`,
+            fix: `set ${fieldPath} to "wide", a declared partId, or [x, y, w, h] with w > 0, h > 0`,
+          });
+          return;
+        }
         if (isPlainObject(camSpec)) {
           if (camSpec.wide) return;
           const tId = camSpec.target !== undefined ? camSpec.target : camSpec.to;
+          if (camSpec.box != null) {
+            const box = toLintRectBox(camSpec.box);
+            if (!box || box.w <= 0 || box.h <= 0) {
+              fails.push({
+                field: `${fieldPath}.box`,
+                msg: 'camera box must resolve to a rectangle with positive width and height',
+                fix: `set ${fieldPath}.box to { x, y, w, h } with w > 0 and h > 0, or remove the box to use the target`,
+              });
+              return;
+            }
+          }
+          const bareBox = allowBareRect ? toLintRectBox(camSpec) : null;
+          const hasBareRect = bareBox && bareBox.w > 0 && bareBox.h > 0;
           if (tId != null) {
             checkCameraTarget(tId, `${fieldPath}.target`, { allowBool: false });
-          } else if (!isPlainObject(camSpec.box)) {
+          } else if (camSpec.box == null && !hasBareRect) {
             fails.push({
               field: fieldPath,
               msg: 'camera move missing target or box',
-              fix: `set ${fieldPath}.target to a declared part/anchor`,
+              fix: `set ${fieldPath}.target to a declared part/anchor or ${fieldPath}.box to { x, y, w, h }`,
             });
           }
           return;
@@ -3260,6 +5735,53 @@ export function lintVideoEpisode(epInput, opts = {}) {
           msg: `invalid camera/zoom value (${typeof camSpec})`,
           fix: `set ${fieldPath} to "wide", a declared partId${allowBool ? ', true' : ''}, or { target, zoom }`,
         });
+      };
+
+      const checkFocusRefList = (val, fieldPath) => {
+        if (val == null || val === false || val === '*') return;
+        if (Array.isArray(val)) {
+          val.forEach((entry, idx) => checkFocusTarget(entry, `${fieldPath}[${idx}]`));
+        } else {
+          checkFocusTarget(val, fieldPath);
+        }
+      };
+
+      const checkSpotlightObj = (sp, fieldPath) => {
+        if (sp.release !== undefined && typeof sp.release !== 'boolean') {
+          fails.push({
+            field: `${fieldPath}.release`,
+            msg: 'spotlight.release must be a boolean',
+            fix: `set ${fieldPath}.release to true or false`,
+          });
+        }
+        for (const tk of ['targets', 'focus', 'target']) {
+          if (sp[tk] === undefined || sp[tk] === null || sp[tk] === '*') continue;
+          checkFocusRefList(sp[tk], `${fieldPath}.${tk}`);
+        }
+        if (sp.twins != null) {
+          checkFocusRefList(sp.twins, `${fieldPath}.twins`);
+        }
+        if (sp.zoom !== undefined && sp.zoom !== null) {
+          checkCameraTarget(sp.zoom, `${fieldPath}.zoom`, { allowBool: true, allowNumber: true, allowBoxArray: true });
+        }
+        if (sp.camera !== undefined && sp.camera !== null) {
+          checkCameraTarget(sp.camera, `${fieldPath}.camera`, { allowBool: true, allowBoxArray: true });
+        }
+        if (sp.cam !== undefined && sp.cam !== null) {
+          checkCameraTarget(sp.cam, `${fieldPath}.cam`, { allowBool: true, allowBoxArray: true });
+        }
+        for (const dk of ['dim', 'spotDim']) {
+          if (sp[dk] !== undefined && sp[dk] !== null) {
+            const dv = toFiniteNumber(sp[dk]);
+            if (dv === null || dv < 0 || dv > 1) {
+              fails.push({
+                field: `${fieldPath}.${dk}`,
+                msg: `spotlight.${dk} must be a number in [0, 1]`,
+                fix: `set ${fieldPath}.${dk} to a number between 0 and 1`,
+              });
+            }
+          }
+        }
       };
 
       const checkRefContainer = (obj, basePath, beatObj) => {
@@ -3275,8 +5797,17 @@ export function lintVideoEpisode(epInput, opts = {}) {
         if (obj.rejected != null) {
           const items = Array.isArray(obj.rejected) ? obj.rejected : [obj.rejected];
           items.forEach((entry, idx) => {
+            if (entry == null || entry === false || entry === 0) return;
+            const entryPath = `${basePath}.rejected${Array.isArray(obj.rejected) ? `[${idx}]` : ''}`;
             const targetId = isPlainObject(entry) ? (entry.id || entry.target) : entry;
-            checkTarget(targetId, `${basePath}.rejected${Array.isArray(obj.rejected) ? `[${idx}]` : ''}`);
+            const isPartId = typeof targetId === 'string' && targetId.trim() === targetId
+              && targetId && !targetId.includes(':') && !targetId.startsWith('@') && targetId !== '*';
+            if (isPartId && (!assetsInfo.ok || Object.hasOwn(scParts, targetId))) return;
+            fails.push({
+              field: entryPath,
+              msg: 'stage rejection requires a declared part id',
+              fix: `set ${entryPath} to "partId" or { id: "partId", note: "..." }; use rejected: 1 on S.* draw items in assets.js`,
+            });
           });
         }
         if (obj.dockChip != null) {
@@ -3306,12 +5837,11 @@ export function lintVideoEpisode(epInput, opts = {}) {
             fix: `set ${basePath}.release to true or false`,
           });
         }
-        if (obj.focus != null && obj.focus !== '*') {
-          if (Array.isArray(obj.focus)) {
-            obj.focus.forEach((idRef, idx) => checkFocusTarget(idRef, `${basePath}.focus[${idx}]`));
-          } else {
-            checkFocusTarget(obj.focus, `${basePath}.focus`);
-          }
+        if (obj.twins != null) {
+          checkFocusRefList(obj.twins, `${basePath}.twins`);
+        }
+        if (obj.focus != null && obj.focus !== '*' && obj.focus !== false) {
+          checkFocusRefList(obj.focus, `${basePath}.focus`);
         }
         if (obj.spotlight !== undefined && obj.spotlight !== null && obj.spotlight !== false && obj.spotlight !== '*') {
           if (typeof obj.spotlight === 'string') {
@@ -3319,43 +5849,7 @@ export function lintVideoEpisode(epInput, opts = {}) {
           } else if (Array.isArray(obj.spotlight)) {
             obj.spotlight.forEach((idRef, idx) => checkFocusTarget(idRef, `${basePath}.spotlight[${idx}]`));
           } else if (isPlainObject(obj.spotlight)) {
-            const sp = obj.spotlight;
-            if (sp.release !== undefined && typeof sp.release !== 'boolean') {
-              fails.push({
-                field: `${basePath}.spotlight.release`,
-                msg: 'spotlight.release must be a boolean',
-                fix: `set ${basePath}.spotlight.release to true or false`,
-              });
-            }
-            for (const tk of ['targets', 'focus', 'target']) {
-              if (sp[tk] === undefined || sp[tk] === null || sp[tk] === '*') continue;
-              if (Array.isArray(sp[tk])) {
-                sp[tk].forEach((r, idx) => checkFocusTarget(r, `${basePath}.spotlight.${tk}[${idx}]`));
-              } else {
-                checkFocusTarget(sp[tk], `${basePath}.spotlight.${tk}`);
-              }
-            }
-            if (sp.zoom !== undefined && sp.zoom !== null) {
-              checkCameraTarget(sp.zoom, `${basePath}.spotlight.zoom`, { allowBool: true });
-            }
-            if (sp.camera !== undefined && sp.camera !== null) {
-              checkCameraTarget(sp.camera, `${basePath}.spotlight.camera`, { allowBool: true });
-            }
-            if (sp.cam !== undefined && sp.cam !== null) {
-              checkCameraTarget(sp.cam, `${basePath}.spotlight.cam`, { allowBool: true });
-            }
-            for (const dk of ['dim', 'spotDim']) {
-              if (sp[dk] !== undefined && sp[dk] !== null) {
-                const dv = toFiniteNumber(sp[dk]);
-                if (dv === null || dv < 0 || dv > 1) {
-                  fails.push({
-                    field: `${basePath}.spotlight.${dk}`,
-                    msg: `spotlight.${dk} must be a number in [0, 1]`,
-                    fix: `set ${basePath}.spotlight.${dk} to a number between 0 and 1`,
-                  });
-                }
-              }
-            }
+            checkSpotlightObj(obj.spotlight, `${basePath}.spotlight`);
           } else {
             fails.push({
               field: `${basePath}.spotlight`,
@@ -3364,12 +5858,129 @@ export function lintVideoEpisode(epInput, opts = {}) {
             });
           }
         }
-        if (obj.zoom !== undefined && obj.zoom !== null) {
-          checkCameraTarget(obj.zoom, `${basePath}.zoom`, { allowBool: true });
+        let validShot = null;
+        if (obj.shot !== undefined && obj.shot !== null) {
+          const shotSpec = normalizeLintShotSpec(obj);
+          if (shotSpec?.invalid) {
+            const { SHOT_VERBS: allowedVerbs } = loadVideoEngineHelpers();
+            fails.push({
+              field: `${basePath}.shot`,
+              msg: `invalid shot verb ${JSON.stringify(shotSpec.raw)} (expected ${allowedVerbs.join(' | ')})`,
+              fix: `observed ${JSON.stringify(shotSpec.raw)} (allowed: ${allowedVerbs.join(', ')}): set ${basePath}.shot to one of ${allowedVerbs.join('|')} or { verb, target, ... }`,
+            });
+          } else if (shotSpec) {
+            validShot = shotSpec;
+            const shotObj = shotSpec.isObj ? shotSpec.obj : null;
+            const shotPath = `${basePath}.shot`;
+            if (shotObj) {
+              if (shotObj.part != null) checkTarget(shotObj.part, `${shotPath}.part`);
+              for (const k of ['to', 'show']) {
+                if (shotObj[k] != null) checkFocusRefList(shotObj[k], `${shotPath}.${k}`);
+              }
+              if (shotObj.target != null) {
+                if (['lean', 'walk', 'back'].includes(shotSpec.verb)) {
+                  checkFocusRefList(shotObj.target, `${shotPath}.target`);
+                } else if (Array.isArray(shotObj.target)) {
+                  shotObj.target.forEach((t, idx) => {
+                    const s = String(t ?? '').trim();
+                    if (s.includes(':') || s.startsWith('@')) checkFocusTarget(s, `${shotPath}.target[${idx}]`);
+                    else checkTarget(t, `${shotPath}.target[${idx}]`);
+                  });
+                } else {
+                  const s = String(shotObj.target).trim();
+                  if (s.includes(':') || s.startsWith('@')) checkFocusTarget(s, `${shotPath}.target`);
+                  else checkTarget(shotObj.target, `${shotPath}.target`);
+                }
+              }
+              if (shotObj.focus != null && shotObj.focus !== '*' && shotObj.focus !== false) {
+                checkFocusRefList(shotObj.focus, `${shotPath}.focus`);
+              }
+              if (shotObj.twins != null) {
+                checkFocusRefList(shotObj.twins, `${shotPath}.twins`);
+              }
+              if (shotObj.spotlight !== undefined && shotObj.spotlight !== null && shotObj.spotlight !== false && shotObj.spotlight !== '*') {
+                if (typeof shotObj.spotlight === 'string') checkFocusTarget(shotObj.spotlight, `${shotPath}.spotlight`);
+                else if (Array.isArray(shotObj.spotlight)) shotObj.spotlight.forEach((r, idx) => checkFocusTarget(r, `${shotPath}.spotlight[${idx}]`));
+                else if (isPlainObject(shotObj.spotlight)) checkSpotlightObj(shotObj.spotlight, `${shotPath}.spotlight`);
+              }
+              if (shotObj.frame !== undefined && shotObj.frame !== null && shotObj.frame !== false) {
+                checkCameraTarget(shotObj.frame, `${shotPath}.frame`, { allowBool: false, allowBoxArray: true, allowBareRect: true });
+              }
+              if (shotObj.zoom !== undefined && shotObj.zoom !== null && shotObj.zoom !== false) {
+                checkCameraTarget(shotObj.zoom, `${shotPath}.zoom`, { allowBool: true, allowNumber: true, allowBoxArray: true });
+              }
+              if (shotObj.scale !== undefined && shotObj.scale !== null) {
+                const scVal = toFiniteNumber(shotObj.scale);
+                if (scVal === null || scVal < 1.0) {
+                  fails.push({
+                    field: `${shotPath}.scale`,
+                    msg: `shot.scale ${JSON.stringify(shotObj.scale)} must be >= 1.0`,
+                    fix: `set ${shotPath}.scale to a number >= 1.0`,
+                  });
+                }
+              }
+              const sCam = shotObj.camera !== undefined ? shotObj.camera : shotObj.cam;
+              if (sCam !== undefined && sCam !== null && sCam !== false) {
+                checkCameraTarget(sCam, `${shotPath}.${shotObj.camera !== undefined ? 'camera' : 'cam'}`, { allowBool: true, allowBoxArray: true });
+              }
+              if (shotObj.release !== undefined && typeof shotObj.release !== 'boolean') {
+                fails.push({ field: `${shotPath}.release`, msg: 'shot.release must be a boolean', fix: `set ${shotPath}.release to true or false` });
+              }
+              if (shotObj.pause !== undefined && shotObj.pause !== null && shotObj.pause !== false && shotObj.pause !== true) {
+                const pStr = typeof shotObj.pause === 'string' ? shotObj.pause.trim().toLowerCase() : null;
+                const pNum = toFiniteNumber(shotObj.pause);
+                if (pStr !== 'point' && (pNum === null || pNum < audioText.PAUSE_MIN_SEC || pNum > audioText.PAUSE_MAX_SEC)) {
+                  fails.push({
+                    field: `${shotPath}.pause`,
+                    msg: `invalid shot.pause ${JSON.stringify(shotObj.pause)} (expected true, "point", or [${audioText.PAUSE_MIN_SEC}, ${audioText.PAUSE_MAX_SEC}]s)`,
+                    fix: `set ${shotPath}.pause to "point" (${pointPauseSec}s) or a number in [${audioText.PAUSE_MIN_SEC}, ${audioText.PAUSE_MAX_SEC}]`,
+                  });
+                }
+              }
+              if (shotObj.returnAt !== undefined && beatObj) {
+                const beatCue = cues ? lookupLintBeatCue(cues, beatObj.id) : null;
+                validateCueAt(shotObj.returnAt, beatObj, `${shotPath}.returnAt`, fails, beatCue, pointPauseSec, episode);
+              }
+            }
+            if (obj.part != null) checkTarget(obj.part, `${basePath}.part`);
+            if (obj.to != null) checkFocusRefList(obj.to, `${basePath}.to`);
+            if (obj.target != null) {
+              if (['lean', 'walk', 'back'].includes(shotSpec.verb)) {
+                checkFocusRefList(obj.target, `${basePath}.target`);
+              } else if (Array.isArray(obj.target)) {
+                obj.target.forEach((t, idx) => {
+                  const s = String(t ?? '').trim();
+                  if (s.includes(':') || s.startsWith('@')) checkFocusTarget(s, `${basePath}.target[${idx}]`);
+                  else checkTarget(t, `${basePath}.target[${idx}]`);
+                });
+              } else {
+                const s = String(obj.target).trim();
+                if (s.includes(':') || s.startsWith('@')) checkFocusTarget(s, `${basePath}.target`);
+                else checkTarget(obj.target, `${basePath}.target`);
+              }
+            }
+            if (obj.frame !== undefined && obj.frame !== null && obj.frame !== false) {
+              checkCameraTarget(obj.frame, `${basePath}.frame`, { allowBool: false, allowBoxArray: true, allowBareRect: true });
+            }
+            if (obj.returnAt !== undefined && beatObj) {
+              const beatCue = cues ? lookupLintBeatCue(cues, beatObj.id) : null;
+              validateCueAt(obj.returnAt, beatObj, `${basePath}.returnAt`, fails, beatCue, pointPauseSec, episode);
+            }
+          }
+        }
+        if (obj.zoom !== undefined && obj.zoom !== null && obj.zoom !== false) {
+          checkCameraTarget(obj.zoom, `${basePath}.zoom`, {
+            allowBool: true,
+            allowNumber: Boolean(validShot),
+            allowBoxArray: Boolean(validShot),
+          });
         }
         const camSpec = obj.camera !== undefined ? obj.camera : obj.cam;
-        if (camSpec !== undefined && camSpec !== null) {
-          checkCameraTarget(camSpec, `${basePath}.camera`, { allowBool: false });
+        if (camSpec !== undefined && camSpec !== null && camSpec !== false) {
+          checkCameraTarget(camSpec, `${basePath}.camera`, {
+            allowBool: true,
+            allowBoxArray: true,
+          });
         }
         if (isPlainObject(obj.think) && obj.think.target != null) {
           checkTarget(obj.think.target, `${basePath}.think.target`);
@@ -3379,7 +5990,7 @@ export function lintVideoEpisode(epInput, opts = {}) {
         }
         if (obj.at !== undefined && beatObj) {
           const beatCue = cues ? lookupLintBeatCue(cues, beatObj.id) : null;
-          validateCueAt(obj.at, beatObj, `${basePath}.at`, fails, beatCue);
+          validateCueAt(obj.at, beatObj, `${basePath}.at`, fails, beatCue, pointPauseSec, episode);
         }
       };
 
@@ -3451,7 +6062,7 @@ export function lintVideoEpisode(epInput, opts = {}) {
             }
             checkTarget(sh.target, `${shp}.target`);
             const beatCue = cues ? lookupLintBeatCue(cues, beat.id) : null;
-            validateCueAt(sh.at, beat, `${shp}.at`, fails, beatCue);
+            validateCueAt(sh.at, beat, `${shp}.at`, fails, beatCue, pointPauseSec, episode);
           });
         }
 
@@ -3587,7 +6198,8 @@ export function lintVideoEpisode(epInput, opts = {}) {
       fails.push({ field: 'series.json', msg: `invalid JSON in series.json: ${err.message}`, fix: 'fix series.json syntax' });
     }
   }
-  const seriesPlan = localSeriesDoc?.plan || episode.series?.plan || episode.plan || null;
+  const seriesCtx = loadSeriesManifestForEpisode(epDir, episodePath, episode, localSeriesDoc, opts);
+  const seriesPlan = seriesCtx?.doc?.plan || episode.series?.plan || episode.plan || null;
   if (seriesPlan != null) {
     const planCheck = validateSeriesPlan(seriesPlan);
     for (const errMsg of planCheck.errors) {
@@ -3656,6 +6268,7 @@ export function lintVideoEpisode(epInput, opts = {}) {
       profile: opts.profile,
       preset: opts.preset,
       targetWpm: opts.targetWpm,
+      pointPauseSec,
     });
   }
   if (!draft && Array.isArray(episode.scenes)) {
@@ -3684,8 +6297,22 @@ export function lintVideoEpisode(epInput, opts = {}) {
       profile: opts.profile,
       preset: opts.preset,
       targetWpm: opts.targetWpm,
+      pointPauseSec,
     })
     : null;
+
+  // (10) W3 Camera, Attention, Custom-Asset & Pedagogy Lint Rules (D4/D5)
+  if (assetsInfo.ok && Array.isArray(episode.scenes)) {
+    runCameraNoopZoomCheck(episode, assetsInfo, fails);
+    runEquationNotWalkedCheck(episode, assetsInfo, draft ? null : cues, pointPauseSec, warns);
+    runChartOnlyEpisodeCheck(episode, assetsInfo, warns);
+    runSceneWithoutLeanBackCheck(episode, assetsInfo, draft ? null : cues, pointPauseSec, warns);
+  }
+  if (Array.isArray(episode.scenes)) {
+    runMultiLitSentenceCheck(episode, draft ? null : cues, pointPauseSec, fails);
+    runVerbalTicCheck(episode, epDir, episodePath, seriesCtx, durationEst, draft ? null : cues, numbers, warns);
+  }
+  runTeachingBriefEmptyCheck(epDir, warns);
 
   return {
     ok: fails.length === 0,

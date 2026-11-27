@@ -191,14 +191,14 @@ function makeEngineEnv({ withDom = false, withRiso = false, withMicro = false } 
 
 test('Decision 1: mathInk tokens match across tokens.json, tokens.js, looks.js, and S.math defaults to mathInk', () => {
   const tokensJson = JSON.parse(read('engine/tokens.json'));
-  assert.equal(tokensJson.palettes.rose.mathInk, '#3A2766');
+  assert.equal(tokensJson.palettes.rose.mathInk, '#2B1A4F');
   assert.equal(tokensJson.palettes.night.mathInk, '#F5EAD3');
 
   const { Ink, dom } = makeEngineEnv({ withDom: true });
   assert.equal(JSON.stringify(Ink.tokens), JSON.stringify(tokensJson));
-  assert.equal(Ink.palette('rose').mathInk, '#3A2766');
+  assert.equal(Ink.palette('rose').mathInk, '#2B1A4F');
   assert.equal(Ink.palette('night').mathInk, '#F5EAD3');
-  assert.equal(Ink.resolveColor(Ink.palette('rose'), 'mathInk'), '#3A2766');
+  assert.equal(Ink.resolveColor(Ink.palette('rose'), 'mathInk'), '#2B1A4F');
   assert.equal(Ink.resolveColor(Ink.palette('night'), 'mathInk'), '#F5EAD3');
   assert.equal(Ink.resolveColor({ ink: '#123456', paper: '#F4ECDD' }, 'mathInk'), '#123456', 'mathInk falls back to pal.ink when absent');
 
@@ -216,13 +216,18 @@ test('Decision 1: mathInk tokens match across tokens.json, tokens.js, looks.js, 
       S.math(400, 460, 't^* = 2.160', { id: 'explicit', size: 60, c: 'c3' });
     },
   });
-  for (const [palId, expected] of [['rose', '#3A2766'], ['night', '#F5EAD3']]) {
+  for (const [palId, expectedRaw, expectedTop] of [['rose', '#2B1A4F', '#6A4BA8'], ['night', '#F5EAD3', '#F5EAD3']]) {
     const ctrl = Ink.mount(dom.root, { scene: 'math-ink-default', look: 'plate', pal: palId, t: 0 });
     const overPane = dom.root.children[0].children[2].children[1];
     const mathLayer = overPane.children[1];
     const defNode = mathLayer.children.find((n) => n.dataset.latex === 't = 2.160');
     const expNode = mathLayer.children.find((n) => n.dataset.latex === 't^* = 2.160');
-    assert.equal(defNode.style.color, expected, `${palId} default mathInk`);
+    assert.equal(defNode.dataset.c, 'mathInk', `${palId} S.math defaults to mathInk token`);
+    assert.equal(defNode.dataset.rawColor, expectedRaw, `${palId} default mathInk rawColor`);
+    assert.equal(defNode.style.color, expectedTop, `${palId} default mathInk rendered color`);
+    if (palId === 'rose') {
+      assert.equal(defNode.dataset.underColor, expectedRaw, 'rose default mathInk P1 duotone underColor');
+    }
     assert.equal(expNode.style.color, Ink.palette(palId).c3, `${palId} explicit c3 math color preserved`);
     ctrl.destroy();
   }
@@ -230,7 +235,7 @@ test('Decision 1: mathInk tokens match across tokens.json, tokens.js, looks.js, 
 
 test('Decision 1: engine/type.css encodes 1B + C1-0 rules and Ink.ensureCrayonFilter injects exact #crayon-c1-0', () => {
   const css = read('engine/type.css');
-  assert.ok(css.includes('--ink-warm: #3A2766'), 'rose warm ink');
+  assert.ok(css.includes('--ink-warm: #2B1A4F'), 'rose warm ink');
   assert.ok(css.includes('--ink-warm: #F5EAD3'), 'night warm ink');
   assert.ok(css.includes(':is(.ink-math-item, .icls, .eq, .lab) .katex'), 'scoped across video stage, class shell, and .eq/.lab');
   assert.match(css, /filter:\s*var\(--ink-crayon-filter,\s*URL\(#crayon-c1-0\)\)/i, 'C1-0 filter applied to .katex');
@@ -337,7 +342,7 @@ test('Decisions 3A & 4A + Engine Hooks: Rose sunlit pill + soft rim, Night --ink
 
   // F4-C textBacking emits ragged partial-height wax band (zero rounded pill, zero rim stroke, zero blur)
   const tb = Ink.riso.textBacking({ x: 100, y: 100, w: 180, h: 48 }, rose.c3, rose, { k: 1 });
-  assert.ok(tb.includes('data-riso="wax-band"') && tb.includes('#EE4C8B') && tb.includes('mix-blend-mode:multiply'), 'F4-C rose wax band present');
+  assert.ok(tb.includes('data-riso="wax-band"') && tb.includes('#6A4BA8') && tb.includes('mix-blend-mode:multiply'), 'F4-C rose wax band present');
   assert.ok(!tb.includes('rx=') && !/blur|drop-shadow/.test(tb), 'zero rounded pill or blur on rose textBacking');
 
   // Base CSS \lv dim constants + strike CSS
@@ -360,7 +365,7 @@ test('Decisions 3A & 4A + Engine Hooks: Rose sunlit pill + soft rim, Night --ink
   const ctrlRose = Ink.mount(dom.root, { scene: 'hooks-test', look: 'plate', pal: 'rose', t: 0 });
   const stageRose = dom.root.children[0];
   const baseCss = dom.document.getElementById('inkpress-base-css').textContent;
-  assert.ok(baseCss.includes('.ink-math-item.ink-has-lv .ink-math-dimq {\n        opacity: 0.20;'));
+  assert.ok(baseCss.includes('.ink-math-item.ink-has-lv .ink-math-dimq {\n        opacity: 0.30;'));
   assert.ok(baseCss.includes('.ink-math-item.ink-dark.ink-has-lv .ink-math-dimq {\n        opacity: 0.42;'));
 
   const contentViewport = stageRose.children[2];
@@ -383,18 +388,21 @@ test('Decisions 3A & 4A + Engine Hooks: Rose sunlit pill + soft rim, Night --ink
   assert.equal(lvMath.style.textShadow, '', 'zero glyph halo on rose');
   assert.equal(lvMath.dataset.qual, '1');
 
-  assert.ok(trapMath.classList.contains('ink-math-rejected'));
+  assert.ok(!trapMath.classList.contains('ink-math-rejected'), 'R3 purges ink-math-rejected');
   const strikeSvg = trapMath.querySelector('svg.ink-math-strike');
-  assert.ok(strikeSvg, 'rejected math renders svg.ink-math-strike');
-  assert.equal(strikeSvg.getAttribute('data-role'), 'strike');
-  assert.ok(strikeSvg.innerHTML.includes(`stroke="${rose.c2}"`), '4A default strike color is c2');
-  const swMatch = /stroke-width="(\d+)"/.exec(strikeSvg.innerHTML);
-  assert.ok(swMatch && Number(swMatch[1]) >= 6, '4A strike width >= 6 px');
+  assert.equal(strikeSvg, null, 'R3 purges svg.ink-math-strike');
+  assert.ok(fgHtml.includes('data-role="reject-bracket"'), 'rejected math emits R3 data-role="reject-bracket" in SVG');
+  assert.ok(fgHtml.includes(rose.c2), 'R3 reject bracket uses rose.c2');
+  const roseProbe = ctrlRose.probe(0);
+  assert.ok(roseProbe.rejectedItems.length >= 1 && !roseProbe.hasStrikeOrCross, 'probe records rejectedItems with no strike/cross');
   ctrlRose.destroy();
 
-  // Night mount: G4 .ink-glow-clone + shimmer inside .ink-math-fx, legacy --ink-glow retired, textShadow kept empty, c2 strike color matches night.c2
+  // Night mount: G4 .ink-glow-clone inside .ink-math-fx (zero shimmer), R3 reject bracket, legacy --ink-glow retired
   const ctrlNight = Ink.mount(dom.root, { scene: 'hooks-test', look: 'plate', pal: 'night', t: 0 });
-  const mathLayerN = dom.root.children[0].children[2].children[1].children[1];
+  const contentViewportN = dom.root.children[0].children[2];
+  const overPaneN = contentViewportN.children[1];
+  const fgHtmlN = overPaneN.children[0].querySelector('.ink-fg').innerHTML;
+  const mathLayerN = overPaneN.children[1];
   const lvNight = mathLayerN.children.find((n) => n.dataset && n.dataset.latex && n.dataset.latex.includes('\\lv'));
   const trapNight = mathLayerN.children.find((n) => n.dataset && n.dataset.latex === '1.771');
   const fxLayerN = mathLayerN.children.find((n) => n.classList && n.classList.contains('ink-math-fx'));
@@ -402,8 +410,11 @@ test('Decisions 3A & 4A + Engine Hooks: Rose sunlit pill + soft rim, Night --ink
   assert.equal(lvNight.style.getPropertyValue('--ink-glow'), '', 'Legacy --ink-glow inline variable retired');
   assert.ok(fxLayerN, 'Night live math creates .ink-math-fx glow layer');
   assert.ok(fxLayerN.children.some((c) => c.dataset && c.dataset.inkGlowClone === '1' && c.classList.contains('ink-lvonly')), 'Night \\lv math emits G4 .ink-glow-clone.ink-lvonly');
-  assert.ok(fxLayerN.children.some((c) => ((c.getAttribute && c.getAttribute('data-ink-overlay') === 'glow') || (c.dataset && c.dataset.inkOverlay === 'glow')) && c.innerHTML.includes('data-riso="shimmer"')), 'Night live math emits G4 shimmer overlay');
-  assert.ok(trapNight.querySelector('svg.ink-math-strike').innerHTML.includes(`stroke="${night.c2}"`));
+  assert.equal(fxLayerN.children.filter((c) => c.innerHTML && c.innerHTML.includes('data-riso="shimmer"')).length, 0, 'Night N1 live math emits zero shimmer overlay');
+  assert.equal(trapNight.querySelector('svg.ink-math-strike'), null, 'Night R3 purges svg.ink-math-strike');
+  const fgDefsN = overPaneN.children[0].querySelector('defs')._raw || '';
+  assert.ok(fgHtmlN.includes('data-role="reject-bracket"') && fgDefsN.includes(night.c2), 'Night rejected math emits R3 reject-bracket in night.c2');
+  assert.ok(ctrlNight.probe(0).rejectBrackets.some((r) => r.id === 'trap_eq'), 'Night probe records trap_eq reject bracket');
   ctrlNight.destroy();
 
   // S._cameraScale stroke compensation: reg divides by camScale, print divides by sqrt(camScale), default 1
@@ -473,4 +484,77 @@ test('mathHtml disambiguates native Greek \\mu from legacy \\mu{...} mute macro'
   assert.ok(!mutedNode.innerHTML.includes('katex-error'), '\\mu{...} mute macro must render without katex-error');
   assert.ok(mutedNode.innerHTML.toLowerCase().includes(Ink.palette('rose').mute.toLowerCase()), '\\mu{...} keeps mute color');
   ctrl.destroy();
+});
+
+test('R2 Closure: Rose HTML reading-column tokens achieve WCAG AA (>= 4.5:1) via locked W1 under-print pens & zero retired hex/RGB triples', () => {
+  const srgbLum = (hex) => {
+    const clean = hex.replace('#', '');
+    const rgb = [0, 2, 4].map((i) => {
+      const c = parseInt(clean.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  };
+  const wcagContrast = (a, b) => {
+    const la = srgbLum(a);
+    const lb = srgbLum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+
+  const shellCss = read('engine/class-shell.css');
+  const shellJs = read('engine/class-shell.js');
+  const typeCss = read('engine/type.css');
+
+  const rootMatch = shellCss.match(/:root\s*\{([\s\S]*?)\}/);
+  assert.ok(rootMatch, 'engine/class-shell.css defines :root variables');
+  const rootVars = Object.create(null);
+  for (const m of rootMatch[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
+    rootVars[m[1]] = m[2].trim();
+  }
+  const resolveCssVar = (name, depth = 0) => {
+    assert.ok(depth < 6, `cyclic CSS var ${name}`);
+    const val = rootVars[name];
+    assert.ok(val, `missing :root variable ${name}`);
+    const ref = val.match(/^var\((--[a-z0-9-]+)\)$/i);
+    return ref ? resolveCssVar(ref[1], depth + 1) : val;
+  };
+
+  const paper = resolveCssVar('--paper');
+  assert.equal(paper.toUpperCase(), '#F4ECDD');
+
+  const expectedRoseText = {
+    '--ink': '#2B1A4F',
+    '--c1': '#6A4BA8',
+    '--c2': '#6B0F2E',
+    '--c3': '#3D1E7A',
+    '--c4': '#C2187E',
+    '--cz': '#6A4BA8',
+    '--ce': '#6B0F2E',
+    '--cs': '#3D1E7A',
+    '--cp': '#C2187E',
+  };
+  for (const [tok, wantHex] of Object.entries(expectedRoseText)) {
+    const got = resolveCssVar(tok).toUpperCase();
+    assert.equal(got, wantHex, `${tok} resolves to locked W1 Rose ink ${wantHex}`);
+    const ratio = wcagContrast(got, paper);
+    assert.ok(ratio >= 4.5, `${tok} (${got}) on ${paper} must be >= 4.5:1 (got ${ratio.toFixed(2)}:1)`);
+  }
+  assert.equal(new Set(['--cz', '--ce', '--cs', '--cp'].map((k) => resolveCssVar(k).toUpperCase())).size, 4, '--cz/--ce/--cs/--cp are all visually distinct');
+
+  const retiredRoseRe = /#(?:3A2766|7A6A93|EE4C8B|D4276F|4E3A9E|7E5DBD|AD0255|433193|DF73FF|4A1670)\b/i;
+  for (const [label, src] of [['engine/class-shell.css', shellCss], ['engine/class-shell.js', shellJs], ['engine/type.css', typeCss]]) {
+    assert.equal(retiredRoseRe.test(src), false, `${label} must contain ZERO retired Rose hexes`);
+  }
+  assert.equal(/\.ink-math-strike\b/.test(shellCss), false, 'stale .ink-math-strike comment removed from engine/class-shell.css');
+
+  assert.ok(shellJs.includes('ROSE_PENS') && shellJs.includes('ROSE_FOCUS.pens'), 'engine/class-shell.js reads W1 Rose pen .under from Ink.riso');
+  for (const underHex of ['#6B0F2E', '#3D1E7A', '#C2187E']) {
+    assert.ok(shellJs.includes(underHex), `engine/class-shell.js includes locked W1 Rose under-print fallback ${underHex}`);
+  }
+  for (const nightHex of ['#6880F1', '#4CC9F0', '#F8348D', '#B95AF7']) {
+    assert.ok(shellCss.includes(nightHex) && shellJs.includes(nightHex), `Night neon token ${nightHex} preserved`);
+  }
+
+  assert.ok(typeCss.includes('rgba(43, 26, 79, 0.14)'), 'engine/type.css uses #2B1A4F RGB triple (43, 26, 79)');
+  assert.equal(/58\s*,\s*39\s*,\s*102/.test(typeCss), false, 'engine/type.css must not contain retired RGB triple 58, 39, 102');
 });

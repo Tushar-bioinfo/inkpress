@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import { withBrowser } from '../tools/chrome.mjs';
 import { encodeWav, readWav } from '../cli/audio-sfx.mjs';
 import { lintVideoEpisode } from '../cli/video-lint.mjs';
@@ -453,8 +454,8 @@ describe('Exact-DOM dedup hardening, frame ceiling timing, and non-contiguous ba
       {
         id: 's01.a',
         narration: 'Sample blocks.',
-        shows: [{ claim: 'sample blocks', target: 'heroPlot', at: 'start' }],
-        subCues: [{ at: 'start', solo: ['heroPlot'] }],
+        shows: [{ claim: 'sample blocks', target: 'groupProp', at: 'start' }],
+        subCues: [{ at: 'start', solo: ['groupProp'] }],
         holds: { leadSec: 0.3, postSec: 1.2 },
       },
     ];
@@ -539,7 +540,7 @@ describe('Cloud render staging, --cloud --dry-run (mock + real), and fallback la
     assert.deepEqual(epDoc.scenes[0].beats[0].holds, { leadSec: 0.3, postSec: 1.5 });
     assert.deepEqual(epDoc.scenes[0].beats[1].holds, { leadSec: 0.3, postSec: 1.7 });
     assert.ok(epDoc.scenes[0].beats[0].narration.includes('[pause 0.7]'));
-    assert.ok(epDoc.scenes[0].beats[1].narration.includes('[pause 0.7]') && epDoc.scenes[0].beats[1].narration.includes('[pause 1.6]'));
+    assert.ok(epDoc.scenes[0].beats[1].narration.includes('[pause 0.7]') && epDoc.scenes[0].beats[1].narration.includes('[pause point]'));
     assert.equal(await runVideo(['lint', epDir, '--draft']), 0);
 
     const prevCloud = process.env.INKPRESS_CLOUD_RENDER_SCRIPT;
@@ -1202,14 +1203,16 @@ describe('Local multi-worker CDP timeout resilience & error classification', () 
 });
 
 describe('W6 single-pass verifyVideoEpisode, ink video lint --visual, and topic-neutral initVideoEpisode', () => {
-  test('topic-neutral initVideoEpisode scaffold has clean v3 craft, 0.87x cadence, and passes draft lint + real Chrome verify', async () => {
+  test('topic-neutral initVideoEpisode scaffold has zoomable props, accurate knobs, and clean draft lint', async () => {
     for (const part of [1, 2]) {
+      const topicName = part === 1 ? 'Group Scaling' : 'Bayes Rule';
       const epDir = path.join(TMP, `scaffold-part-${part}`);
-      initVideoEpisode(`neutral-topic-${part}`, { out: epDir, part, topic: 'Group Scaling' });
+      initVideoEpisode(`neutral-topic-${part}`, { out: epDir, part, topic: topicName });
       const epRaw = fs.readFileSync(path.join(epDir, 'episode.json'), 'utf8');
       const assetsRaw = fs.readFileSync(path.join(epDir, 'assets.js'), 'utf8');
       const toyRaw = fs.readFileSync(path.join(epDir, 'toy.mjs'), 'utf8');
       const factsRaw = fs.readFileSync(path.join(epDir, 'facts.json'), 'utf8');
+      const spineRaw = fs.readFileSync(path.join(epDir, 'SPINE.md'), 'utf8');
 
       for (const forbidden of [
         'glowClass',
@@ -1224,18 +1227,615 @@ describe('W6 single-pass verifyVideoEpisode, ink video lint --visual, and topic-
         assert.equal(factsRaw.toLowerCase().includes(forbidden.toLowerCase()), false, `facts.json contains legacy ${forbidden}`);
       }
 
+      // SPINE.md: 6-line Teaching Brief (honest starter framing) + 5 unanswered yes/no self-checks + zero blank/TODO placeholders
+      assert.equal(/\b(?:TODO|TBD)\b/i.test(spineRaw), false, 'SPINE.md must not contain TODO/TBD placeholders');
+      const briefAnswers = [];
+      for (const [idx, promptText] of [
+        [1, 'What is really happening, in my own words'],
+        [2, 'The wrong guess a beginner makes'],
+        [3, 'What the viewer will see that shows the guess is wrong'],
+        [4, 'One everyday picture, why it behaves like the math, and where it stops working'],
+        [5, 'The real situation it lives in'],
+        [6, 'The arc (question -> surprise -> payoff -> where it breaks)'],
+      ]) {
+        const lineRe = new RegExp(`^${idx}\\.\\s+\\*\\*${promptText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\*\\*\\s+(.+)$`, 'm');
+        const m = lineRe.exec(spineRaw);
+        assert.ok(m && m[1].trim().length >= 12, `SPINE.md missing populated Teaching Brief line ${idx}: ${promptText}`);
+        briefAnswers.push(m[1].trim());
+      }
+      assert.match(briefAnswers[0], /starter equal-groups example/i, 'SPINE.md line 1 must honestly label starter example');
+      assert.ok(briefAnswers[0].includes(topicName), `SPINE.md line 1 should name target topic ${topicName} to replace starter lines with`);
+      for (let idx = 1; idx < briefAnswers.length; idx++) {
+        assert.equal(
+          briefAnswers[idx].includes(topicName),
+          false,
+          `SPINE.md Teaching Brief line ${idx + 1} must not interpolate ${topicName} into equal-groups claims`,
+        );
+      }
+      for (const falseClaim of [`${topicName} combines`, `Treating ${topicName}`, `behaves like ${topicName}`]) {
+        assert.equal(spineRaw.includes(falseClaim), false, `SPINE.md must not claim "${falseClaim}"`);
+      }
+      const selfChecksMatch = /## Self-Checks \(Yes \/ No\)\r?\n([\s\S]*?)(?:\r?\n## |\s*$)/.exec(spineRaw);
+      assert.ok(selfChecksMatch, 'SPINE.md missing "## Self-Checks (Yes / No)" section');
+      const selfChecksBlock = selfChecksMatch[1];
+      assert.equal(/\b(?:Yes|No)\s*[—–-]/i.test(selfChecksBlock), false, 'SPINE.md Self-Checks must remain unanswered');
+      for (const selfCheck of [
+        'Would a tired viewer lean in at second 5?',
+        'Is there one drawn object they would remember tomorrow?',
+        'Does every number have a place on screen?',
+        'Is exactly one thing lit per sentence?',
+        'Is any scene just a chart with labels?',
+      ]) {
+        const checkRe = new RegExp(`^-\\s+${selfCheck.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+\\(Yes \\/ No\\)\\s*$`, 'm');
+        assert.match(selfChecksBlock, checkRe, `SPINE.md missing unanswered self-check: ${selfCheck}`);
+      }
+
+      // assets.js: custom S.path + S.crayon + ctx.spot, S.part('jar', ...), zero 1720x800, zero S.strike/cross, all parts zoomable >= 1.08x
+      assert.ok(assetsRaw.includes('S.path('), 'assets.js should use S.path(...)');
+      assert.ok(assetsRaw.includes('S.crayon('), 'assets.js should use S.crayon(...)');
+      assert.ok(assetsRaw.includes('ctx.spot('), 'assets.js should use ctx.spot(...)');
+      assert.ok(/S\.part\(\s*['"]jar['"]/.test(assetsRaw), "assets.js should call S.part('jar', ...)");
+      assert.equal(/\b1720\b/.test(assetsRaw), false, 'assets.js must not use 1720x800 near-full-page boxes');
+      assert.equal(/S\.strike\b|rejectMark/i.test(assetsRaw), false, 'assets.js must not use S.strike or cross marks');
+
+      const vmSandbox = {
+        Ink: {
+          _parts: {},
+          part(name, fn) {
+            this._parts[name] = fn;
+          },
+          hash01(key, seed = 0) {
+            const s = `${seed}:${key}`;
+            let h = 2166136261;
+            for (let i = 0; i < s.length; i++) {
+              h ^= s.charCodeAt(i);
+              h = Math.imul(h, 16777619);
+            }
+            return (h >>> 0) / 4294967296;
+          },
+        },
+        window: null,
+        globalThis: null,
+        Math,
+        Number,
+        String,
+        Array,
+        Object,
+        Boolean,
+        JSON,
+        Set,
+        Map,
+        RegExp,
+        console: { log() {}, warn() {}, error() {} },
+      };
+      vmSandbox.window = vmSandbox;
+      vmSandbox.globalThis = vmSandbox;
+      vm.createContext(vmSandbox);
+      vm.runInContext(fs.readFileSync(path.join(ROOT, 'engine', 'cue.js'), 'utf8'), vmSandbox, { filename: 'engine/cue.js' });
+      vm.runInContext(fs.readFileSync(path.join(ROOT, 'engine', 'video-stage.js'), 'utf8'), vmSandbox, { filename: 'engine/video-stage.js' });
+      vm.runInContext(fs.readFileSync(path.join(ROOT, 'engine', 'parts.js'), 'utf8'), vmSandbox, { filename: 'engine/parts.js' });
+      vm.runInContext(assetsRaw, vmSandbox, { filename: 'assets.js' });
+      const builtAssets = vmSandbox.__INK_VIDEO_ASSETS();
+      const numbers = JSON.parse(fs.readFileSync(path.join(epDir, 'numbers.json'), 'utf8'));
+      const { compute } = await import(pathToFileURL(path.join(epDir, 'toy.mjs')).href);
+
+      for (const reqPart of ['groupProp', 'formulaEq', 'pourTray', 'capacityJar']) {
+        assert.ok(builtAssets.parts[reqPart], `assets.js missing required part ${reqPart}`);
+        assert.deepEqual(builtAssets.anchors[reqPart], builtAssets.parts[reqPart].box, `anchor ${reqPart} must match declared part.box`);
+      }
+      assert.ok(builtAssets.anchors['groupProp:step'], 'assets.js must declare groupProp:step sub-key anchor');
+
+      function resolveStrokePad(opts = {}) {
+        const w = opts.w;
+        if (w === 0) return 0;
+        if (w === 'hero') return 3;
+        if (w === 'mark') return 2;
+        if (w === 'guide') return 1.25;
+        const n = Number(w);
+        return Number.isFinite(n) && n > 0 ? n / 2 : 1.5;
+      }
+
+      function interpolateNumStr(raw, numMap) {
+        let out = String(raw ?? '').replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (full, kp, offset, whole) => {
+          let cur = numMap;
+          for (const seg of kp.split('.')) {
+            if (cur == null || typeof cur !== 'object') return full;
+            cur = cur[seg];
+          }
+          if (cur === undefined || cur === null) return full;
+          const formatted = String(cur);
+          const before = whole.slice(0, offset);
+          if (/\\(?:focus\s*\{[^}]*\}|lv|frac|dfrac|tfrac|sqrt|text|mathrm|mathbf|ca|cb|cc|cd|mu)\s*$/.test(before)) {
+            return `{${formatted}}`;
+          }
+          return formatted;
+        });
+        out = out.replace(/\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g, (full, kp, offset, whole) => {
+          const before = whole.slice(0, offset);
+          if (/\\[A-Za-z]+\s*$/.test(before)) return full;
+          let cur = numMap;
+          for (const seg of kp.split('.')) {
+            if (cur == null || typeof cur !== 'object') return full;
+            cur = cur[seg];
+          }
+          return cur === undefined || cur === null ? full : String(cur);
+        });
+        return out;
+      }
+
+      function stripTexCommands(tex) {
+        let s = String(tex ?? '');
+        for (let i = 0; i < 4; i++) {
+          const next = s.replace(/\\focus\s*\{[^}]*\}\s*\{([^{}]*)\}/g, '$1');
+          if (next === s) break;
+          s = next;
+        }
+        s = s.replace(/\\times\b/g, '×');
+        s = s.replace(/\\[A-Za-z]+/g, '');
+        return s.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+      }
+
+      function createRecordingStage(inkObj, drawNumbers) {
+        const records = [];
+        const partCalls = [];
+        let ox = 0;
+        let oy = 0;
+        const normalizeSpotKeys = (opts = {}) => {
+          const out = [];
+          const add = (val) => {
+            if (val == null) return;
+            if (Array.isArray(val)) {
+              for (const item of val) add(item);
+              return;
+            }
+            const s = String(val).trim();
+            if (s && !out.includes(s)) out.push(s);
+          };
+          add(opts.spotKey);
+          add(opts.focus);
+          add(opts.spotKeys);
+          return out;
+        };
+        const pushBox = (kind, minX, minY, maxX, maxY, opts = {}) => {
+          records.push({
+            kind,
+            minX,
+            minY,
+            maxX,
+            maxY,
+            spotKey: opts.spotKey ?? opts.focus ?? null,
+            spotKeys: normalizeSpotKeys(opts),
+          });
+        };
+        const recordPts = (kind, pts, opts = {}) => {
+          const pad = resolveStrokePad(opts);
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          for (const pt of pts || []) {
+            const x = ox + Number(pt[0]);
+            const y = oy + Number(pt[1]);
+            if (x - pad < minX) minX = x - pad;
+            if (y - pad < minY) minY = y - pad;
+            if (x + pad > maxX) maxX = x + pad;
+            if (y + pad > maxY) maxY = y + pad;
+          }
+          if (Number.isFinite(minX)) pushBox(kind, minX, minY, maxX, maxY, opts);
+        };
+        const recS = {
+          tw: (v, a = 0, b = 1) => (b > a ? Math.max(0, Math.min(1, (Number(v) - a) / (b - a))) : 1),
+          mix: (a, b, t) => a + (b - a) * t,
+          clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v),
+          g(opts, fn) {
+            const prevOx = ox;
+            const prevOy = oy;
+            ox += Number(opts?.x || 0);
+            oy += Number(opts?.y || 0);
+            try {
+              return fn();
+            } finally {
+              ox = prevOx;
+              oy = prevOy;
+            }
+          },
+          part(name, x, y, size, params) {
+            partCalls.push({ name, params });
+            const fn = inkObj._parts[name];
+            assert.equal(typeof fn, 'function', `unknown part ${name}`);
+            recS.g({ x, y }, () => fn(recS, params || {}, size || 100));
+          },
+          path(pts, opts) { recordPts('path', pts, opts); },
+          crayon(pts, opts) { recordPts('crayon', pts, { w: 0, ...(opts || {}) }); },
+          poly(pts, opts) { recordPts('poly', pts, opts); },
+          line(x0, y0, x1, y1, opts) { recordPts('line', [[x0, y0], [x1, y1]], opts); },
+          rect(x, y, w, h, opts = {}) {
+            const pad = resolveStrokePad(opts);
+            const sx = ox + Number(x);
+            const sy = oy + Number(y);
+            pushBox('rect', sx - pad, sy - pad, sx + Number(w) + pad, sy + Number(h) + pad, opts);
+          },
+          circle(cx, cy, r, opts = {}) {
+            const pad = resolveStrokePad(opts);
+            const sx = ox + Number(cx);
+            const sy = oy + Number(cy);
+            const rr = Number(r) + pad;
+            pushBox('circle', sx - rr, sy - rr, sx + rr, sy + rr, opts);
+          },
+          label(x, y, str, opts = {}) {
+            const sz = Number(opts.size ?? 48);
+            const txt = String(str ?? '');
+            const w = Math.max(sz * 0.6, txt.length * sz * 0.62);
+            const h = sz * 0.92;
+            const anchor = opts.anchor || 'middle';
+            const sx = ox + Number(x);
+            const sy = oy + Number(y);
+            const x0 = anchor === 'start' ? sx : (anchor === 'end' ? sx - w : sx - w * 0.5);
+            pushBox('label', x0, sy - h * 0.5, x0 + w, sy + h * 0.5, opts);
+          },
+          math(x, y, tex, opts = {}) {
+            const sz = Number(opts.size ?? 64);
+            const visible = stripTexCommands(interpolateNumStr(tex, drawNumbers));
+            const w = Math.max(sz, visible.length * sz * 0.56);
+            const h = sz * 1.18;
+            const anchor = opts.anchor || 'middle';
+            const sx = ox + Number(x);
+            const sy = oy + Number(y);
+            const x0 = anchor === 'start' ? sx : (anchor === 'end' ? sx - w : sx - w * 0.5);
+            const texFocusKeys = [...String(tex ?? '').matchAll(/\\focus\s*\{([^}]+)\}/g)].map((m) => m[1]);
+            const mergedSpotKeys = [
+              ...(Array.isArray(opts.spotKeys) ? opts.spotKeys : (opts.spotKeys ? [opts.spotKeys] : [])),
+              ...texFocusKeys,
+            ];
+            pushBox('math', x0, sy - h * 0.5, x0 + w, sy + h * 0.5, { ...opts, spotKeys: mergedSpotKeys });
+          },
+        };
+        return { recS, records, partCalls };
+      }
+
+      function recordPart(def, drawNumbers, speechP = 1) {
+        const { recS, records, partCalls } = createRecordingStage(vmSandbox.Ink, drawNumbers);
+        const pState = { effA: 1, a: 1, visible: true, enterP: 1, retireP: 0 };
+        const drawCtx = {
+          numbers: drawNumbers,
+          speechP,
+          beatP: speechP,
+          spot: (key, opts) => ({ ...opts, spotKey: key, live: 1 }),
+        };
+        if (typeof def.draw === 'function') def.draw(recS, pState, drawCtx);
+        if (def.label) recS.label(def.label.x, def.label.y, def.label.text, def.label);
+        if (def.math) recS.math(def.math.x, def.math.y, def.math.tex, def.math);
+        return { records, partCalls };
+      }
+
+      const stepPrimitives = [];
+      const slot0Primitives = [];
+      const drawnBoundsByPart = {};
+      for (const [partId, def] of Object.entries(builtAssets.parts)) {
+        let partMinX = Infinity;
+        let partMinY = Infinity;
+        let partMaxX = -Infinity;
+        let partMaxY = -Infinity;
+        let totalPrims = 0;
+
+        for (const speechP of [0, 0.5, 1]) {
+          const { records } = recordPart(def, numbers, speechP);
+          if (partId === 'groupProp') {
+            stepPrimitives.push(...records.filter((rec) => rec.spotKey === 'step'));
+            slot0Primitives.push(...records.filter((rec) => rec.spotKey === 'slot0'));
+          }
+
+          totalPrims += records.length;
+          for (const rec of records) {
+            assert.ok(
+              rec.minX >= def.box.x && rec.minY >= def.box.y
+              && rec.maxX <= def.box.x + def.box.w && rec.maxY <= def.box.y + def.box.h,
+              `part "${partId}" ${rec.kind} [${rec.minX.toFixed(1)}, ${rec.minY.toFixed(1)}, ${rec.maxX.toFixed(1)}, ${rec.maxY.toFixed(1)}] escaped box ${JSON.stringify(def.box)} at speechP=${speechP}`,
+            );
+            partMinX = Math.min(partMinX, rec.minX);
+            partMinY = Math.min(partMinY, rec.minY);
+            partMaxX = Math.max(partMaxX, rec.maxX);
+            partMaxY = Math.max(partMaxY, rec.maxY);
+          }
+        }
+        assert.ok(totalPrims > 0, `part "${partId}" must emit primitives`);
+        drawnBoundsByPart[partId] = {
+          x: partMinX,
+          y: partMinY,
+          w: partMaxX - partMinX,
+          h: partMaxY - partMinY,
+        };
+      }
+
+      // Assert groupProp:step sub-key anchor sits strictly inside groupProp.box
+      const stepAnchor = builtAssets.anchors['groupProp:step'];
+      const gpBox = builtAssets.parts.groupProp.box;
+      assert.ok(
+        stepAnchor.x > gpBox.x && stepAnchor.y > gpBox.y
+        && stepAnchor.x + stepAnchor.w < gpBox.x + gpBox.w
+        && stepAnchor.y + stepAnchor.h < gpBox.y + gpBox.h,
+        'groupProp:step anchor must sit strictly inside groupProp.box',
+      );
+
+      // Assert co-visible s01.b parts do not overlap
+      const s01bIds = ['formulaEq', 'pourTray', 'capacityJar'];
+      for (let i = 0; i < s01bIds.length; i++) {
+        for (let j = i + 1; j < s01bIds.length; j++) {
+          const a = builtAssets.parts[s01bIds[i]].box;
+          const b = builtAssets.parts[s01bIds[j]].box;
+          const disjoint = (a.x + a.w <= b.x) || (b.x + b.w <= a.x) || (a.y + a.h <= b.y) || (b.y + b.h <= a.y);
+          assert.equal(disjoint, true, `co-visible s01.b parts ${s01bIds[i]} and ${s01bIds[j]} must not overlap`);
+        }
+      }
+
       const epDoc = JSON.parse(epRaw);
+      const tl = vmSandbox.Ink.video.compileTimeline(epDoc, null);
+      const leanOps = tl.cameraOps.filter((op) => !op.isWide && op.shotVerb === 'lean');
+      assert.equal(leanOps.length, 2, 'scaffold must compile 2 authored lean camera moves');
+
+      const projectBox = (box, cam) => ({
+        x0: cam.x + box.x * cam.scale,
+        y0: cam.y + box.y * cam.scale,
+        x1: cam.x + (box.x + box.w) * cam.scale,
+        y1: cam.y + (box.y + box.h) * cam.scale,
+      });
+
+      const s01aLeanOp = leanOps.find((op) => op.to?.target === 'groupProp:step');
+      assert.ok(s01aLeanOp, 'missing cameraOp targeting groupProp:step');
+      const zStep = vmSandbox.Ink.video.checkNoopZoom(stepAnchor, s01aLeanOp.to);
+      assert.equal(zStep.ok, true, `groupProp:step failed checkNoopZoom: scale=${zStep.scale}`);
+      assert.ok(zStep.scale >= 1.15, `groupProp:step zoom ${zStep.scale} < 1.15`);
+      assert.ok(vmSandbox.Ink.video.checkNoopZoom(stepAnchor).scale >= 1.15);
+      const camStep = vmSandbox.Ink.cue.cameraForBox(stepAnchor, s01aLeanOp.to);
+      const projStep = projectBox(stepAnchor, camStep);
+      assert.ok(
+        projStep.x0 >= 0 && projStep.y0 >= 0 && projStep.x1 <= 1920 && projStep.y1 <= 1080,
+        `projected groupProp:step ${JSON.stringify(projStep)} clipped outside 1920x1080`,
+      );
+      assert.ok(stepPrimitives.some((rec) => rec.kind === 'label'), 'step focus must include its label');
+      assert.ok(slot0Primitives.length > 0, 'slot0 focus must include slot 0 primitives');
+      for (const count of [2, 8]) {
+        const { records } = recordPart(builtAssets.parts.groupProp, compute({ count, step: 6 }));
+        stepPrimitives.push(...records.filter((rec) => rec.spotKey === 'step'));
+        slot0Primitives.push(...records.filter((rec) => rec.spotKey === 'slot0'));
+      }
+      for (const [tag, list] of [['slot0', slot0Primitives], ['step', stepPrimitives]]) {
+        for (const rec of list) {
+          assert.ok(
+            rec.minX > stepAnchor.x && rec.minY > stepAnchor.y
+            && rec.maxX < stepAnchor.x + stepAnchor.w && rec.maxY < stepAnchor.y + stepAnchor.h,
+            `${tag}-focused ${rec.kind} ${JSON.stringify(rec)} escaped anchor ${JSON.stringify(stepAnchor)}`,
+          );
+        }
+      }
+      const stepMinX = Math.min(...stepPrimitives.map((rec) => rec.minX));
+      const stepMinY = Math.min(...stepPrimitives.map((rec) => rec.minY));
+      const projectedFocus = projectBox({
+        x: stepMinX,
+        y: stepMinY,
+        w: Math.max(...stepPrimitives.map((rec) => rec.maxX)) - stepMinX,
+        h: Math.max(...stepPrimitives.map((rec) => rec.maxY)) - stepMinY,
+      }, camStep);
+      assert.ok(
+        projectedFocus.x0 > 0 && projectedFocus.y0 > 0 && projectedFocus.x1 < 1920 && projectedFocus.y1 < 1080,
+        `projected step focus ${JSON.stringify(projectedFocus)} clipped at the stage edge`,
+      );
+
+      let previousLevel = 0;
+      for (const [count, step, total, expectedLevel] of [
+        [6, 1, 6, 0.125],
+        [6, 4, 24, 0.5],
+        [6, 6, 36, 0.75],
+        [8, 6, 48, 0.95],
+      ]) {
+        const result = compute({ count, step });
+        assert.deepEqual(result.input, { count, step, offset: 2 });
+        assert.equal(result.calc.total, total);
+        for (const id of ['groupProp', 'pourTray']) {
+          const { records } = recordPart(builtAssets.parts[id], result);
+          const slots = records.filter((rec) => rec.kind === 'crayon');
+          assert.equal(slots.length, count, `${id} should draw ${count} slots`);
+          if (id === 'groupProp') {
+            assert.equal(slots[0].spotKey, 'slot0', 'groupProp slot 0 should use focus key slot0');
+            assert.ok(slots.slice(1).every((rec) => rec.spotKey === 'units'), 'groupProp slots > 0 should use focus key units');
+            const focused = records.filter((rec) => rec.spotKey === 'step');
+            assert.equal(focused.filter((rec) => rec.kind === 'label').length, 1);
+            assert.equal(focused.filter((rec) => rec.kind === 'path').length, step + 2, 'step focus should include the three bracket strokes and first-slot dividers');
+          }
+          for (const [i, slot] of slots.entries()) {
+            const dividers = records.filter((rec) => rec.kind === 'path'
+              && rec.minX > slot.minX && rec.minY > slot.minY
+              && rec.maxX < slot.maxX && rec.maxY < slot.maxY);
+            assert.equal(dividers.length, step - 1, `${id} slot ${i} at step=${step}`);
+            const key = id === 'pourTray' ? 'k' : (i === 0 ? 'step' : 'units');
+            assert.ok(dividers.every((rec) => rec.spotKey === key), `${id} slot ${i} should use focus key ${key}`);
+          }
+        }
+        const { partCalls } = recordPart(builtAssets.parts.capacityJar, result);
+        assert.equal(partCalls.length, 1);
+        const [{ name, params: { level } }] = partCalls;
+        assert.equal(name, 'jar');
+        assert.equal(level, expectedLevel, `jar level at total=${total}`);
+        assert.ok(level > previousLevel, `jar level must increase at total=${total}`);
+        previousLevel = level;
+      }
+      assert.deepEqual(epDoc.class.knobs.map(({ id, min, max, step, value }) => ({ id, min, max, step, value })), [
+        { id: 'count', min: 2, max: 8, step: 1, value: 6 },
+        { id: 'step', min: 1, max: 6, step: 1, value: 4 },
+      ]);
+      assert.deepEqual(compute({ count: 12, step: 12 }).input, { count: 8, step: 6, offset: 2 });
+
+      const s01bLeanOp = leanOps.find((op) => op.to?.target === 'formulaEq');
+      assert.ok(s01bLeanOp, 'missing cameraOp targeting formulaEq');
+      const eqBox = builtAssets.parts.formulaEq.box;
+      const zEq = vmSandbox.Ink.video.checkNoopZoom(eqBox, s01bLeanOp.to);
+      assert.equal(zEq.ok, true, `formulaEq failed checkNoopZoom: scale=${zEq.scale}`);
+      assert.ok(zEq.scale >= 1.08 && zEq.scale >= 1.15 && zEq.scale >= 1.25, `formulaEq zoom ${zEq.scale} < 1.25`);
+      const camEq = vmSandbox.Ink.cue.cameraForBox(eqBox, s01bLeanOp.to);
+      for (const [labelName, targetRect] of [
+        ['formulaEq.box', eqBox],
+        ['formulaEq.drawnBounds', drawnBoundsByPart.formulaEq],
+      ]) {
+        const proj = projectBox(targetRect, camEq);
+        assert.ok(
+          proj.x0 >= 0 && proj.y0 >= 0 && proj.x1 <= 1920 && proj.y1 <= 1080,
+          `projected ${labelName} ${JSON.stringify(proj)} clipped outside 1920x1080`,
+        );
+      }
+
+      const litPrimitivesForTargets = (focusTargets, recordsByPart) => {
+        const out = [];
+        for (const rawTarget of focusTargets) {
+          const col = rawTarget.indexOf(':');
+          const partId = col > 0 ? rawTarget.slice(0, col) : rawTarget;
+          const subKey = col > 0 ? rawTarget.slice(col + 1) : null;
+          const partRecs = recordsByPart[partId] || [];
+          const matched = subKey ? partRecs.filter((rec) => rec.spotKeys.includes(subKey)) : partRecs;
+          assert.ok(matched.length > 0, `focus target "${rawTarget}" must match at least one recorded primitive`);
+          for (const rec of matched) out.push({ target: rawTarget, partId, rec });
+        }
+        return out;
+      };
+
+      const paramSamples = [
+        ['default', numbers],
+        ['count2-step6', compute({ count: 2, step: 6 })],
+        ['count8-step6', compute({ count: 8, step: 6 })],
+      ];
+      const recordedScenes = [];
+      for (const [label, numSet] of paramSamples) {
+        for (const speechP of [0, 0.5, 1]) {
+          const recordsByPart = {};
+          for (const [partId, def] of Object.entries(builtAssets.parts)) {
+            recordsByPart[partId] = recordPart(def, numSet, speechP).records;
+          }
+          recordedScenes.push({ label, speechP, recordsByPart });
+        }
+      }
+
+      const allSubCues = epDoc.scenes[0].beats.flatMap((beat) => (beat.subCues || []).map((sc, scIdx) => ({
+        beatId: beat.id,
+        scIdx,
+        sc,
+      })));
+      assert.equal(tl.shotOps.length, allSubCues.length, 'compiled shotOps must match authored subCues');
+
+      const clipViolations = [];
+      const worstByKey = new Map();
+      let checkedLitFrames = 0;
+      const frameSteps = Math.ceil(tl.dur * 30);
+      for (let i = 0; i <= frameSteps; i++) {
+        const t = Math.min(tl.dur, i / 30);
+        const frame = vmSandbox.Ink.video.evaluateFrame(tl, t, builtAssets, false, numbers);
+        const activeEntries = Object.entries(frame.focusWeights || {}).filter(([, w]) => w > 0.05);
+        if (activeEntries.length === 0) continue;
+        checkedLitFrames++;
+        const activeTargets = activeEntries.map(([target]) => target);
+        const weightByTarget = new Map(activeEntries);
+        for (const { label, speechP, recordsByPart } of recordedScenes) {
+          for (const { target, partId, rec } of litPrimitivesForTargets(activeTargets, recordsByPart)) {
+            const pState = frame.partStates?.[partId];
+            const dx = pState?.dx || 0;
+            const dy = pState?.dy || 0;
+            const corners = [
+              [rec.minX + dx, rec.minY + dy],
+              [rec.maxX + dx, rec.minY + dy],
+              [rec.minX + dx, rec.maxY + dy],
+              [rec.maxX + dx, rec.maxY + dy],
+            ];
+            let maxOvershoot = 0;
+            let worstCorner = null;
+            for (const [cx, cy] of corners) {
+              const px = frame.cam.x + cx * frame.cam.scale;
+              const py = frame.cam.y + cy * frame.cam.scale;
+              if (px < 0 || py < 0 || px > 1920 || py > 1080) {
+                const ov = Math.max(-px, -py, px - 1920, py - 1080);
+                if (ov > maxOvershoot) {
+                  maxOvershoot = ov;
+                  worstCorner = [px, py];
+                }
+              }
+            }
+            if (worstCorner) {
+              const key = `${target}|${label}|${speechP}|${rec.kind}`;
+              const prev = worstByKey.get(key);
+              if (!prev || maxOvershoot > prev.maxOvershoot) {
+                const w = weightByTarget.get(target) || 0;
+                worstByKey.set(key, {
+                  maxOvershoot,
+                  msg: `t=${t.toFixed(3)}s focus=${target} (w=${w.toFixed(2)}) [${label}, speechP=${speechP}] ${rec.kind} corner=[${worstCorner[0].toFixed(1)}, ${worstCorner[1].toFixed(1)}] overshoot=${maxOvershoot.toFixed(1)}px at scale=${frame.cam.scale.toFixed(3)}x`,
+                });
+              }
+            }
+          }
+        }
+      }
+      assert.ok(checkedLitFrames > 0, 'evaluateFrame 1/30s sampling must observe lit frames');
+      for (const { msg } of worstByKey.values()) clipViolations.push(msg);
+      assert.deepEqual(
+        clipViolations,
+        [],
+        `all 1/30s interpolated lit/fading primitives must keep all 4 corners strictly inside [0, 1920] x [0, 1080]:\n${clipViolations.join('\n')}`,
+      );
       assert.equal(epDoc.audio.rate, 0.87);
-      assert.deepEqual(epDoc.scenes[0].beats[0].holds, { leadSec: 0.3, postSec: 1.5 });
-      assert.deepEqual(epDoc.scenes[0].beats[1].holds, { leadSec: 0.3, postSec: 1.7 });
-      assert.ok(epDoc.scenes[0].beats[0].narration.includes('[pause 0.7]'));
-      assert.ok(epDoc.scenes[0].beats[1].narration.includes('[pause 0.7]') && epDoc.scenes[0].beats[1].narration.includes('[pause 1.6]'));
+      assert.equal(epDoc.audio.pointPauseSec, undefined);
+      const b0 = epDoc.scenes[0].beats[0];
+      const b1 = epDoc.scenes[0].beats[1];
+      assert.deepEqual(b0.holds, { leadSec: 0.3, postSec: 1.5 });
+      assert.deepEqual(b1.holds, { leadSec: 0.3, postSec: 1.7 });
+      assert.ok(b0.narration.includes('[pause 0.7]') && b0.narration.includes('[pause point]'));
+      assert.ok(b1.narration.includes('[pause 0.7]') && b1.narration.includes('[pause point]'));
+      assert.deepEqual(b0.subCues.map((s) => s.shot?.verb), ['center', 'lean', 'walk', 'back']);
+      assert.equal(b0.subCues[0].shot.target, 'groupProp');
+      assert.equal(b0.subCues[0].shot.focus, undefined);
+      assert.equal(b0.subCues[1].shot.frame, 'groupProp:step');
+      assert.equal(b0.subCues[1].shot.focus, 'groupProp:slot0');
+      assert.equal(b0.subCues[2].shot.focus, 'groupProp:step');
+      assert.deepEqual(b0.subCues[3].shot, { verb: 'back' });
+      assert.deepEqual(b1.subCues.map((s) => s.shot?.verb), ['cut', 'lean', 'walk', 'walk', 'back']);
+      assert.deepEqual(b1.subCues[0].shot.to, ['formulaEq', 'pourTray', 'capacityJar']);
+      assert.equal(b1.subCues[1].shot.target, 'formulaEq:n');
+      assert.equal(b1.subCues[1].shot.frame, 'formulaEq');
+      assert.equal(b1.subCues[2].shot.focus, 'formulaEq:k');
+      assert.equal(b1.subCues[3].shot.focus, 'formulaEq:out');
+      assert.deepEqual(b1.subCues[4].shot, { verb: 'back' });
+      assert.equal(epRaw.toLowerCase().includes('each block'), false, 'episode.json must not reference legacy "each block"');
+      assert.ok(epDoc.class.moves[0].say.includes('each tray slot'));
+      assert.ok(epDoc.class.moves[0].formulaOrigin.title.includes('each tray slot'));
+      assert.ok(epDoc.class.moves[0].formulaOrigin.body.includes('individual slot height'));
+      for (const beat of [b0, b1]) {
+        assert.equal(/:\s*\[pause/i.test(beat.narration) || /:\s*$/.test(beat.narration), false, 'narration must not use choppy colon fragments');
+        assert.equal(/\bright\?/i.test(beat.narration), false, 'narration must not use "right?"');
+        for (const sc of beat.subCues) {
+          assert.equal(sc.release === true || sc.shot?.release === true, false, 'starter subCues must not emit release:true');
+          const rawFocus = sc.focus ?? sc.shot?.focus ?? sc.shot?.target;
+          if (rawFocus != null && !sc.shot?.to) {
+            const count = Array.isArray(rawFocus) ? rawFocus.length : 1;
+            assert.ok(count <= 1, `subCue must focus <= 1 undeclared target, got ${JSON.stringify(rawFocus)}`);
+          }
+        }
+      }
 
       const staticRes = lintVideoEpisode(epDir, { draft: true });
       assert.equal(staticRes.ok, true, `part ${part} static lint failed: ${JSON.stringify(staticRes.fails)}`);
       assert.equal(staticRes.warns.length, 0, `part ${part} static lint warns: ${JSON.stringify(staticRes.warns)}`);
-    }
 
+      await narrateVideoEpisode(epDir, {
+        offline: true,
+        synth: async (text) => {
+          const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+          const durSec = Math.max(0.35, (words / 135) * 60);
+          const samples = new Int16Array(Math.max(1, Math.round(durSec * 24000)));
+          return { wavBuf: encodeWav(samples, 24000), durSec };
+        },
+      });
+      const voicedRes = lintVideoEpisode(epDir, { draft: false });
+      assert.equal(voicedRes.ok, true, `part ${part} voiced static lint failed: ${JSON.stringify(voicedRes.fails)}`);
+      assert.equal(voicedRes.warns.length, 0, `part ${part} voiced static lint warns: ${JSON.stringify(voicedRes.warns)}`);
+    }
+  });
+
+  test('verifyVideoEpisode and video lint --visual check the scaffold in Chrome', async () => {
     // verifyVideoEpisode: fail-fast skips Chrome when static fails, --force-visual overrides
     const brokenDir = path.join(TMP, 'verify-broken-static');
     initVideoEpisode('broken-static', { out: brokenDir });
@@ -1263,6 +1863,7 @@ describe('W6 single-pass verifyVideoEpisode, ink video lint --visual, and topic-
     assert.equal(vr1.ok, true, `verify fails: static=${JSON.stringify(vr1.static.fails)} visual=${JSON.stringify(vr1.visual?.fails)}`);
     assert.equal(vr1.skippedVisual, false);
     assert.equal(vr1.visual.pass, true);
+    assert.equal(vr1.visual.warns.length, 0, `visual warns: ${JSON.stringify(vr1.visual?.warns)}`);
     assert.equal(vr1.shots.length, 4, '2 beats x (mid + end) = 4 stills by default');
     assert.equal(vr1.shots.filter((s) => s.kind === 'mid').length, 2);
     assert.equal(vr1.shots.filter((s) => s.kind === 'end').length, 2);
@@ -1948,5 +2549,98 @@ describe('Team 3 Committee Review Regressions (cap, atomic rename, auto fallback
       assert.ok(res.workersUsed >= 2, `expected workersUsed >= 2 with newWindow:true in tools/chrome.mjs, got ${res.workersUsed}`);
       assert.equal(/WARN worker|restarting|tab shed/i.test(stderrText), false, `unexpected worker restart/shed warning: ${stderrText}`);
     }
+  });
+});
+
+describe('Phase 0a --point-pause CLI wiring, validation, and stage HTML forwarding', () => {
+  test('ink video narrate --point-pause 2.0 splices [pause point], updates cues.json, cleans captions, and rejects invalid values', async () => {
+    const epDir = path.join(TMP, 'point-pause-cli-ep');
+    initVideoEpisode('point-pause-demo', { out: epDir });
+    const epPath = path.join(epDir, 'episode.json');
+    const epDoc = JSON.parse(fs.readFileSync(epPath, 'utf8'));
+    epDoc.scenes[0].beats[0].narration = 'Notice the first block [pause point] before moving to the next group.';
+    epDoc.scenes[0].beats[1].narration = 'Combined groups [pause point] equal {calc.total} in total.';
+    fs.writeFileSync(epPath, JSON.stringify(epDoc, null, 2), 'utf8');
+
+    const binPath = path.join(ROOT, 'bin', 'ink');
+    const cliRun = cp.spawnSync(binPath, [
+      'video', 'narrate', epDir, '--engine', 'espeak', '--offline', '--point-pause', '2.0',
+    ], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        INKPRESS_STATE_DIR: path.join(TMP, 'state'),
+        INKPRESS_PROFILE: path.join(TMP, 'profile.json'),
+      },
+    });
+    assert.equal(cliRun.status, 0, `ink video narrate failed: ${cliRun.stdout} ${cliRun.stderr}`);
+
+    const cuesPath = path.join(epDir, 'narration', 'cues.json');
+    const cues = JSON.parse(fs.readFileSync(cuesPath, 'utf8'));
+    assert.equal(cues.pointPauseSec, 2);
+    assert.equal(cues.beats['s01.a'].pauses.length, 1);
+    assert.equal(cues.beats['s01.a'].pauses[0].pauseKind, 'point');
+    assert.equal(cues.beats['s01.a'].pauses[0].sec, 2);
+    assert.equal(cues.beats['s01.b'].pauses[0].pauseKind, 'point');
+    assert.equal(cues.beats['s01.b'].pauses[0].sec, 2);
+
+    const clipPath = path.join(epDir, 'narration', 'clips', 's01.a.wav');
+    const clipWav = readWav(clipPath);
+    const pStart = Math.round(cues.beats['s01.a'].pauses[0].beatStartSec * clipWav.sampleRate);
+    const pEnd = Math.round(cues.beats['s01.a'].pauses[0].beatEndSec * clipWav.sampleRate);
+    assert.equal(pEnd - pStart, Math.round(2.0 * clipWav.sampleRate));
+    for (let i = pStart; i < pEnd; i++) {
+      assert.equal(clipWav.samples[i], 0, `expected zero silence sample at ${i}`);
+    }
+
+    const vtt = fs.readFileSync(path.join(epDir, 'out', 'captions.vtt'), 'utf8');
+    assert.equal(vtt.includes('[pause'), false);
+    assert.equal(vtt.includes('point]'), false);
+    assert.ok(vtt.includes('Notice the first block before moving to the next group.'));
+
+    // Usage help includes [--point-pause SEC]
+    const logs = [];
+    const origLog = console.log;
+    console.log = (...args) => logs.push(args.join(' '));
+    try {
+      const helpCode = await runVideo(['--help']);
+      assert.equal(helpCode, 0);
+      assert.match(logs.join('\n'), /--point-pause SEC/);
+    } finally {
+      console.log = origLog;
+    }
+
+    // Invalid --point-pause rejections
+    for (const badVal of ['0', '-1.5', 'abc', 'NaN']) {
+      await assert.rejects(
+        () => narrateVideoEpisode(epDir, { engine: 'espeak', offline: true, pointPauseSec: badVal }),
+        /Invalid --point-pause/,
+      );
+    }
+
+    const errLogs = [];
+    const origErrLog = console.log;
+    console.log = (...args) => errLogs.push(args.join(' '));
+    let badCliCode;
+    try {
+      badCliCode = await runVideo(['narrate', epDir, '--point-pause', 'abc', '--json']);
+    } finally {
+      console.log = origErrLog;
+    }
+    assert.equal(badCliCode, 1);
+    const errPayload = JSON.parse(errLogs.join('\n'));
+    assert.equal(errPayload.ok, false);
+    assert.match(errPayload.error, /Invalid --point-pause/);
+
+    // buildVideoStageHtml forwards pointPauseSec from cues and explicit option into Ink.video.register
+    const assetsSrc = fs.readFileSync(path.join(epDir, 'assets.js'), 'utf8');
+    const numbers = JSON.parse(fs.readFileSync(path.join(epDir, 'numbers.json'), 'utf8'));
+    const htmlFromCues = buildVideoStageHtml({ episode: epDoc, assetsSrc, cues, numbers });
+    assert.match(htmlFromCues, /var POINT_PAUSE_SEC = 2;/);
+    assert.match(htmlFromCues, /regOpts\.pointPauseSec = POINT_PAUSE_SEC/);
+
+    const htmlExplicit = buildVideoStageHtml({ episode: epDoc, assetsSrc, cues, numbers, pointPauseSec: 2.75 });
+    assert.match(htmlExplicit, /var POINT_PAUSE_SEC = 2\.75;/);
   });
 });

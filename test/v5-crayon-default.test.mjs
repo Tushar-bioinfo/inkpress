@@ -491,23 +491,26 @@ test('fill: "crayon" works in print register (mis:3) and reg:true (mis:0) on Ros
   scReg.ctrl.destroy();
 });
 
-// 6. S.strike emits crayon stroke with data-role="strike" and zOcclusion === 0
-test('S.strike emits crayon stroke with data-role="strike" and zero zOcclusion', () => {
+// 6. R3 Margin bracket: S.strike is purged; rejected: 1 emits data-role="reject-bracket" with zero zOcclusion
+test('W2 R3 Margin bracket: S.strike is purged and rejected label emits 4B margin bracket with zero zOcclusion', () => {
   const { Ink, dom } = loadEnv();
-  const out = mountParts(Ink, dom, 'strike-crayon', (S) => {
+  assert.equal(Ink.S?.strike, undefined, 'S.strike removed on Ink.S prototype if any');
+  const out = mountParts(Ink, dom, 'reject-bracket-4b', (S) => {
+    assert.equal(S.strike, undefined, 'S.strike is purged from draw context');
     S.plotBox(140, 120, 1500, 800);
     S.line(220, 800, 1500, 800, { c: 'ink', w: 4, axis: true });
     S.line(220, 800, 220, 200, { c: 'ink', w: 4, axis: true });
     S.rect(400, 260, 200, 96, { c: 'paper', fc: 'paper', fill: 'solid', w: 0, off: false });
-    S.label(500, 308, '95%', { size: 44, c: 'ink' });
-    S.strike(410, 328, 590, 288);
+    S.label(500, 308, '95%', { size: 44, c: 'c3', rejected: 1, rejectNote: 'wrong' });
   });
-  assert.ok(out.fgHtml.includes('data-role="strike"'), 'S.strike sets data-role="strike"');
-  assert.ok(out.fgHtml.includes('data-riso="pen"'), 'S.strike emits crayon data-riso="pen"');
-  assert.ok(out.defsHtml.includes('stroke-opacity="0.7"'), 'crayon core path emitted for strike');
+  assert.ok(out.fgHtml.includes('data-role="reject-bracket"'), 'rejected:1 emits R3 data-role="reject-bracket"');
+  assert.ok(!out.fgHtml.includes('data-role="strike"'), 'zero legacy data-role="strike"');
   assert.equal(out.probe.regViolations.length, 0);
-  assert.ok(out.probe.strikes.length >= 1);
+  assert.equal(out.probe.strikes.length, 0);
+  assert.equal(out.probe.hasStrikeOrCross, false);
+  assert.ok(out.probe.rejectedItems.length >= 1, 'probe records rejectedItems');
   const res = evaluate([{ t: 0, probe: out.probe }], { comp: 'static' });
+  assert.equal(res.checks.noCrossOrStrike, 0);
   assert.equal(res.checks.zOcclusion, 0);
   out.ctrl.destroy();
 });

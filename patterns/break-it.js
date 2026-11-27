@@ -9,11 +9,30 @@
   // A form that never sets `broken` in [from, to] degrades to from | to with no hatch.
   const Ink = global.Ink;
 
+  const ss = (u) => {
+    const c = Math.max(0, Math.min(1, u));
+    return c * c * c * (c * (c * 6 - 15) + 10);
+  };
+  function smoothPulse(t, s0, e0, maxAmp = 1) {
+    const L = e0 - s0;
+    if (!(L > 0) || t <= s0 || t >= e0) return 0;
+    const dIn = Math.min(1.8, L * 0.5);
+    const dOut = L >= 3.2 ? Math.min(2.4, L - dIn) : Math.min(1.4, L * 0.5);
+    const amp = Math.min(maxAmp, (1.35 * Math.min(dIn, dOut)) / 1.875);
+    return amp * Math.min(ss((t - s0) / dIn), 1 - ss((t - (e0 - dOut)) / dOut));
+  }
+  function smoothStepIn(t, tStart, maxAmp = 1) {
+    if (t <= tStart) return 0;
+    const d = Math.max(1.4, (1.875 * maxAmp) / 1.35);
+    return maxAmp * ss((t - tStart) / d);
+  }
+
   const inset = (b, d) => ({ x: b.x + d, y: b.y + d, w: b.w - 2 * d, h: b.h - 2 * d });
   // The form's stock: a plate whose rim lights c2 once broken (mock S without plotBox: no plate).
-  function plate(S, b, broken, seed) {
+  function plate(S, b, brokenLive, seed) {
     if (typeof S.plotBox !== 'function') return;
-    S.plotBox(b.x, b.y, b.w, b.h, { seed, live: broken ? 1 : undefined, focusTok: 'c2' });
+    const lv = typeof brokenLive === 'number' ? brokenLive : (brokenLive ? 1 : 0);
+    S.plotBox(b.x, b.y, b.w, b.h, { seed, live: lv > 0.002 ? lv : undefined, focusTok: 'c2' });
   }
   // The driver track: [from .. flip] plain, [flip .. to] c2 + hatch once broken; a bead at u; no text on it.
   function track(S, o) {
@@ -29,7 +48,7 @@
         S.bar(x0, y - th / 2, w, th, [{ frac: u, c: 'c4' }, { frac: 1 - u, c: 'mute', a: 0.3 }], { ticks: false });
       } else S.line(x0, y, x1, y, { c: 'c4', w: 'mark' });
       if (o.bead !== false && typeof S.pip === 'function') {
-        S.g({ live: live > 0.01 ? live : undefined }, () => S.pip(x0 + w * u, y, 22, { c: broken ? 'c2' : 'c4', seed: 71, id: 'bk-bead' }));
+        S.g(live > 0.002 ? { live, _focusGroup: 'id:bk-bead' } : {}, () => S.pip(x0 + w * u, y, 22, { c: broken ? 'c2' : 'c4', seed: 71, id: 'bk-bead' }));
       }
     });
   }
@@ -146,8 +165,47 @@
         const len = step ? M.move : i ? M.move : Math.max(M.move, Math.min(2.4, 3 * Math.abs(v - prev) / span));
         keys.push([tt + len, v, 'io']); holds.push(tt + len); stopMarks.push({ t: tt + len, v }); tt += len + M.hold; keys.push([tt, v]); prev = v;
       });
+      const keyValAt = (t) => {
+        if (t <= keys[0][0]) return keys[0][1];
+        for (let i = 1; i < keys.length; i++) {
+          const [tA, vA] = keys[i - 1], [tB, vB, ease] = keys[i];
+          if (t <= tB) {
+            const u = tB > tA ? Math.max(0, Math.min(1, (t - tA) / (tB - tA))) : 1;
+            const p = ease === 'lin' ? u : (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+            return vA + (vB - vA) * p;
+          }
+        }
+        return keys[keys.length - 1][1];
+      };
+      let tBroken = null;
+      if (breaks) {
+        if (bad(D.from)) {
+          tBroken = T.draw[0];
+        } else {
+          for (let i = 1; i < keys.length && tBroken == null; i++) {
+            const [tA, vA] = keys[i - 1], [tB, vB] = keys[i];
+            if (vA === vB || !(tB > tA)) continue;
+            const N = 64;
+            let prevT = tA;
+            for (let j = 1; j <= N; j++) {
+              const curT = tA + ((tB - tA) * j) / N;
+              if (bad(keyValAt(curT))) {
+                let lo = prevT, hi = curT;
+                for (let b = 0; b < 32; b++) {
+                  const midT = (lo + hi) * 0.5;
+                  if (bad(keyValAt(midT))) hi = midT;
+                  else lo = midT;
+                }
+                tBroken = hi;
+                break;
+              }
+              prevT = curT;
+            }
+          }
+        }
+      }
       const dur = tt + M.end;
-      const glow = (S, t, s, e) => Math.max(0, Math.min(S.tw(t, s, s + 0.45), 1 - S.tw(t, e - 0.3, e)));
+      const glow = (_S, t, s, e) => smoothPulse(t, s, e);
       const SYM = { angle: '\\theta', cut: 'c', sd: '\\sigma', lambda: '\\lambda', value: (fig.data && fig.data.sym) || 'v' };
       const symTex = SYM[D.param] || `\\mathrm{${D.param}}`;
 
@@ -156,7 +214,7 @@
         const box = sl.read, cx = box.x + box.w / 2;
         S.hero(() => {
           if (rLabel) S.math(cx, box.y + box.h * 0.2, rLabel, { size: 110, a, id: 'ro-label' });
-          S.g({ x: cx, y: box.y + box.h * 0.44, scale: S.mix(0.82, 1, a), a, live: live > 0.01 ? live : undefined }, () => {
+          S.g({ x: cx, y: box.y + box.h * 0.44, scale: S.mix(0.82, 1, a), a, ...(live > 0.002 ? { live, _focusGroup: 'id:bk-readout' } : {}) }, () => {
             S.withNums(s.c, () => S.val(r, 0, 0, { hero: true, size: 200, c: broken ? 'c2' : 'c3' }));
           });
         });
@@ -167,14 +225,15 @@
         draw(S, t) {
           const s = at(S.key(t, keys)), broken = Boolean(s.c.broken);
           const extra = isOverlay ? { stops: stopMarks.filter((sm) => sm.v !== s.v && t >= sm.t).map((sm) => sm.v) } : {};
-          S.g({ a: S.enter(t, T.draw[0], M.move) }, () => plate(S, inset(hero, 6), broken, 57));
+          const brokenLive = tBroken != null ? smoothStepIn(t, tBroken, 1) : 0;
+          S.g({ a: S.enter(t, T.draw[0], M.move) }, () => plate(S, inset(hero, 6), brokenLive, 57));
           S.g({ reg: true }, () => Ink.formIn(S, fig, inset(hero, 40), { ...st(s, S.tw(t, T.draw[0], T.draw[1], 'lin'), broken ? 'b' : null), hatched: broken, ...extra }));
           // The readout lights on the edge (last working value) and again once broken.
-          const live = Math.max(...holds.map((h) => glow(S, t, h, h + M.hold)));
+          const live = Math.max(0, ...holds.map((h) => glow(S, t, h, h + M.hold)));
           const ra = S.tw(t, T.read[0], T.read[1], 'back');
           S.dim(false, () => readout(S, s, ra, live, broken));   // the lit rim must not dim the answer
           // The driver's track (control B): under the hero number, or under the figure when there is no readout.
-          const turning = t >= T.turn0 && t <= holds[holds.length - 1] + 0.3 ? 0.55 : 0;
+          const turning = smoothPulse(t, T.turn0, holds[holds.length - 1] + 0.3, 0.55);
           const box = r ? sl.read : null;
           const tx0 = box ? box.x + 130 : hero.x + 60, tx1 = box ? box.x + box.w - 60 : hero.x + hero.w - 60;
           const ty = box ? box.y + box.h * 0.8 : sl.hero.y + sl.hero.h - 105;

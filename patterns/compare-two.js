@@ -7,6 +7,19 @@
   // static overlay forms (still: 'overlay'): one full-width draw with A as the trail.
   const Ink = global.Ink;
 
+  const ss = (u) => {
+    const c = Math.max(0, Math.min(1, u));
+    return c * c * c * (c * (c * 6 - 15) + 10);
+  };
+  function smoothPulse(t, s0, e0, maxAmp = 1) {
+    const L = e0 - s0;
+    if (!(L > 0) || t <= s0 || t >= e0) return 0;
+    const dIn = Math.min(1.8, L * 0.5);
+    const dOut = L >= 3.2 ? Math.min(2.4, L - dIn) : Math.min(1.4, L * 0.5);
+    const amp = Math.min(maxAmp, (1.35 * Math.min(dIn, dOut)) / 1.875);
+    return amp * Math.min(ss((t - s0) / dIn), 1 - ss((t - (e0 - dOut)) / dOut));
+  }
+
   Ink.pattern('compare-two', {
     ops: ['compare'], use: 'one form in two states side by side; the centre says how many times more',
     needs: ['b'], comps: ['timed', 'static'], dur: 10,
@@ -90,8 +103,9 @@
         if (a <= 0.01 || v == null) return;
         S.tag(plate.x + 50, y, name, { c, size: 44, a });
         const f = Math.max(0, Math.min(1, unitScale ? v : Math.abs(v) / vMax));
-        S.bar(BX, y - 24, BW, 48, f * Math.min(1, a * 1.25), { c, ticks: false, a, live: live > 0.01 ? live : undefined });
-        S.withNums(cc, () => S.val(r, BX + BW * f + 24, y, { size: 52, c, anchor: 'start', a, live: live > 0.01 ? live : undefined }));
+        const liveOpts = live > 0.002 ? { live, _focusGroup: 'id:ct-bar-' + name } : {};
+        S.bar(BX, y - 24, BW, 48, f * Math.min(1, a * 1.25), { c, ticks: false, a, ...liveOpts });
+        S.withNums(cc, () => S.val(r, BX + BW * f + 24, y, { size: 52, c, anchor: 'start', a, ...liveOpts }));
       }
       function scaleEnds(S, a) {
         if (a <= 0.01 || vA == null) return;
@@ -108,7 +122,7 @@
         if (aF > 0.01) S.math(1248, 790, `${frac} =`, { size: fSize, a: aF, id: 'link-label' });
         if (aR > 0.01 && cL.nums.ratio) {
           S.g({ x: 1580, y: 790, scale: S.mix(0.82, 1, aR), a: Math.min(1, aR) }, () => {
-            S.withNums(cL, () => S.val('ratio', 0, 0, { hero: true, size: 150, c: 'c3', live: liveR > 0.01 ? liveR : undefined }));
+            S.withNums(cL, () => S.val('ratio', 0, 0, { hero: true, size: 150, c: 'c3', ...(liveR > 0.002 ? { live: liveR, _focusGroup: 'id:ct-ratio' } : {}) }));
           });
         }
       }
@@ -157,8 +171,8 @@
             return;
           }
           const slide = S.tw(t, T.slide[0], T.slide[1]);
-          // A focus mark that draws on through a hold and lifts before the next move.
-          const glow = (s0, e) => Math.max(0, Math.min(S.tw(t, s0, s0 + 0.45), 1 - S.tw(t, e - 0.3, e)));
+          // A focus mark that draws on smoothly through a hold and lifts before the next move.
+          const glow = (s0, e) => smoothPulse(t, s0, e);
           const aIn = S.enter(t, T.aDraw[0], M.move), bIn = t >= T.slide[0] ? S.enter(t, T.slide[0], M.move) : 0;
           plateGround(S, aIn);
           const dxA = (960 - (fA.x + fA.w / 2)) * (1 - slide);   // A starts centred on the plate, alone

@@ -1,0 +1,12 @@
+# Inkpress North Star (LOCKED)
+
+## Core Mission
+Make `/ink-video` (and the packed `dist/inkpress/` plugin) enable any fresh cold agent to produce warm, hand-drawn riso-print teaching visuals and videos on arbitrary unseen topics that feel like a clear, calm friend explaining over coffee — without sterile multi-card wireframes or forcing the viewer to pause constantly.
+
+## Non-Negotiable Taste, Pedagogy & Engineering Invariants
+1. **Story & Teaching First:** Build science and narrative before layout. Explain one component at a time with active back-and-forth proof (`BINGO`), micro-mechanism cutaways, formula-first provenance, 4-angle transfer, learner profile + connection map, and calm speech-synced pacing (`calm-tutor`, `pointPauseSec`, zero filler repetition). Default to custom-drawn JS assets (`S.path`/`S.poly` + `ctx.spot`) over dull generic plots.
+2. **Hand-Drawn Riso Warmth:** Soft 4B sketch/crayon pen + `fill: 'crayon'` defaults across `engine/`, `forms/`, `patterns/`; oil-pastel paper (`pi=0.42`, nothing behind text); `1B + C1-0` wax-crayon math (`Shantell Sans 600` + `KaTeX_Math` italic); `Space Mono 700` sentence-case plate labels; solo hero & sequential `retire`/`replace`/`solo` beats.
+3. **Exclusive Attention & Camera Choreography:** Every spoken symbol, number, equation part, or visual element synchronizes exclusive focus + smooth sibling fade/wear-off + explicit camera verbs (`center`/`lean`/`walk`/`back`/`cut`, steady hand, zero no-op zoom, zero between-cut state reversion). Rose keeps clean hue-preserving duotone (zero dark-flip, blur, or rogue colors); Night keeps cohesive glow/fills (zero container stadium ring, zero `X` crosses).
+4. **Generalization & Cold-Agent Transfer:** ZERO one-off or example-hardcoded fixes. Every fix MUST generalize into `engine/`, `cli/`, `tools/lint.mjs`, and packed `dist/inkpress/skills/` and prove itself on unseen cold topics (`Hydrogen high` + `Opus 5.5 high`).
+5. **Zero Doc Bloat & Optimal Efficiency:** Single-source, tight, generalizing skill docs (replace/tighten in place with zero signal loss); cache-warm worker briefs (`<=8` write files, explicit `verifyCmd`, no lease overlap); `<=19.8 MB` MP4; `>=2 GiB` free VM RAM.
+6. **Perceptual UX Proof:** Green structural lint (`0/0`) and unit tests are necessary, NEVER sufficient — every visual/video milestone requires `L2` perceptual rendered-frame/clip review (`perceptualChecked: true`) before user sign-off.

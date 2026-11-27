@@ -1,19 +1,32 @@
-# State: Team 2 — Visuals / Engine / Visual Lint (`team2`)
+# Team 2 State — Visuals / Engine / Visual Lint (Sprint 5)
 
-- **Thread:** `thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:1`
-- **Approved Spec:** `docs/branch1/user-visuals-locked.md` + Sprint 4 W1 Focus v2 lock `/tmp/inkpress-sprint4-glow/glow-v2-locked-spec.md` (**USER SIGNED OFF 2026-11-27 + ADDENDA 1 & 2**).
-- **Owned Paths:** `engine/**`, `forms/**`, `patterns/**`, `tools/lint.mjs`, `DESIGN.md`, `ENGINE.md`, `test/v*-*.test.mjs`, `test/video-stage.test.mjs`, `test/tools.test.mjs`, `test/story.test.mjs`, `test/forms*.test.mjs`, `test/patterns.test.mjs`, `docs/branch1/state/team2.md`.
-- **Standing Rules:** Delegate-First (no self-edits outside `state/team2.md`); VM compute (`INKPRESS_MAX_BROWSERS=3`, `--test-concurrency=3..4` Chromium, `6` pure-Node, `>=2 GiB` free RAM); Optimal-Writing Standard (`<= 0 B` net docs); Core Directive (generalize — zero one-off/hard-coded patches); Independent Review (`maxMidRounds: 2` + Exception Auditor escalation).
-- **Sprint 4 COMPLETE & APPROVED (Working Tree on `version-2`, No Push; Branch 2 GATED):**
-  - **W1 (Focus Look v2 + Addenda 1 & 2):** Workshop `thread:mcp:aa8e9665-d032-4213-babd-da98636af356:team2-sprint4-w1-glow-workshop-v1:0` -> `ROSE_FOCUS` always-on hue-preserving duotone (`0.50` shade / `0.55` ink-over-`c3`), P1–P4 deterministic scene ranks, `2.2 s` breathing (`0.50..1.00`), `2.1 s` smoothstep fade (`0.20` Rose / `0.42` Night across `Ink.video` & `Ink.cue`), solid frame/plotBox/axes, `0.75×` offsets, universal live asset coverage (text/labels/tags, equations `\lv`+multi-rank `\focus`, hero nums, tables row/cell/cell-text with single-print rules/wash, figures/cards/stickers/`drawStepPath`/`drawRollAlong`), Night `<= 8%` glow cap + ring kill, 4 lint gates (`roseHueKept`, `roseNoFlip`, `focusPaletteOnlyLive`, `noContainerGlow`).
-  - **W2 (Attention Choreography):** Scoped `focus` (`part:sub`, `@tag`), `spotlight` (`zoom: true`, `release: true`), `ctx.spot`/`live`/`dim`/`alpha` (single-dim guarantee) + `ctx.dimFactor`, `S.math` `\focus{key}{expr}`, `attentionChoreography` gate.
-  - **W3 + W6 + Team 3 BLOCKING #4:** Omitted size defaults (`48/38/42 px`), `ensureLightTextContrast` (`p <= 1.0`, `3.55:1` `<36 px`), `canvasUtilization`, `textScaleToSpace`, `restingContrast`, `motionLiveness` (`probe.contentHash` breathing-normalized), per-beat `graphicFill`, idempotent `runLint`, pause-tag parity (`breath` `1.7s` / `short` `0.7s`), `DESIGN.md -117 B`, `ENGINE.md -367 B`.
-  - **Independent Review Record:**
-    - `$committee mid` R1 (`team2-sprint4-committee-mid-r1`): `REQUEST_CHANGES` (3/3) -> 11/11 Team 2 findings fixed.
-    - `$committee mid` R2 (`team2-sprint4-committee-mid-r2`, cap `2/2`): `REQUEST_CHANGES` (3/3) -> 12/12 (`N1`–`N12`) fixed.
-    - **Exception Auditor** (`team2-sprint4-exception-auditor-v1`, `claude-haiku-5-5` `xhigh`): **`APPROVE_WITH_MINOR`** (`12/12` closed, `0` blocking, `0` major, 3 minor nits deferred).
-  - **Post-Sweep False-Positive Fix (`restingContrast` + `roseHueKept`, 9 Team 2 files, `SCOPE_OK`):**
-    - Fixed generalized `spotDimmed` propagation (`engine/ink.js`, `engine/tiles-core.js`, `forms/{table,matrix,scale,dist,tree}.js`), true clipped segment-vs-AABB strike checks (`effA >= 0.35`, scaled math `sw`) in `engine/ink.js` + `tools/lint.mjs`, `duotoneColors` `0.05` deadband + `computeFocusDim` `relLive` normalization, scoped `matrix/grid` & `table/lookup` spotlight dim cap (`0.20` Rose / `0.42` Night, zero `0.09` double-dim / zero opacity pop / zero on-vs-off inversion), `probe.swap` + `probe.drawPalette` with `cat1..cat4` + `resolveDrawPalette`/`mergeWithDefaultRose`, and `checkRoseNoFlip` duplicate-key stability.
-    - **Review Record:** `$committee eco` R1–R3 -> Exception Auditor escalation (`maxFixRounds: 2`, `team2-lint-fp-exception-auditor-v1`: `AUTHORIZE_SURGICAL_CLOSEOUT`) -> surgical close-out (`team2-lint-fp-surgical-closeout-v1`) -> Exception Auditor final sign-off (`team2-lint-fp-exception-auditor-v2`, `claude-haiku-5-5` `xhigh`): **`APPROVE`** (`0` defects).
-  - **Verification:** `30/30` tools, `14/14` cli, `4/4` badges, `7/7` tour, `193/193` recipes, `229/229` forms1..3+patterns, `7/7` v8-focus-glow, `7/7` scale+room+overlay, `40/40` golden check match, `SCOPE_OK`, `ORCHESTRATOR_CLEAN`.
-- **Status:** IDLE & HANDED OFF to Integration (re-pack `dist/inkpress/`, run full 41/41 sweep, commit, rotate Delegator, and launch timed Sprint 4 Re-Gate B).
+- **Status:** **SPRINT 5 + INTEGRATION 5-FIX DELTA APPROVED & HANDED OFF TO INTEGRATION** (2026-11-27)
+- **Branch / Base HEAD:** `version-2` (`a588d2eef27a90b2845d921bee210e290fb54059`, uncommitted working tree ready for Integration commit/pack)
+- **Active Leases:** None (`{}`)
+
+## Locked User Workshops (3/3 Implemented)
+1. **W1 (Rose 4-Pen, R3 Slow, S2 Blur, Cut Hold, One-at-a-Time):** `sha256: 75932ae7...`
+   - 4 duotone Rose pens (`P1 #6A4BA8/#2B1A4F`, `P2 #FF5FA2/#6B0F2E`, `P3 #C9A0FF/#3D1E7A`, `P4 #D9C2FF/#C2187E`, `mute #7B6E88`), `kHue = 0`, under-op `0.85 + 0.15*w`, zero breathing (`noBreathe`).
+   - R3 Slow smootherstep (`1.8` in / `1.4` hand-off / `2.1` dim / `2.4` out), cut clock/attention hold (`holdT`), S2 `2.5 px` blur strictly on dimmed siblings (`isDimmedSibling`, never `\focus` equations), W1 §6 `floor(avail / 1.5 s)` 1-target slot cap, smooth C¹/C² `patterns/*.js`.
+2. **W2 (Night N1 Quiet Halo, Crayon Poly Fix, R3 Margin Bracket, Purge `X`/Strike):** `sha256: 5d92c2ed...`
+   - Night `N1 Quiet Halo` (`G4` single-layer `{w:6, blur:5, op:0.42, own hue, screen}`), `S.crayon` sharp polygon `pointsToSharpPolyPath`, `R3 Margin bracket` (obstacle-aware + asymmetric/inset horizontal-rule trimming + contiguous cut-row runs inside `tiles-core` left gutter), `class-shell` Rose WCAG AA (`4.80–10.74:1`), `type.css` `rgba(43, 26, 79, 0.14)`.
+3. **W3 (`T2-1..T2-9`, `pointPauseSec = 1.3 s` locked at Phase 0 gate):** `sha256: cabd04ac...`
+   - Shot verbs + `twins`, `resolveZoomScale`/`checkNoopZoom`, runtime `1.3 s` cooldown (including `zCheck.isNoop`), `engine/parts.js` (`v9-parts` 14/14).
+
+## Integration 5-Fix Pre-Pack Closure (Generalized, Zero One-Offs)
+1. **`focusNoJump` (`ink video init` -> `verify`):** `video-stage.js` skips parent `_focusGroup` when `useSubDim`; `ink.js` skips synthetic parent weights when `videoAttn.focusWeights` tracks sub-keys; `fx.js` `ponder` `?` badge uses `{ live: false, dim: false }`.
+2. **`noCrossOrStrike` false positives:** `ink.js` propagates `isAxis`/`isPlotAxis`/`isGrid`/`isTableRule`/`isBeam`/`noCut`/`dash`/`role`/`a` into `drawnLines` & `graphicBoxes`; `tiles-bio.js` tags chromatids `noCut/bio-anatomy`; `forms/vectors.js` tags grid/axes; `forms/plot.js` tags PCA drops/axis; `tools/lint.mjs` keeps opaque `2.73:1` X detection.
+3. **`rejectBracketClear`:** `tiles-core.js` reserves internal left gutter + groups contiguous cut-row runs on one aligned spine (`>= 19 px` core-to-bracket air on `flow-snake`); `ink.js` clamps `[y0, y1]` inside `REJECT_SAFE`, applies full `28 px` `crowdsAnyText` to `defCand`, trims around horizontal rules, and maximizes clearance.
+4. **`spotOnePlace` (`codon-lookup`):** `forms/table.js` uses per-cell `_focusGroup: 'tbl#' + i + '_' + j`.
+5. **Night trail alpha (`scale.test.mjs`):** `forms/scale.js` resolves Rose APCA reference ink via locked W1 `ROSE_PENS` `.under` -> Night `0.90` (`0.80..0.92`), Rose `0.45`.
+
+## Verification & Final SHA-Bound Approvals
+- **L0:** `badges` 4/4, `cli` 14/14, `tour` 7/7, `scale` 2/2, `audio-video-render` 22/22, `video-cli:677` PASS, plus 16/16 Team 2 suites (`tools` 33/33, `v8-focus-glow` 15/15, `video-stage` 38/38, `forms1/2/3`, `patterns` 34/34, `v2..v9`, `story`) + `lint-semantic` 13/13 + `audio` 18/18 + `class-shell-l3` 3/3.
+- **Docs (`<= 0 B` vs `HEAD`):** `DESIGN.md` **-261 B**, `ENGINE.md` **-17 B**.
+- **Final L1 (`codex/gpt-6.2-sol` `high`, `team2-s5-integ5-review-l1-sol-r4`):** **`APPROVE`** (0B/0M/0m, `engine/ink.js` `950434407273`, `engine/tiles-core.js` `8be7156bba19`).
+- **Final L2 (`claude-opus-5-5` `high`, `team2-s5-integ5-review-l2-opus-r4`):** **`APPROVE`** (`perceptualChecked: true`, 0B/0M/0m, byte-identical `flow-snake.png`, aligned spine `x=802–821`, `~20 px` air).
+- **L3 R2 (`$committee mid` 2/2) + Audit R3 (`team2-s5-final-audit-r3-haiku`):** **`AUDIT: PASS`**.
+
+## Integration Handoff Notes (Outside Team 2 Scope)
+1. `test/tiles-core.test.mjs:380` (1 pre-W2 `strike:true` assertion) and `cli/video-lint.mjs:3957-3981` (`video-cli.test.mjs:710,897,912,968` Team 3 `camera-noop-zoom` on `tailPlot`).
+2. Run `node tools/golden.mjs record`, `tools/pack.mjs`, full 42-suite sweep, commit & Gate B.

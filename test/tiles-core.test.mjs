@@ -377,9 +377,51 @@ test('lit bands use pure dot fills (dots1..4) without low-alpha flat c3 solid/sh
   }
 });
 
-test('table cut rows mark strike:true on the strike stroke', () => {
+test('table cut rows use W2 R3 margin bracket (rejectMark / c2 4b bracket path) with zero strike:true lines', () => {
+  const def = Ink.tile('table');
+  const rmRec = makeRecorder(34);
+  const rejectMarks = [];
+  rmRec.S.rejectMark = (box, opts) => rejectMarks.push({ box, opts });
+  const nums = def.nums(SAMPLES.table, 'core');
+  const ctx = {
+    subject: 'core',
+    main: 'c1',
+    minFont: 34,
+    index: 0,
+    val: (id, x, y, opts) => rmRec.S.val(id, x, y, opts),
+  };
+  rmRec.S.withNums({ nums }, () => def.draw(rmRec.S, SAMPLES.table, 300, 1, ctx));
+  assert.equal(rmRec.lineOpts.some((l) => l.st && l.st.strike === true), false, 'expected zero strike:true lines when S.rejectMark is present');
+  assert.equal(rejectMarks.length, 1);
+  assert.equal(rejectMarks[0].opts.id, 'cut-row-2');
+  assert.equal(rejectMarks[0].opts.p, 1);
+  assert.ok(rejectMarks[0].opts.offset >= 22 && rejectMarks[0].opts.offset <= 34);
+  assert.ok(rejectMarks[0].box.w > 0 && rejectMarks[0].box.h > 0);
+  assert.ok(rejectMarks[0].box.x - rejectMarks[0].opts.offset >= -1.3 * 300 / 2);
+
+  const cutBox = rejectMarks[0].box;
+  const brOff = rejectMarks[0].opts.offset;
+  const cutCell = rmRec.valPositions.find((v) => v.id === 'c2_1');
+  assert.ok(cutCell && cutCell.y > cutBox.y && cutCell.y < cutBox.y + cutBox.h, 'expected cutBox to wrap cut row 2 vertically');
+
   const { rec } = runTileDraw(Ink, 'table', SAMPLES.table, 300, 1);
-  assert.ok(rec.lineOpts.some((l) => l.st && l.st.strike === true), 'expected cut row S.line to include { strike: true }');
+  assert.equal(rec.lineOpts.some((l) => l.st && l.st.strike === true), false, 'expected zero strike:true lines on table cut rows');
+  const brPath = rec.paths.find((p) => p.st.c === 'c2' && p.st.pen === '4b' && p.st.reg === true && Array.isArray(p.pts) && p.pts.length === 4);
+  assert.ok(brPath, 'expected fallback c2 4b margin bracket path on table cut rows');
+  const pts = brPath.pts;
+  assert.equal(pts[1][0], pts[2][0], 'expected vertical bracket spine');
+  assert.equal(pts[0][0], pts[3][0], 'expected matching top/bottom bracket hooks');
+  assert.ok(pts[1][0] < pts[0][0], 'expected bracket spine strictly left of right-pointing hooks');
+  assert.ok(pts[0][0] <= cutBox.x && pts[3][0] <= cutBox.x, `expected bracket hooks (${pts[0][0]}, ${pts[3][0]}) at or left of cut row left edge (${cutBox.x})`);
+  assert.ok(pts[1][0] >= -1.3 * 300 / 2, `expected bracket spine ${pts[1][0]} inside internal left gutter`);
+  assert.equal(pts[1][0], cutBox.x - brOff, 'expected fallback bracket spine x to match cutBox.x - offset');
+
+  const brPadY = 8;
+  assert.equal(pts[0][1], pts[1][1], 'expected horizontal top bracket hook');
+  assert.equal(pts[3][1], pts[2][1], 'expected horizontal bottom bracket hook');
+  assert.ok(pts[1][1] >= cutBox.y - brPadY - 2 && pts[1][1] <= cutBox.y, `expected bracket top (${pts[1][1]}) aligned with cut row top (${cutBox.y}) within R3 padY=${brPadY}`);
+  assert.ok(pts[2][1] >= cutBox.y + cutBox.h && pts[2][1] <= cutBox.y + cutBox.h + brPadY + 2, `expected bracket bottom (${pts[2][1]}) aligned with cut row bottom (${cutBox.y + cutBox.h}) within R3 padY=${brPadY}`);
+  assert.ok((pts[2][1] - pts[1][1]) >= cutBox.h, `expected bracket vertical span (${pts[2][1] - pts[1][1]}) to cover cut row height (${cutBox.h})`);
 });
 
 test('tally total:1 fills ~0.6 T without printing count, total:3 sits on one row with count directly below', () => {

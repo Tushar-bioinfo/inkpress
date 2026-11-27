@@ -9,6 +9,24 @@
   // the stage, each with its readout; a c4 arrow under the strip gives the direction of change.
   const Ink = global.Ink;
 
+  const ss = (u) => {
+    const c = Math.max(0, Math.min(1, u));
+    return c * c * c * (c * (c * 6 - 15) + 10);
+  };
+  function smoothPulse(t, s0, e0, maxAmp = 1) {
+    const L = e0 - s0;
+    if (!(L > 0) || t <= s0 || t >= e0) return 0;
+    const dIn = Math.min(1.8, L * 0.5);
+    const dOut = L >= 3.2 ? Math.min(2.4, L - dIn) : Math.min(1.4, L * 0.5);
+    const amp = Math.min(maxAmp, (1.35 * Math.min(dIn, dOut)) / 1.875);
+    return amp * Math.min(ss((t - s0) / dIn), 1 - ss((t - (e0 - dOut)) / dOut));
+  }
+  function smoothStepIn(t, tStart, maxAmp = 1) {
+    if (t <= tStart) return 0;
+    const d = Math.max(1.4, (1.875 * maxAmp) / 1.35);
+    return maxAmp * ss((t - tStart) / d);
+  }
+
   Ink.pattern('one-driver', {
     ops: ['relate', 'transform', 'compare'],
     use: 'turn one number on a dial and watch the figure and its readout answer in the same frame',
@@ -107,9 +125,37 @@
         keys.push([tt + len, v, 'io']); stopMarks.push({ t: tt + len, v }); tt += len + M.hold; keys.push([tt, v]); prev = v;
       }
       T.last = tt - M.hold;                     // the end of the last turn
+      const keyValAt = (t) => {
+        if (t <= keys[0][0]) return keys[0][1];
+        for (let i = 1; i < keys.length; i++) {
+          const [tA, vA] = keys[i - 1], [tB, vB, ease] = keys[i];
+          if (t <= tB) {
+            const u = tB > tA ? Math.max(0, Math.min(1, (t - tA) / (tB - tA))) : 1;
+            const p = ease === 'lin' ? u : (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+            return vA + (vB - vA) * p;
+          }
+        }
+        return keys[keys.length - 1][1];
+      };
+      let tTrace0 = T.turn0;
+      const vStart = snap(D.from);
+      for (let i = 1; i < keys.length; i++) {
+        const [tA, vA] = keys[i - 1], [tB, vB] = keys[i];
+        if (vA === vB || !(tB > tA)) continue;
+        if (snap(vB) !== vStart) {
+          let lo = tA, hi = tB;
+          for (let b = 0; b < 32; b++) {
+            const midT = (lo + hi) * 0.5;
+            if (snap(keyValAt(midT)) !== vStart) hi = midT;
+            else lo = midT;
+          }
+          tTrace0 = hi;
+          break;
+        }
+      }
       const dur = tt + M.end;
-      // A focus mark that draws on through a hold and lifts before the next move.
-      const glow = (S, t, s, e) => Math.max(0, Math.min(S.tw(t, s, s + 0.45), 1 - S.tw(t, e - 0.3, e)));
+      // A focus mark that draws on smoothly through a hold and lifts before the next move.
+      const glow = (_S, t, s, e) => smoothPulse(t, s, e);
       const hero = r ? sl.hero : { ...sl.hero, h: sl.hero.h - 170 };
       const SYM = { angle: '\\theta', cut: 'c', sd: '\\sigma', lambda: '\\lambda', alpha: '\\alpha', beta: '\\beta' };
       const sym = SYM[D.param] || `\\mathrm{${D.param}}`;
@@ -132,7 +178,7 @@
         const box = sl.read, cx = box.x + box.w / 2;
         S.hero(() => {
           if (rLabel) S.math(cx, box.y + box.h * 0.14, rLabel, { size: 92, a, id: 'ro-label' });
-          S.g({ x: cx, y: box.y + box.h * 0.33, scale: S.mix(0.82, 1, a), a, live: live > 0.01 ? live : undefined }, () => {
+          S.g({ x: cx, y: box.y + box.h * 0.33, scale: S.mix(0.82, 1, a), a, ...(live > 0.002 ? { live, _focusGroup: 'id:od-readout' } : {}) }, () => {
             S.withNums(s.c, () => S.val(r, 0, 0, { hero: true, size: 170, c: 'c3' }));
           });
         });
@@ -145,7 +191,7 @@
         else S.withNums(drv(v), () => S.val(D.param, (x0 + x1) / 2, y, { size: Math.max(40, ctx.minFont), c: 'c4', a }));
       }
       // The answer chart: the readout against the driver, traced from `from` up to now; a lit bead at now.
-      function chart(S, s, a, live) {
+      function chart(S, s, a, live, traceLive) {
         if (!r || a <= 0.01) return;
         const box = sl.read, cb = { x: box.x + 40, y: box.y + box.h * 0.53, w: box.w - 80, h: box.h * 0.4 };
         const px0 = cb.x + 50, px1 = cb.x + cb.w - 50, py0 = cb.y + 40, py1 = cb.y + cb.h - 100;
@@ -157,11 +203,11 @@
           const pts = [];
           samples.forEach((y, i) => { if (y != null && i / NS <= u + 1e-9) pts.push([X(i / NS), Y(y)]); });
           if (yNow != null && Number.isFinite(yNow)) pts.push([X(u), Y(yNow)]);
-          if (pts.length >= 2) S.g({ live: 0.45 }, () => S.path(pts, { c: 'c3', w: 'mark', wobble: 0, id: 'od-trace' }));
+          if (pts.length >= 2) S.g(traceLive > 0.002 ? { live: traceLive, _focusGroup: 'id:od-trace' } : {}, () => S.path(pts, { c: 'c3', w: 'mark', wobble: 0, id: 'od-trace' }));
           if (yNow != null && Number.isFinite(yNow)) {
             S.line(X(u), Y(yNow) + 22, X(u), py1 + 14, { c: 'c4', w: 'guide', dash: '8 10' });
             const bead = () => S.pip(X(u), Y(yNow), 20, { c: 'c3', seed: 75, id: 'od-bead' });
-            if (typeof S.pip === 'function') S.g({ live: live > 0.01 ? live : undefined }, bead);
+            if (typeof S.pip === 'function') S.g(live > 0.002 ? { live, _focusGroup: 'id:od-bead' } : {}, bead);
           }
           ends(S, px0, px1, py1 + 62, s.v, 1);
         });
@@ -173,7 +219,7 @@
         S.g({ reg: true, a }, () => {
           if (typeof S.bar === 'function') S.bar(x0, y - 13, x1 - x0, 26, [{ frac: u, c: 'c4' }, { frac: 1 - u, c: 'mute', a: 0.3 }], { ticks: false });
           else S.line(x0, y, x1, y, { c: 'c4', w: 'mark' });
-          if (typeof S.pip === 'function') S.g({ live: live > 0.01 ? live : undefined }, () => S.pip(S.mix(x0, x1, u), y, 22, { c: 'c4', seed: 71, id: 'od-bead' }));
+          if (typeof S.pip === 'function') S.g(live > 0.002 ? { live, _focusGroup: 'id:od-bead' } : {}, () => S.pip(S.mix(x0, x1, u), y, 22, { c: 'c4', seed: 71, id: 'od-bead' }));
           ends(S, x0, x1, y + 62, s.v, 1);
         });
       }
@@ -186,10 +232,11 @@
           // the lit bead must not dim the figure, the answer or its chart: they are what the turn is about
           S.dim(false, () => Ink.formIn(S, fig, hero, { ...st(s, S.tw(t, T.draw[0], T.draw[1], 'lin')), ...extra }));
           // the bead lights while the driver turns (and through the hold that shows the turn has landed)
-          const turning = t >= T.turn0 && t <= T.last + 0.3 ? 0.55 : 0;
+          const turning = smoothPulse(t, T.turn0, T.last + 0.3, 0.55);
+          const traceLive = smoothStepIn(t, tTrace0, 0.45);
           const ra = S.tw(t, T.read[0], T.read[1], 'back');
           S.dim(false, () => readout(S, s, ra, glow(S, t, T.last, T.last + M.hold)));
-          S.dim(false, () => chart(S, s, Math.min(1, ra), turning));
+          S.dim(false, () => chart(S, s, Math.min(1, ra), turning, traceLive));
           rail(S, s, S.enter(t, 0.2, 1.0), turning);
         },
       };

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 import {
   CALM_TUTOR_HOLDS as AUDIO_HOLDS,
@@ -18,15 +19,19 @@ import {
   CALM_TUTOR_HOLDS,
   CALM_TUTOR_WPM_BOUNDS,
   CAUSAL_GEOMETRIC_CLAIM_RE,
+  DEFAULT_POINT_PAUSE_SEC,
   GATE6_PILLARS,
   GATE6_RUBRICS,
   GATE6_STORY_CHECKS,
   GEOMETRY_PART_KINDS,
   MATH_TRANSFORM_RE,
+  NOOP_ZOOM_MIN_SCALE,
   PAUSE_BREATH_RANGE_SEC,
   PAUSE_BREATH_SEC,
   PAUSE_DEFAULT_SEC,
+  POINT_PAUSE_SEC,
   REQUIRED_ANGLES,
+  SHOT_VERBS,
   VIDEO_LINT_USAGE,
   countPhraseTokenMatches,
   estimateBeatDuration,
@@ -38,20 +43,44 @@ import {
   lintVideoEpisode,
   parseFocusTarget,
   parseVttCues,
+  resolveLintPointPauseSec,
   runVideoLint,
   validateGate6Audit,
 } from '../cli/video-lint.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-function makeTempEpisode({ assets = {}, assetsSrc = null, episode, cues = null, gate6 = null, vtt = null, numbers = null }) {
+const DEFAULT_FILLED_SPINE = `# Teaching Spine
+
+## Teaching Brief
+1. **What is really happening, in my own words?** One changing input shifts the balance linearly until two opposing pushes match.
+2. **Wrong guess a beginner makes:** Assuming a fixed threshold behaves identically regardless of sample or group spread.
+3. **What the viewer will see that shows the guess is wrong:** The cutoff bar holds still while the measured spread spills past the target zone.
+4. **One everyday picture, why it behaves like the math, and where it stops working:** Two linked water tanks sharing one pipe; works for steady pressure, breaks when viscosity clogs flow.
+5. **Real situation it lives in:** Calibrating safe cutoff tolerances on small laboratory batches.
+6. **Arc (question -> surprise -> payoff -> where it breaks):** Question the shortcut -> surprise at hidden spread -> payoff with dynamic adjustment -> breaks under heavy skewness.
+`;
+
+function makeTempEpisode({
+  assets = {},
+  assetsSrc = null,
+  drawnProps = [],
+  episode,
+  cues = null,
+  gate6 = null,
+  vtt = null,
+  numbers = null,
+  spine = DEFAULT_FILLED_SPINE,
+  series = null,
+}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-story-lint-'));
   fs.mkdirSync(path.join(dir, 'narration'), { recursive: true });
   fs.writeFileSync(
     path.join(dir, 'assets.js'),
     assetsSrc != null
       ? String(assetsSrc)
-      : `globalThis.__INK_VIDEO_ASSETS = ${JSON.stringify(assets, null, 2)};\n`,
+      : `globalThis.__INK_VIDEO_ASSETS = ${JSON.stringify(assets, null, 2)};\n`
+        + drawnProps.map((id) => `globalThis.__INK_VIDEO_ASSETS.parts[${JSON.stringify(id)}].draw = (S) => S.circle(800, 420, 32);\n`).join(''),
     'utf8',
   );
   fs.writeFileSync(
@@ -59,6 +88,16 @@ function makeTempEpisode({ assets = {}, assetsSrc = null, episode, cues = null, 
     JSON.stringify(episode, null, 2) + '\n',
     'utf8',
   );
+  if (spine !== null) {
+    fs.writeFileSync(path.join(dir, 'SPINE.md'), String(spine), 'utf8');
+  }
+  if (series) {
+    fs.writeFileSync(
+      path.join(dir, 'series.json'),
+      JSON.stringify(series, null, 2) + '\n',
+      'utf8',
+    );
+  }
   if (numbers) {
     fs.writeFileSync(
       path.join(dir, 'numbers.json'),
@@ -439,11 +478,47 @@ test('3. formula-provenance-missing: flags cold plugged equations; passes with f
       class: { cover: {}, knobs: [], moves: [], l3: {} },
     },
   });
+  const goodArrayProv = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'good-array-prov', title: 'Formula-first array provenance', prereqKnows: { se: 1 }, angles: fullAngles('s03.d1') },
+      scenes: [{
+        id: 's03',
+        beats: [{
+          id: 's03.d1',
+          concept: 'se',
+          formulaPart: 'seFormula',
+          narration: 'Standard error equals s over root n. [pause 0.7] Plug in nine point five, our sample SD of individuals, and fourteen, our sample size, to get two point five three nine.',
+          shows: [
+            { claim: 'symbolic SE recipe', target: 'seFormula', at: 'clause:0' },
+            { claim: 'worked SE calculation', target: 'sePlugged', at: 'clause:1' },
+          ],
+          subCues: [
+            { at: 'clause:0', reveal: ['seFormula'], focus: ['seFormula'] },
+            {
+              at: 'clause:1',
+              reveal: ['sePlugged'],
+              focus: ['sePlugged'],
+              provenance: [
+                { symbol: 's', meaning: 'sample SD of individuals', color: 'c2' },
+                { symbol: 'n', meaning: 'sample size', color: 'c1' },
+              ],
+            },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
   try {
     const res = lintVideoEpisode(goodProv.dir, { draft: false });
     assert.equal(res.ok, true, JSON.stringify(res.fails));
+
+    const arrRes = lintVideoEpisode(goodArrayProv.dir, { draft: false });
+    assert.equal(arrRes.ok, true, JSON.stringify(arrRes.fails));
   } finally {
     goodProv.cleanup();
+    goodArrayProv.cleanup();
   }
 
   // Positive 3d: Waived when prereqKnows >= 2 (by concept map or numeric meta.prereqKnows)
@@ -675,6 +750,8 @@ test('6. calmPacing (W5 sync): passes [112, 155], warns [102..111] & [159..168],
   assert.equal(PAUSE_DEFAULT_SEC, 0.7);
   assert.equal(PAUSE_BREATH_SEC, 1.7);
   assert.deepEqual(PAUSE_BREATH_RANGE_SEC, { min: 1.5, max: 2.0 });
+  assert.equal(CALM_PACING_BOUNDS.pointPauseSec, DEFAULT_POINT_PAUSE_SEC);
+  assert.equal(POINT_PAUSE_SEC, 1.3);
 
   // Verify estimateBeatMaxSec default lead (0.30), non-stop post (1.70), compute post (6.50), and breath pauses
   // 14 words / 1.4 = 10 + 0.30 + 1.70 + 4 = 16
@@ -1371,15 +1448,18 @@ test('11. beat-visual-cramming: flags >= 3 full-stage transitions (replace or re
   assert.equal(BEAT_PACING_BOUNDS.maxMajorTransitionsPerBeat, 2);
 
   const assets = {
+    anchors: {
+      'noisyWave:peak': { x: 420, y: 240, w: 480, h: 240 },
+    },
     parts: {
-      noisyWave: { kind: 'wave', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      noisyWave: { kind: 'wave', box: { x: 140, y: 120, w: 1640, h: 780 }, customPicture: true },
       fftFormula: {
         kind: 'formula',
-        box: { x: 220, y: 160, w: 1480, h: 700 },
-        math: { x: 960, y: 460, tex: '\\hat{f}(\\omega) = \\int f(t) e^{-i\\omega t}\\,dt' },
+        box: { x: 560, y: 300, w: 800, h: 220 },
+        math: { x: 960, y: 410, tex: '\\hat{f}(\\omega) = \\int f(t) e^{-i\\omega t}\\,dt' },
       },
-      spectrumCutaway: { kind: 'spectrum', box: { x: 140, y: 120, w: 1640, h: 780 } },
-      filteredWave: { kind: 'wave', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      spectrumCutaway: { kind: 'spectrum', box: { x: 140, y: 120, w: 1640, h: 780 }, customPicture: true },
+      filteredWave: { kind: 'wave', box: { x: 140, y: 120, w: 1640, h: 780 }, customPicture: true },
       tagLow: { kind: 'tag', box: { x: 300, y: 220, w: 280, h: 54 } },
       tagHigh: { kind: 'tag', box: { x: 300, y: 220, w: 280, h: 54 } },
       tagCut: { kind: 'tag', box: { x: 300, y: 220, w: 280, h: 54 } },
@@ -1485,6 +1565,7 @@ test('11. beat-visual-cramming: flags >= 3 full-stage transitions (replace or re
   // 11c. Positive: split cleanly into dedicated sub-beats -> 0 fails, 0 warns
   const splitClean = makeTempEpisode({
     assets,
+    drawnProps: ['noisyWave'],
     episode: {
       meta: { id: 'fourier-split-clean', title: 'Well-paced Fourier beats', angles: fullAngles('s01.a') },
       scenes: [{
@@ -1503,7 +1584,11 @@ test('11. beat-visual-cramming: flags >= 3 full-stage transitions (replace or re
             formulaPart: 'fftFormula',
             narration: 'The Fourier transform gives one clean recipe [pause 0.7] measuring how strongly each candidate frequency component is present inside our recorded time signal.',
             shows: [{ claim: 'symbolic Fourier integral', target: 'fftFormula', at: 'clause:0' }],
-            subCues: [{ at: 'clause:0', replace: { out: ['noisyWave'], in: ['fftFormula'], breathSec: 0.3 } }],
+            subCues: [
+              { at: 'clause:0', replace: { out: ['noisyWave'], in: ['fftFormula'], breathSec: 0.3 } },
+              { at: 'clause:0:mid', shot: 'lean', target: 'fftFormula' },
+              { at: 'clause:1', shot: 'back' },
+            ],
             holds: { leadSec: 0.3, postSec: 1.2 },
           },
           {
@@ -1537,6 +1622,7 @@ test('11. beat-visual-cramming: flags >= 3 full-stage transitions (replace or re
   // 11d. Positive: lightweight tag/overlay swaps on persistent hero curve -> 0 fails, 0 warns
   const lightweightTags = makeTempEpisode({
     assets,
+    drawnProps: ['noisyWave'],
     episode: {
       meta: { id: 'fourier-tag-swaps', title: 'Lightweight tag swaps', angles: fullAngles('s01.a') },
       scenes: [{
@@ -1554,8 +1640,8 @@ test('11. beat-visual-cramming: flags >= 3 full-stage transitions (replace or re
             ],
             subCues: [
               { at: 'clause:0', solo: ['noisyWave'], reveal: ['tagLow'] },
-              { at: 'clause:1', replace: { out: ['tagLow'], in: ['tagHigh'], breathSec: 0.1 } },
-              { at: 'clause:2', replace: { out: ['tagHigh'], in: ['tagCut'], breathSec: 0.1 } },
+              { at: 'clause:1', replace: { out: ['tagLow'], in: ['tagHigh'], breathSec: 0.1 }, shot: 'lean', frame: 'noisyWave:peak' },
+              { at: 'clause:2', replace: { out: ['tagHigh'], in: ['tagCut'], breathSec: 0.1 }, shot: 'back' },
             ],
             holds: { leadSec: 0.3, postSec: 1.2 },
           },
@@ -1586,14 +1672,17 @@ test('12. formula-beat-dwell: catches rushed/mid-beat-overwritten formulas in dr
   assert.equal(BEAT_PACING_BOUNDS.minFormulaTotalSettledSec, 3.5);
 
   const assets = {
+    anchors: {
+      'resistorCutaway:lattice': { x: 420, y: 260, w: 540, h: 280 },
+    },
     parts: {
-      circuitDiagram: { kind: 'circuit', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      circuitDiagram: { kind: 'circuit', box: { x: 140, y: 120, w: 1640, h: 780 }, customPicture: true },
       ohmFormula: {
         kind: 'formula',
-        box: { x: 220, y: 160, w: 1480, h: 700 },
-        math: { x: 960, y: 460, tex: 'I = \\dfrac{V}{R}' },
+        box: { x: 560, y: 300, w: 800, h: 220 },
+        math: { x: 960, y: 410, tex: 'I = \\dfrac{V}{R}' },
       },
-      resistorCutaway: { kind: 'mechanism', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      resistorCutaway: { kind: 'mechanism', box: { x: 140, y: 120, w: 1640, h: 780 }, customPicture: true },
       currentCurve: { kind: 'curve', box: { x: 140, y: 120, w: 1640, h: 780 } },
       ohmStrip: {
         kind: 'formula',
@@ -1802,6 +1891,7 @@ test('12. formula-beat-dwell: catches rushed/mid-beat-overwritten formulas in dr
   // 12d. Positive: dedicated formula beat held to end + separate cutaway beat -> 0 fails, 0 warns
   const dedicatedFormula = makeTempEpisode({
     assets,
+    drawnProps: ['resistorCutaway'],
     episode: {
       meta: { id: 'ohm-dedicated-formula', title: 'Dedicated Ohm formula beat', angles: fullAngles('s01.a') },
       scenes: [{
@@ -1813,7 +1903,11 @@ test('12. formula-beat-dwell: catches rushed/mid-beat-overwritten formulas in dr
             formulaPart: 'ohmFormula',
             narration: 'Current equals voltage divided by resistance, [pause 0.7] linking the battery potential across our circuit with the total electrical opposition measured in ohms.',
             shows: [{ claim: 'Ohm formula', target: 'ohmFormula', at: 'clause:0' }],
-            subCues: [{ at: 'clause:0', solo: ['ohmFormula'] }],
+            subCues: [
+              { at: 'clause:0', solo: ['ohmFormula'] },
+              { at: 'clause:0:mid', shot: 'lean', target: 'ohmFormula' },
+              { at: 'clause:1', shot: 'back' },
+            ],
             holds: { leadSec: 0.3, postSec: 1.2 },
           },
           {
@@ -1839,6 +1933,7 @@ test('12. formula-beat-dwell: catches rushed/mid-beat-overwritten formulas in dr
   // 12e. Positive: slim formula strip revealed mid-beat alongside geometry cutaway and held >= 7s (Gate A s03.b1 pattern)
   const stripOverlay = makeTempEpisode({
     assets,
+    drawnProps: ['resistorCutaway'],
     episode: {
       meta: { id: 'ohm-strip-overlay', title: 'Long-held formula strip overlay', angles: fullAngles('s01.a') },
       scenes: [{
@@ -1854,7 +1949,9 @@ test('12. formula-beat-dwell: catches rushed/mid-beat-overwritten formulas in dr
           ],
           subCues: [
             { at: 'clause:0', solo: ['resistorCutaway'] },
+            { at: 'clause:0:mid', shot: 'lean', frame: 'resistorCutaway:lattice' },
             { at: 'clause:1', reveal: ['ohmStrip'] },
+            { at: 'clause:1:end', shot: 'back' },
           ],
           holds: { leadSec: 0.3, postSec: 1.2 },
         }],
@@ -1877,9 +1974,12 @@ test('13. beat-state-dwell: catches skipped-before-enter frames, post-voice sett
   assert.equal(BEAT_PACING_BOUNDS.minPostHoldSec, 0.8);
 
   const assets = {
+    anchors: {
+      'fluxCutaway:front': { x: 520, y: 260, w: 520, h: 260 },
+    },
     parts: {
       slabPlot: { kind: 'plot', box: { x: 140, y: 120, w: 1640, h: 780 } },
-      fluxCutaway: { kind: 'flow', box: { x: 140, y: 120, w: 1640, h: 780 } },
+      fluxCutaway: { kind: 'flow', box: { x: 140, y: 120, w: 1640, h: 780 }, customPicture: true },
       steadyPlot: { kind: 'plot', box: { x: 140, y: 120, w: 1640, h: 780 } },
     },
   };
@@ -2002,6 +2102,7 @@ test('13. beat-state-dwell: catches skipped-before-enter frames, post-voice sett
   // 13d. Positive: well-paced transitions (>= 3s settled dwell, holds 0.3 / 1.2) -> 0 fails, 0 warns
   const wellPaced = makeTempEpisode({
     assets,
+    drawnProps: ['fluxCutaway'],
     episode: {
       meta: { id: 'flux-well-paced', title: 'Well-paced diffusion', angles: fullAngles('s01.a') },
       audio: { preset: 'calm-tutor', rate: 0.92 },
@@ -2018,6 +2119,8 @@ test('13. beat-state-dwell: catches skipped-before-enter frames, post-voice sett
           subCues: [
             { at: 'clause:0', solo: ['slabPlot'] },
             { at: 'clause:1', replace: { out: ['slabPlot'], in: ['fluxCutaway'], breathSec: 0.3 } },
+            { at: 'clause:1:mid', shot: 'lean', frame: 'fluxCutaway:front' },
+            { at: 'clause:1:end', shot: 'back' },
           ],
           holds: { leadSec: 0.3, postSec: 1.2 },
         }],
@@ -2333,8 +2436,11 @@ test('15. Text-mode visual & video lint formatting (zero "undefined") and genera
 // ---------- 16. W5 breath pause tags & hold contract sync ----------
 test('16. W5 breath pauses ([pause breath], [pause 1.5]..[pause 2.0], [pause short]) parse, bind pause:i cues, and cite 1.50/1.70s holds', () => {
   const assets = {
+    anchors: {
+      'membranePlot:pore': { x: 520, y: 260, w: 520, h: 260 },
+    },
     parts: {
-      membranePlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } },
+      membranePlot: { kind: 'membrane', box: { x: 160, y: 140, w: 1600, h: 760 }, customPicture: true },
       fluxOverlay: { kind: 'tag', box: { x: 640, y: 200, w: 280, h: 60 } },
     },
   };
@@ -2342,6 +2448,7 @@ test('16. W5 breath pauses ([pause breath], [pause 1.5]..[pause 2.0], [pause sho
   // Valid breath/short pause bindings and [pause 1.5]..[pause 2.0] tags
   const validBreath = makeTempEpisode({
     assets,
+    drawnProps: ['membranePlot'],
     episode: {
       meta: { id: 'osmosis-breath', title: 'Osmotic breath pauses', angles: fullAngles('s01.a') },
       scenes: [{
@@ -2356,8 +2463,10 @@ test('16. W5 breath pauses ([pause breath], [pause 1.5]..[pause 2.0], [pause sho
           ],
           subCues: [
             { at: 'clause:0', solo: ['membranePlot'] },
+            { at: 'clause:0:mid', shot: 'lean', frame: 'membranePlot:pore' },
             { at: 'pause:1', reveal: ['fluxOverlay'] },
             { at: 'pause:2:end', focus: ['membranePlot'] },
+            { at: 'clause:3', shot: 'back' },
           ],
         }],
       }],
@@ -2408,7 +2517,8 @@ test('16. W5 breath pauses ([pause breath], [pause 1.5]..[pause 2.0], [pause sho
 test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pauses, holds, overrides, profile target WPM, and --draft text/JSON output', () => {
   const assets = {
     parts: {
-      osmosisPlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } },
+      osmosisPlot: { kind: 'mechanism', box: { x: 160, y: 140, w: 1600, h: 760 }, customPicture: true },
+      membraneTube: { kind: 'membrane', box: { x: 560, y: 300, w: 720, h: 240 } },
     },
   };
   const episode = {
@@ -2422,7 +2532,11 @@ test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pause
           // 27 words after {sample.radius} interpolation @ 135 WPM = 12.0s + 0.7s pause + 0.30 lead + 1.50 hold = 14.5s
           narration: 'Water molecules drift across a thin selective membrane [pause 0.7] carrying solvent steadily toward solute concentration equal to {sample.radius} millimolar while larger dissolved ions stay safely blocked outside today.',
           shows: [{ claim: 'osmosis plot', target: 'osmosisPlot', at: 'clause:0' }],
-          subCues: [{ at: 'clause:0', solo: ['osmosisPlot'] }],
+          subCues: [
+            { at: 'clause:0', solo: ['osmosisPlot', 'membraneTube'] },
+            { at: 'clause:0:mid', shot: 'lean', target: 'membraneTube' },
+            { at: 'clause:1', shot: 'back', release: true },
+          ],
         },
         {
           id: 's01.b',
@@ -2462,7 +2576,7 @@ test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pause
   };
   const numbers = { sample: { radius: 4 } };
 
-  const ep = makeTempEpisode({ assets, episode, numbers });
+  const ep = makeTempEpisode({ assets, drawnProps: ['osmosisPlot'], episode, numbers });
   try {
     const draftRes = lintVideoEpisode(ep.dir, { draft: true });
     assert.equal(draftRes.ok, true, JSON.stringify(draftRes.fails));
@@ -2642,8 +2756,8 @@ test('19. W2 attention choreography: accepts partId:subKey, @tag, spotlight (zoo
             narration: 'Look closely at the true positives in our fraction numerator right now [pause 0.7] then notice how false alarms separate across the dot grid [pause 0.7] before pulling back wide.',
             shows: [{ claim: 'highlight true and false positives across twins', kind: 'cutaway', cutaway: true, target: 'dots', at: 'clause:0' }],
             subCues: [
-              { at: 'clause:0', focus: ['eq:num', '@tp'] },
-              { at: 'clause:1', spotlight: { targets: ['dots:fp', '@fp'], zoom: true, dim: 0.4 } },
+              { at: 'clause:0', focus: ['eq:num', '@tp'], twins: ['@tp'] },
+              { at: 'clause:1', spotlight: { targets: ['dots:fp', '@fp'], twins: ['@fp'], zoom: true, dim: 0.4 } },
               { at: 'clause:2', release: true },
             ],
             holds: { leadSec: 0.3, postSec: 1.5 },
@@ -2653,7 +2767,7 @@ test('19. W2 attention choreography: accepts partId:subKey, @tag, spotlight (zoo
             narration: 'Now zoom directly onto the dot grid false alarms [pause 0.7] compare back to our tagged positives at wide view [pause 0.7] and release every dim.',
             shows: [{ claim: 'zoom dot grid and wide compare', kind: 'contrast', target: 'dots', at: 'clause:0' }],
             subCues: [
-              { at: 'clause:0', spotlight: { targets: ['dots:fp', '@fp'], zoom: 'dots', dim: 0.38 } },
+              { at: 'clause:0', spotlight: { targets: ['dots:fp', '@fp'], twins: ['@fp'], zoom: 'dots', dim: 0.38 } },
               { at: 'clause:1', spotlight: { targets: '@tp', zoom: 'wide' } },
               { at: 'post', release: true },
             ],
@@ -2665,7 +2779,7 @@ test('19. W2 attention choreography: accepts partId:subKey, @tag, spotlight (zoo
             focus: 'eq:den',
             shows: [{ claim: 'denominator and bars match', target: 'bars', at: 'clause:0' }],
             subCues: [
-              { at: 'clause:0', reveal: ['bars'], focus: '@tp' },
+              { at: 'clause:1', reveal: ['bars'], focus: '@tp' },
               { at: 'post', spotlight: false },
             ],
             holds: { leadSec: 0.3, postSec: 1.7 },
@@ -2768,26 +2882,34 @@ test('19. W2 attention choreography: accepts partId:subKey, @tag, spotlight (zoo
   }
 });
 
-// ---------- 20. GATE6_RUBRICS.fullPlateCraft W1 & W1-W3 gates (Sprint 4 P1 #1) ----------
-test('20. GATE6_RUBRICS.fullPlateCraft: reflects W1 focus rule (0.20/0.42, P1-P4, no glow on Rose, no container rings on Night) & all W1-W3 gates', () => {
+// ---------- 20. GATE6_RUBRICS W1/W2/W3 alignment ----------
+test('20. GATE6_RUBRICS: reflects W1 focus (4 Rose pens P1-P4, N1 Night quiet halo, 0.30+blur/0.42), W2 rejected: 1 margin bracket, and W3 custom assets/camera/one-thing', () => {
   const rubric = GATE6_RUBRICS.fullPlateCraft;
+  const sayRubric = GATE6_RUBRICS.sayItShowIt;
+  assert.match(GATE6_RUBRICS.calmPacing, /Natural Flow/);
+  assert.match(GATE6_RUBRICS.calmPacing, /\[pause point\] \(1\.3s\)/);
   assert.ok(!/flipped duotone/i.test(rubric), `stale flipped duotone text must be removed: ${rubric}`);
   assert.ok(!rubric.includes('0.38/0.42'), `stale 0.38/0.42 dim must be removed: ${rubric}`);
+  assert.ok(!/struck cleanly/i.test(sayRubric), `stale struck cleanly text must be removed: ${sayRubric}`);
+  assert.ok(sayRubric.includes('rejected: 1') && sayRubric.includes('margin bracket'), `sayItShowIt missing rejected: 1 margin bracket: ${sayRubric}`);
+  assert.ok(sayRubric.includes('one thing lit per sentence'), `sayItShowIt missing one-thing rule: ${sayRubric}`);
   for (const snippet of [
     'live: 1',
-    'Rose own-hue rest',
-    'P1-P4',
+    'custom-drawn assets',
+    'Rose 4 locked duotone pens P1-P4',
     'no glow',
-    'Night glow no container rings',
-    '0.20/0.42',
+    'Night N1 quiet halo',
+    '0.30+blur/0.42',
+    'zoom >= 1.08x',
     'attentionChoreography',
     'canvasUtilization',
     'textScaleToSpace',
     'restingContrast',
     'motionLiveness',
-    'roseHueKept',
-    'roseNoFlip',
-    'focusPaletteOnlyLive',
+    'rosePensOnly',
+    'focusBlurOnlyDimmed',
+    'spotOnePlace',
+    'noCrossOrStrike',
     'noContainerGlow',
   ]) {
     assert.ok(rubric.includes(snippet), `GATE6_RUBRICS.fullPlateCraft missing ${JSON.stringify(snippet)}: ${rubric}`);
@@ -3100,4 +3222,2055 @@ test('22. Per-cue VTT pronounce check: aligns BUILTIN_PHONETIC_LEAKS with audio-
     fallbackPass.cleanup();
     fallbackFail.cleanup();
   }
+});
+
+// ---------- 23. camera-noop-zoom (W3 T1-4 Error 1) ----------
+test('23. camera-noop-zoom: rejects lean/camera/spotlight.zoom targets resolving < 1.08x via real engine helper; passes zoomable parts & per-key frames', () => {
+  assert.equal(NOOP_ZOOM_MIN_SCALE, 1.08);
+  const assets = {
+    parts: {
+      fullPlateProp: { kind: 'prop', box: { x: 100, y: 110, w: 1720, h: 800 }, customPicture: true },
+      smallFormula: { kind: 'formula', box: { x: 560, y: 300, w: 800, h: 220 } },
+      arrayFullPlate: { kind: 'prop', box: [100, 110, 1720, 800], customPicture: true },
+      arraySmallProp: { kind: 'prop', box: [560, 300, 800, 220], customPicture: true },
+    },
+  };
+
+  // 23a. Negative: 1720x800 full-page part fails via shot:'lean', camera:'fullPlateProp', spotlight.zoom:true,
+  // [x,y,w,h] full-page box, beat-level directives, and supported camera:{box}/[x,y,w,h] boxes
+  for (const [label, beatPatch] of [
+    ['shot lean', { subCues: [{ at: 'clause:0', shot: 'lean', target: 'fullPlateProp' }, { at: 'clause:1', shot: 'back' }] }],
+    ['shot object lean', { subCues: [{ at: 'clause:0', shot: { verb: 'lean', target: 'fullPlateProp' } }, { at: 'clause:1', shot: 'back' }] }],
+    ['camera string', { subCues: [{ at: 'clause:0', camera: 'fullPlateProp', focus: 'fullPlateProp' }, { at: 'clause:1', shot: 'back' }] }],
+    ['spotlight zoom true', { subCues: [{ at: 'clause:0', spotlight: { targets: ['fullPlateProp'], zoom: true } }, { at: 'clause:1', shot: 'back' }] }],
+    ['array box full plate', { initialParts: ['arrayFullPlate'], shows: [{ claim: 'array plate', target: 'arrayFullPlate', at: 'clause:0' }], subCues: [{ at: 'clause:0', shot: 'lean', target: 'arrayFullPlate' }, { at: 'clause:1', shot: 'back' }] }],
+    ['camera box object', { subCues: [{ at: 'clause:0', camera: { box: { x: 100, y: 110, w: 1720, h: 800 } } }, { at: 'clause:1', shot: 'back' }] }],
+    ['camera box array', { subCues: [{ at: 'clause:0', camera: [100, 110, 1720, 800] }, { at: 'clause:1', shot: 'back' }] }],
+    ['beat-level shot lean', { shot: { verb: 'lean', target: 'fullPlateProp' }, subCues: [{ at: 'clause:1', shot: 'back' }] }],
+    ['beat-level camera string', { camera: 'fullPlateProp', subCues: [{ at: 'clause:1', shot: 'back' }] }],
+    ['beat-level spotlight zoom', { spotlight: { targets: ['fullPlateProp'], zoom: true }, subCues: [{ at: 'clause:1', shot: 'back' }] }],
+    ['shot lean full-page camera.box with zoom:wide', { subCues: [{ at: 'clause:0', shot: { verb: 'lean', camera: { target: 'smallFormula', box: { x: 100, y: 110, w: 1720, h: 800 } }, zoom: 'wide' } }, { at: 'clause:1', shot: 'back' }] }],
+    ['shot lean full-page target with zoom:{wide:true}', { subCues: [{ at: 'clause:0', shot: { verb: 'lean', target: 'fullPlateProp', zoom: { wide: true } } }, { at: 'clause:1', shot: 'back' }] }],
+  ]) {
+    const bad = makeTempEpisode({
+      assets,
+      episode: {
+        meta: { id: 'noop-zoom-bad', title: label, angles: fullAngles('s01.a') },
+        scenes: [{
+          id: 's01',
+          initialParts: beatPatch.initialParts || ['fullPlateProp'],
+          beats: [{
+            id: 's01.a',
+            narration: 'Look closely across this full-page plate [pause point] before pulling wide again.',
+            shows: beatPatch.shows || [{ claim: 'full plate prop', target: 'fullPlateProp', at: 'clause:0' }],
+            ...beatPatch,
+          }],
+        }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+    try {
+      const res = lintVideoEpisode(bad.dir, { draft: true });
+      assert.equal(res.ok, false, `${label}: expected camera-noop-zoom failure`);
+      const err = res.fails.find((f) => f.rule === 'camera-noop-zoom');
+      assert.ok(err, `${label}: expected camera-noop-zoom fail, got ${JSON.stringify(res.fails)}`);
+      assert.ok(err.msg.includes('1.00') && err.msg.includes('1.08'), `${label}: must state observed vs 1.08x: ${err.msg}`);
+      assert.ok(err.fix.includes('give it its own smaller part'), `${label}: fix must say "give it its own smaller part": ${err.fix}`);
+    } finally {
+      bad.cleanup();
+    }
+  }
+
+  // 23b. Negative: explicit zoom: 1.02 fails on zoomable part, frame:'part:key' with small anchor, AND frame:'part:key' missing anchor (fallback)
+  for (const [label, extraAnchors, subCue] of [
+    ['explicit 1.02 on zoomable part', {}, { at: 'clause:0', shot: { verb: 'lean', target: 'smallFormula', zoom: 1.02 } }],
+    ['explicit 1.02 on scoped frame with anchor', { 'fullPlateProp:axisX': { x: 240, y: 720, w: 620, h: 140 } }, { at: 'clause:0', shot: 'lean', frame: 'fullPlateProp:axisX', zoom: 1.02 }],
+    ['explicit 1.02 on scoped frame without anchor', {}, { at: 'clause:0', shot: 'lean', frame: 'fullPlateProp:axisX', zoom: 1.02 }],
+    ['scoped frame without anchor falls back to full plate', {}, { at: 'clause:0', shot: 'lean', frame: 'fullPlateProp:axisX', focus: 'fullPlateProp:axisX' }],
+    ['declared full-page anchor overrides small part box', { smallFormula: [100, 110, 1720, 800] }, { at: 'clause:0', shot: 'lean', target: 'smallFormula' }],
+  ]) {
+    const ep = makeTempEpisode({
+      assets: { ...assets, anchors: extraAnchors },
+      episode: {
+        meta: { id: 'noop-zoom-explicit', title: label, angles: fullAngles('s01.a') },
+        scenes: [{
+          id: 's01',
+          initialParts: ['fullPlateProp', 'smallFormula'],
+          beats: [{
+            id: 's01.a',
+            narration: 'Lean slightly into the target region on screen [pause point] and step back cleanly.',
+            shows: [{ claim: 'target region', target: 'smallFormula', at: 'clause:0' }],
+            subCues: [subCue, { at: 'clause:1', shot: 'back' }],
+          }],
+        }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: true });
+      assert.equal(res.ok, false, `${label}: expected failure`);
+      const err = res.fails.find((f) => f.rule === 'camera-noop-zoom');
+      assert.ok(err && err.fix.includes('give it its own smaller part'), `${label}: expected camera-noop-zoom, got ${JSON.stringify(res.fails)}`);
+      assert.doesNotMatch(err.fix, /fullPlateProp:axisX:<key>/);
+      if (label.includes('1.02')) assert.ok(err.msg.includes('1.02'), `${label}: expected 1.02 in ${err.msg}`);
+    } finally {
+      ep.cleanup();
+    }
+  }
+
+  // 23b2. Negative (schema only, ZERO phantom camera-noop-zoom): unsupported bare direct rect camera:{x,y,w,h}
+  for (const [directive, field] of [
+    [{ camera: { target: 'smallFormula', box: { bad: true } } }, '.camera.box'],
+    [{ shot: { verb: 'lean', cam: { target: 'smallFormula', box: [0, 0, 0, 100] } } }, '.shot.cam.box'],
+    [{ shot: 'lean', camera: { target: 'smallFormula', box: false } }, '.camera.box'],
+  ]) {
+    const ep = makeTempEpisode({
+      assets,
+      episode: {
+        meta: { id: 'malformed-camera-box', title: 'Malformed camera box', angles: fullAngles('s01.a') },
+        scenes: [{ id: 's01', beats: [{ id: 's01.a', narration: 'Frame the formula.', subCues: [{ at: 'start', ...directive }] }] }],
+        class: {},
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: true });
+      assert.ok(res.fails.some((f) => f.field.endsWith(field)), JSON.stringify(res.fails));
+    } finally {
+      ep.cleanup();
+    }
+  }
+
+  const bareRectEp = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'noop-zoom-bare-rect', title: 'Bare rect camera', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['fullPlateProp'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Keep narration steady across this beat [pause point] while pulling wide.',
+          shows: [{ claim: 'plate', target: 'fullPlateProp', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', camera: { x: 100, y: 110, w: 1720, h: 800 } }, { at: 'clause:1', shot: 'back' }],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(bareRectEp.dir, { draft: true });
+    assert.equal(res.ok, false);
+    assert.equal(res.fails.filter((f) => f.rule === 'camera-noop-zoom').length, 0, `unexpected phantom camera-noop-zoom: ${JSON.stringify(res.fails)}`);
+  } finally {
+    bareRectEp.cleanup();
+  }
+
+  // 23c. Positive: zoomable 800x220 part (>= 1.08x), declared small anchor, [x,y,w,h] small box,
+  // anchors overriding full-page part box, camera:{box}/[x,y,w,h], and camera:false suppressing spotlight.zoom
+  for (const [label, sceneCfg] of [
+    ['smallFormula + declared anchor frame', {
+      assets: { anchors: { 'fullPlateProp:axisX': { x: 240, y: 720, w: 620, h: 140 } }, parts: assets.parts },
+      initialParts: ['fullPlateProp', 'smallFormula'],
+      shows: [
+        { claim: 'formula', target: 'smallFormula', at: 'clause:0' },
+        { claim: 'axis detail', target: 'fullPlateProp', at: 'clause:1' },
+      ],
+      beatPatch: {
+        narration: 'First lean calmly into the compact symbolic formula strip on screen [pause point] then lean smoothly onto one measured axis key on our main visual [pause point] before pulling back wide.',
+        subCues: [
+          { at: 'clause:0', shot: 'lean', target: 'smallFormula' },
+          { at: 'clause:1', shot: 'lean', frame: 'fullPlateProp:axisX', focus: 'fullPlateProp:axisX' },
+          { at: 'clause:2', shot: 'back' },
+        ],
+      },
+    }],
+    ['array box small + object shot + camera:false suppressing spotlight.zoom', {
+      assets: { anchors: { fullPlateProp: [560, 300, 800, 220] }, parts: assets.parts },
+      initialParts: ['fullPlateProp', 'arraySmallProp'],
+      shows: [{ claim: 'array small', target: 'arraySmallProp', at: 'clause:0' }],
+      beatPatch: {
+        narration: 'First lean smoothly into our compact array-boxed prop on screen [pause point] and highlight the broad plate without zooming [pause point] before pulling back wide.',
+        subCues: [
+          { at: 'clause:0', shot: { verb: 'lean', target: 'arraySmallProp' } },
+          { at: 'clause:1', camera: false, spotlight: { targets: ['fullPlateProp'], zoom: true } },
+          { at: 'clause:2', shot: 'back' },
+        ],
+      },
+    }],
+    ['beat-level camera:false suppresses spotlight.zoom + camera array/object small box', {
+      assets,
+      initialParts: ['fullPlateProp', 'smallFormula'],
+      shows: [{ claim: 'small formula', target: 'smallFormula', at: 'clause:0' }],
+      beatPatch: {
+        camera: false,
+        spotlight: { targets: ['fullPlateProp'], zoom: true },
+        narration: 'First frame the small formula coordinates directly via camera box [pause point] then step cleanly onto its second half [pause point] before returning wide.',
+        subCues: [
+          { at: 'clause:0', camera: { target: 'fullPlateProp', box: { x: 560, y: 300, w: 800, h: 220 } } },
+          { at: 'clause:1', camera: [560, 300, 800, 220] },
+          { at: 'clause:2', shot: 'back' },
+        ],
+      },
+    }],
+    ['shot lean target part:key resolves scoped anchor', {
+      assets: { anchors: { 'fullPlateProp:axisX': { x: 240, y: 720, w: 620, h: 140 } }, parts: assets.parts },
+      initialParts: ['fullPlateProp'],
+      shows: [{ claim: 'axis detail', target: 'fullPlateProp', at: 'clause:0' }],
+      beatPatch: {
+        narration: 'Lean straight into the measured horizontal axis anchor sitting cleanly along the lower margin of our main drawn physical visual on stage today [pause point] before pulling smoothly back wide again.',
+        subCues: [
+          { at: 'clause:0', shot: { verb: 'lean', target: 'fullPlateProp:axisX' } },
+          { at: 'clause:1', shot: 'back' },
+        ],
+      },
+    }],
+  ]) {
+    const goodZoom = makeTempEpisode({
+      assets: sceneCfg.assets,
+      drawnProps: [sceneCfg.initialParts[0]],
+      episode: {
+        meta: { id: 'noop-zoom-ok', title: label, angles: fullAngles('s01.a') },
+        scenes: [{
+          id: 's01',
+          initialParts: sceneCfg.initialParts,
+          beats: [{
+            id: 's01.a',
+            shows: sceneCfg.shows,
+            ...sceneCfg.beatPatch,
+          }],
+        }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+    try {
+      const res = lintVideoEpisode(goodZoom.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: ${JSON.stringify(res.fails)}`);
+      assert.equal(res.warns.length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+    } finally {
+      goodZoom.cleanup();
+    }
+  }
+});
+
+// ---------- 24. multi-lit-sentence (W3 T1-4 Error 2) ----------
+test('24. multi-lit-sentence: rejects > 1 undeclared focus key per sentence/at-slot; allows 1 key or declared twins', () => {
+  const assets = {
+    parts: {
+      springProp: {
+        kind: 'prop',
+        box: { x: 560, y: 300, w: 800, h: 220 },
+        customPicture: true,
+      },
+      eqBox: {
+        kind: 'formula',
+        box: { x: 560, y: 560, w: 800, h: 220 },
+        math: '\\focus{a}{a} + \\focus{b}{b} = \\focus{c}{c}',
+      },
+    },
+  };
+
+  // 24a. Negative variants: >1 undeclared key in focus, spotlight, shot.focus, shot lean target,
+  // clause:0 + clause:0+0.1 collision, beat-level focus + clause:0 collision, beat.twins non-leakage,
+  // whole-part + scoped collision, and explicit multi-focus on shot:'back' / shot:'cut'
+  const badSubCueVariants = [
+    ['focus array', {}, [{ at: 'clause:0', focus: ['eqBox:a', 'eqBox:b'] }, { at: 'clause:1', shot: 'back' }]],
+    ['spotlight.targets', {}, [{ at: 'clause:0', spotlight: { targets: ['eqBox:a', 'eqBox:b'] } }, { at: 'clause:1', shot: 'back' }]],
+    ['outer twins override spotlight.twins', {}, [
+      { at: 'clause:0', twins: [], spotlight: { targets: ['eqBox:a', 'eqBox:b'], twins: ['eqBox:b'] } },
+    ]],
+    ['shot.twins override outer twins', {}, [
+      { at: 'clause:0', shot: { verb: 'walk', focus: ['eqBox:a', 'eqBox:b'], twins: [] }, twins: ['eqBox:a', 'eqBox:b'] },
+    ]],
+    ['outer twins override spotlight.twins on string shot', {}, [
+      { at: 'clause:0', shot: 'walk', focus: ['eqBox:a', 'eqBox:b'], twins: [], spotlight: { twins: ['eqBox:a', 'eqBox:b'] } },
+    ]],
+    ['shot.twins override shot.spotlight.twins', {}, [
+      { at: 'clause:0', shot: { verb: 'walk', twins: [], spotlight: { targets: ['eqBox:a', 'eqBox:b'], twins: ['eqBox:b'] } } },
+    ]],
+    ['shot.walk focus', {}, [{ at: 'clause:0', shot: { verb: 'walk', focus: ['eqBox:a', 'eqBox:b'] } }, { at: 'clause:1', shot: 'back' }]],
+    ['shot.lean target', {}, [{ at: 'clause:0', shot: { verb: 'lean', target: ['eqBox:a', 'eqBox:b'], frame: 'eqBox' } }, { at: 'clause:1', shot: 'back' }]],
+    ['same at collision', {}, [
+      { at: 'clause:0', focus: ['eqBox:a'] },
+      { at: 'clause:0', focus: ['eqBox:b'] },
+      { at: 'clause:1', shot: 'back' },
+    ]],
+    ['clause:0 + clause:0+0.1 collision', {}, [
+      { at: 'clause:0', focus: ['eqBox:a'] },
+      { at: 'clause:0+0.1', focus: ['eqBox:b'] },
+      { at: 'clause:1', shot: 'back' },
+    ]],
+    ['beat-level focus + clause:0 collision', { focus: 'eqBox:a' }, [
+      { at: 'clause:0', focus: 'eqBox:b' },
+      { at: 'clause:1', shot: 'back' },
+    ]],
+    ['beat.twins does NOT exempt later subCue without twins', { twins: ['eqBox:b'] }, [
+      { at: 'clause:0', shot: 'lean', target: 'eqBox', spotlight: { targets: ['eqBox:a', 'eqBox:b'] } },
+      { at: 'clause:1', shot: 'back' },
+    ]],
+    ['whole-part + scoped collision', {}, [
+      { at: 'clause:0', focus: ['eqBox', 'eqBox:a'] },
+      { at: 'clause:1', shot: 'back' },
+    ]],
+    ['explicit focus on shot:back', {}, [
+      { at: 'clause:0', shot: 'lean', target: 'eqBox', focus: 'eqBox:a' },
+      { at: 'clause:1', shot: 'back', focus: ['eqBox:a', 'eqBox:b'] },
+    ]],
+    ['explicit focus on shot:cut', {}, [
+      { at: 'clause:0', shot: 'lean', target: 'eqBox', focus: 'eqBox:a' },
+      { at: 'clause:1', shot: 'cut', focus: ['eqBox:a', 'eqBox:b'] },
+    ]],
+  ];
+
+  for (const [label, beatPatch, subCues] of badSubCueVariants) {
+    const ep = makeTempEpisode({
+      assets,
+      episode: {
+        meta: { id: 'multi-lit-bad', title: label, angles: fullAngles('s01.a') },
+        scenes: [{
+          id: 's01',
+          initialParts: ['springProp', 'eqBox'],
+          beats: [{
+            id: 's01.a',
+            narration: 'Watch the first and second terms together [pause point] before pulling back.',
+            shows: [{ claim: 'terms', target: 'eqBox', at: 'clause:0' }],
+            ...beatPatch,
+            subCues,
+          }],
+        }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: true });
+      assert.equal(res.ok, false, `${label}: expected multi-lit-sentence failure`);
+      const err = res.fails.find((f) => f.rule === 'multi-lit-sentence');
+      assert.ok(err, `${label}: missing multi-lit-sentence fail in ${JSON.stringify(res.fails)}`);
+      assert.ok(err.msg.includes('eqBox:a'), `${label}: expected key in msg: ${err.msg}`);
+      assert.ok(err.fix.includes('limit 1') && err.fix.includes('twins'), `${label}: expected self-contained limit + twins fix: ${err.fix}`);
+    } finally {
+      ep.cleanup();
+    }
+  }
+
+  // 24b. Positive variants: 1 key per clause (with camera-only back, structural cut, release:true),
+  // and 2 keys allowed when declared in twins on the SAME event (subCue, shot, spotlight, or beat)
+  for (const [label, beatPatch, subCues] of [
+    ['sequential single keys + back/cut/release', {}, [
+      { at: 'clause:0', shot: 'lean', target: 'eqBox', focus: 'eqBox:a' },
+      { at: 'clause:0+0.3', shot: 'cut' },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
+      { at: 'clause:1:end', release: true },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:2:end', shot: 'back' },
+    ]],
+    ['subCue.twins', {}, [
+      { at: 'clause:0', shot: 'lean', target: 'eqBox', focus: ['eqBox:a', 'springProp'], twins: ['springProp'] },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:2:end', shot: 'back' },
+    ]],
+    ['shot.twins', {}, [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'eqBox', focus: ['eqBox:a', 'springProp'], twins: ['springProp'] } },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:2:end', shot: 'back' },
+    ]],
+    ['shot.twins overrides outer empty twins', {}, [
+      { at: 'clause:0', twins: [], shot: { verb: 'lean', target: 'eqBox', focus: ['eqBox:a', 'springProp'], twins: ['springProp'] } },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:2:end', shot: 'back' },
+    ]],
+    ['spotlight.twins + beat.twins', { twins: ['springProp'] }, [
+      { at: 'clause:0', shot: 'lean', target: 'eqBox', spotlight: { targets: ['eqBox:a', 'springProp'], twins: ['springProp'] } },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:2:end', shot: 'back' },
+    ]],
+    ['beat.focus + beat.twins', { focus: ['eqBox:a', 'springProp'], twins: ['springProp'] }, [
+      { at: 'clause:0', camera: 'eqBox' },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:2:end', shot: 'back' },
+    ]],
+  ]) {
+    const ep = makeTempEpisode({
+      assets,
+      drawnProps: ['springProp'],
+      episode: {
+        meta: { id: 'multi-lit-ok', title: label, angles: fullAngles('s01.a') },
+        scenes: [{
+          id: 's01',
+          initialParts: ['springProp', 'eqBox'],
+          beats: [{
+            id: 's01.a',
+            narration: 'First examine the highlighted spring term carefully on screen [pause point] then add the middle offset beside it cleanly [pause point] and check the combined final sum.',
+            shows: [{ claim: 'equation terms', target: 'eqBox', at: 'clause:0' }],
+            ...beatPatch,
+            subCues,
+          }],
+        }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: expected pass, got ${JSON.stringify(res.fails)}`);
+      assert.equal(res.warns.length, 0, `${label}: expected 0 warns, got ${JSON.stringify(res.warns)}`);
+    } finally {
+      ep.cleanup();
+    }
+  }
+});
+
+// ---------- 25. verbal-tic (W3 T1-4 Warning 1) ----------
+test('25. verbal-tic (warn only): detects repeated tags within 90s, consecutive-beat openers, and prior series opener without hardcoding words', () => {
+  const assets = {
+    parts: {
+      propBox: { kind: 'prop', box: { x: 560, y: 300, w: 800, h: 220 }, customPicture: true },
+    },
+  };
+  const mkEp = (beats, extraMeta = {}, series = null) => makeTempEpisode({
+    assets,
+    series,
+    episode: {
+      meta: { id: 'tic-test', title: 'Verbal tic test', angles: fullAngles('s01.a'), ...extraMeta },
+      scenes: [{ id: 's01', initialParts: ['propBox'], beats }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  // 25a. Warn (never error) on repeated question tag within 90s + repeated consecutive beat opener (deduped to 1) + matching previous series opener
+  const badTic = mkEp(
+    [
+      {
+        id: 's01.a',
+        narration: 'Picture two buckets connected by one narrow pipe, make sense? [pause 0.7] Filling the left bucket pushes water right across, MAKE SENSE?',
+        shows: [{ claim: 'buckets', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+      {
+        id: 's01.b',
+        narration: 'Look carefully now, raising the pipe resistance slows every droplet crossing between chambers cleanly.',
+        shows: [{ claim: 'pipe resistance', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', focus: 'propBox' }],
+      },
+      {
+        id: 's01.c',
+        narration: 'LOOK CAREFULLY NOW! Equilibrium still arrives once both fluid columns reach identical height cleanly.',
+        shows: [{ claim: 'equilibrium height', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', focus: 'propBox' }],
+      },
+    ],
+    { part: 2, prevOpener: 'Picture two buckets sliding down a steep ramp together.', reachBack: { fromPart: 1, summary: 'Recalls flow.' } },
+  );
+  const badTicData = JSON.parse(fs.readFileSync(path.join(badTic.dir, 'episode.json'), 'utf8'));
+  badTicData.scenes[0].beats[0].think = { reachBack: true, q: 'Why?', prompt: 'Recall Part 1.' };
+  fs.writeFileSync(path.join(badTic.dir, 'episode.json'), JSON.stringify(badTicData, null, 2));
+  try {
+    const res = lintVideoEpisode(badTic.dir, { draft: false });
+    assert.equal(res.ok, true, `verbal-tic must NEVER be an error: ${JSON.stringify(res.fails)}`);
+    const ticWarns = res.warns.filter((w) => w.rule === 'verbal-tic');
+    const tagWarns = ticWarns.filter((w) => w.msg.includes('make sense?'));
+    const openerWarns = ticWarns.filter((w) => w.msg.includes('look carefully now'));
+    assert.equal(tagWarns.length, 1, `expected 1 normalized tag warn: ${JSON.stringify(ticWarns)}`);
+    assert.equal(openerWarns.length, 1, `expected 1 deduped normalized consecutive opener warn: ${JSON.stringify(ticWarns)}`);
+    assert.ok(ticWarns.some((w) => w.msg.includes('picture two buckets')), `expected series opener warn: ${JSON.stringify(ticWarns)}`);
+    for (const w of ticWarns) {
+      assert.ok(w.fix && w.fix.includes('observed'), `expected self-contained fix msg: ${JSON.stringify(w)}`);
+    }
+  } finally {
+    badTic.cleanup();
+  }
+
+  // 25b. Also detects previous series episode opener from series.json (legacy opener field)
+  const seriesMatch = mkEp(
+    [
+      {
+        id: 's01.a',
+        think: { reachBack: true, q: 'Remember?', prompt: 'Recall Part 1.' },
+        narration: 'Watch what happens when pressure doubles across this narrow valve right now [pause 0.7] and both levels settle smoothly.',
+        shows: [{ claim: 'valve flow', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+    ],
+    { id: 'ep2', part: 2, reachBack: { fromPart: 1, summary: 'Recalls Part 1.' } },
+    {
+      series: 'pipes',
+      episodes: [
+        { id: 'ep1', part: 1, opener: 'Watch what happens when you pinch the intake tube gently.' },
+      ],
+    },
+  );
+  try {
+    const res = lintVideoEpisode(seriesMatch.dir, { draft: true });
+    assert.equal(res.ok, true);
+    assert.ok(res.warns.some((w) => w.rule === 'verbal-tic' && w.msg.includes('watch what happens when')));
+  } finally {
+    seriesMatch.cleanup();
+  }
+
+  // 25c. Clean pass: varied openers + single check-in question + different series opener -> 0 verbal-tic warns
+  const cleanTic = mkEp(
+    [
+      {
+        id: 's01.a',
+        think: { reachBack: true, q: 'Remember?', prompt: 'Recall Part 1.' },
+        narration: 'Two connected tanks share one open brass valve at their base cleanly, clear so far? [pause 0.7] Water drains smoothly toward the lower side.',
+        shows: [{ claim: 'tanks', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+      {
+        id: 's01.b',
+        narration: 'Adding salt only to the right chamber changes the density balance immediately across the valve.',
+        shows: [{ claim: 'density shift', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', focus: 'propBox' }],
+      },
+    ],
+    { part: 2, prevOpener: 'Start with three colored blocks lined along a wooden ruler.', reachBack: { fromPart: 1, summary: 'Recalls Part 1.' } },
+  );
+  try {
+    const res = lintVideoEpisode(cleanTic.dir, { draft: false });
+    assert.equal(res.ok, true, JSON.stringify(res.fails));
+    assert.equal(res.warns.filter((w) => w.rule === 'verbal-tic').length, 0, JSON.stringify(res.warns));
+  } finally {
+    cleanTic.cleanup();
+  }
+
+  // 25d. Canonical `ink series add` manifest fixtures (path -> prior episode.json, NO opener field):
+  // - local series.json part: 1 -> part: 2
+  // - canonical INKPRESS_SERIES_DIR/<slug>.json part: 1 -> part: 2
+  // - Part 1 negative case (manifest also has Part 2 with matching opener -> 0 warns on Part 1)
+  // - Strict part - 1 (Part 3 with matching opener from Part 1 only -> 0 warns on Part 3 when Part 2 differs)
+  const ep1Dir = mkEp(
+    [
+      {
+        id: 's01.a',
+        narration: 'Picture two buckets sitting side by side across a steady bench [pause 0.7] while brass valves stay wide open.',
+        shows: [{ claim: 'buckets', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+    ],
+    { id: 'pipes-p1', part: 1, series: 'hydraulic-pipes' },
+  );
+  const ep2ManifestLocal = mkEp(
+    [
+      {
+        id: 's01.a',
+        think: { reachBack: true, q: 'Recall?', prompt: 'Remember Part 1.' },
+        narration: 'Picture two buckets connected through one narrow copper valve today [pause 0.7] before pressure begins climbing.',
+        shows: [{ claim: 'buckets', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+    ],
+    { id: 'pipes-p2', part: 2, series: 'hydraulic-pipes', reachBack: { fromPart: 1, summary: 'Recalls buckets.' } },
+  );
+  const ep2ManifestCanonical = mkEp(
+    [
+      {
+        id: 's01.a',
+        think: { reachBack: true, q: 'Recall?', prompt: 'Remember Part 1.' },
+        narration: 'Picture two buckets filled to unequal heights above the bench [pause 0.7] before opening the valve.',
+        shows: [{ claim: 'buckets', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+    ],
+    { id: 'pipes-p2c', part: 2, series: 'hydraulic-pipes', reachBack: { fromPart: 1, summary: 'Recalls buckets.' } },
+  );
+  const ep2Diff = mkEp(
+    [
+      {
+        id: 's01.a',
+        think: { reachBack: true, q: 'Recall?', prompt: 'Remember Part 1.' },
+        narration: 'Two narrow gauges record static fluid head above the bronze manifold [pause 0.7] before opening.',
+        shows: [{ claim: 'gauges', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+    ],
+    { id: 'pipes-p2d', part: 2, series: 'hydraulic-pipes', reachBack: { fromPart: 1, summary: 'Recalls buckets.' } },
+  );
+  const ep3MatchesP1Only = mkEp(
+    [
+      {
+        id: 's01.a',
+        think: { reachBack: true, q: 'Recall?', prompt: 'Remember Part 2.' },
+        narration: 'Picture two buckets draining simultaneously into a wide basin below [pause 0.7] after steady flow.',
+        shows: [{ claim: 'basin', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+    ],
+    { id: 'pipes-p3', part: 3, series: 'hydraulic-pipes', reachBack: { fromPart: 2, summary: 'Recalls gauges.' } },
+    {
+      slug: 'hydraulic-pipes',
+      episodes: [
+        { part: 1, id: 'pipes-p1', path: path.join(ep1Dir.dir, 'episode.json') },
+        { part: 2, id: 'pipes-p2d', path: path.join(ep2Diff.dir, 'episode.json') },
+      ],
+    },
+  );
+  const seriesStoreDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-series-dir-'));
+  const prevSeriesDir = process.env.INKPRESS_SERIES_DIR;
+  try {
+    const manifestObj = {
+      slug: 'hydraulic-pipes',
+      title: 'Hydraulic Pipes',
+      episodes: [
+        { part: 1, id: 'pipes-p1', path: path.join(ep1Dir.dir, 'episode.json'), videoPath: path.join(ep1Dir.dir, 'out', 'episode.mp4') },
+        { part: 2, id: 'pipes-p2c', path: path.join(ep2ManifestCanonical.dir, 'episode.json'), videoPath: path.join(ep2ManifestCanonical.dir, 'out', 'episode.mp4') },
+      ],
+    };
+    fs.writeFileSync(path.join(ep2ManifestLocal.dir, 'series.json'), JSON.stringify({
+      slug: 'hydraulic-pipes',
+      episodes: [
+        { part: 1, id: 'pipes-p1', path: path.join(ep1Dir.dir, 'episode.json') },
+        { part: 2, id: 'pipes-p2', path: path.join(ep2ManifestLocal.dir, 'episode.json') },
+      ],
+    }, null, 2));
+    fs.writeFileSync(path.join(ep1Dir.dir, 'series.json'), JSON.stringify(manifestObj, null, 2));
+    fs.writeFileSync(path.join(seriesStoreDir, 'hydraulic-pipes.json'), JSON.stringify(manifestObj, null, 2));
+    process.env.INKPRESS_SERIES_DIR = seriesStoreDir;
+
+    const rLocal = lintVideoEpisode(ep2ManifestLocal.dir, { draft: false });
+    assert.equal(rLocal.ok, true);
+    assert.ok(rLocal.warns.some((w) => w.rule === 'verbal-tic' && w.msg.includes('picture two buckets')), `local manifest: ${JSON.stringify(rLocal.warns)}`);
+
+    const rCanon = lintVideoEpisode(ep2ManifestCanonical.dir, { draft: false });
+    assert.equal(rCanon.ok, true);
+    assert.ok(rCanon.warns.some((w) => w.rule === 'verbal-tic' && w.msg.includes('picture two buckets')), `canonical manifest: ${JSON.stringify(rCanon.warns)}`);
+
+    const rPart1 = lintVideoEpisode(ep1Dir.dir, { draft: false });
+    assert.equal(rPart1.ok, true);
+    assert.equal(rPart1.warns.filter((w) => w.rule === 'verbal-tic').length, 0, `Part 1 must never compare to Part 2: ${JSON.stringify(rPart1.warns)}`);
+
+    const rPart3 = lintVideoEpisode(ep3MatchesP1Only.dir, { draft: false });
+    assert.equal(rPart3.ok, true);
+    assert.equal(rPart3.warns.filter((w) => w.rule === 'verbal-tic').length, 0, `Part 3 only compares part - 1 (Part 2): ${JSON.stringify(rPart3.warns)}`);
+
+    for (const [fixture, narration] of [
+      [ep1Dir, 'Why? Two buckets sit side by side on a steady workbench while both brass valves stay wide open.'],
+      [ep2ManifestCanonical, 'Why? The higher of these two buckets pushes water through the narrower valve before its pressure begins to fall.'],
+    ]) {
+      const episodePath = path.join(fixture.dir, 'episode.json');
+      const episode = JSON.parse(fs.readFileSync(episodePath, 'utf8'));
+      episode.scenes[0].beats[0].narration = narration;
+      fs.writeFileSync(episodePath, JSON.stringify(episode));
+    }
+    const rQuestion = lintVideoEpisode(ep2ManifestCanonical.dir, { draft: false });
+    assert.ok(rQuestion.warns.some((w) => w.rule === 'verbal-tic' && /opener "why".*previous series/.test(w.msg)), JSON.stringify(rQuestion.warns));
+  } finally {
+    if (prevSeriesDir === undefined) delete process.env.INKPRESS_SERIES_DIR;
+    else process.env.INKPRESS_SERIES_DIR = prevSeriesDir;
+    fs.rmSync(seriesStoreDir, { recursive: true, force: true });
+    ep1Dir.cleanup();
+    ep2ManifestLocal.cleanup();
+    ep2ManifestCanonical.cleanup();
+    ep2Diff.cleanup();
+    ep3MatchesP1Only.cleanup();
+  }
+
+  // 25e. Second-sentence match only + ordinary conditional + 90s vs >90s recurrence
+  const p1FirstSent = mkEp(
+    [
+      {
+        id: 's01.a',
+        narration: 'Two brass cylinders balance weight evenly across this narrow fulcrum [pause 0.7] when air leaves gently.',
+        shows: [{ claim: 'cylinders', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+    ],
+    { id: 'cond-p1', part: 1 },
+  );
+  const p2SecondSent = mkEp(
+    [
+      {
+        id: 's01.a',
+        think: { reachBack: true, q: 'Recall?', prompt: 'Recall Part 1.' },
+        narration: 'Water enters this brass tank steadily today. Two brass cylinders balance weight cleanly [pause 0.7] once settled.',
+        shows: [{ claim: 'cylinders', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+      },
+      {
+        id: 's01.b',
+        narration: 'If it rains, the gate sticks tightly along the rusting steel channel beside our mill.',
+        shows: [{ claim: 'gate', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', focus: 'propBox' }],
+      },
+      {
+        id: 's01.c',
+        narration: 'If it rains, we can try the side entrance before rising water reaches the stone sill.',
+        shows: [{ claim: 'entrance', target: 'propBox', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', focus: 'propBox' }],
+      },
+    ],
+    { id: 'cond-p2', part: 2, reachBack: { fromPart: 1, summary: 'Recalls cylinders.' } },
+    { episodes: [{ part: 1, id: 'cond-p1', path: path.join(p1FirstSent.dir, 'episode.json') }] },
+  );
+  const nonConsecWithin90 = mkEp([
+    {
+      id: 's01.a',
+      narration: 'Notice carefully here, raising left pressure speeds every drop flowing smoothly [pause 0.7] across the gauge.',
+      shows: [{ claim: 'left pressure', target: 'propBox', at: 'clause:0' }],
+      subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+    },
+    {
+      id: 's01.b',
+      narration: 'Widening the brass valve diameter lowers velocity right down inside the center throat immediately.',
+      shows: [{ claim: 'valve', target: 'propBox', at: 'clause:0' }],
+      subCues: [{ at: 'clause:0', focus: 'propBox' }],
+    },
+    {
+      id: 's01.c',
+      narration: 'Notice carefully here, steady pressure restores flat levels across both tall glass tubes reliably.',
+      shows: [{ claim: 'flat levels', target: 'propBox', at: 'clause:0' }],
+      subCues: [{ at: 'clause:0', focus: 'propBox' }],
+    },
+  ]);
+  const nonConsecOver90 = mkEp([
+    {
+      id: 's01.a',
+      narration: 'Notice carefully here, raising left pressure speeds every drop flowing smoothly [pause 0.7] across the gauge.',
+      shows: [{ claim: 'left pressure', target: 'propBox', at: 'clause:0' }],
+      subCues: [{ at: 'clause:0', shot: 'lean', target: 'propBox' }, { at: 'clause:1', shot: 'back' }],
+    },
+    {
+      id: 's01.b',
+      durSec: 95,
+      narration: 'Widening the brass valve diameter lowers velocity right down inside the center throat immediately.',
+      shows: [{ claim: 'valve', target: 'propBox', at: 'clause:0' }],
+      subCues: [{ at: 'clause:0', focus: 'propBox' }],
+    },
+    {
+      id: 's01.c',
+      narration: 'Notice carefully here, steady pressure restores flat levels across both tall glass tubes reliably.',
+      shows: [{ claim: 'flat levels', target: 'propBox', at: 'clause:0' }],
+      subCues: [{ at: 'clause:0', focus: 'propBox' }],
+    },
+  ]);
+  try {
+    const rCond = lintVideoEpisode(p2SecondSent.dir, { draft: false });
+    assert.equal(rCond.ok, true);
+    assert.equal(rCond.warns.filter((w) => w.rule === 'verbal-tic').length, 0, `second-sentence/conditional: ${JSON.stringify(rCond.warns)}`);
+
+    const rWithin = lintVideoEpisode(nonConsecWithin90.dir, { draft: true });
+    assert.equal(rWithin.ok, true);
+    assert.ok(rWithin.warns.some((w) => w.rule === 'verbal-tic' && w.msg.includes('notice carefully here')), `within 90s: ${JSON.stringify(rWithin.warns)}`);
+
+    const rOver = lintVideoEpisode(nonConsecOver90.dir, { draft: true });
+    assert.equal(rOver.ok, true);
+    assert.equal(rOver.warns.filter((w) => w.rule === 'verbal-tic').length, 0, `>90s gap: ${JSON.stringify(rOver.warns)}`);
+  } finally {
+    p1FirstSent.cleanup();
+    p2SecondSent.cleanup();
+    nonConsecWithin90.cleanup();
+    nonConsecOver90.cleanup();
+  }
+});
+
+// ---------- 26. equation-not-walked (W3 T1-4 Warning 2) ----------
+test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key focus sentences on first appearance; passes when walked', () => {
+  const assets3 = {
+    parts: {
+      pictureProp: { kind: 'diagram', box: { x: 140, y: 140, w: 600, h: 400 }, customPicture: true },
+      eqOne: {
+        kind: 'formula',
+        box: { x: 560, y: 580, w: 800, h: 220 },
+        math: { x: 960, y: 690, tex: '\\focus{alpha}{\\alpha} = 0.05' },
+      },
+      eqTwo: {
+        kind: 'formula',
+        box: { x: 560, y: 580, w: 800, h: 220 },
+        math: { x: 960, y: 690, tex: '\\focus{a}{a} + \\focus{b}{b} = 1' },
+      },
+      eqThree: {
+        kind: 'formula',
+        box: { x: 560, y: 580, w: 800, h: 220 },
+        math: { x: 960, y: 690, tex: '\\focus{y}{y} = \\focus{m}{m}\\focus{x}{x}' },
+      },
+      eqSix: {
+        kind: 'formula',
+        box: { x: 560, y: 580, w: 800, h: 220 },
+        math: {
+          x: 960,
+          y: 690,
+          tex: '\\focus{k1}{a} + \\focus{k2}{b} + \\focus{k3}{c} + \\focus{k4}{d} + \\focus{k5}{e} + \\focus{k6}{f}',
+        },
+      },
+    },
+  };
+
+  // 26a. Negative: 3-key equation gets only 1 focus sentence on first appearance -> WARN (still ok: true)
+  const unwalked = makeTempEpisode({
+    assets: assets3,
+    episode: {
+      meta: { id: 'eq-unwalked', title: 'Unwalked equation', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pictureProp', 'eqThree'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Here is our whole linear equation standing clearly below the diagram on screen [pause point] right before stepping back wide again.',
+          shows: [{ claim: 'equation', target: 'eqThree', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'eqThree', focus: 'eqThree:y' },
+            { at: 'clause:1', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(unwalked.dir, { draft: false });
+    assert.equal(res.ok, true, `equation-not-walked must NEVER fail: ${JSON.stringify(res.fails)}`);
+    const w = res.warns.find((x) => x.rule === 'equation-not-walked');
+    assert.ok(w, `expected equation-not-walked warn, got ${JSON.stringify(res.warns)}`);
+    assert.ok(w.msg.includes('eqThree') && w.msg.includes('1') && w.msg.includes('min 3'), w.msg);
+    assert.ok(w.fix.includes('1/3') && w.fix.includes('min(3, 4)'), w.fix);
+  } finally {
+    unwalked.cleanup();
+  }
+
+  // 26b. Negative: all 3 keys crammed in 1 clause via twins -> still warns (< 3 sentences);
+  // N = 1 tagged equation unwalked warns (0/1); repeated key + twin (clause:0 a + twin b, clause:1 a -> 1/2) warns
+  const crammedTwins = makeTempEpisode({
+    assets: assets3,
+    episode: {
+      meta: { id: 'eq-crammed-twins', title: 'All keys in 1 sentence', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pictureProp', 'eqThree'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Output equals rate times input highlighted all together in one single clause cleanly [pause point] before pulling back wide again.',
+          shows: [{ claim: 'equation', target: 'eqThree', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'eqThree', focus: ['eqThree:y', 'eqThree:m', 'eqThree:x'], twins: ['eqThree:m', 'eqThree:x'] },
+            { at: 'clause:1', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  const unwalkedOne = makeTempEpisode({
+    assets: assets3,
+    episode: {
+      meta: { id: 'eq-n1-unwalked', title: 'N=1 unwalked', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pictureProp', 'eqOne'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Look closely at our single fixed constant value standing neatly below the diagram across our stage today [pause point] right before pulling smoothly back wide again.',
+          shows: [{ claim: 'constant value', target: 'eqOne', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'eqOne' },
+            { at: 'clause:1', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  const repeatKeyPlusTwin = makeTempEpisode({
+    assets: assets3,
+    episode: {
+      meta: { id: 'eq-repeat-twin', title: 'Repeated key + twin', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pictureProp', 'eqTwo'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Watch the first share carefully alongside its companion balancing weight on screen right now [pause point] then revisit the exact same first share cleanly [pause point] before pulling back wide.',
+          shows: [{ claim: 'pair', target: 'eqTwo', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'eqTwo', focus: ['eqTwo:a', 'eqTwo:b'], twins: ['eqTwo:b'] },
+            { at: 'clause:1', shot: 'walk', focus: 'eqTwo:a' },
+            { at: 'clause:2', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(crammedTwins.dir, { draft: false });
+    assert.equal(res.ok, true, JSON.stringify(res.fails));
+    assert.ok(res.warns.some((x) => x.rule === 'equation-not-walked'));
+
+    const r1 = lintVideoEpisode(unwalkedOne.dir, { draft: false });
+    assert.equal(r1.ok, true, `N=1 unwalked fails: ${JSON.stringify(r1.fails)}`);
+    assert.ok(r1.warns.some((x) => x.rule === 'equation-not-walked' && x.fix.includes('0/1')), `N=1 unwalked: ${JSON.stringify(r1.warns)}`);
+
+    const rRep = lintVideoEpisode(repeatKeyPlusTwin.dir, { draft: false });
+    assert.equal(rRep.ok, true, `repeatKeyPlusTwin fails: ${JSON.stringify(rRep.fails)}`);
+    assert.ok(rRep.warns.some((x) => x.rule === 'equation-not-walked' && x.fix.includes('1/2')), `repeat key + twin: ${JSON.stringify(rRep.warns)}`);
+  } finally {
+    crammedTwins.cleanup();
+    unwalkedOne.cleanup();
+    repeatKeyPlusTwin.cleanup();
+  }
+
+  for (const [label, subCues, warn] of [
+    ['focus before first reveal', [
+      { at: 'clause:0', focus: 'eqTwo:a' },
+      { at: 'clause:1', focus: 'eqTwo:b' },
+      { at: 'clause:2', reveal: 'eqTwo' },
+    ], true],
+    ['cut listed before earlier focus', [
+      { at: 'clause:2', shot: { verb: 'cut', to: 'pictureProp' } },
+      { at: 'clause:1', focus: 'eqTwo:b' },
+      { at: 'clause:0', reveal: 'eqTwo', focus: 'eqTwo:a' },
+    ], false],
+  ]) {
+    const ep = makeTempEpisode({
+      assets: assets3,
+      episode: {
+        meta: { id: 'equation-span', title: label, prereqKnows: 2, angles: fullAngles('s01.a') },
+        scenes: [{ id: 's01', beats: [{
+          id: 's01.a',
+          narration: 'Watch the first term [pause point] then the second term [pause point] before we change the plate.',
+          subCues,
+        }] }],
+        class: {},
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: true });
+      assert.equal(res.warns.some((w) => w.rule === 'equation-not-walked'), warn, `${label}: ${JSON.stringify(res.warns)}`);
+    } finally {
+      ep.cleanup();
+    }
+  }
+
+  for (const [label, sceneCfg, warn, expectedFix] of [
+    ['beat.shows[] claim-only does not open equation span', {
+      initialParts: [],
+      shows: [{ claim: 'eq', target: 'eqTwo', at: 'clause:0' }],
+      subCues: [
+        { at: 'clause:0', focus: 'eqTwo:a' },
+        { at: 'clause:1', focus: 'eqTwo:b' },
+        { at: 'clause:2', reveal: 'eqTwo' },
+      ],
+    }, true, '0/2'],
+    ['replace delays entry by retireDur + breathSec', {
+      initialParts: ['pictureProp'],
+      shows: [{ claim: 'picture then eq', target: 'pictureProp', at: 'clause:0' }],
+      subCues: [
+        { at: 'clause:0', replace: { out: 'pictureProp', in: 'eqTwo', retireDur: 6, breathSec: 3 }, focus: 'eqTwo:a' },
+        { at: 'clause:1', focus: 'eqTwo:b' },
+      ],
+    }, true, '0/2'],
+    ['replace delayed entry walks after enterAt', {
+      initialParts: ['pictureProp'],
+      shows: [{ claim: 'picture then eq', target: 'pictureProp', at: 'clause:0' }],
+      subCues: [
+        { at: 'clause:0', replace: { out: 'pictureProp', in: 'eqTwo', retireDur: 0.2, breathSec: 0.1 } },
+        { at: 'clause:1', focus: 'eqTwo:a' },
+        { at: 'clause:2', focus: 'eqTwo:b' },
+      ],
+    }, false, null],
+    ['solo:false is a no-op and does not close eqTwo', {
+      initialParts: ['pictureProp', 'eqTwo'],
+      shows: [{ claim: 'eq', target: 'eqTwo', at: 'clause:0' }],
+      subCues: [
+        { at: 'clause:0', focus: 'eqTwo:a' },
+        { at: 'clause:1', solo: false, focus: 'eqTwo:b' },
+      ],
+    }, false, null],
+  ]) {
+    const ep = makeTempEpisode({
+      assets: assets3,
+      episode: {
+        meta: { id: 'equation-span-parity', title: label, prereqKnows: 2, angles: fullAngles('s01.a') },
+        scenes: [{
+          id: 's01',
+          initialParts: sceneCfg.initialParts,
+          beats: [{
+            id: 's01.a',
+            narration: 'Watch the first term [pause point] then the second term [pause point] before we change the plate.',
+            shows: sceneCfg.shows,
+            subCues: sceneCfg.subCues,
+          }],
+        }],
+        class: {},
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: true });
+      const eqWarn = res.warns.find((w) => w.rule === 'equation-not-walked');
+      assert.equal(Boolean(eqWarn), warn, `${label}: ${JSON.stringify(res.warns)}`);
+      if (expectedFix) assert.ok(eqWarn.fix.includes(expectedFix), `${label}: ${JSON.stringify(eqWarn)}`);
+    } finally {
+      ep.cleanup();
+    }
+  }
+
+  // 26c. Positive: N = 1 walked, 3-key walked across 3 clauses, and 6-key walked across min(6, 4) = 4 clauses
+  const walkedOne = makeTempEpisode({
+    assets: assets3,
+    episode: {
+      meta: { id: 'eq-n1-walked', title: 'N=1 walked', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pictureProp', 'eqOne'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Notice how alpha marks our single fixed reference constant sitting neatly beneath the hand-drawn physical diagram today [pause point] before pulling smoothly back wide again.',
+          shows: [{ claim: 'alpha value', target: 'eqOne', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'eqOne', focus: 'eqOne:alpha' },
+            { at: 'clause:1', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  const walked3 = makeTempEpisode({
+    assets: assets3,
+    episode: {
+      meta: { id: 'eq-walked-3', title: 'Walked 3-key equation', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pictureProp', 'eqThree'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Look at the total output quantity on the left [pause point] driven by the constant rate multiplier [pause point] applied to the horizontal input count [pause point] before stepping wide.',
+          shows: [{ claim: 'walked equation', target: 'eqThree', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'eqThree', focus: 'eqThree:y' },
+            { at: 'clause:1', shot: 'walk', focus: 'eqThree:m' },
+            { at: 'clause:2', shot: 'walk', focus: 'eqThree:x' },
+            { at: 'clause:3', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  const walked6 = makeTempEpisode({
+    assets: assets3,
+    episode: {
+      meta: { id: 'eq-walked-6', title: 'Walked 6-key equation to cap 4', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pictureProp', 'eqSix'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Check the first contribution on the left [pause point] then the second contribution beside it [pause point] followed by the third [pause point] and fourth pieces [pause point] before pulling wide.',
+          shows: [{ claim: 'walked 6-key eq', target: 'eqSix', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'eqSix', focus: 'eqSix:k1' },
+            { at: 'clause:1', shot: 'walk', focus: 'eqSix:k2' },
+            { at: 'clause:2', shot: 'walk', focus: 'eqSix:k3' },
+            { at: 'clause:3', shot: 'walk', focus: 'eqSix:k4' },
+            { at: 'clause:4', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const r1ok = lintVideoEpisode(walkedOne.dir, { draft: false });
+    assert.equal(r1ok.ok, true, JSON.stringify(r1ok.fails));
+    assert.equal(r1ok.warns.filter((w) => w.rule === 'equation-not-walked').length, 0, JSON.stringify(r1ok.warns));
+
+    const r3 = lintVideoEpisode(walked3.dir, { draft: false });
+    assert.equal(r3.ok, true, JSON.stringify(r3.fails));
+    assert.equal(r3.warns.filter((w) => w.rule === 'equation-not-walked').length, 0, JSON.stringify(r3.warns));
+
+    const r6 = lintVideoEpisode(walked6.dir, { draft: false });
+    assert.equal(r6.ok, true, JSON.stringify(r6.fails));
+    assert.equal(r6.warns.filter((w) => w.rule === 'equation-not-walked').length, 0, JSON.stringify(r6.warns));
+  } finally {
+    walkedOne.cleanup();
+    walked3.cleanup();
+    walked6.cleanup();
+  }
+
+  // 26d. Helper-generated / closed-over TeX via S.math(x, y, buildTex()) + reused scene-local ID `eq` across s01 vs s02
+  const helperAssetsSrc = `
+    function buildTex() {
+      return ['x', 'y', 'z'].map((k) => '\\\\focus{' + k + '}{' + k + '}').join(' + ');
+    }
+    globalThis.__INK_VIDEO_ASSETS = {
+      parts: {
+        pictureProp: { kind: 'diagram', box: { x: 140, y: 140, w: 600, h: 400 }, draw(S) { S.path([[160, 200], [500, 320]]); } },
+        eqHelper: { kind: 'formula', box: { x: 560, y: 580, w: 800, h: 220 }, draw(S) { S.math(960, 690, buildTex()); } },
+      },
+    };
+  `;
+  const helperUnwalked = makeTempEpisode({
+    assetsSrc: helperAssetsSrc,
+    episode: {
+      meta: { id: 'eq-helper-bad', title: 'Helper TeX unwalked', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pictureProp', 'eqHelper'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Here our helper builds one complete symbolic spatial sum right below the clean physical diagram on stage [pause point] before pulling smoothly wide again.',
+          shows: [{ claim: 'helper eq', target: 'eqHelper', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', shot: 'lean', target: 'eqHelper', focus: 'eqHelper:x' }, { at: 'clause:1', shot: 'back' }],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  const helperWalked = makeTempEpisode({
+    assetsSrc: helperAssetsSrc,
+    episode: {
+      meta: { id: 'eq-helper-ok', title: 'Helper TeX walked', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pictureProp', 'eqHelper'],
+        beats: [{
+          id: 's01.a',
+          narration: 'First examine the horizontal position coordinate along the axis [pause point] then add the vertical height offset beside it [pause point] then include forward depth cleanly [pause point] before returning smoothly wide.',
+          shows: [{ claim: 'helper eq', target: 'eqHelper', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'eqHelper', focus: 'eqHelper:x' },
+            { at: 'clause:1', shot: 'walk', focus: 'eqHelper:y' },
+            { at: 'clause:2', shot: 'walk', focus: 'eqHelper:z' },
+            { at: 'clause:3', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  const reusedSceneAssetsSrc = `
+    globalThis.__INK_VIDEO_ASSETS = {
+      s01: {
+        parts: {
+          pictureProp: { kind: 'diagram', box: { x: 140, y: 140, w: 600, h: 400 }, draw(S) { S.path([[160, 200], [500, 320]]); } },
+          eq: { kind: 'formula', box: { x: 560, y: 580, w: 800, h: 220 }, math: { x: 960, y: 690, tex: '\\\\focus{a}{a} = \\\\focus{b}{b}' } },
+        },
+      },
+      s02: {
+        parts: {
+          pictureProp2: { kind: 'diagram', box: { x: 140, y: 140, w: 600, h: 400 }, draw(S) { S.path([[160, 200], [500, 320]]); } },
+          eq: { kind: 'formula', box: { x: 560, y: 580, w: 800, h: 220 }, math: { x: 960, y: 690, tex: '\\\\focus{c}{c} + \\\\focus{d}{d} = \\\\focus{e}{e}' } },
+        },
+      },
+    };
+  `;
+  const reusedLocalIdUnwalked = makeTempEpisode({
+    assetsSrc: reusedSceneAssetsSrc,
+    episode: {
+      meta: { id: 'eq-reused-id', title: 'Reused local eq ID', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [
+        {
+          id: 's01',
+          initialParts: ['pictureProp', 'eq'],
+          beats: [{
+            id: 's01.a',
+            narration: 'First compare the balanced left quantity carefully on screen [pause point] directly against its equal partner on the right side [pause point] before stepping smoothly back wide.',
+            shows: [{ claim: 'eq s1', target: 'eq', at: 'clause:0' }],
+            subCues: [
+              { at: 'clause:0', shot: 'lean', target: 'eq', focus: 'eq:a' },
+              { at: 'clause:1', shot: 'walk', focus: 'eq:b' },
+              { at: 'clause:2', shot: 'back' },
+            ],
+          }],
+        },
+        {
+          id: 's02',
+          initialParts: ['pictureProp2', 'eq'],
+          beats: [{
+            id: 's02.a',
+            narration: 'Now show the complete new three-term relationship in scene two right below our picture on stage [pause point] before pulling back wide again.',
+            shows: [{ claim: 'eq s2', target: 'eq', at: 'clause:0' }],
+            subCues: [
+              { at: 'clause:0', shot: 'lean', target: 'eq', focus: 'eq:c' },
+              { at: 'clause:1', shot: 'back' },
+            ],
+          }],
+        },
+      ],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const rHU = lintVideoEpisode(helperUnwalked.dir, { draft: false });
+    assert.equal(rHU.ok, true, JSON.stringify(rHU.fails));
+    assert.ok(rHU.warns.some((x) => x.rule === 'equation-not-walked' && x.fix.includes('1/3')), `helper unwalked: ${JSON.stringify(rHU.warns)}`);
+
+    const rHO = lintVideoEpisode(helperWalked.dir, { draft: false });
+    assert.equal(rHO.ok, true, JSON.stringify(rHO.fails));
+    assert.equal(rHO.warns.filter((x) => x.rule === 'equation-not-walked').length, 0, `helper walked: ${JSON.stringify(rHO.warns)}`);
+
+    const rReuse = lintVideoEpisode(reusedLocalIdUnwalked.dir, { draft: false });
+    assert.equal(rReuse.ok, true, JSON.stringify(rReuse.fails));
+    const reuseWarns = rReuse.warns.filter((x) => x.rule === 'equation-not-walked');
+    assert.equal(reuseWarns.length, 1, `expected warn only on s02 eq: ${JSON.stringify(reuseWarns)}`);
+    assert.ok(reuseWarns[0].field.includes('scenes[1]') && reuseWarns[0].fix.includes('1/3'), JSON.stringify(reuseWarns[0]));
+  } finally {
+    helperUnwalked.cleanup();
+    helperWalked.cleanup();
+    reusedLocalIdUnwalked.cleanup();
+  }
+});
+
+// ---------- 27. chart-only-episode (W3 T1-4 Warning 3) ----------
+test('27. chart-only-episode (warn only): warns on generic charts/tables/text and unreferenced/chart-drawn parts; passes with referenced real drawn pictures & Ink.part', async () => {
+  const { CHART_ONLY_KINDS, TEXT_OR_CHROME_KINDS } = await import('../cli/video-lint.mjs');
+  for (const banned of ['roc', 'auc', 'tail']) {
+    assert.equal(GEOMETRY_PART_KINDS.has(banned), false);
+    assert.equal(CHART_ONLY_KINDS.has(banned), false, `CHART_ONLY_KINDS must not hardcode topic term "${banned}"`);
+    assert.equal(TEXT_OR_CHROME_KINDS.has(banned), false, `TEXT_OR_CHROME_KINDS must not hardcode topic term "${banned}"`);
+  }
+
+  const baseEp = {
+    meta: { id: 'chart-only', title: 'Chart only check', angles: fullAngles('s01.a') },
+    scenes: [{
+      id: 's01',
+      beats: [{
+        id: 's01.a',
+        narration: 'Here we inspect the visual balance very carefully across our cleanly hand-drawn figure sitting right on stage today [pause point] right before pulling smoothly back wide.',
+        shows: [{ claim: 'visual balance', target: 'mainBars', at: 'clause:0' }],
+        subCues: [
+          { at: 'clause:0', solo: ['mainBars'], shot: 'lean', frame: 'mainBars:detail' },
+          { at: 'clause:1', shot: 'back' },
+        ],
+      }],
+    }],
+    class: { cover: {}, knobs: [], moves: [], l3: {} },
+  };
+  const basePropEp = {
+    ...baseEp,
+    scenes: [{
+      id: 's01',
+      beats: [{
+        id: 's01.a',
+        narration: 'Here we inspect the physical prop balance very carefully across our cleanly hand-drawn figure resting on stage today [pause point] right before pulling smoothly back wide.',
+        shows: [{ claim: 'prop balance', target: 'mainProp', at: 'clause:0' }],
+        subCues: [
+          { at: 'clause:0', solo: ['mainProp'], shot: 'lean', frame: 'mainProp:detail' },
+          { at: 'clause:1', shot: 'back' },
+        ],
+      }],
+    }],
+  };
+
+  // 27a. Negative: bars+card, chart kinds drawing S.path/S.circle, unused helpers, metadata-only prop/roc/auc/tail -> WARN
+  const assetsWithProp = (draw) => `export default {
+    anchors: { 'mainProp:detail': { x: 240, y: 240, w: 600, h: 200 } },
+    parts: { mainProp: { box: { x: 160, y: 140, w: 1600, h: 760 }, ${draw} } }
+  };`;
+  const retireOnly = structuredClone(basePropEp);
+  delete retireOnly.scenes[0].beats[0].shows;
+  delete retireOnly.scenes[0].beats[0].narration;
+  retireOnly.scenes[0].beats[0].subCues[0] = { at: 'clause:0', retire: 'mainProp', camera: 'mainProp:detail' };
+
+  const claimedOnlyEp = structuredClone(baseEp);
+  claimedOnlyEp.scenes[0].beats[0].shows = [{ claim: 'visual balance', target: 'claimedPic', at: 'clause:0' }];
+
+  const subCueShowAliasEp = structuredClone(basePropEp);
+  subCueShowAliasEp.scenes[0].beats[0].subCues[0] = { at: 'clause:0', show: 'mainProp', shot: 'lean', frame: 'mainProp:detail' };
+
+  const negativeVariants = [
+    ['dead draw', basePropEp, assetsWithProp('draw(S) { if (false) S.circle(300, 300, 40); }')],
+    ['drawless customPicture', basePropEp, assetsWithProp('customPicture: true')],
+    ['unknown Ink.part', basePropEp, assetsWithProp("draw(S) { Ink.part('missing')(S, {}, 100); }")],
+    ['unknown S.part', basePropEp, assetsWithProp("draw(S) { S.part('missing', 300, 300, 100); }")],
+    ['lookup without invocation', basePropEp, assetsWithProp("draw() { Ink.part('jar'); }")],
+    ['retire and camera only', retireOnly, assetsWithProp('draw(S) { S.circle(300, 300, 40); }')],
+    ['beat.shows[] claim-only picture', claimedOnlyEp, `export default { anchors: { 'mainBars:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainBars: { kind: 'bars', box: { x: 160, y: 140, w: 1600, h: 760 } }, claimedPic: { kind: 'prop', box: { x: 200, y: 200, w: 600, h: 400 }, draw(S) { S.circle(300, 300, 40); } } } };`],
+    ['subCue show alias without reveal/solo', subCueShowAliasEp, assetsWithProp('draw(S) { S.circle(300, 300, 40); }')],
+    ['empty Ink.part standalone', basePropEp, `Ink.part('empty', () => {}); export default { anchors: { 'mainProp:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainProp: { kind: 'prop', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S) { S.part('empty', 300, 300, 100); } } } };`],
+    ['empty Ink.part alongside bars S.path', baseEp, `Ink.part('empty', () => {}); export default { anchors: { 'mainBars:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainBars: { kind: 'bars', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S) { S.path([[200, 400], [500, 380]]); S.part('empty', 300, 300, 100); } } } };`],
+    ['bars + card only', baseEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainBars:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainBars: { kind: 'bars', box: { x: 160, y: 140, w: 1600, h: 760 } }, refCard: { kind: 'card', box: { x: 200, y: 200, w: 1200, h: 600 } } } };`],
+    ['bars with S.path only', baseEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainBars:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainBars: { kind: 'bars', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S, pState, ctx) { S.path([[200, 400], [500, 380]], ctx.spot('band')); } } } };`],
+    ['plot with S.circle only', baseEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainBars:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainBars: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S) { S.circle(300, 300, 40); } } } };`],
+    ['scatter with S.path only', baseEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainBars:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainBars: { kind: 'scatter', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S) { S.path([[200, 400], [500, 380]]); } } } };`],
+    ['unused helper part with S.path/Ink.part', baseEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainBars:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainBars: { kind: 'bars', box: { x: 160, y: 140, w: 1600, h: 760 } }, unusedHelper: { kind: 'prop', box: { x: 100, y: 100, w: 300, h: 200 }, draw(S) { Ink.part('seesaw')(S, {}); S.path([[0, 0], [10, 10]]); } } } };`],
+    ['metadata-only prop without draw/customPicture', basePropEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainProp:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainProp: { kind: 'prop', box: { x: 160, y: 140, w: 1600, h: 760 } } } };`],
+    ['metadata-only roc', basePropEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainProp:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainProp: { kind: 'roc', box: { x: 160, y: 140, w: 1600, h: 760 } } } };`],
+    ['metadata-only auc', basePropEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainProp:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainProp: { kind: 'auc', box: { x: 160, y: 140, w: 1600, h: 760 } } } };`],
+    ['metadata-only tail', basePropEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainProp:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainProp: { kind: 'tail', box: { x: 160, y: 140, w: 1600, h: 760 } } } };`],
+  ];
+  for (const [label, epObj, assetsSrc] of negativeVariants) {
+    const ep = makeTempEpisode({ assetsSrc, episode: epObj });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: chart-only-episode must NEVER fail: ${JSON.stringify(res.fails)}`);
+      const w = res.warns.find((x) => x.rule === 'chart-only-episode');
+      assert.ok(w, `${label}: expected chart-only-episode warn, got ${JSON.stringify(res.warns)}`);
+      assert.ok(w.fix.includes('S.path') && w.fix.includes('Ink.part'));
+    } finally {
+      ep.cleanup();
+    }
+  }
+
+  // 27b. Positive: referenced non-chart S.path/S.poly, customPicture, top-level Ink.part('myProp', draw) + export default,
+  // and Ink.part('jar') / S.part('seesaw', ...) / Ink.partsMeta.jar pass with 0 chart-only-episode warns
+  const positiveVariants = [
+    ['custom non-chart S.path + S.poly', basePropEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainProp:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainProp: { kind: 'prop', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S, pState, ctx) { S.path([[200, 400], [500, 380]], ctx.spot('band')); S.poly([[0, 0], [50, 0], [25, 40]]); } } } };`],
+    ['customPicture classifies executed drawing', basePropEp, assetsWithProp('kind: "chart", customPicture: true, draw(S) { S.circle(300, 300, 40); }')],
+    ['Ink.part seesaw on bars', baseEp, `globalThis.__INK_VIDEO_ASSETS = { anchors: { 'mainBars:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainBars: { kind: 'bars', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S) { Ink.part('seesaw')(S, {}); } } } };`],
+    ['top-level Ink.part registration + export default', basePropEp, `Ink.part('myProp', (S) => { S.path([[200, 400], [500, 380]]); }); export default { anchors: { 'mainProp:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainProp: { kind: 'prop', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S) { S.part('myProp', 300, 300, 100); } } } };`],
+    ['Ink.part jar + S.part seesaw + Ink.partsMeta.jar', basePropEp, `export default { anchors: { 'mainProp:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainProp: { kind: 'prop', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S) { if (!Ink.partsMeta.jar) throw new Error('missing partsMeta.jar'); Ink.part('jar')(S, { x: 300, y: 300, w: 180, h: 260, fill: 0.5 }); S.part('seesaw', 700, 400, 160); } } } };`],
+    ['builder function resolving real library prop Ink.part jar', baseEp, `export default (ctx) => { const jar = Ink.part('jar'); if (!Ink.partsMeta.jar) throw new Error('missing partsMeta.jar'); return { anchors: { 'mainBars:detail': { x: 240, y: 240, w: 600, h: 200 } }, parts: { mainBars: { kind: 'bars', box: { x: 160, y: 140, w: 1600, h: 760 }, draw(S) { jar(S, { x: 300, y: 300, w: 180, h: 260, fill: 0.5 }); } } } }; };`],
+  ];
+  for (const [label, epObj, assetsSrc] of positiveVariants) {
+    const ep = makeTempEpisode({ assetsSrc, episode: epObj });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: ${JSON.stringify(res.fails)}`);
+      assert.equal(res.warns.filter((w) => w.rule === 'chart-only-episode').length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+      assert.equal(res.warns.length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+    } finally {
+      ep.cleanup();
+    }
+  }
+
+  // 27c. Export and builder failures surface at assets.js.
+  for (const [assetsSrc, message] of [
+    ["export default () => Ink.part('nonexistent');", /nonexistent/],
+    ["export default { get build() { throw new Error('builder getter failed'); } };", /builder getter failed/],
+    ["Object.defineProperty(window, '__INK_VIDEO_ASSETS', { get() { throw new Error('export getter failed'); } });", /export getter failed/],
+    ["export default () => Ink.parts.seesaw;", /seesaw/],
+    ["export default { parts: { mainProp: { get math() { throw new Error('math getter failure'); } } } };", /math getter failure/],
+  ]) {
+    const ep = makeTempEpisode({ assetsSrc, episode: basePropEp });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: true });
+      assert.ok(res.fails.some((f) => f.field === 'assets.js' && message.test(f.msg)), JSON.stringify(res.fails));
+    } finally {
+      ep.cleanup();
+    }
+  }
+});
+
+// ---------- 28. scene-without-lean-back (W3 T1-4 Warning 4) ----------
+test('28. scene-without-lean-back (warn only): warns when scene lacks chronological effective lean -> back choreography; passes with lean+back or camera+wide', () => {
+  const assets = {
+    parts: {
+      fullProp: { kind: 'prop', box: { x: 120, y: 120, w: 1680, h: 800 }, customPicture: true },
+      smallProp: { kind: 'prop', box: { x: 560, y: 300, w: 800, h: 220 }, customPicture: true },
+    },
+  };
+
+  // 28a. Warn cases: 2-beat scene with no camera, 1-beat zoomable scene with no camera, lean without back,
+  // 1-beat full-page-only without split/anchor lean, and reversed back before lean
+  for (const [label, beats] of [
+    ['2 beats no camera', [
+      { id: 's01.a', narration: 'First observe the full spring assembly carefully along the wooden bench under steady horizontal room lighting.', shows: [{ claim: 'prop', target: 'fullProp', at: 'clause:0' }], subCues: [{ at: 'clause:0', solo: ['fullProp'] }] },
+      { id: 's01.b', narration: 'Next check how stretching changes tension force reliably as weights hang calmly from the lower bronze hook.', shows: [{ claim: 'prop', target: 'fullProp', at: 'clause:0' }], subCues: [{ at: 'clause:0', focus: 'fullProp' }] },
+    ]],
+    ['1 beat zoomable no camera', [
+      { id: 's01.a', narration: 'Examine this compact spring tag carefully right below the brass bar across our physical bench apparatus today.', shows: [{ claim: 'small prop', target: 'smallProp', at: 'clause:0' }], subCues: [{ at: 'clause:0', solo: ['smallProp'] }] },
+    ]],
+    ['lean without back', [
+      { id: 's01.a', narration: 'Lean directly into the small spring detail on our bench apparatus right beside the brass collar marker today.', shows: [{ claim: 'small prop', target: 'smallProp', at: 'clause:0' }], subCues: [{ at: 'clause:0', solo: ['smallProp'], shot: 'lean', target: 'smallProp' }] },
+    ]],
+    ['1-beat full-page-only', [
+      { id: 's01.a', narration: 'Inspect the entire drawn physical wall diagram from left edge to right edge cleanly without splitting parts.', shows: [{ claim: 'full prop', target: 'fullProp', at: 'clause:0' }], subCues: [{ at: 'clause:0', solo: ['fullProp'] }] },
+    ]],
+    ['same-time lean and back', [{
+      id: 's01.a',
+      narration: 'Examine the spring assembly and return to its position on the bench.',
+      shows: [{ claim: 'spring', target: 'smallProp', at: 'clause:0' }],
+      subCues: [
+        { at: 'clause:0', solo: ['smallProp'], shot: 'lean', target: 'smallProp' },
+        { at: 'clause:0', shot: 'back' },
+      ],
+    }]],
+    ['reversed back before lean', [
+      {
+        id: 's01.a',
+        narration: 'Pull back wide first over the workbench [pause point] before leaning into the compact spring assembly at the end.',
+        shows: [{ claim: 'small prop', target: 'smallProp', at: 'clause:1' }],
+        subCues: [
+          { at: 'clause:0', shot: 'back' },
+          { at: 'clause:1', solo: ['smallProp'], shot: 'lean', target: 'smallProp' },
+        ],
+      },
+    ]],
+  ]) {
+    const ep = makeTempEpisode({
+      assets,
+      episode: {
+        meta: { id: 'no-lean-back', title: label, angles: fullAngles('s01.a') },
+        scenes: [{ id: 's01', beats }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: scene-without-lean-back must NEVER error: ${JSON.stringify(res.fails)}`);
+      const w = res.warns.find((x) => x.rule === 'scene-without-lean-back');
+      assert.ok(w, `${label}: expected scene-without-lean-back warn, got ${JSON.stringify(res.warns)}`);
+      assert.ok(w.fix.includes('lean') || w.fix.includes('back'), `${label}: fix should mention lean/back: ${w.fix}`);
+      if (label === '1-beat full-page-only') {
+        assert.ok(w.fix.includes('split full-page asset') || w.fix.includes('smaller sub-key anchor'), `1-beat full-page fix must advise splitting or framing anchor: ${w.fix}`);
+      }
+    } finally {
+      ep.cleanup();
+    }
+  }
+
+  // 28a2. Ineffective full-page lean -> back also warns scene-without-lean-back
+  const ineffectiveLean = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'ineffective-lean', title: 'Full plate lean+back', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        beats: [{
+          id: 's01.a',
+          narration: 'Attempt leaning across the giant full-screen plate cleanly [pause point] before pulling back wide across the scene.',
+          shows: [{ claim: 'full prop', target: 'fullProp', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', solo: ['fullProp'], shot: 'lean', target: 'fullProp' },
+            { at: 'clause:1', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(ineffectiveLean.dir, { draft: false });
+    assert.ok(res.warns.some((x) => x.rule === 'scene-without-lean-back'), `expected scene-without-lean-back warn on ineffective lean: ${JSON.stringify(res.warns)}`);
+  } finally {
+    ineffectiveLean.cleanup();
+  }
+
+  // 28b. Clean cases: lean+back, camera+returnAt (with >= 20 words and customPicture: true -> 0 warns)
+  for (const [label, beats] of [
+    ['lean + back', [
+      {
+        id: 's01.a',
+        narration: 'Lean cleanly into the compact spring coil resting neatly inside our sturdy physical bench mount on stage [pause point] and then pull smoothly back wide.',
+        shows: [{ claim: 'small prop', target: 'smallProp', at: 'clause:0' }],
+        subCues: [
+          { at: 'clause:0', solo: ['smallProp'], shot: 'lean', target: 'smallProp' },
+          { at: 'clause:1', shot: 'back' },
+        ],
+      },
+    ]],
+    ['lean + center wide', [{
+      id: 's01.a',
+      narration: 'Lean into the compact spring coil resting neatly inside our sturdy physical bench mount on stage [pause point] and then let the centered coil sit wide.',
+      shows: [{ claim: 'spring', target: 'smallProp', at: 'clause:0' }],
+      subCues: [
+        { at: 'clause:0', solo: ['smallProp'], shot: 'lean', target: 'smallProp' },
+        { at: 'clause:1', shot: { verb: 'center', target: 'smallProp' } },
+      ],
+    }]],
+    ['camera + returnAt', [
+      {
+        id: 's01.a',
+        narration: 'Push steadily onto the compact spring coil resting neatly inside our sturdy physical bench mount on stage [pause point] and then return cleanly wide.',
+        shows: [{ claim: 'small prop', target: 'smallProp', at: 'clause:0' }],
+        subCues: [
+          { at: 'clause:0', solo: ['smallProp'], camera: { target: 'smallProp', returnAt: 'clause:1' } },
+        ],
+      },
+    ]],
+  ]) {
+    const ep = makeTempEpisode({
+      assets,
+      drawnProps: ['smallProp'],
+      episode: {
+        meta: { id: 'lean-back-ok', title: label, angles: fullAngles('s01.a') },
+        scenes: [{ id: 's01', beats }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, JSON.stringify(res.fails));
+      assert.equal(res.warns.filter((w) => w.rule === 'scene-without-lean-back').length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+      assert.equal(res.warns.length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+    } finally {
+      ep.cleanup();
+    }
+  }
+});
+
+// ---------- 29. teaching-brief-empty (W3 T1-4 Warning 5) ----------
+test('29. teaching-brief-empty (warn only): warns when SPINE.md is missing or Teaching Brief has placeholders/misplaced/unnumbered/duplicate slots; passes when 6 lines filled at top', () => {
+  const assets = {
+    anchors: { 'fullProp:band': { x: 300, y: 260, w: 600, h: 200 } },
+    parts: {
+      fullProp: { kind: 'prop', box: { x: 120, y: 120, w: 1680, h: 800 }, customPicture: true },
+    },
+  };
+  const episode = {
+    meta: { id: 'brief-check', title: 'Teaching brief check', angles: fullAngles('s01.a') },
+    scenes: [{
+      id: 's01',
+      beats: [{
+        id: 's01.a',
+        narration: 'Inspect the drawn physical picture carefully along its center band right on stage [pause point] before pulling back wide.',
+        shows: [{ claim: 'full prop', target: 'fullProp', at: 'clause:0' }],
+        subCues: [{ at: 'clause:0', solo: ['fullProp'], shot: 'lean', frame: 'fullProp:band' }, { at: 'clause:1', shot: 'back' }],
+      }],
+    }],
+    class: { cover: {}, knobs: [], moves: [], l3: {} },
+  };
+
+  const badSpines = [
+    ['missing SPINE.md', null],
+    ['answers inside a code fence', '# Spine\n\n## Teaching Brief\n~~~md\n'
+      + DEFAULT_FILLED_SPINE.split('## Teaching Brief\n')[1] + '\n~~~~\n'],
+    ['no Teaching Brief heading', '# Teaching Spine\n\n## 0. Start\n- Topic: Demo\n'],
+    ['placeholder TODO & bracket lines', `# Spine\n\n## Teaching Brief\n1. **What is really happening:** [fill in your own words]\n2. **Wrong guess:** TODO\n3. **Visible disproof:** Two bars differ clearly.\n4. **Everyday picture:** Rubber band pulling back.\n5. **Real situation:** Clinical dose tuning.\n6. **Arc:** \n`],
+    ['Teaching Brief buried below another section', `# Teaching Spine\n\n## 0. Warmup Notes\nSome extra notes appearing before the teaching brief section.\n\n## Teaching Brief\n1. Rescales scores into positive weights cleanly.\n2. Wrong guess assumes linear sum equals raw score.\n3. Tall bars overshoot one hundred percent visibly.\n4. Fixed-length ribbon shared proportionally.\n5. Model class probabilities in clinical triage.\n6. Hook -> twist -> exponential payoff -> limit.\n`],
+    ['unnumbered dash bullets instead of 1..6', `# Teaching Spine\n\n## Teaching Brief\n- Rescales scores into positive weights cleanly.\n- Wrong guess assumes linear sum equals raw score.\n- Tall bars overshoot one hundred percent visibly.\n- Fixed-length ribbon shared proportionally.\n- Model class probabilities in clinical triage.\n- Hook -> twist -> exponential payoff -> limit.\n`],
+    ['duplicate slot number 5 missing 6', `# Teaching Spine\n\n## Teaching Brief\n1. Rescales scores into positive weights cleanly.\n2. Wrong guess assumes linear sum equals raw score.\n3. Tall bars overshoot one hundred percent visibly.\n4. Fixed-length ribbon shared proportionally.\n5. Model class probabilities in clinical triage.\n5. Duplicate fifth slot pretending to be six.\n`],
+    ['6x identical copy-pasted answers', `# Teaching Spine\n\n## Teaching Brief\n1. **Q1:** Same answer here.\n2. **Q2:** Same answer here.\n3. **Q3:** Same answer here.\n4. **Q4:** Same answer here.\n5. **Q5:** Same answer here.\n6. **Q6:** Same answer here.\n`],
+  ];
+  badSpines.push(
+    ['fenced code block before Teaching Brief', '# Spine\\n\\n```txt\\nnotes before brief\\n```\\n\\n## Teaching Brief\\n'
+      + DEFAULT_FILLED_SPINE.split('## Teaching Brief\\n')[1]],
+    ['HTML-commented answers inside Teaching Brief', '# Spine\\n\\n## Teaching Brief\\n<!--\\n'
+      + DEFAULT_FILLED_SPINE.split('## Teaching Brief\\n')[1] + '-->\\n'],
+  );
+  for (const [label, spine] of badSpines) {
+    const ep = makeTempEpisode({ assets, episode, spine });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: teaching-brief-empty must NEVER fail: ${JSON.stringify(res.fails)}`);
+      const w = res.warns.find((x) => x.rule === 'teaching-brief-empty');
+      assert.ok(w, `${label}: expected teaching-brief-empty warn, got ${JSON.stringify(res.warns)}`);
+      assert.ok(w.fix.includes('Teaching Brief') && w.fix.includes('6/6'), `${label}: fix should cite Teaching Brief & 6/6: ${w.fix}`);
+    } finally {
+      ep.cleanup();
+    }
+  }
+
+  // Clean filled 6-line brief (including scientific brackets like [0, 1] inside prose)
+  const goodSpine = `# Teaching Spine
+
+## Teaching Brief
+1. **What is really happening, in my own words?** Each step rescales scores inside [0, 1] without changing rank order.
+2. **Wrong guess a beginner makes:** Believing raw scores directly equal probabilities.
+3. **What the viewer will see that shows the guess is wrong:** Two tall bars add to well above one hundred percent before rescaling.
+4. **One everyday picture, why it behaves like the math, and where it stops working:** Cutting one fixed-length ribbon into shares; breaks when negative numbers enter.
+5. **Real situation it lives in:** Turning model preferences into calibrated class chances.
+6. **Arc:** Question why scores do not sum to one -> surprise at exponential spread -> payoff -> breaks with extreme logits.
+
+## 5 Yes/No Self-Checks
+1. Would a tired viewer lean in at second 5? Yes.
+`;
+  const cleanEp = makeTempEpisode({ assets, episode, spine: goodSpine });
+  try {
+    const res = lintVideoEpisode(cleanEp.dir, { draft: false });
+    assert.equal(res.ok, true);
+    assert.equal(res.warns.filter((w) => w.rule === 'teaching-brief-empty').length, 0, JSON.stringify(res.warns));
+  } finally {
+    cleanEp.cleanup();
+  }
+});
+
+// ---------- 30. [pause point] 1.3s draft duration, shot verb validation & W2 rejected re-keying ----------
+test('30. W3 [pause point] (default 1.3s + overrides), shot schema validation, and W2 rejected part references', () => {
+  assert.deepEqual(SHOT_VERBS, ['center', 'lean', 'walk', 'back', 'cut']);
+  assert.equal(resolveLintPointPauseSec({}), 1.3);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 2.1 }), 2.1);
+  assert.equal(resolveLintPointPauseSec({ audio: { pointPauseSec: 1.8 } }), 1.8);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 2.1, audio: { pointPauseSec: 1.8 } }), 2.1);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 1.5 }, { pointPauseSec: 0 }), 1.5);
+  assert.equal(resolveLintPointPauseSec({ audio: { pointPauseSec: 1.8 } }, { pointPauseSec: -1 }), 1.8);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 0, audio: { pointPauseSec: 0 } }, { pointPauseSec: Number.NaN }), 1.3);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: -2, audio: { pointPauseSec: 0 } }), 1.3);
+  assert.equal(resolveLintPointPauseSec({}, { cues: { pointPauseSec: 2.0 } }), 2.0);
+  assert.equal(resolveLintPointPauseSec({}, {}, { pointPauseSec: 2.0 }), 2.0);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 1.5, audio: { pointPauseSec: 1.8 } }, { cues: { pointPauseSec: 2.0 } }), 2.0);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 1.5, audio: { pointPauseSec: 1.8 } }, {}, { pointPauseSec: 2.0 }), 2.0);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 1.5 }, { pointPauseSec: 2.4, cues: { pointPauseSec: 2.0 } }), 2.4);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 1.5 }, { pointPauseSec: 2.4 }, { pointPauseSec: 2.0 }), 2.4);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 1.5 }, { pointPauseSec: 0, cues: { pointPauseSec: 2.0 } }), 2.0);
+  assert.equal(resolveLintPointPauseSec({ pointPauseSec: 1.5 }, { pointPauseSec: Number.NaN }, { pointPauseSec: 2.0 }), 2.0);
+  for (const badCuesPause of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal(resolveLintPointPauseSec({ pointPauseSec: 1.5 }, {}, { pointPauseSec: badCuesPause }), 1.5);
+    assert.equal(resolveLintPointPauseSec({ audio: { pointPauseSec: 1.8 } }, { cues: { pointPauseSec: badCuesPause } }), 1.8);
+    assert.equal(resolveLintPointPauseSec({}, {}, { pointPauseSec: badCuesPause }), 1.3);
+  }
+
+  // [pause point] draft duration estimation: 22 words @ 135 WPM = 9.78s + 1.3s point pause + 0.30 lead + 1.50 hold = 12.88s
+  const beatWithPoint = {
+    id: 's01.a',
+    narration: 'Notice how this single bracketed phrase lands [pause point] right before the next visual highlight moves across our clean mechanical diagram on screen today.',
+    shows: [{ claim: 'spring prop', target: 'springProp', at: 'clause:0' }],
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'center', target: 'springProp' } },
+      { at: 'pause:0', shot: { verb: 'lean', target: 'springProp', pause: 'point' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  };
+  const estDefault = estimateBeatDuration(beatWithPoint);
+  assert.equal(estDefault.pauseSec, 1.3);
+  assert.equal(estDefault.estDurSec, 12.88);
+
+  const estEpOverride = estimateEpisodeDuration({
+    pointPauseSec: 2.0,
+    scenes: [{ id: 's01', beats: [beatWithPoint] }],
+  });
+  assert.equal(estEpOverride.beats[0].pauseSec, 2.0);
+  assert.equal(estEpOverride.beats[0].estDurSec, 13.58);
+
+  const estZeroOptOverride = estimateEpisodeDuration({
+    pointPauseSec: 1.5,
+    scenes: [{ id: 's01', beats: [beatWithPoint] }],
+  }, { pointPauseSec: 0 });
+  assert.equal(estZeroOptOverride.beats[0].pauseSec, 1.5);
+
+  const estAudioOverride = estimateEpisodeDuration({
+    audio: { pointPauseSec: 1.6 },
+    scenes: [{ id: 's01', beats: [beatWithPoint] }],
+  });
+  assert.equal(estAudioOverride.beats[0].pauseSec, 1.6);
+
+  const estCuesOverride = estimateEpisodeDuration({
+    scenes: [{ id: 's01', beats: [beatWithPoint] }],
+  }, { cues: { pointPauseSec: 2.0 } });
+  assert.equal(estCuesOverride.beats[0].pauseSec, 2.0);
+  assert.equal(estCuesOverride.beats[0].estDurSec, 13.58);
+
+  // All 5 shot verbs + [pause point] + W2 rejected part references work seamlessly in lintVideoEpisode --draft
+  const assets = {
+    anchors: { anchorOnly: { x: 600, y: 300, w: 80, h: 80 } },
+    parts: {
+      springProp: { kind: 'prop', box: { x: 560, y: 240, w: 800, h: 220 }, customPicture: true },
+      jarProp: { kind: 'prop', box: { x: 560, y: 520, w: 800, h: 220 }, customPicture: true },
+    },
+  };
+  const baseValidEpisode = {
+    meta: { id: 'shot-rejected-ok', title: 'Shot verbs + rejected part', angles: fullAngles('s01.a') },
+    scenes: [{
+      id: 's01',
+      beats: [
+        beatWithPoint,
+        {
+          id: 's01.b',
+          narration: 'Compare the wrong candidate marked carefully by our left margin bracket [pause point] then cut straight onto the jar cutaway before returning smoothly back to the main plate.',
+          shows: [
+            { claim: 'rejected candidate', target: 'springProp', at: 'clause:0' },
+            { claim: 'jar cutaway', kind: 'cutaway', cutaway: true, target: 'jarProp', at: 'clause:1' },
+          ],
+          subCues: [
+            { at: 'clause:0', shot: 'walk', focus: 'springProp', rejected: [{ id: 'springProp', note: 'wrong guess' }] },
+            { at: 'clause:1', shot: { verb: 'cut', to: 'jarProp' } },
+          ],
+        },
+      ],
+    }],
+    class: { cover: {}, knobs: [], moves: [], l3: {} },
+  };
+  const validShotAndRejected = makeTempEpisode({
+    assets,
+    drawnProps: ['springProp'],
+    episode: baseValidEpisode,
+  });
+  try {
+    const draftRes = lintVideoEpisode(validShotAndRejected.dir, { draft: true });
+    assert.equal(draftRes.ok, true, JSON.stringify(draftRes.fails));
+    assert.equal(draftRes.warns.length, 0, JSON.stringify(draftRes.warns));
+    assert.equal(draftRes.beatEstDurSec[0].pauseSec, 1.3);
+  } finally {
+    validShotAndRejected.cleanup();
+  }
+
+  // cues.pointPauseSec flows through lintVideoEpisode when episode.pointPauseSec is unset; opts overrides it and invalid <= 0 falls through cleanly
+  const cuesPointPauseEp = makeTempEpisode({
+    assets,
+    drawnProps: ['springProp'],
+    episode: baseValidEpisode,
+    cues: { schemaVersion: 1, preset: 'calm-tutor', pointPauseSec: 2.0, beats: {} },
+  });
+  const cuesZeroFallbackEp = makeTempEpisode({
+    assets,
+    drawnProps: ['springProp'],
+    episode: baseValidEpisode,
+    cues: { schemaVersion: 1, preset: 'calm-tutor', pointPauseSec: 0, beats: {} },
+  });
+  const cuesZeroWithEpFallback = makeTempEpisode({
+    assets,
+    drawnProps: ['springProp'],
+    episode: { ...baseValidEpisode, pointPauseSec: 1.7 },
+    cues: { schemaVersion: 1, preset: 'calm-tutor', pointPauseSec: 0, beats: {} },
+  });
+  try {
+    const cuesRes = lintVideoEpisode(cuesPointPauseEp.dir, { draft: false });
+    assert.equal(cuesRes.ok, true, JSON.stringify(cuesRes.fails));
+    assert.equal(cuesRes.warns.length, 0, JSON.stringify(cuesRes.warns));
+    assert.equal(cuesRes.beatEstDurSec[0].pauseSec, 2.0);
+    assert.equal(cuesRes.beatEstDurSec[0].estDurSec, 13.58);
+
+    const optsOverrideRes = lintVideoEpisode(cuesPointPauseEp.dir, { draft: false, pointPauseSec: 2.6 });
+    assert.equal(optsOverrideRes.ok, true, JSON.stringify(optsOverrideRes.fails));
+    assert.equal(optsOverrideRes.beatEstDurSec[0].pauseSec, 2.6);
+    assert.equal(optsOverrideRes.beatEstDurSec[0].estDurSec, 14.18);
+
+    const zeroOptsFallthroughRes = lintVideoEpisode(cuesPointPauseEp.dir, { draft: false, pointPauseSec: 0 });
+    assert.equal(zeroOptsFallthroughRes.ok, true, JSON.stringify(zeroOptsFallthroughRes.fails));
+    assert.equal(zeroOptsFallthroughRes.beatEstDurSec[0].pauseSec, 2.0);
+
+    const cuesZeroDefaultRes = lintVideoEpisode(cuesZeroFallbackEp.dir, { draft: false });
+    assert.equal(cuesZeroDefaultRes.ok, true, JSON.stringify(cuesZeroDefaultRes.fails));
+    assert.equal(cuesZeroDefaultRes.beatEstDurSec[0].pauseSec, 1.3);
+    assert.equal(cuesZeroDefaultRes.beatEstDurSec[0].estDurSec, 12.88);
+
+    const cuesZeroEpFallbackRes = lintVideoEpisode(cuesZeroWithEpFallback.dir, { draft: false });
+    assert.equal(cuesZeroEpFallbackRes.ok, true, JSON.stringify(cuesZeroEpFallbackRes.fails));
+    assert.equal(cuesZeroEpFallbackRes.beatEstDurSec[0].pauseSec, 1.7);
+  } finally {
+    cuesPointPauseEp.cleanup();
+    cuesZeroFallbackEp.cleanup();
+    cuesZeroWithEpFallback.cleanup();
+  }
+
+  // Invalid shot verb is rejected with self-contained message; a rejected part triggers mechanism-cutaway-present while rejected: false / 0 does NOT
+  const invalidShot = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'bad-shot', title: 'Bad shot verb', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        beats: [{
+          id: 's01.a',
+          narration: 'Try an unsupported shot verb [pause point] and step back.',
+          shows: [{ claim: 'prop', target: 'springProp', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'pan', target: 'springProp' },
+            { at: 'clause:1', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  const rejectedOneNoCut = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'rej1-nocut', title: 'Rejected part without cutaway', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        beats: [{
+          id: 's01.a',
+          narration: 'Mark candidate with margin bracket [pause point] without cutaway.',
+          shows: [{ claim: 'prop', target: 'springProp', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'springProp', rejected: 'springProp' },
+            { at: 'clause:1', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  for (const rejected of [1, true, { rejectNote: 'wrong guess' }, { part: 'springProp' }, 'springProp:sub', '@wrong', 'anchorOnly']) {
+    const ep = makeTempEpisode({
+      assets,
+      episode: {
+        meta: { id: 'invalid-rejection', title: 'Invalid rejection', angles: fullAngles('s01.a') },
+        scenes: [{ id: 's01', beats: [{
+          id: 's01.a', narration: 'Check the spring.', rejected,
+          subCues: [{ at: 'start', rejected: [rejected] }],
+        }] }],
+        class: {},
+      },
+    });
+    try {
+      const res = lintVideoEpisode(ep.dir, { draft: true });
+      const errors = res.fails.filter((f) => /\.rejected(?:\[0\])?$/.test(f.field));
+      assert.equal(errors.length, 2, JSON.stringify(res.fails));
+      assert.ok(errors.every((f) => f.fix.includes('{ id') && f.fix.includes('assets.js')));
+    } finally {
+      ep.cleanup();
+    }
+  }
+  const rejectedZeroNoCut = makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'rej0-nocut', title: 'rejected:false without cutaway', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        beats: [{
+          id: 's01.a',
+          narration: 'Show candidate normally [pause point] and step back.',
+          shows: [{ claim: 'prop', target: 'springProp', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'springProp', rejected: [false, 0, null] },
+            { at: 'clause:1', shot: 'back' },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const rBad = lintVideoEpisode(invalidShot.dir, { draft: true });
+    assert.equal(rBad.ok, false);
+    assert.ok(rBad.fails.some((f) => f.field.endsWith('.shot') && f.msg.includes('"pan"') && f.fix.includes('center')));
+
+    const rRej1 = lintVideoEpisode(rejectedOneNoCut.dir, { draft: false });
+    assert.equal(rRej1.ok, false);
+    assert.ok(rRej1.fails.some((f) => f.rule === 'mechanism-cutaway-present'), JSON.stringify(rRej1.fails));
+
+    const rRej0 = lintVideoEpisode(rejectedZeroNoCut.dir, { draft: false });
+    assert.equal(rRej0.ok, true, JSON.stringify(rRej0.fails));
+  } finally {
+    invalidShot.cleanup();
+    rejectedOneNoCut.cleanup();
+    rejectedZeroNoCut.cleanup();
+  }
+});
+
+// ---------- 31. T1-5 Doc Guard (Workshop 3 / W1 / W2 invariants) ----------
+test('31. T1-5 doc guard: enforces W3/W2/W1 byte budgets, restored examples, BAD->GOOD, custom-asset recipe, Teaching Brief, shot verbs, 1.3s pause, and purged syntax', () => {
+  const videoDir = path.join(REPO_ROOT, 'plugin-video');
+  const videoSkillPath = path.join(videoDir, 'SKILL.md');
+  const teachVideoPath = path.join(videoDir, 'TEACH-VIDEO.md');
+  const motionSkillPath = path.join(REPO_ROOT, 'plugin-motion', 'SKILL.md');
+
+  const skillText = fs.readFileSync(videoSkillPath, 'utf8');
+  const teachText = fs.readFileSync(teachVideoPath, 'utf8');
+  const motionText = fs.readFileSync(motionSkillPath, 'utf8');
+
+  // Lint the shipped JSON verbatim with symbolic equation and prop assets.
+  const skeletonMatch = /^## 10\.[^\n]*\n[\s\S]*?^```json\s*\n([\s\S]*?)^```/m.exec(teachText);
+  assert.ok(skeletonMatch, '§10 must include a fenced episode.json skeleton');
+  const skeletonEpisode = JSON.parse(skeletonMatch[1]);
+  const skeletonNumbers = { toy: { a: 3, b: 2 }, calc: { y: 5, trap: 6 } };
+  const skeleton = makeTempEpisode({
+    episode: skeletonEpisode,
+    numbers: skeletonNumbers,
+    assetsSrc: String.raw`export default {
+      parts: {
+        eq: {
+          kind: 'formula',
+          box: { x: 640, y: 210, w: 640, h: 180 },
+          math: '\\focus{a}{a} + \\focus{b}{b} = \\focus{y}{y}',
+          symbolic: true,
+        },
+        toy: {
+          kind: 'prop', box: { x: 480, y: 440, w: 360, h: 220 },
+          draw(S, state, ctx) {
+            S.circle(560, 500, 30, ctx.spot('a'));
+            S.circle(720, 500, 30, ctx.spot('b'));
+          },
+        },
+        picture: {
+          kind: 'mechanism', box: { x: 920, y: 440, w: 420, h: 220 },
+          draw(S, state, ctx) {
+            S.circle(1010, 520, 30, ctx.spot('bead'));
+            S.circle(1220, 520, 30, ctx.spot('trap'));
+          },
+        },
+        trapCard: { kind: 'card', box: { x: 570, y: 640, w: 280, h: 120 } },
+      },
+    };`,
+  });
+  try {
+    const result = lintVideoEpisode(skeleton.dir, { draft: true });
+    assert.deepEqual(result.fails, [], '§10 must lint with zero errors');
+    assert.deepEqual(result.warns, [], '§10 must lint with zero warnings');
+  } finally {
+    skeleton.cleanup();
+  }
+
+  // Runtime check on §10 skeleton: cited sources, rejected part, and twins stay visible (effA > 0) and wide
+  const stageCtx = vm.createContext({ Ink: {}, console: { log() {}, warn() {}, error() {} } });
+  stageCtx.window = stageCtx;
+  stageCtx.globalThis = stageCtx;
+  vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, 'engine', 'cue.js'), 'utf8'), stageCtx);
+  vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, 'engine', 'video-stage.js'), 'utf8'), stageCtx);
+  const skeletonParts = {
+    eq: { kind: 'formula', box: { x: 640, y: 210, w: 640, h: 180 }, math: '\\focus{a}{a} + \\focus{b}{b} = \\focus{y}{y}', symbolic: true },
+    toy: { kind: 'prop', box: { x: 480, y: 440, w: 360, h: 220 } },
+    picture: { kind: 'mechanism', box: { x: 920, y: 440, w: 420, h: 220 } },
+    trapCard: { kind: 'card', box: { x: 570, y: 640, w: 280, h: 120 } },
+  };
+  const skeletonResolved = {
+    parts: skeletonParts,
+    anchors: Object.fromEntries(Object.entries(skeletonParts).map(([k, v]) => [k, v.box])),
+    order: Object.keys(skeletonParts),
+  };
+  const tl = stageCtx.Ink.video.compileTimeline(skeletonEpisode, null);
+  assert.equal(tl.provenanceOps.length, 2, '§10 skeleton must compile 2 provenance cues');
+  for (const op of tl.provenanceOps) {
+    const fr = stageCtx.Ink.video.evaluateFrame(tl, op.t0, skeletonResolved, false, skeletonNumbers);
+    assert.ok(fr.partStates.toy.effA > 0, `cited source toy must stay visible (effA=${fr.partStates.toy.effA}) at ${op.from}`);
+    assert.ok(fr.partStates.eq.effA > 0, `target eq must stay visible (effA=${fr.partStates.eq.effA}) at ${op.to}`);
+    assert.ok(fr.cam.scale <= 1.001, `camera must stay wide during provenance citation (scale=${fr.cam.scale})`);
+  }
+  const rejOp = tl.stateOps.find((o) => o.state === 'rejected' && o.partId === 'trapCard');
+  assert.ok(rejOp, '§10 skeleton must compile rejected stateOp for trapCard');
+  const frRej = stageCtx.Ink.video.evaluateFrame(tl, rejOp.t + 0.05, skeletonResolved, false, skeletonNumbers);
+  assert.ok(frRej.partStates.trapCard.effA > 0, `rejected trapCard must stay visible (effA=${frRej.partStates.trapCard.effA})`);
+  assert.equal(frRej.partStates.trapCard.state, 'rejected');
+  assert.ok(frRej.cam.scale <= 1.001, `camera must stay wide during rejection (scale=${frRej.cam.scale})`);
+  const twinOp = tl.focusOps.find((o) => Array.isArray(o.twins) && o.twins.length > 0);
+  assert.ok(twinOp, '§10 skeleton must compile twin focus cue');
+  for (const evalT of [twinOp.t, twinOp.t + 0.5]) {
+    const frTwin = stageCtx.Ink.video.evaluateFrame(tl, evalT, skeletonResolved, false, skeletonNumbers);
+    assert.ok(frTwin.partStates.picture.effA > 0, `twin picture must stay visible at t=${evalT} (effA=${frTwin.partStates.picture.effA})`);
+    assert.ok(frTwin.partStates.eq.effA > 0, `twin eq must stay visible at t=${evalT} (effA=${frTwin.partStates.eq.effA})`);
+    assert.ok(frTwin.cam.scale <= 1.001, `camera must stay wide for twins at t=${evalT} (scale=${frTwin.cam.scale})`);
+  }
+
+  // 1. Exact byte budgets & frontmatter description length
+  const skillBytes = Buffer.byteLength(skillText, 'utf8');
+  const teachBytes = Buffer.byteLength(teachText, 'utf8');
+  assert.ok(skillBytes <= 4096, `plugin-video/SKILL.md must be <= 4096 B, got ${skillBytes} B`);
+  assert.ok(teachBytes <= 24576, `plugin-video/TEACH-VIDEO.md must be <= 24576 B, got ${teachBytes} B`);
+  assert.ok(
+    skillBytes + teachBytes <= 28672,
+    `SKILL.md + TEACH-VIDEO.md must be <= 28672 B, got ${skillBytes + teachBytes} B`,
+  );
+
+  const fmMatch = skillText.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  assert.ok(fmMatch, 'plugin-video/SKILL.md must open with YAML frontmatter');
+  const descMatch = fmMatch[1].match(/^description:\s*(.+)$/m);
+  assert.ok(descMatch, 'plugin-video/SKILL.md frontmatter must declare description');
+  const desc = descMatch[1].trim().replace(/^(['"])(.*)\1$/, '$2');
+  assert.ok(desc.length > 0 && desc.length < 350, `frontmatter description.length must be < 350, got ${desc.length}`);
+
+  // 2. "right?" verbal-tic cap <= 1 across plugin-video/SKILL.md + TEACH-VIDEO.md
+  const rightCount = (`${skillText}\n${teachText}`.match(/right\?/gi) || []).length;
+  assert.ok(rightCount <= 1, `expected <= 1 "right?" across SKILL.md + TEACH-VIDEO.md, got ${rightCount}`);
+
+  // 3. Restored 3 co-written examples in TEACH-VIDEO.md (section 8)
+  const s8Start = teachText.indexOf('## 8.');
+  const s9Start = teachText.indexOf('## 9.');
+  assert.ok(s8Start !== -1 && s9Start > s8Start, 'TEACH-VIDEO.md must contain ## 8. and ## 9. sections');
+  const section8 = teachText.slice(s8Start, s9Start);
+  assert.ok(section8.length >= 4000, `expected restored §8 examples >= 4000 chars, got ${section8.length}`);
+  assert.match(section8, /pattern,\s*not template/i, '§8 must label the 3 examples "pattern, not template"');
+
+  const ex1Start = teachText.indexOf('### 8.1');
+  const ex2Start = teachText.indexOf('### 8.2');
+  const ex3Start = teachText.indexOf('### 8.3');
+  assert.ok(ex1Start > s8Start && ex2Start > ex1Start && ex3Start > ex2Start && s9Start > ex3Start, '§8 must have subsections 8.1, 8.2, 8.3');
+
+  const ex1 = teachText.slice(ex1Start, ex2Start);
+  assert.ok(ex1.length >= 1700, `§8.1 t-test tails example too short (${ex1.length} chars)`);
+  for (const pat of [/1\.771/, /2\.160/, /t\(13\)|row 13/i, /0\.025|two and a half/i, /95%|ninety-five/i, /90%|ninety/i, /\brejected\b/, /\brejectNote\b/]) {
+    assert.match(ex1, pat, `§8.1 t-test tails missing ${pat}`);
+  }
+
+  const ex2 = teachText.slice(ex2Start, ex3Start);
+  assert.ok(ex2.length >= 1700, `§8.2 softmax example too short (${ex2.length} chars)`);
+  for (const pat of [/\bmat\b/i, /\broof\b/i, /\bmoon\b/i, /\blogits\b/i, /\btemperature\b/i, /53\s*\/\s*27\s*\/\s*20/, /fifty-three,\s*twenty-seven\s+and\s+twenty/i, /84\s*\/\s*11\s*\/\s*4|eighty-four/i, /98\s*\/\s*1\.8|ninety-eight/i]) {
+    assert.match(ex2, pat, `§8.2 softmax example missing ${pat}`);
+  }
+
+  const ex3 = teachText.slice(ex3Start, s9Start);
+  assert.ok(ex3.length >= 1700, `§8.3 ROC example too short (${ex3.length} chars)`);
+  for (const pat of [/100\s+patients|hundred\s+patients/i, /five\s+of\s+them|5\s+sick/i, /\bfence\b/i, /\bsensitivity\b/i, /false[\s-]alarm/i, /\bAUC\b/, /\bROC\b/]) {
+    assert.match(ex3, pat, `§8.3 ROC example missing ${pat}`);
+  }
+
+  // 4. BAD -> GOOD rewrite (§9)
+  const s10Start = teachText.indexOf('## 10.');
+  assert.ok(s10Start > s9Start, 'TEACH-VIDEO.md must contain ## 10.');
+  const section9 = teachText.slice(s9Start, s10Start);
+  assert.ok(section9.length >= 1000, `§9 BAD -> GOOD rewrite too short (${section9.length} chars)`);
+  for (const pat of [/BAD\s*->\s*GOOD/, /\*\*BAD\*\*/, /\*\*GOOD\*\*/, /rubber band/i, /\bbead/i, /`lean`/, /`walk`/, /`back`/, /`cut`/]) {
+    assert.match(section9, pat, `§9 BAD -> GOOD missing ${pat}`);
+  }
+
+  // 5. 4-step custom-asset recipe (A2)
+  const s5Start = teachText.indexOf('## 5.');
+  const s6Start = teachText.indexOf('## 6.');
+  assert.ok(s5Start !== -1 && s6Start > s5Start, 'TEACH-VIDEO.md must contain ## 5. and ## 6.');
+  const section5 = teachText.slice(s5Start, s6Start);
+  assert.match(section5, /Draw your own asset in 4 steps/i);
+  const recipeSteps = section5.match(/^\d+\.\s+\*\*/gm) || [];
+  assert.ok(recipeSteps.length >= 4, `expected >= 4 numbered steps in custom-asset recipe, got ${recipeSteps.length}`);
+  for (const pat of [/\bS\.path\b/, /\bS\.poly\b/, /fill:\s*['"]crayon['"]/, /\bctx\.spot\b/, /\bInk\.part\b/]) {
+    assert.match(section5, pat, `§5 custom-asset recipe missing ${pat}`);
+  }
+  assert.match(skillText, /\bS\.path\b/, 'SKILL.md must reference S.path');
+  assert.match(skillText, /\bctx\.spot\b/, 'SKILL.md must reference ctx.spot');
+
+  // 6. Teaching Brief (6 prompts + 5 checks)
+  const s1Start = teachText.indexOf('## 1.');
+  const s2Start = teachText.indexOf('## 2.');
+  assert.ok(s1Start !== -1 && s2Start > s1Start, 'TEACH-VIDEO.md must contain ## 1. and ## 2.');
+  const section1 = teachText.slice(s1Start, s2Start);
+  assert.match(section1, /Teaching Brief/);
+  const briefPrompts = section1.match(/^\d+\.\s+/gm) || [];
+  assert.equal(briefPrompts.length, 6, `expected 6 numbered Teaching Brief prompts, got ${briefPrompts.length}`);
+  assert.match(section1, /5 yes\/no checks/i);
+  const briefChecks = section1.match(/^- .+\?/gm) || [];
+  assert.equal(briefChecks.length, 5, `expected 5 yes/no check questions, got ${briefChecks.length}`);
+  assert.match(skillText, /Teaching Brief/);
+  assert.match(skillText, /6 lines/);
+  assert.match(skillText, /5 yes\/no checks/i);
+
+  // 7. 5 shot verbs (center, lean, walk, back, cut)
+  const s4Start = teachText.indexOf('## 4.');
+  assert.ok(s4Start !== -1 && s5Start > s4Start, 'TEACH-VIDEO.md must contain ## 4.');
+  const section4 = teachText.slice(s4Start, s5Start);
+  for (const verb of SHOT_VERBS) {
+    assert.ok(section4.includes(`\`${verb}\``), `TEACH-VIDEO.md §4 missing shot verb \`${verb}\``);
+    assert.ok(skillText.includes(`\`${verb}\``), `SKILL.md missing shot verb \`${verb}\``);
+  }
+  assert.match(section4, /center\s*->\s*lean\s*->\s*walk\s*->\s*back\s*->\s*cut/);
+
+  // 8. Locked 1.3 s [pause point] & Natural-Flow narration rule + W2 margin bracket contract
+  assert.equal(POINT_PAUSE_SEC, 1.3);
+  assert.match(skillText, /\[pause point\][^\n]*1\.3\s*s|1\.3\s*s[^\n]*\[pause point\]/i, 'SKILL.md must document 1.3 s [pause point]');
+  assert.match(teachText, /\[pause point\][^\n]*1\.3\s*s|1\.3\s*s[^\n]*\[pause point\]/i, 'TEACH-VIDEO.md must document 1.3 s [pause point]');
+  assert.match(teachText, /Natural Flow rule/i);
+  assert.match(teachText, /connected talk|connected sentences/i);
+  assert.match(teachText, /\bBAD\b[\s\S]{0,160}\bGOOD\b/);
+  assert.match(skillText, /connected sentences,\s*never fragments/i);
+  for (const purpose of ['check', 'notice', 'predict', 'reassure', 'reframe', 'surprise']) {
+    assert.match(teachText, new RegExp(`^\\s*-\\s*${purpose}:`, 'm'), `TEACH-VIDEO.md must document check-in purpose "${purpose}"`);
+  }
+  for (const [name, content] of [['plugin-video/SKILL.md', skillText], ['plugin-video/TEACH-VIDEO.md', teachText], ['plugin-motion/SKILL.md', motionText]]) {
+    assert.match(content, /rejected:\s*1/i, `${name} must document W2 rejected: 1`);
+    assert.match(content, /margin bracket/i, `${name} must document W2 margin bracket`);
+  }
+
+  const roseLine = teachText.split('\n').find((line) => /Rose = 4 duotone pens/.test(line));
+  assert.ok(roseLine, 'TEACH-VIDEO.md must document the locked Rose pens');
+  for (const [top, under] of [['#6A4BA8', '#2B1A4F'], ['#FF5FA2', '#6B0F2E'], ['#C9A0FF', '#3D1E7A'], ['#D9C2FF', '#C2187E']]) {
+    assert.ok(roseLine.includes(top) && roseLine.includes(under), `Rose pen missing ${top} / ${under}`);
+  }
+  assert.match(teachText, /N1 Quiet Halo[^\n]*text and equations[^\n]*one[^\n]*halo[^\n]*shapes[^\n]*two[^\n]*layers/i);
+  assert.match(motionText, /Night:[^\n]*text\/equations[^\n]*one[^\n]*halo[^\n]*shapes[^\n]*two[^\n]*layers/i);
+
+  // 9. Purged syntax & stale numbers absent across plugin-video/*.md and plugin-motion/SKILL.md
+  const pluginVideoDocs = fs.readdirSync(videoDir)
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => [`plugin-video/${f}`, fs.readFileSync(path.join(videoDir, f), 'utf8')]);
+  const allCheckedDocs = [...pluginVideoDocs, ['plugin-motion/SKILL.md', motionText]];
+
+  const bannedPatterns = [
+    ['never zoom + swap data', /never\s+zoom\s*\+\s*swap\s+data/i],
+    ['no zoom while', /no\s+zoom\s+while/i],
+    ['lights every twin', /lights\s+every\s+twin/i],
+    ['Ink.cue([', /\bInk\.cue\s*\(\s*\[/],
+    ['S.strike', /\bS\.strike\b/],
+    ['drawStrike', /\bdrawStrike\b/],
+    ['{"at":"post","release":true}', /\{\s*['"]?at['"]?\s*:\s*['"]post['"]\s*,\s*['"]?release['"]?\s*:\s*true\s*\}/],
+    ['3-5 pushes ceiling', /\b3\s*[-–—]\s*5\s+pushes\b/i],
+  ];
+  for (const [fileLabel, content] of allCheckedDocs) {
+    for (const [ruleName, re] of bannedPatterns) {
+      assert.equal(re.test(content), false, `${fileLabel} must NOT contain purged ${ruleName}`);
+    }
+  }
+  for (const [fileLabel, content] of pluginVideoDocs) {
+    assert.equal(/51\s*\/\s*27\s*\/\s*21/.test(content), false, `${fileLabel} must NOT contain wrong softmax numbers 51/27/21`);
+    assert.equal(/fifty-one[\s\S]{0,20}twenty-seven[\s\S]{0,20}twenty-one/i.test(content), false, `${fileLabel} must NOT contain wrong softmax words 51/27/21`);
+  }
+
+  // 10. Turn-1 read manifest excludes ../ink-motion/SKILL.md
+  const firstReadLine = skillText.split(/\r?\n/).find((l) => /\*\*First read/i.test(l));
+  assert.ok(firstReadLine, 'plugin-video/SKILL.md must have a **First read** manifest line');
+  assert.ok(firstReadLine.includes('SKILL.md') && firstReadLine.includes('TEACH-VIDEO.md'), `First read must list SKILL.md + TEACH-VIDEO.md: ${firstReadLine}`);
+  assert.equal(firstReadLine.includes('ink-motion/SKILL.md'), false, `First read must NOT list ink-motion/SKILL.md: ${firstReadLine}`);
+  assert.equal(skillText.includes('../ink-motion/SKILL.md'), false, 'plugin-video/SKILL.md must NOT include ../ink-motion/SKILL.md');
 });

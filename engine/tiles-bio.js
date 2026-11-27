@@ -1142,8 +1142,8 @@
       if (pi <= 0.005) return;
       const outW = rodW + clamp(rodW * 0.65, 2.2, 4.0);
       chr.branches.forEach((br) => {
-        S.path(br.pts, { c: 'ink', w: outW, wobble: 0.25, draw: pi });
-        S.path(br.pts, { c: chr.col, w: rodW, wobble: 0.25, draw: pi });
+        S.path(br.pts, { c: 'ink', w: outW, wobble: 0.25, draw: pi, noCut: true, role: 'bio-anatomy' });
+        S.path(br.pts, { c: chr.col, w: rodW, wobble: 0.25, draw: pi, noCut: true, role: 'bio-anatomy' });
       });
       const ca = seg(pi, 0.45, 1);
       if (ca > 0.01) {

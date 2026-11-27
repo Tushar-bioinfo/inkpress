@@ -188,10 +188,29 @@
       };
       const palObj = Ink.tokens && Ink.tokens.palettes && Ink.tokens.palettes[fig.ctx.pal];
       const refPal = Ink.tokens && Ink.tokens.palettes && Ink.tokens.palettes.rose;
+      const ROSE_REF_IDX = { c1: 0, cat1: 0, c2: 1, cat2: 1, c3: 2, cat3: 2, c4: 3, cat4: 3 };
+      const ROSE_REF_FALLBACK = {
+        c1: '#6A4BA8', cat1: '#6A4BA8',
+        c2: '#6B0F2E', cat2: '#6B0F2E',
+        c3: '#3D1E7A', cat3: '#3D1E7A',
+        c4: '#C2187E', cat4: '#C2187E',
+      };
+      const roseRefHex = (tok) => {
+        const idx = ROSE_REF_IDX[tok];
+        if (idx != null) {
+          const pens = Ink.riso && (Ink.riso.ROSE_PENS || (Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.pens));
+          if (pens && pens[idx] && pens[idx].under) return pens[idx].under;
+          return ROSE_REF_FALLBACK[tok];
+        }
+        return refPal && refPal[tok];
+      };
       const trailAlpha = (tok, baseA) => {
-        if (!palObj || !palObj.dark || !refPal || !palObj[tok] || !refPal[tok]) return baseA;
-        const rBg = hexRgb(refPal.paper), target = apcaAbs(mixRgb(hexRgb(refPal[tok]), rBg, baseA), rBg);
-        const nFg = hexRgb(palObj[tok]), nBg = hexRgb(palObj.paper);
+        if (!palObj || !palObj.dark || !refPal) return baseA;
+        const nHex = palObj[tok] || (typeof tok === 'string' && tok.startsWith('cat') ? palObj['c' + tok.slice(3)] : null);
+        const rHex = roseRefHex(tok);
+        if (!nHex || !rHex) return baseA;
+        const rBg = hexRgb(refPal.paper), target = apcaAbs(mixRgb(hexRgb(rHex), rBg, baseA), rBg);
+        const nFg = hexRgb(nHex), nBg = hexRgb(palObj.paper);
         let lo = baseA, hi = 0.90;
         for (let i = 0; i < 24; i++) {
           const mid = (lo + hi) / 2;

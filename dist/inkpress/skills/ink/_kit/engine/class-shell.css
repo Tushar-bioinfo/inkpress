@@ -9,25 +9,29 @@
   --paper: #F4ECDD;
   --paper2: #EADFCB;
   --ink: #2B1A4F;
-  --ink-warm: #3A2766;
-  --math-edge: 0.4px 0.4px 0 rgba(58, 39, 102, 0.14);
-  --c1: #EE4C8B;
-  --c2: #6A4BA8;
-  --c3: #D4276F;
-  --c4: #4E3A9E;
+  --ink-warm: #2B1A4F;
+  --math-edge: 0.4px 0.4px 0 rgba(43, 26, 79, 0.14);
+  --c1: #6A4BA8;
+  --c2: #6B0F2E;
+  --c3: #3D1E7A;
+  --c4: #C2187E;
+  --c1-top: #6A4BA8;
+  --c2-top: #FF5FA2;
+  --c3-top: #C9A0FF;
+  --c4-top: #D9C2FF;
   --cz: var(--c1);
   --ce: var(--c2);
-  --cs: #9A3189;
-  --cp: var(--c3);
-  --soft: #7A6A93;
+  --cs: var(--c3);
+  --cp: var(--c4);
+  --soft: #7B6E88;
   --accent: var(--c1);
   --card: #EEE4D3;
   --line: #DACFC6;
-  --c1s: #EE4C8B55;
-  --c1t: #EE4C8B2a;
-  --c3t: #F2E6D9;
-  --c4t: #EAE0EC;
-  --pill-bg: #F2B6C2;
+  --c1s: #6A4BA855;
+  --c1t: #6A4BA82a;
+  --c3t: #F1E7DF;
+  --c4t: #F2E9E0;
+  --pill-bg: #C5B5CB;
   --page-w: min(1400px, calc(100vw - 48px));
   --m-hover: 180ms;
   --ease: cubic-bezier(.2, .7, .2, 1);
@@ -46,6 +50,10 @@ html.icls-dark {
   --c2: #4CC9F0;
   --c3: #F8348D;
   --c4: #B95AF7;
+  --c1-top: #6880F1;
+  --c2-top: #4CC9F0;
+  --c3-top: #F8348D;
+  --c4-top: #B95AF7;
   --soft: #9D94BC;
   --accent: var(--c1);
   --card: #1D1838;
@@ -499,7 +507,7 @@ html.splitting * {
   box-sizing: border-box;
 }
 
-/* Direct children only: keeps Ink.mount internal KaTeX SVGs and .ink-math-strike unstretched */
+/* Direct children only: keeps Ink.mount internal KaTeX SVGs and stage sub-layers unstretched */
 .icls .stagebox > canvas,
 .icls .stagebox > svg,
 .icls .stagebox > img,

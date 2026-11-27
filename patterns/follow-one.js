@@ -6,6 +6,24 @@
   // stop has one it shows a "?" cloud (the answer is not given away at stop 1).
   // static: the finished state with big numerals 1-2-3 at the stops (no joining line: it cut across cycles and trees).
   const Ink = global.Ink;
+
+  const ss = (u) => {
+    const c = Math.max(0, Math.min(1, u));
+    return c * c * c * (c * (c * 6 - 15) + 10);
+  };
+  function smoothPulse(t, s0, e0, maxAmp = 1) {
+    const L = e0 - s0;
+    if (!(L > 0) || t <= s0 || t >= e0) return 0;
+    const dIn = Math.min(1.8, L * 0.5);
+    const dOut = L >= 3.2 ? Math.min(2.4, L - dIn) : Math.min(1.4, L * 0.5);
+    const amp = Math.min(maxAmp, (1.35 * Math.min(dIn, dOut)) / 1.875);
+    return amp * Math.min(ss((t - s0) / dIn), 1 - ss((t - (e0 - dOut)) / dOut));
+  }
+  function smoothStepIn(t, tStart, maxAmp = 1) {
+    if (t <= tStart) return 0;
+    const d = Math.max(1.4, (1.875 * maxAmp) / 1.35);
+    return maxAmp * ss((t - tStart) / d);
+  }
   // Where item i sits: the form's own mark (state.mark) when it gives one, else beside the box of what
   // the item draws while focused, via shared Ink.partBoxes(fig, box).
   // An item that draws only thin lines (an axis, a guide) is not a stop.
@@ -83,7 +101,7 @@
         S.dim(false, () => Ink.fx.qMark(S, box.x + box.w / 2, box.y + box.h * 0.45, 84, { style: 'cloud', c: 'c3', a }));
       }
       // The traveller: the lit wire along the real node-to-node route, a centered bead, and a clean step pill.
-      function traveller(S, prevStop, currStop, nextStop, p, k, landed) {
+      function traveller(S, prevStop, currStop, nextStop, p, k, landed, timing) {
         let tail = null, head = null;
         if (prevStop) {
           if (prevStop.mark && currStop.mark) {
@@ -119,11 +137,21 @@
         }
         const x = tail ? S.mix(tail[0], head[0], p) : head[0];
         const y = tail ? S.mix(tail[1], head[1], p) : head[1];
-        const lit = (live, fn) => S.g({ live: live * GLOW }, fn);
+        const moveLen = timing ? (timing.e0 - timing.s0) : 0;
+        const wireLive = tail && timing ? smoothPulse(timing.t, timing.s0 + 0.1357 * moveLen, timing.e0, GLOW) : 0;
+        const tokenBase = timing ? smoothStepIn(timing.t, timing.t0, 0.6 * GLOW) : 0;
+        const tokenBoost = tail && timing && timing.t >= timing.t0 + 1.4 ? smoothPulse(timing.t, timing.s0, timing.e0, 0.4 * GLOW) : 0;
+        const tokenLive = Math.min(GLOW, tokenBase + tokenBoost);
+        const tagLive = tail && timing ? smoothPulse(timing.t, timing.s0 + 0.2321 * moveLen, timing.e0, 0.6 * GLOW) : 0;
         S.dim(false, () => S.g({ reg: true }, () => {
-          if (tail && p > 0.01 && p < 1) lit(1, () => S.path([tail, [x, y]], { c: 'c3', w: 'hero', wobble: 0, id: 'wire' }));
-          if (typeof S.pip === 'function') lit(p < 1 && tail ? 1 : 0.6, () => S.pip(x, y, 14, { c: 'c3', seed: 52, id: 'token' }));
-          else S.circle(x, y, 14, { c: 'c3', fc: 'c3', fill: 'crayon', w: 3, id: 'token' });
+          if (tail && p > 0.01 && p < 1) {
+            S.g(wireLive > 0.002 ? { live: wireLive, _focusGroup: 'id:wire' } : {}, () => S.path([tail, [x, y]], { c: 'c3', w: 'hero', wobble: 0, id: 'wire' }));
+          }
+          if (typeof S.pip === 'function') {
+            S.g(tokenLive > 0.002 ? { live: tokenLive, _focusGroup: 'id:token' } : {}, () => S.pip(x, y, 14, { c: 'c3', seed: 52, id: 'token' }));
+          } else {
+            S.circle(x, y, 14, { c: 'c3', fc: 'c3', fill: 'crayon', w: 3, id: 'token' });
+          }
           const id = walk[k].num;
           const txt = id ? fmtNum(id) : `${k + 1}/${n}`;
           if (typeof S.tag === 'function' && (tail ? p > 0.05 : true)) {
@@ -155,7 +183,13 @@
               const ly = S.clamp(y + (py - y) * 0.5, py - pillH * 0.48, py + pillH * 0.48);
               if (Math.hypot(lx - x, ly - y) > 20) S.line(x, y, lx, ly, { c: 'c3', w: 'guide' });
             }
-            S.tag(px, py, txt, { c: 'c3', size: sz, live: p < 1 && tail ? 0.6 * GLOW : undefined, preserveCase: true, _kind: id ? 'tag' : 'counter' });
+            S.tag(px, py, txt, {
+              c: 'c3',
+              size: sz,
+              ...(tagLive > 0.002 ? { live: tagLive, _focusGroup: 'id:fo-tag' } : {}),
+              preserveCase: true,
+              _kind: id ? 'tag' : 'counter',
+            });
           }
           if (landed > 0.01 && landed < 1 && tail && Ink.fx && typeof Ink.fx.run === 'function') Ink.fx.run(S, 'pulse', { at: [x, y] }, landed, { c: 'c3', r: 30, a: 0.8 });
         }));
@@ -189,15 +223,15 @@
         draw(S, t) {
           const k = t < tW ? -1 : Math.min(n - 1, Math.floor((t - tW) / stepT));
           const walking = t >= tW && t < tk(n);
-          const liveP = walking ? Math.min(S.tw(t, tk(k), tk(k) + M.move), 1 - S.tw(t, tk(k + 1) - 0.25, tk(k + 1))) : 0;
-          Ink.formIn(S, fig, sl.hero, st(S.tw(t, tDraw[0], tDraw[1], 'lin'), liveP > 0.01 ? walk[k].focus : null, liveP, null));
+          const liveP = walking ? smoothPulse(t, tk(k), tk(k + 1)) : 0;
+          Ink.formIn(S, fig, sl.hero, st(S.tw(t, tDraw[0], tDraw[1], 'lin'), liveP > 0.002 ? walk[k].focus : null, liveP, null));
           if (k >= 0) {
             // The token: fades in at the first stop, then travels; it waits where a stop has no place. A figure whose
             // arrows already show the order gets none: the focused part's highlight is the stop.
             const at = (j) => { for (let i = j; i >= 0; i--) if (walk[i].spot) return walk[i].spot; return null; };
             const atNext = (j) => { for (let i = j; i < n; i++) if (walk[i].spot) return walk[i].spot; return null; };
             const a = ordered ? null : at(k), b = k ? at(k - 1) : null, nxS = k + 1 < n ? atNext(k + 1) : null;
-            if (a) S.g({ a: b ? 1 : S.enter(t, tk(0), M.move) }, () => traveller(S, b, a, nxS, S.tw(t, tk(k), tk(k) + M.move, 'io'), k, S.tw(t, tk(k) + M.move, tk(k) + M.move + 0.8)));
+            if (a) S.g({ a: b ? 1 : S.enter(t, tk(0), M.move) }, () => traveller(S, b, a, nxS, S.tw(t, tk(k), tk(k) + M.move, 'io'), k, S.tw(t, tk(k) + M.move, tk(k) + M.move + 0.8), { t, t0: tk(0), s0: tk(k), e0: tk(k) + M.move }));
           }
           const done = t >= tk(n);                      // walk over: show the result (e.g. the yield), not the last stop's value
           // The readout holds the old stop's number while the bead travels and swaps on arrival.

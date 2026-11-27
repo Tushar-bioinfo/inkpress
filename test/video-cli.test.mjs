@@ -96,14 +96,16 @@ if (isMain) {
 
   function createAssets() {
     return {
-      order: ['heroPlot', 'sampleDots', 'meanMarker', 'sdBracket', 'formulaCard', 'tailPlot'],
+      order: ['heroPlot', 'pulseMeter', 'sampleDots', 'meanMarker', 'sdBracket', 'formulaCard', 'tailPlot'],
       anchors: {
         heroPlot: { x: 180, y: 140, w: 1560, h: 760 },
+        pulseMeter: { x: 220, y: 220, w: 220, h: 140 },
         sampleDots: { x: 260, y: 260, w: 1400, h: 420 },
         meanMarker: { x: 920, y: 240, w: 80, h: 460 },
         sdBracket: { x: 940, y: 520, w: 320, h: 140 },
         formulaCard: { x: 420, y: 220, w: 1080, h: 520 },
         tailPlot: { x: 240, y: 180, w: 1440, h: 680 },
+        tailCutoff: { x: 640, y: 360, w: 640, h: 260 },
       },
       parts: {
         heroPlot: {
@@ -113,6 +115,18 @@ if (isMain) {
             S.plotBox(180, 140, 1560, 760, { edges: true, seed: 5 });
             S.label(960, 200, 'Resting pulse sample of 14 adults', {
               size: 42, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+            });
+          },
+        },
+        pulseMeter: {
+          kind: 'prop',
+          box: { x: 220, y: 220, w: 220, h: 140 },
+          draw: function (S, pState) {
+            S.poly([[230, 230], [430, 230], [430, 350], [230, 350]], {
+              c: 'ink', fc: 'paper2', fill: 'solid', w: 4, a: pState.effA,
+            });
+            S.path([[248, 295], [282, 295], [300, 255], [320, 330], [340, 275], [362, 295], [412, 295]], {
+              c: 'c2', w: 4.5, a: pState.effA,
             });
           },
         },
@@ -175,9 +189,27 @@ if (isMain) {
           draw: function (S, pState, ctx) {
             var tStar = (ctx.numbers && ctx.numbers.calc && ctx.numbers.calc.tStar) || 2.16;
             var me = (ctx.numbers && ctx.numbers.calc && ctx.numbers.calc.me) || 5.48;
-            S.line(320, 720, 1600, 720, { c: 'ink', w: 4, a: pState.effA });
-            S.label(960, 460, 't* = ' + tStar.toFixed(3) + '   ME = ' + me.toFixed(2) + ' bpm', {
-              size: 46, c: 'c1', font: 'tabular', preserveCase: true, a: pState.effA,
+            var df = (ctx.numbers && ctx.numbers.sample && ctx.numbers.sample.df) || 13;
+            var zCrit = 1.96;
+            var baseY = 720;
+            var zX = 820;
+            var tX = zX + Math.round((tStar - zCrit) * 1400);
+            S.line(320, baseY, 1600, baseY, { c: 'ink', w: 4, a: pState.effA });
+            S.line(zX, baseY, tX, baseY, { c: 'c2', w: 7, a: pState.effA });
+            S.line(zX, 620, zX, baseY + 24, { c: 'mute', w: 4.5, a: pState.effA });
+            S.label(zX - 18, 796, 'z = 1.96', {
+              size: 36, c: 'mute', font: 'tabular', anchor: 'end', preserveCase: true, qual: true, a: pState.effA,
+            });
+            S.line(tX, 600, tX, baseY + 24, { c: 'c1', w: 5.5, a: pState.effA });
+            S.label(tX + 18, 796, 't* = ' + tStar.toFixed(3), {
+              size: 36, c: 'c1', font: 'tabular', anchor: 'start', preserveCase: true, qual: true, a: pState.effA,
+            });
+            S.path([[zX, 575], [zX, 545], [tX, 545], [tX, 575]], { c: 'c2', w: 4.5, a: pState.effA });
+            S.label((zX + tX) / 2, 490, 'widens from z to t* (df = ' + df + ')', {
+              size: 36, c: 'c2', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+            });
+            S.label(960, 330, 't* = ' + tStar.toFixed(3) + '   ME = ' + me.toFixed(2) + ' bpm', {
+              size: 46, c: 'c1', font: 'tabular', preserveCase: true, qual: true, a: pState.effA,
             });
           },
         },
@@ -239,9 +271,9 @@ if (isMain) {
               { claim: 'individual sample SD bracket at 9.5 bpm', target: 'sdBracket', at: 'clause:2' },
             ],
             subCues: [
-              { at: 'clause:0', solo: ['heroPlot', 'sampleDots'], focus: ['sampleDots'], glowClass: 'body' },
+              { at: 'clause:0', solo: ['heroPlot', 'pulseMeter', 'sampleDots'], focus: ['sampleDots'], glowClass: 'body' },
               { at: 'clause:1', reveal: ['meanMarker'], focus: ['meanMarker'], glowClass: 'wire' },
-              { at: 'clause:2', reveal: ['sdBracket'], focus: ['sdBracket'], glowClass: 'container' },
+              { at: 'clause:2', reveal: ['sdBracket'], focus: ['sdBracket'], camera: { target: 'sdBracket', preset: 'detail' }, glowClass: 'container' },
             ],
             holds: { leadSec: 0.3, postSec: 1.5 },
           },
@@ -253,7 +285,7 @@ if (isMain) {
               { claim: 'stacked fraction standard error card', target: 'formulaCard', at: 'clause:1' },
             ],
             subCues: [
-              { at: 'clause:0', replace: { out: ['heroPlot', 'sampleDots', 'meanMarker', 'sdBracket'], in: ['formulaCard'], breathSec: 0.3 } },
+              { at: 'clause:0', replace: { out: ['heroPlot', 'pulseMeter', 'sampleDots', 'meanMarker', 'sdBracket'], in: ['formulaCard'], breathSec: 0.3 }, camera: 'wide' },
               { at: 'clause:1', focus: ['formulaCard'], glowClass: 'container' },
             ],
             result: true,
@@ -268,13 +300,14 @@ if (isMain) {
         beats: [
           {
             id: 's02.a',
-            narration: 'Next replace the formula card cleanly [pause 0.7] with the tail cutoff figure showing critical value {calc.tStar} and margin of error {calc.me} beats per minute for {sample.df} degrees of freedom.',
+            narration: 'Next replace the formula card cleanly [pause 0.7] with the tail cutoff showing critical value {calc.tStar}, [pause 0.7] then step back to see the full margin of error of {calc.me} beats per minute for {sample.df} degrees of freedom.',
             shows: [
               { claim: 't cutoff and margin of error figure', target: 'tailPlot', at: 'clause:1', kind: 'cutaway', cutaway: true },
             ],
             subCues: [
               { at: 'clause:0', replace: { out: ['formulaCard'], in: ['tailPlot'], breathSec: 0.3 } },
-              { at: 'clause:1', focus: ['tailPlot'], camera: { target: 'tailPlot', preset: 'detail' }, glowClass: 'container' },
+              { at: 'clause:1', focus: ['tailPlot'], camera: { target: 'tailCutoff', preset: 'detail' }, glowClass: 'container' },
+              { at: 'clause:2', camera: 'wide' },
             ],
             holds: { leadSec: 0.3, postSec: 1.2 },
           },
@@ -418,6 +451,24 @@ if (isMain) {
   if (extraEpisodePatch) {
     Object.assign(baseEpisode, extraEpisodePatch);
   }
+  const spineMd = `# Why t widens beyond z on small samples — Teaching Spine
+
+## Teaching Brief
+1. **What is really happening, in my own words:** Estimating unknown population spread from 14 adults introduces extra sampling noise in s, so the Student t cutoff stretches wider than normal z to protect 95% coverage.
+2. **The wrong guess a beginner makes:** Plugging 1.96 from the normal z table whenever a sample mean is computed, assuming sample SD s behaves like the exact population sigma.
+3. **What the viewer will see that shows the guess is wrong:** Fourteen resting-pulse readings beside a pulse monitor mark both x-bar and s, then the tail cutoff plot widens from z to t* = 2.160 at df = 13.
+4. **One everyday picture, why it behaves like the math, and where it stops working:** Reading a clinic wrist pulse monitor across 14 patients mirrors estimating spread from a small sample, and breaks if strong non-normal outliers skew the sample mean.
+5. **The real situation it lives in:** Computing a 95% confidence interval for mean resting heart rate in a small 14-adult biostatistics cohort when true population sigma is unknown.
+6. **The arc (question -> surprise -> payoff -> where it breaks):** Measure 14 adult pulses -> separate individual spread s from standard error SE -> widen the cutoff to t* = 2.160 for margin of error 5.48 bpm -> show where normal z under-covers small samples.
+
+## Self-Checks (Yes / No)
+- Would a tired viewer lean in at second 5? Yes
+- Is there one drawn object they would remember tomorrow? Yes
+- Does every number have a place on screen? Yes
+- Is exactly one thing lit per sentence? Yes
+- Is any scene just a chart with labels? No
+`;
+  fs.writeFileSync(path.join(dir, 'SPINE.md'), spineMd, 'utf8');
   fs.writeFileSync(path.join(dir, 'episode.json'), JSON.stringify(baseEpisode, null, 2) + '\n', 'utf8');
   return baseEpisode;
 }

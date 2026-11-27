@@ -12,6 +12,7 @@ import {
   normalizeForSpeech,
   parsePauseSegments,
   parseScriptInput,
+  resolvePointPauseSec,
   stripPauseTags,
 } from './audio-text.mjs';
 import {
@@ -180,12 +181,17 @@ export function splicePauseSegments(segments = [], clauseResults = [], fallbackS
       pauseSamples += silence.length;
       const beatEndSec = curSamples / clipSampleRate;
       chunks.push(silence);
-      pauses.push({
+      const pauseEntry = {
         index: pauseIdx++,
         sec: seg.sec,
         beatStartSec: roundSec(beatStartSec),
         beatEndSec: roundSec(beatEndSec),
-      });
+      };
+      if (seg.pauseKind) {
+        pauseEntry.pauseKind = seg.pauseKind;
+        pauseEntry.kind = seg.pauseKind;
+      }
+      pauses.push(pauseEntry);
     }
   }
 
@@ -222,7 +228,8 @@ export async function synthesizeNarrationWithPauses(narration, opts = {}) {
   const maxPasses = Math.max(1, Number(opts.maxAdaptivePasses) || 2);
 
   const rawText = String(narration ?? '');
-  const segments = parsePauseSegments(rawText);
+  const pointPauseSec = resolvePointPauseSec({ pointPauseSec: opts.pointPauseSec, episode: opts.episode });
+  const segments = parsePauseSegments(rawText, { pointPauseSec });
   const sayPlain = stripPauseTags(rawText);
   const words = countSpokenWords(sayPlain);
   const speechItems = [];
@@ -241,6 +248,7 @@ export async function synthesizeNarrationWithPauses(narration, opts = {}) {
       engine: reqEngine,
       voice: resolveVoice(reqVoice, reqEngine === 'auto' ? 'kokoro' : reqEngine),
       rateUsed,
+      pointPauseSec,
       words,
       sayPlain,
       spokenSec: 0,
@@ -313,6 +321,7 @@ export async function synthesizeNarrationWithPauses(narration, opts = {}) {
     engine: batch.engine,
     voice: spliced.voice || resolveVoice(reqVoice, batch.engine === 'mock' ? 'kokoro' : batch.engine),
     rateUsed,
+    pointPauseSec,
     words,
     sayPlain,
     spokenSec: spliced.spokenSec,
@@ -384,6 +393,7 @@ export async function buildEpisodeNarration(episode, opts = {}) {
     preset.adaptiveWpm,
   );
   const maxPasses = Math.max(1, Number(opts.maxAdaptivePasses) || 2);
+  const pointPauseSec = resolvePointPauseSec({ pointPauseSec: opts.pointPauseSec, episode });
 
   const rawScenes = normalizeEpisodeScenes(episode);
   const flatBeatEntries = [];
@@ -395,7 +405,7 @@ export async function buildEpisodeNarration(episode, opts = {}) {
       const beat = sc.beats[bi] || {};
       const beatId = String(beat.id || beat.name || `${sc.sceneId}.${String.fromCharCode(97 + bi)}`);
       const rawText = String(beat.narration ?? beat.say ?? '').trim();
-      const segments = parsePauseSegments(rawText);
+      const segments = parsePauseSegments(rawText, { pointPauseSec });
       const sayPlain = stripPauseTags(rawText);
       const words = countSpokenWords(sayPlain);
       const leadSec = Number.isFinite(Number(beat.holds?.leadSec ?? beat.audioLead))
@@ -609,16 +619,23 @@ export async function buildEpisodeNarration(episode, opts = {}) {
         episodeEndSec: roundSec(voiceStartSec + cl.beatEndSec),
       }));
 
-      const pauses = sp.pauses.map((p) => ({
-        index: p.index,
-        sec: p.sec,
-        beatStartSec: p.beatStartSec,
-        beatEndSec: p.beatEndSec,
-        sceneStartSec: roundSec(voiceSceneStartSec + p.beatStartSec),
-        sceneEndSec: roundSec(voiceSceneStartSec + p.beatEndSec),
-        episodeStartSec: roundSec(voiceStartSec + p.beatStartSec),
-        episodeEndSec: roundSec(voiceStartSec + p.beatEndSec),
-      }));
+      const pauses = sp.pauses.map((p) => {
+        const entry = {
+          index: p.index,
+          sec: p.sec,
+          beatStartSec: p.beatStartSec,
+          beatEndSec: p.beatEndSec,
+          sceneStartSec: roundSec(voiceSceneStartSec + p.beatStartSec),
+          sceneEndSec: roundSec(voiceSceneStartSec + p.beatEndSec),
+          episodeStartSec: roundSec(voiceStartSec + p.beatStartSec),
+          episodeEndSec: roundSec(voiceStartSec + p.beatEndSec),
+        };
+        if (p.pauseKind) {
+          entry.pauseKind = p.pauseKind;
+          entry.kind = p.pauseKind;
+        }
+        return entry;
+      });
 
       const beatCue = {
         beatId: ent.beatId,
@@ -658,6 +675,7 @@ export async function buildEpisodeNarration(episode, opts = {}) {
           engine: usedEngine,
           voice: beatCue.voice,
           rate: ent.rateUsed,
+          pointPauseSec,
           pauseAware: true,
           text: ent.rawText,
         })).digest('hex');
@@ -708,6 +726,7 @@ export async function buildEpisodeNarration(episode, opts = {}) {
     engine: usedEngine,
     voice: firstResolvedVoice,
     sampleRate: epSampleRate,
+    pointPauseSec,
     totalDurSec,
     scenes: scenesMap,
     sceneList,
@@ -758,6 +777,7 @@ export async function buildEpisodeNarration(episode, opts = {}) {
     engine: usedEngine,
     voice: firstResolvedVoice,
     preset: presetName,
+    pointPauseSec,
     totalDurSec,
     cachedCount,
     totalClauses,
@@ -845,13 +865,17 @@ export async function synthesizeLessonAudio(spec, flags = {}) {
   const synth = flags.synth || null;
   const batchFn = typeof flags.synthBatch === 'function' ? flags.synthBatch : synthesizeBatch;
   const targetSampleRate = Number(flags.sampleRate) > 0 ? Number(flags.sampleRate) : AUDIO_SAMPLE_RATE;
+  const pointPauseSec = resolvePointPauseSec({
+    pointPauseSec: flags.pointPauseSec ?? flags['point-pause'],
+    episode: spec,
+  });
 
   const items = [];
   const beatMap = [];
   for (let k = 0; k < beats.length; k++) {
     const b = beats[k];
     const rawText = String(b.narration || b.say || '').trim();
-    const segments = parsePauseSegments(rawText);
+    const segments = parsePauseSegments(rawText, { pointPauseSec });
     const sayPlain = stripPauseTags(rawText);
     const words = countSpokenWords(sayPlain);
     const hasInlinePauses = segments.some((s) => s.kind === 'pause');
@@ -1099,6 +1123,7 @@ export async function synthesizeSpeechToFile({
   profile: passedProfile,
   cacheDir,
   synth,
+  pointPauseSec,
 } = {}) {
   const profile = passedProfile || loadProfile();
   const script = parseScriptInput({ text, file, dialogue: Boolean(dialogue), pronounce });
@@ -1108,12 +1133,13 @@ export async function synthesizeSpeechToFile({
   const reqRate = Number(rate != null ? rate : (script.rate != null ? script.rate : (profile.audioRate != null ? profile.audioRate : (preset?.rate || 1.0)))) || 1.0;
   const sfxMode = String(sfx || script.sfx || profile.audioSfx || preset?.sfx || 'subtle').toLowerCase();
   const mergedPronounce = { ...(script.pronounce || {}), ...(pronounce || {}) };
+  const resolvedPointPauseSec = resolvePointPauseSec({ pointPauseSec });
 
   const segPlans = [];
   const flatItems = [];
   for (const seg of script.segments) {
     const rawSegText = String(seg.rawText ?? seg.text ?? '');
-    const pauseSegs = parsePauseSegments(rawSegText);
+    const pauseSegs = parsePauseSegments(rawSegText, { pointPauseSec: resolvedPointPauseSec });
     const hasPause = pauseSegs.some((p) => p.kind === 'pause');
     const speechSegs = pauseSegs.filter((p) => p.kind === 'speech');
     if (hasPause && speechSegs.length > 0) {

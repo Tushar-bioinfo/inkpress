@@ -102,6 +102,9 @@
       const padX = Math.max(6, T * 0.03);
       const colGap = Math.max(10, T * 0.05);
       const ruleGap = Math.max(4, T * 0.02);
+      const brGutter = cutSet.size > 0 ? Math.min(46, Math.max(30, Math.round(W * 0.145))) : 0;
+      const brOff = cutSet.size > 0 ? Math.min(34, Math.max(22, brGutter - 10)) : 34;
+      const tableW = W - brGutter;
 
       function measure(bodyL) {
         const L = Math.max(mf, bodyL);
@@ -129,36 +132,46 @@
       for (let L = startL; L >= mf; L -= 1) {
         const m = measure(L);
         fit = m;
-        if (m.needW <= W + 0.5 && m.needH <= H + 0.5) break;
+        if (m.needW <= tableW + 0.5 && m.needH <= H + 0.5) break;
       }
 
-      if (fit.needW > W + 0.5 || fit.needH > H + 0.5) {
+      if (fit.needW > tableW + 0.5 || fit.needH > H + 0.5) {
         S.issue(
-          `table: ${nc} cols x ${nr} rows cannot fit inside ${Math.round(W)}x${Math.round(H)} at minFont ${mf}`,
-          `increase T to >= ${Math.ceil(Math.max(fit.needW / TABLE_W, fit.needH))}, shorten cells/headers, or use fewer rows/cols`
+          `table: ${nc} cols x ${nr} rows cannot fit inside ${Math.round(tableW)}x${Math.round(H)} at minFont ${mf}`,
+          `increase T to >= ${Math.ceil(Math.max((fit.needW + brGutter) / TABLE_W, fit.needH))}, shorten cells/headers, or use fewer rows/cols`
         );
       }
 
-      const extraH = Math.max(0, H - fit.needH);
+      const rawExtraH = Math.max(0, H - fit.needH);
+      const botReserve = cutSet.has(nr - 1) ? Math.min(32, Math.max(0, rawExtraH - 12)) : 0;
+      const extraH = Math.max(0, rawExtraH - botReserve);
       const headH = fit.headH + extraH * 0.16;
       const rowH = fit.rowH + (extraH * 0.84) / Math.max(1, nr);
       const totH = headH + ruleGap + nr * rowH;
-      const yTop = -totH / 2;
+      const yTop = botReserve > 0 ? (-H / 2) : (-totH / 2);
       const yHead = yTop + headH * 0.5;
       const yRule = yTop + headH + ruleGap * 0.5;
 
       const sumNeed = fit.colNeed.reduce((s, v) => s + v, 0) || 1;
-      const availW = Math.max(sumNeed, W - 2 * padX - Math.max(0, nc - 1) * colGap);
+      let xLeft, xStart, availW;
+      if (cutSet.size > 0) {
+        const innerPadL = Math.min(11, padX + Math.max(0, (tableW - fit.needW) * 0.5));
+        xLeft = -W / 2 + brGutter;
+        xStart = xLeft + innerPadL;
+        availW = Math.max(sumNeed, tableW - innerPadL - padX - Math.max(0, nc - 1) * colGap);
+      } else {
+        availW = Math.max(sumNeed, W - 2 * padX - Math.max(0, nc - 1) * colGap);
+        xStart = -Math.min(W, sumNeed + Math.max(0, availW - sumNeed) + 2 * padX + Math.max(0, nc - 1) * colGap) / 2 + padX;
+        xLeft = xStart - padX * 0.5;
+      }
       const extraW = Math.max(0, availW - sumNeed);
       const colW = fit.colNeed.map((w) => w + (extraW * w) / sumNeed);
-      const xStart = -Math.min(W, sumNeed + extraW + 2 * padX + Math.max(0, nc - 1) * colGap) / 2 + padX;
       const colX = [];
       let cx = xStart;
       for (let j = 0; j < nc; j++) {
         colX.push(cx);
         cx += colW[j] + (j < nc - 1 ? colGap : 0);
       }
-      const xLeft = xStart - padX * 0.5;
       const xRight = cx + padX * 0.5;
 
       const headP = seg(q, 0, 0.34);
@@ -175,6 +188,7 @@
         S.line(xLeft, yRule, xRight, yRule, { c: 'ink', w: clamp(T * 0.025, 4.5, 8.5), draw: headP });
       }
 
+      const visibleCutRows = [];
       rows.forEach((row, i) => {
         const rp = seg(q, 0.22 + (i / nr) * 0.45, 0.42 + (i / nr) * 0.45);
         if (rp <= 0.01) return;
@@ -216,7 +230,7 @@
           }
         }
 
-        const cellA = (isCut ? 0.52 : 1) * rp;
+        const cellA = (isCut ? 0.5 : 1) * rp;
         const cellC = 'ink';
         const sd = isCut ? { spotDimmed: true } : null;
         row.forEach((v, j) => {
@@ -231,14 +245,7 @@
           }
         });
 
-        if (isCut) {
-          const sp = seg(q, 0.72, 1.0);
-          if (sp > 0.01) {
-            S.line(xLeft - 2, ry + 1.5, xRight + 2, ry - 1.5, {
-              c: 'ink', w: clamp(T * 0.018, 3.5, 6), a: 1, draw: sp, strike: true,
-            });
-          }
-        }
+        if (isCut) visibleCutRows.push({ i, ryTop, rp });
 
         const lineY = ryTop + rowH;
         const isLast = i === nr - 1;
@@ -249,6 +256,60 @@
           draw: rp,
         });
       });
+
+      const sp = seg(q, 0.72, 1.0);
+      if (visibleCutRows.length > 0 && sp > 0.01) {
+        const runs = [];
+        let curRun = [visibleCutRows[0]];
+        for (let k = 1; k < visibleCutRows.length; k++) {
+          const prev = curRun[curRun.length - 1];
+          const cur = visibleCutRows[k];
+          if (cur.i === prev.i + 1) {
+            curRun.push(cur);
+          } else {
+            runs.push(curRun);
+            curRun = [cur];
+          }
+        }
+        runs.push(curRun);
+        for (let ri = 0; ri < runs.length; ri++) {
+          const run = runs[ri];
+          const first = run[0];
+          const last = run[run.length - 1];
+          const runA = run.reduce((m, r) => Math.min(m, r.rp), 1);
+          const runId = first.i === last.i
+            ? ('cut-row-' + first.i)
+            : ('cut-row-' + first.i + '-' + last.i);
+          const yBoxTop = first.ryTop + 2;
+          const yBoxBot = last.ryTop + rowH - 2;
+          const rowBox = {
+            x: xLeft,
+            y: yBoxTop,
+            w: xRight - xLeft,
+            h: Math.max(4, yBoxBot - yBoxTop),
+          };
+          if (typeof S.rejectMark === 'function') {
+            S.rejectMark(rowBox, {
+              id: runId,
+              p: sp,
+              a: runA,
+              offset: brOff,
+            });
+          } else {
+            const brPadY = 8;
+            const brHook = 16;
+            const brW = 5.5;
+            const bx = rowBox.x - brOff;
+            const y0 = rowBox.y - brPadY;
+            const y1 = rowBox.y + rowBox.h + brPadY;
+            const ym = y0 + (y1 - y0) * sp;
+            const pts = sp >= 0.98
+              ? [[bx + brHook, y0], [bx, y0], [bx, y1], [bx + brHook, y1]]
+              : [[bx + brHook, y0], [bx, y0], [bx, ym]];
+            S.path(pts, { c: 'c2', w: brW, pen: '4b', reg: true, wobble: 0, a: runA });
+          }
+        }
+      }
     },
   });
 
@@ -424,10 +485,10 @@
 
         const isLit = k < lit;
         const isCut = k >= total - cut;
-        const cTok = 'ink';
-        const fcTok = isLit ? 'c3' : main;
+        const cTok = isCut ? 'mute' : 'ink';
+        const fcTok = isCut ? 'mute' : (isLit ? 'c3' : main);
         const fillKind = isLit ? 'solid' : 'shade';
-        const ua = isCut ? 0.52 * kp : Math.min(1, kp * 2.2);
+        const ua = isCut ? 0.45 * kp : Math.min(1, kp * 2.2);
         const uOff = met ? met.off * sc : Math.min(3.5, rk * 0.18);
 
         if (unit === 'person' && tallOf) {
@@ -509,17 +570,6 @@
           S.path(s2, { c: cTok, w: strandW, wobble: 0.3, a: ua });
         } else {
           S.circle(ux, uy, rk, { c: cTok, fc: fcTok, fill: fillKind, w: uw, offX: uOff, offY: uOff, overshoot: 0, wobble: 0.4, a: ua });
-        }
-
-        if (isCut) {
-          const sp = seg(q, 0.76, 0.96);
-          if (sp > 0.01) {
-            const sx = tallOf ? unitW * 0.65 : r * 0.85;
-            const sy = tallOf ? unitH * 0.46 : r * 0.85;
-            S.line(ux - sx, uy + sy, ux + sx, uy - sy, {
-              c: 'ink', w: clamp(Math.min(sx, sy) * 0.22, 2.2, 5), wobble: 0.3, a: 1, draw: sp,
-            });
-          }
         }
       }
 
@@ -1017,14 +1067,21 @@
         }
 
         if (isCut) {
-          const strikeDy = clamp(T * 0.028, 5, 8.5);
           S.line(lx0, ly, lx1, ly, {
-            c: 'ink', w: lineW, wobble: 0.4, a: 0.52, draw: lp,
+            c: 'ink', w: lineW, wobble: 0.4, a: 0.50, draw: lp,
           });
           const sp = seg(q, 0.76, 1.0);
           if (sp > 0.01) {
-            S.line(lx0 - 6, ly + strikeDy, lx1 + 6, ly - strikeDy, {
-              c: 'ink', w: clamp(T * 0.015, 2.5, 4.2), wobble: 0.2, a: 1, draw: sp,
+            const gx = x0 + padX * 0.44;
+            const hook = clamp(sw * 0.045, 5, 10);
+            const y0b = ly - bandH * 0.42;
+            const y1b = ly + bandH * 0.42;
+            const ymb = y0b + (y1b - y0b) * sp;
+            const brPts = sp >= 0.98
+              ? [[gx + hook, y0b], [gx, y0b], [gx, y1b], [gx + hook, y1b]]
+              : [[gx + hook, y0b], [gx, y0b], [gx, ymb]];
+            S.path(brPts, {
+              c: 'c2', w: clamp(T * 0.014, 2.5, 4.2), pen: '4b', reg: true, wobble: 0, a: lp,
             });
           }
         } else {

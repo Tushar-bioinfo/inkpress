@@ -143,7 +143,7 @@
             if (pp < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
           }
           if (t1 - t0 < 1e-6) return;
-          S.line(a[0] + dx * t0, a[1] + dy * t0, a[0] + dx * t1, a[1] + dy * t1, { c: 'mute', w: wGuide, a: 0.32 * head, wobble: 0.2 });
+          S.line(a[0] + dx * t0, a[1] + dy * t0, a[0] + dx * t1, a[1] + dy * t1, { c: 'mute', w: wGuide, a: 0.32 * head, wobble: 0.2, isGrid: true });
         };
         S.clip(box, () => {
           for (let t = lo; t <= hi; t += u) {
@@ -152,8 +152,8 @@
           }
         });
       }
-      S.line(X0, oy, X1, oy, { w: wMark, draw: head, c: 'ink' });
-      S.line(ox, Y1, ox, Y0, { w: wMark, draw: head, c: 'ink' });
+      S.line(X0, oy, X1, oy, { w: wMark, draw: head, c: 'ink', isAxis: true });
+      S.line(ox, Y1, ox, Y0, { w: wMark, draw: head, c: 'ink', isAxis: true });
       {   // the final geometry, then a clear place for every name
         const O = P([0, 0]);
         seg([X0, oy], [X1, oy]); seg([ox, Y1], [ox, Y0]);

@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 export const PAUSE_MIN_SEC = 0.1;
 export const PAUSE_MAX_SEC = 8.0;
@@ -8,22 +10,84 @@ export const PAUSE_DEFAULT_RANGE_SEC = Object.freeze({ min: 0.6, max: 0.8 });
 export const PAUSE_BREATH_SEC = 1.7;
 export const PAUSE_BREATH_RANGE_SEC = Object.freeze({ min: 1.5, max: 2.0 });
 
-const PAUSE_TAG_SOURCE = '\\[\\s*pause(?:\\s+(?:(breath|short)|([+-]?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:secs?|s)?))?\\s*\\]';
+const DEFAULT_POINT_PAUSE_FALLBACK_SEC = 1.3;
+const DEFAULT_VIDEO_STAGE_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine', 'video-stage.js');
+const enginePointPauseCache = new Map();
+
+function clampPauseSec(raw, fallback = PAUSE_DEFAULT_SEC) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Number(Math.min(PAUSE_MAX_SEC, Math.max(PAUSE_MIN_SEC, n)).toFixed(4));
+}
+
+function parsePositiveFinite(val) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * Read `Ink.video.POINT_PAUSE_SEC` (or `pointPauseSec` / `DEFAULTS.pointPauseSec`) directly from
+ * `engine/video-stage.js` via a cached VM evaluation keyed by file `mtimeMs` and `size`.
+ * Falls back to `1.3` only when the engine file does not yet define it.
+ */
+export function resolveEnginePointPauseSec(enginePath = DEFAULT_VIDEO_STAGE_PATH) {
+  const absPath = path.resolve(enginePath || DEFAULT_VIDEO_STAGE_PATH);
+  try {
+    const stat = fs.statSync(absPath);
+    const cached = enginePointPauseCache.get(absPath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.value;
+    }
+    const src = fs.readFileSync(absPath, 'utf8');
+    const ctx = vm.createContext({
+      Ink: {},
+      console: { warn() {}, log() {}, error() {} },
+    });
+    vm.runInContext(src, ctx, { filename: absPath });
+    const video = ctx.Ink && ctx.Ink.video;
+    const raw = video?.POINT_PAUSE_SEC ?? video?.pointPauseSec ?? video?.DEFAULTS?.pointPauseSec;
+    const parsed = parsePositiveFinite(raw);
+    const value = parsed != null
+      ? clampPauseSec(parsed, DEFAULT_POINT_PAUSE_FALLBACK_SEC)
+      : DEFAULT_POINT_PAUSE_FALLBACK_SEC;
+    enginePointPauseCache.set(absPath, { mtimeMs: stat.mtimeMs, size: stat.size, value });
+    return value;
+  } catch {
+    return DEFAULT_POINT_PAUSE_FALLBACK_SEC;
+  }
+}
+
+/**
+ * Resolve point pause duration (clamped to `[PAUSE_MIN_SEC, PAUSE_MAX_SEC]`) with precedence:
+ * `opts.pointPauseSec ?? episode?.pointPauseSec ?? episode?.audio?.pointPauseSec ?? Ink.video.POINT_PAUSE_SEC`.
+ */
+export function resolvePointPauseSec(opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const chosen = parsePositiveFinite(o.pointPauseSec)
+    ?? parsePositiveFinite(o.episode?.pointPauseSec)
+    ?? parsePositiveFinite(o.episode?.audio?.pointPauseSec)
+    ?? resolveEnginePointPauseSec(o.enginePath);
+  return clampPauseSec(chosen, DEFAULT_POINT_PAUSE_FALLBACK_SEC);
+}
+
+const PAUSE_TAG_SOURCE = '\\[\\s*pause(?:\\s+(?:(breath|short|point)|([+-]?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:secs?|s)?))?\\s*\\]';
 
 function makePauseRe() {
   return new RegExp(PAUSE_TAG_SOURCE, 'gi');
 }
 
-/** Format an inline `[pause Xs]` tag (`0.7s` short break or `'breath'` -> `1.7s` breathing pause, clamped to `[0.1, 8.0]`). */
-export function formatPauseTag(sec = PAUSE_DEFAULT_SEC) {
+/** Format an inline `[pause Xs]` tag (`0.7s` short, `'breath'` -> `1.7s`, `'point'` -> resolved `pointPauseSec`, clamped to `[0.1, 8.0]`). */
+export function formatPauseTag(sec = PAUSE_DEFAULT_SEC, opts = {}) {
   if (typeof sec === 'string') {
     const token = sec.trim().toLowerCase();
     if (token === 'breath') return `[pause ${PAUSE_BREATH_SEC}]`;
     if (token === 'short') return `[pause ${PAUSE_DEFAULT_SEC}]`;
+    if (token === 'point') return `[pause ${resolvePointPauseSec(opts)}]`;
   }
   const raw = Number(sec);
   const clamped = Number.isFinite(raw)
-    ? Number(Math.min(PAUSE_MAX_SEC, Math.max(PAUSE_MIN_SEC, raw)).toFixed(4))
+    ? clampPauseSec(raw, PAUSE_DEFAULT_SEC)
     : PAUSE_DEFAULT_SEC;
   return `[pause ${clamped}]`;
 }
@@ -83,28 +147,41 @@ const UNICODE_GREEK_WORDS = {
 
 const UNICODE_GREEK_RE = /([αβγδεθλμστφωπ])/g;
 
-/** Parse inline `[pause Xs]`, `[pause short]` (`0.7s`), and `[pause breath]` (`1.7s`) tags into ordered speech/pause segments. */
-export function parsePauseSegments(text) {
+/** Parse inline `[pause Xs]`, `[pause short]` (`0.7s`), `[pause point]`, and `[pause breath]` (`1.7s`) tags into ordered speech/pause segments. */
+export function parsePauseSegments(text, opts = {}) {
   const src = String(text ?? '');
   if (!src.trim()) return [];
   const re = makePauseRe();
   const segs = [];
+  let cachedPointSec;
   let last = 0;
   let m;
   while ((m = re.exec(src)) !== null) {
     const speech = src.slice(last, m.index).replace(/\s+/g, ' ').trim();
     if (speech) segs.push({ kind: 'speech', text: speech });
     let rawSec;
+    let pauseKind;
     if (m[1]) {
-      rawSec = m[1].toLowerCase() === 'breath' ? PAUSE_BREATH_SEC : PAUSE_DEFAULT_SEC;
+      const tok = m[1].toLowerCase();
+      if (tok === 'breath') {
+        rawSec = PAUSE_BREATH_SEC;
+      } else if (tok === 'point') {
+        if (cachedPointSec === undefined) cachedPointSec = resolvePointPauseSec(opts);
+        rawSec = cachedPointSec;
+        pauseKind = 'point';
+      } else {
+        rawSec = PAUSE_DEFAULT_SEC;
+      }
     } else if (m[2] !== undefined) {
       rawSec = Number(m[2]);
     } else {
       rawSec = PAUSE_DEFAULT_SEC;
     }
     if (Number.isFinite(rawSec)) {
-      const sec = Number(Math.min(PAUSE_MAX_SEC, Math.max(PAUSE_MIN_SEC, rawSec)).toFixed(4));
-      segs.push({ kind: 'pause', sec });
+      const sec = clampPauseSec(rawSec);
+      const pauseSeg = { kind: 'pause', sec };
+      if (pauseKind) pauseSeg.pauseKind = pauseKind;
+      segs.push(pauseSeg);
     }
     last = m.index + m[0].length;
   }

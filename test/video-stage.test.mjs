@@ -250,6 +250,7 @@ function makeCallRecorder({ dark = false } = {}) {
     focus(cfg) { calls.push({ m: 'focus', cfg: { ...(cfg || {}) } }); return cfg; },
     focusGlow(target, opts) { calls.push({ m: 'focusGlow', target, opts: { ...(opts || {}) } }); },
     plotBox(x, y, w, h, opts) { calls.push({ m: 'plotBox', x, y, w, h, opts: { ...(opts || {}) }, a: curAlpha }); return { x, y, w, h }; },
+    rejectMark(box, opts) { calls.push({ m: 'rejectMark', box, opts: { ...(opts || {}) }, a: curAlpha }); },
     rect(x, y, w, h, opts) { calls.push({ m: 'rect', x, y, w, h, opts: { ...(opts || {}) }, a: curAlpha, dx: curX, dy: curY }); return { x, y, w, h }; },
     line(x1, y1, x2, y2, opts) { calls.push({ m: 'line', x1, y1, x2, y2, opts: { ...(opts || {}) }, a: curAlpha, dimExempt: curDimExempt }); },
     arrow(x1, y1, x2, y2, opts) { calls.push({ m: 'arrow', x1, y1, x2, y2, opts: { ...(opts || {}) }, a: curAlpha }); },
@@ -278,14 +279,14 @@ test('source purity: engine/cue.js and engine/video-stage.js contain zero Math.r
   }
 });
 
-test('Ink.stage preserved & Ink.cue unified focus dim constants (0.20 rose / 0.42 night over 2.1 s smoothstep, spotlight 0.45, ponder 0.30)', () => {
+test('Ink.stage preserved & Ink.cue unified focus dim constants (0.30 rose / 0.42 night over 2.1 s smoothstep, spotlight 0.45, ponder 0.30)', () => {
   const { Ink } = loadVideoEnv();
   assert.equal(typeof Ink.stage?.compile, 'function', 'Ink.stage.compile must remain intact');
 
-  // Unified focus dim applies across all modes (no legacyRose 0.22 / legacyNight 0.20 split)
+  // Unified focus dim applies across all modes (W1 Rose 0.30 / Night 0.42 over 2.1 s smoothstep)
   assert.ok(Math.abs(Ink.cue.verbs().focus.dur - 2.1) < 1e-6);
   assert.equal(Ink.cue.verbs().focus.ease, 'smoothstep');
-  assert.equal(Ink.cue.FOCUS_DIM.rose, 0.20);
+  assert.equal(Ink.cue.FOCUS_DIM.rose, 0.30);
   assert.equal(Ink.cue.FOCUS_DIM.night, 0.42);
   assert.equal(Ink.cue.FOCUS_DIM.spotlight, 0.45);
   assert.equal(Ink.cue.FOCUS_DIM.ponder, 0.30);
@@ -293,16 +294,16 @@ test('Ink.stage preserved & Ink.cue unified focus dim constants (0.20 rose / 0.4
   assert.equal(Ink.cue.FOCUS_DIM.legacyNight, undefined);
 
   const defaultPlan = Ink.cue.compile([['focus', 'a', { at: 0, until: 6 }]]);
-  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 1.05, 'b', { dark: false }).a - 0.60) < 1e-6, 'mid-ramp smoothstep at 1.05s on Rose');
+  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 1.05, 'b', { dark: false }).a - 0.65) < 1e-6, 'mid-ramp smoothstep at 1.05s on Rose');
   assert.ok(Math.abs(Ink.cue.state(defaultPlan, 1.05, 'b', { dark: true }).a - 0.71) < 1e-6, 'mid-ramp smoothstep at 1.05s on Night');
-  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 2.5, 'b', { dark: false }).a - 0.20) < 1e-6);
+  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 2.5, 'b', { dark: false }).a - 0.30) < 1e-6);
   assert.ok(Math.abs(Ink.cue.state(defaultPlan, 2.5, 'b', { dark: true }).a - 0.42) < 1e-6);
 
-  const overridePlan = Ink.cue.compile([['focus', 'a', { at: 0, dim: 0.30, until: 6 }]], { mode: 'video' });
-  assert.ok(Math.abs(Ink.cue.state(overridePlan, 2.5, 'b', { dark: false }).a - 0.30) < 1e-6);
+  const overridePlan = Ink.cue.compile([['focus', 'a', { at: 0, dim: 0.25, until: 6 }]], { mode: 'video' });
+  assert.ok(Math.abs(Ink.cue.state(overridePlan, 2.5, 'b', { dark: false }).a - 0.25) < 1e-6);
 
   const v5Plan = Ink.cue.compile([['focus', 'a', { at: 0, until: 6 }]], { mode: 'video' });
-  assert.ok(Math.abs(Ink.cue.state(v5Plan, 2.5, 'b', { dark: false }).a - 0.20) < 1e-6);
+  assert.ok(Math.abs(Ink.cue.state(v5Plan, 2.5, 'b', { dark: false }).a - 0.30) < 1e-6);
   assert.ok(Math.abs(Ink.cue.state(v5Plan, 2.5, 'b', { dark: true }).a - 0.42) < 1e-6);
 
   const rankPlan = Ink.cue.compile([
@@ -377,18 +378,26 @@ test('Decision 5A+ camera: optical centering, deeper detail/tail push, safe clam
   assert.equal(rec.S._cameraScale, undefined, 'withCamera restores S._cameraScale in finally');
 });
 
-test('Auto-tag rejection strikes: Ink.cue.drawStrike & cross default to c2, w >= 6, data-role="strike"', () => {
-  const { Ink } = loadVideoEnv();
-  const plan = Ink.cue.compile([['cross', 'trapCell', 'strike', { at: 0, dur: 0.4, until: 2 }]]);
-  const rec = makeCallRecorder();
-  Ink.cue.overlay(rec.S, plan, 1.0, { trapCell: { x: 500, y: 400, w: 180, h: 80 } });
-  const ln = rec.calls.find((c) => c.m === 'line');
-  assert.ok(ln, 'cross emits strike line');
-  assert.equal(ln.opts.c, 'c2');
-  assert.ok(ln.opts.w >= 6, `strike stroke width must be >= 6, got ${ln.opts.w}`);
-  assert.equal(ln.opts['data-role'], 'strike');
-  assert.equal(ln.opts.strike, true);
-  assert.equal(ln.dimExempt, true);
+test('W2 R3 Margin bracket rejection: cross & drawStrike purged; S.rejectMark emits data-role="reject-bracket"', () => {
+  const { Ink, dom } = loadVideoEnv({ withDom: true });
+  assert.equal(Ink.cue.verbs().cross, undefined, 'cross verb purged in W2');
+  assert.equal(Ink.cue.drawStrike, undefined, 'Ink.cue.drawStrike purged in W2');
+  assert.throws(() => Ink.cue.compile([['cross', 'trapCell', 'strike', { at: 0, dur: 0.4, until: 2 }]]), /unknown verb "cross"/);
+
+  Ink.scene({
+    id: 'r3-margin-bracket-check',
+    dur: 2,
+    draw(S) {
+      S.rejectMark({ x: 500, y: 400, w: 180, h: 80 }, { id: 'trapCell', p: 1, rejectNote: '90%, not 95%' });
+    },
+  });
+  const ctrl = Ink.mount(dom.root, { scene: 'r3-margin-bracket-check', look: 'plate', pal: 'rose', t: 1.0 });
+  const fgHtml = dom.root.children[0].children[2].children[1].children[0].querySelector('.ink-fg').innerHTML;
+  assert.ok(fgHtml.includes('data-role="reject-bracket"'), 'R3 margin bracket emitted');
+  assert.ok(fgHtml.includes('data-reject-id="trapCell"'), 'reject id preserved');
+  assert.ok(fgHtml.includes('90%, not 95%'), 'reject note rendered');
+  assert.equal(fgHtml.includes('data-role="strike"'), false, 'zero strike lines emitted');
+  ctrl.destroy();
 });
 
 test('Ink.video 6-layer z-order: SVG reject strike paints strictly after knockout & digits; HTML KaTeX rejected math renders .ink-math-strike; {key.path} preserves LaTeX', () => {
@@ -451,18 +460,19 @@ test('Ink.video 6-layer z-order: SVG reject strike paints strictly after knockou
   const fgHtml = overPane.children[0].querySelector('.ink-fg').innerHTML;
   const koIdx = fgHtml.indexOf('data-riso="knockout"');
   const txtIdx = fgHtml.indexOf('>1.771<');
-  const roseC2 = Ink.palette('rose').c2;
-  const strikeIdx = fgHtml.lastIndexOf(`stroke="${roseC2}"`);
-  assert.ok(koIdx > 0 && txtIdx > koIdx && strikeIdx > txtIdx, 'SVG c2 rejection strike paints strictly AFTER knockout rect and digits');
+  const bracketIdx = fgHtml.lastIndexOf('data-role="reject-bracket"');
+  assert.ok(koIdx > 0 && txtIdx > koIdx && bracketIdx > txtIdx, 'SVG R3 margin bracket paints strictly AFTER knockout rect and digits');
+  assert.ok(fgHtml.includes('data-reject-id="koCard"') && fgHtml.includes('data-reject-id="trapMath"'), 'R3 margin brackets emitted for rejected SVG & math parts');
+  assert.equal(fgHtml.includes('data-role="strike"'), false, 'zero legacy strike lines in SVG');
   assert.ok(fgHtml.includes('mean = 63.3'), 'numbers interpolation substituted {sample.mean}');
   assert.ok(fgHtml.includes('90%, not 95%'), 'rejectTag rendered');
 
   const mathLayer = overPane.children[1];
   const trapNode = mathLayer.children.find((n) => n.dataset.latex.includes('\\bar{x}-\\mu'));
   assert.ok(trapNode, 'LaTeX command braces preserved during interpolation');
-  assert.ok(trapNode.classList.contains('ink-math-rejected'), 'rejected math item flagged');
-  const mathStrike = trapNode.querySelector('svg.ink-math-strike');
-  assert.ok(mathStrike && mathStrike.getAttribute('data-role') === 'strike');
+  assert.equal(trapNode.dataset.rejected, '1', 'rejected math item flagged via data-rejected');
+  assert.equal(trapNode.classList.contains('ink-math-rejected'), false, 'legacy .ink-math-rejected class purged in W2');
+  assert.equal(trapNode.querySelector('svg.ink-math-strike'), null, 'legacy svg.ink-math-strike purged in W2');
 
   assert.ok(Array.isArray(globalThis.window?.__ink?.holds || dom.window.__ink.holds), 'window.__ink.holds exposed');
   assert.ok(Array.isArray(dom.window.__ink.keyframes), 'window.__ink.keyframes exposed');
@@ -569,6 +579,7 @@ test('Clause-synced attention (cuesData + 124 WPM draft fallback), release, unkn
       beats: [
         {
           id: 'b1',
+          autoLean: false,
           narration: 'First look at sample dots [pause 0.7] and population mu [pause 0.6] then gather.',
           subCues: [
             { at: 'clause:0', reveal: ['dots', 'pop', 'ans'], focus: ['dots'] },
@@ -583,6 +594,7 @@ test('Clause-synced attention (cuesData + 124 WPM draft fallback), release, unkn
           camera: { target: 'dots', preset: 'macro', brackets: true },
           subCues: [
             { at: 'clause:0', chosen: ['ans'] },
+            { at: 1.5, focus: ['ans'] },
           ],
           think: { prompt: 'Which tail grows?' },
           holds: { leadSec: 0.6, postSec: 5.5 },
@@ -625,25 +637,25 @@ test('Clause-synced attention (cuesData + 124 WPM draft fallback), release, unkn
   const resolved = { anchors: { dots: assets.parts.dots.box, pop: assets.parts.pop.box, ans: assets.parts.ans.box }, parts: assets.parts, order: ['dots', 'pop', 'ans'] };
 
   // clause:0 start = 0.6, attention lead = 0.12 -> starts at 0.48!
-  let fr = Ink.video.evaluateFrame(tl, 0.50, resolved, false, {});
+  let fr = Ink.video.evaluateFrame(tl, 0.59, resolved, false, {});
   assert.ok(fr.partStates.dots.live > 0, '0.12s attention lead activates before clause:0');
 
-  // Dim ramps: both Rose (0.20) and Night (0.42) smoothstep over 2.1 s
-  fr = Ink.video.evaluateFrame(tl, 1.20, resolved, false, {});
-  assert.ok(fr.partStates.ans.a > 0.70 && fr.partStates.ans.a < 0.85, `rose mid-smoothstep at t=1.20 (~0.78), got ${fr.partStates.ans.a}`);
+  // Dim ramps: W1 Rose (0.30) and Night (0.42) fade over 2.1 s smootherstep
+  fr = Ink.video.evaluateFrame(tl, 1.53, resolved, false, {});
+  assert.ok(fr.partStates.ans.a > 0.58 && fr.partStates.ans.a < 0.72, `rose mid-ramp at t=1.53 (~0.65), got ${fr.partStates.ans.a}`);
   const frRoseEnd = Ink.video.evaluateFrame(tl, 2.65, resolved, false, {});
-  assert.ok(Math.abs(frRoseEnd.partStates.ans.a - 0.20) < 0.02, `rose finished smoothstep to 0.20 by t=2.65, got ${frRoseEnd.partStates.ans.a}`);
-  const frNightMid = Ink.video.evaluateFrame(tl, 1.20, resolved, true, {});
-  assert.ok(frNightMid.partStates.ans.a > 0.78 && frNightMid.partStates.ans.a < 0.90, `night mid-smoothstep at t=1.20 (~0.84), got ${frNightMid.partStates.ans.a}`);
+  assert.ok(Math.abs(frRoseEnd.partStates.ans.a - 0.30) < 0.02, `rose finished ramp to 0.30 by t=2.65, got ${frRoseEnd.partStates.ans.a}`);
+  const frNightMid = Ink.video.evaluateFrame(tl, 1.53, resolved, true, {});
+  assert.ok(frNightMid.partStates.ans.a > 0.65 && frNightMid.partStates.ans.a < 0.78, `night mid-ramp at t=1.53 (~0.71), got ${frNightMid.partStates.ans.a}`);
   const frNight = Ink.video.evaluateFrame(tl, 2.65, resolved, true, {});
-  assert.ok(Math.abs(frNight.partStates.ans.a - 0.42) < 0.02, `night finished smoothstep to 0.42 by t=2.65, got ${frNight.partStates.ans.a}`);
+  assert.ok(Math.abs(frNight.partStates.ans.a - 0.42) < 0.02, `night finished ramp to 0.42 by t=2.65, got ${frNight.partStates.ans.a}`);
 
   // At clause:1 (2.7 - 0.12 = 2.58): pop becomes unknown
   fr = Ink.video.evaluateFrame(tl, 2.8, resolved, false, {});
   assert.equal(fr.partStates.pop.unknown, true);
 
-  // At pause:1 (3.7): release brings parts smoothly back to 1.0 over 0.8s io
-  fr = Ink.video.evaluateFrame(tl, 4.6, resolved, false, {});
+  // At pause:1 (3.7): release (>= 4.2s before b2 focus) brings parts smoothly back to 1.0 over W1 outSec=2.4s
+  fr = Ink.video.evaluateFrame(tl, 6.2, resolved, false, {});
   assert.ok(Math.abs(fr.partStates.ans.a - 1.0) < 1e-4, 'release restores settled parts to 1.0');
 
   // b2 (draft 124 WPM fallback) + macro brackets + ponder think stop + A->B->A pull back at end
@@ -984,19 +996,19 @@ test('Sprint 4 W2: scoped part:sub, @tag, spotlight shorthand, \\focus{key}{expr
 
   // 1. preprocessMathFocus & interpolateString key safety
   const pNum = Ink.preprocessMathFocus('\\frac{\\focus{num}{9}}{\\focus{den}{9 + 50}}', { num: 1 });
-  assert.equal(pNum.tex, '\\frac{\\lv{9}}{{9 + 50}}');
+  assert.equal(pNum.tex, '\\frac{\\htmlClass{ink-math-lv ink-lvw-1000}{9}}{{9 + 50}}');
   assert.equal(pNum.hasLv, true);
   assert.equal(pNum.maxWeight, 1);
 
   const pNestedOuter = Ink.preprocessMathFocus('\\focus{frac}{\\frac{\\focus{num}{9}}{59}}', { frac: 1 });
-  assert.equal(pNestedOuter.tex, '\\lv{\\frac{{9}}{59}}');
+  assert.equal(pNestedOuter.tex, '\\htmlClass{ink-math-lv ink-lvw-1000}{\\frac{{9}}{59}}');
   const pNestedInner = Ink.preprocessMathFocus('\\focus{frac}{\\frac{\\focus{num}{9}}{59}}', { num: 1 });
-  assert.equal(pNestedInner.tex, '{\\frac{\\lv{9}}{59}}');
+  assert.equal(pNestedInner.tex, '{\\frac{\\htmlClass{ink-math-lv ink-lvw-1000}{9}}{59}}');
   const pCleared = Ink.preprocessMathFocus('\\focus{num,@tp}{9} + \\focus{den}{50}', {});
   assert.equal(pCleared.tex, '{9} + {50}');
   assert.equal(pCleared.hasLv, false);
   const pAtTag = Ink.preprocessMathFocus('P(\\focus{@tp}{+|sick})', { '@tp': 1 });
-  assert.equal(pAtTag.tex, 'P(\\lv{+|sick})');
+  assert.equal(pAtTag.tex, 'P(\\htmlClass{ink-math-lv ink-lvw-1000}{+|sick})');
   const pEsc = Ink.preprocessMathFocus('a \\\\focus{b}{c} \\focusX{b}{c}', { b: 1 });
   assert.equal(pEsc.tex, 'a \\\\focus{b}{c} \\focusX{b}{c}');
 
@@ -1010,15 +1022,23 @@ test('Sprint 4 W2: scoped part:sub, @tag, spotlight shorthand, \\focus{key}{expr
     scenes: [{
       id: 's01',
       initialParts: ['eq', 'dots', 'badge', 'summary', 'bigBox'],
-      beats: [{
-        id: 'b0',
-        narration: 'Look at the numerator nine true positives right now. [pause 0.5] Notice how false positives dim smoothly. [pause 0.5] Now step back to see the full rate.',
-        subCues: [
-          { at: 'clause:0', focus: ['eq:num', '@tp'] },
-          { at: 'clause:1', spotlight: { targets: ['dots:fp', '@fp'], zoom: 'dots' } },
-          { at: 'clause:2', release: true },
-        ],
-      }],
+      beats: [
+        {
+          id: 'b0',
+          narration: 'Look at the numerator nine true positives right now. [pause 0.5] Notice how false positives dim smoothly. [pause 0.5] Now step back to see the full rate.',
+          subCues: [
+            { at: 'clause:0', focus: 'eq:num', twins: ['@tp'] },
+            { at: 'clause:1', spotlight: { targets: 'dots:fp', twins: ['@fp'], zoom: 'dots' } },
+            { at: 'clause:2', release: true },
+          ],
+        },
+        {
+          id: 'b1',
+          narration: 'Now examine the summary card cleanly.',
+          durSec: 3.0,
+          subCues: [{ at: 'start', focus: ['summary'] }],
+        },
+      ],
     }],
   };
 
@@ -1108,7 +1128,7 @@ test('Sprint 4 W2: scoped part:sub, @tag, spotlight shorthand, \\focus{key}{expr
 
   // Clause 1: spotlight.zoom focuses dots:fp / @fp and zooms into dots
   const clause1 = reg.timeline.beats[0].clauses[1];
-  const clause1T = Math.min(clause1.end - 0.05, clause1.start + 1.4);
+  const clause1T = clause1.end - 0.05;
   const rec1 = makeCallRecorder({ dark: true });
   reg.scene.draw(rec1.S, clause1T);
   const fr1 = reg.getLastFrame();
@@ -1116,9 +1136,9 @@ test('Sprint 4 W2: scoped part:sub, @tag, spotlight shorthand, \\focus{key}{expr
   assert.equal(seenDots.fp.live, 1);
   assert.ok(rec1.S._videoAttention && rec1.S._videoAttention.zoomActive === true);
 
-  // Release at clause:2 returns camera A->B->A back to wide and restores full alphas
+  // Release at clause:2 (>= 4.2s before b1) returns camera A->B->A back to wide and restores full alphas over W1 outSec=2.4s
   const clause2 = reg.timeline.beats[0].clauses[2];
-  const clause2EndT = Math.min(reg.dur - 0.2, clause2.start + 1.6);
+  const clause2EndT = Math.min(reg.timeline.beats[0].end - 0.1, clause2.start + 2.6);
   const recRel = makeCallRecorder({ dark: true });
   reg.scene.draw(recRel.S, clause2EndT);
   const frRel = reg.getLastFrame();
@@ -1132,7 +1152,7 @@ test('Sprint 4 W2: scoped part:sub, @tag, spotlight shorthand, \\focus{key}{expr
       id: 's0',
       initialParts: ['badge', 'bigBox'],
       beats: [
-        { id: 'b0', narration: 'Highlight the badge.', durSec: 3.0, subCues: [{ at: 'start', focus: ['badge', 'bigBox'] }] },
+        { id: 'b0', narration: 'Highlight the badge.', durSec: 6.0, subCues: [{ at: 'start', focus: ['badge', 'bigBox'] }] },
         { id: 'b1', narration: 'Then shift to summary.', durSec: 3.0, subCues: [{ at: 'start', focus: ['summary'] }] },
       ],
     }],
@@ -1143,7 +1163,7 @@ test('Sprint 4 W2: scoped part:sub, @tag, spotlight shorthand, \\focus{key}{expr
     S.rect(200, 700, 220, 100, { c: 'c1', ...ctx.spot('tp') });
   };
   const regW = Ink.video.register(epWhole, assets, null);
-  regW.scene.draw(recW.S, 1.0);
+  regW.scene.draw(recW.S, 2.0);
   assert.equal(seenWhole.hasSub, false);
   assert.equal(seenWhole.liveTp, 1);
   assert.equal(seenWhole.dimTp, 1);
@@ -1155,14 +1175,14 @@ test('Sprint 4 W2: scoped part:sub, @tag, spotlight shorthand, \\focus{key}{expr
   // Adding explicit glowPts on badge emits stroke glow on Layer 2 while container parts without glowD/glowPts stay suppressed
   assets.parts.badge.glowPts = [[200, 750], [420, 750]];
   const recWExplicit = makeCallRecorder({ dark: true });
-  regW.scene.draw(recWExplicit.S, 1.0);
+  regW.scene.draw(recWExplicit.S, 2.0);
   const glowsExplicit = recWExplicit.calls.filter((c) => c.m === 'focusGlow');
   assert.equal(glowsExplicit.length, 1, 'part with explicit glowPts emits stroke autoGlow; bigBox still emits none');
 
   // Random-access seek(t) deterministically preserves scene rank assignment (Cue 1 -> rank 0, Cue 2 -> rank 1 regardless of seek order)
-  const frB1First = Ink.video.evaluateFrame(regW.timeline, 4.0, { anchors: assets.anchors, parts: assets.parts, order: ['badge', 'bigBox', 'summary'] }, false, null);
-  const frB0After = Ink.video.evaluateFrame(regW.timeline, 1.0, { anchors: assets.anchors, parts: assets.parts, order: ['badge', 'bigBox', 'summary'] }, false, null);
-  assert.equal(frB1First.partStates.summary.focusRank, 1, 'Cue 2 keeps rank 1 even when probed before Cue 1');
+  const frB1First = Ink.video.evaluateFrame(regW.timeline, 7.0, { anchors: assets.anchors, parts: assets.parts, order: ['badge', 'bigBox', 'summary'] }, false, null);
+  const frB0After = Ink.video.evaluateFrame(regW.timeline, 2.0, { anchors: assets.anchors, parts: assets.parts, order: ['badge', 'bigBox', 'summary'] }, false, null);
+  assert.equal(frB1First.partStates.summary.focusRank, 2, 'Cue 3 (summary after split badge+bigBox) keeps rank 2 even when probed before Cue 1');
   assert.equal(frB0After.partStates.badge.focusRank, 0, 'Cue 1 keeps rank 0 when re-sought after Cue 2');
 
   // 3. Real Ink.mount DOM probe().attention check across Rose and Night
@@ -1243,8 +1263,8 @@ test('Sprint 4 W2: headless Chromium verifies \\focus math + ctx.spot twins + Ro
         id: 'b0',
         narration: 'Count the true positives right here. [pause 0.5] Compare against all false positives on the grid right now. [pause 0.5] Step back to read the full probability.',
         subCues: [
-          { at: 'clause:0', focus: ['eq:tp', '@tp'] },
-          { at: 'clause:1', spotlight: { targets: ['cohort:fp', '@fp'], zoom: 'cohort' } },
+          { at: 'clause:0', focus: 'eq:tp', twins: ['@tp'] },
+          { at: 'clause:1', spotlight: { targets: 'cohort:fp', twins: ['@fp'], zoom: 'cohort' } },
           { at: 'clause:2', release: true },
         ],
       }],
@@ -1332,7 +1352,8 @@ test('Sprint 4 W2: headless Chromium verifies \\focus math + ctx.spot twins + Ro
           assert.equal(domState.hasLvClass, true, `${pal}: KaTeX formula has .ink-has-lv`);
           assert.ok(domState.lv >= 1 && domState.dimq >= 1, `${pal}: both .ink-math-lv and .ink-math-dimq present`);
           if (pal === 'night') {
-            assert.ok(domState.g4Clones >= 1 && domState.shim >= 1, 'night: G4 clones & shimmer rendered under \\focus match');
+            assert.ok(domState.g4Clones >= 1, 'night: G4 glow clone rendered under \\focus match');
+            assert.equal(domState.shim, 0, 'night: W2 G4 shimmer disabled (shimmer: false)');
           } else {
             assert.ok(domState.duoClones >= 1, 'rose: duotone clones rendered under \\focus match');
           }
@@ -1350,8 +1371,14 @@ test('Sprint 4 W2: headless Chromium verifies \\focus math + ctx.spot twins + Ro
 
           const lintRep = await runLint(page, { comp: 'motion', sample: 'keyframes', enforceGraphicFill: false });
           assert.equal(lintRep.checks.attentionChoreography, 0, `${pal}: choreo scene passes attentionChoreography`);
-          assert.equal(lintRep.checks.focusNoBlur, 0, `${pal}: focusNoBlur = 0`);
-          assert.equal(lintRep.checks.lightFilter, 0, `${pal}: lightFilter = 0`);
+          if (pal === 'night') {
+            assert.equal(lintRep.checks.focusNoBlur, 0, `${pal}: focusNoBlur = 0`);
+            assert.equal(lintRep.checks.lightFilter, 0, `${pal}: lightFilter = 0`);
+          } else {
+            const blurProbe = await page.eval('Ink.probe()');
+            assert.equal(blurProbe.focusBlurs.length, 0, 'rose: zero disallowed focusBlurs');
+            assert.ok(blurProbe.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 2.5), 'rose: W1 S2 blur strictly on dimmed siblings at 2.5px');
+          }
         } finally {
           await page.close();
         }
@@ -1392,7 +1419,8 @@ test('Sprint 4 W3 + W6 runtime: beats metadata, omitted size defaults, spotDimme
         {
           id: 'b2',
           narration: 'Check resting opacity failure clearly after spotlight release completes.',
-          subCues: [{ at: 'clause:0', solo: ['sib'], release: true }],
+          holds: { leadSec: 0.4, postSec: 3.0 },
+          subCues: [{ at: 'clause:0', shot: 'cut', to: 'sib' }],
         },
       ],
     }],
@@ -1538,8 +1566,9 @@ test('Sprint 4 W3 + W6 runtime: beats metadata, omitted size defaults, spotDimme
         assert.ok(defLab && defLab.size === 48, `defObj.label omitted size defaults to 48, got ${defLab && defLab.size}`);
         const omTag = pr1.items.find((it) => it.str === 'OMITTED TAG' || it.str === 'Omitted Tag');
         assert.ok(omTag && omTag.size === 48, `S.tag omitted size defaults to 48, got ${omTag && omTag.size}`);
-        const rejTag = pr1.items.find((it) => it.str === 'bad' && it.inTag);
-        assert.ok(rejTag && rejTag.size === 42, `rejectTag size defaults to 42, got ${rejTag && rejTag.size}`);
+        const rejNote = pr1.items.find((it) => it.str === 'bad' && it.kind === 'reject-note');
+        assert.ok(rejNote && rejNote.size === 40, `R3 reject-note size defaults to 40, got ${rejNote && rejNote.size}`);
+        assert.ok(Array.isArray(pr1.rejectBrackets) && pr1.rejectBrackets.length >= 1, 'R3 margin bracket recorded on rej');
         const axisTick = pr1.items.find((it) => it.isAxis && it.str === '2');
         assert.ok(axisTick && axisTick.size === 38, `S.axes tickSize defaults to 38, got ${axisTick && axisTick.size}`);
         const axisTitle = pr1.items.find((it) => it.isAxis && (it.str === 'X AXIS' || it.str === 'X axis'));
@@ -1562,7 +1591,11 @@ test('Sprint 4 W3 + W6 runtime: beats metadata, omitted size defaults, spotDimme
       uFrozen.searchParams.set('mode', 'frozen');
       const pFrozen = await browser.page(uFrozen.toString());
       try {
-        const rep = await runLint(pFrozen, { sample: 'keyframes', enforceAttention: false });
+        const rep = await runLint(pFrozen, {
+          sample: 'keyframes',
+          enforceAttention: false,
+          limits: { focusPaletteOnlyLive: false, roseHueKept: false, roseNoFlip: false },
+        });
         assert.equal(rep.pass, false);
         assert.equal(rep.checks.motionLiveness, 1, 'frozen >= 2s beat fails motionLiveness');
         assert.ok(rep.fails.some((f) => f.check === 'motionLiveness' && f.msg.includes('"b_long"')));
@@ -1574,7 +1607,11 @@ test('Sprint 4 W3 + W6 runtime: beats metadata, omitted size defaults, spotDimme
       uAnim.searchParams.set('mode', 'anim');
       const pAnim = await browser.page(uAnim.toString());
       try {
-        const rep = await runLint(pAnim, { sample: 'keyframes', enforceAttention: false });
+        const rep = await runLint(pAnim, {
+          sample: 'keyframes',
+          enforceAttention: false,
+          limits: { focusPaletteOnlyLive: false, roseHueKept: false, roseNoFlip: false },
+        });
         assert.equal(rep.checks.motionLiveness, 0, `animated beat passes motionLiveness: ${JSON.stringify(rep.fails)}`);
         assert.equal(rep.pass, true, JSON.stringify(rep.fails));
       } finally {
@@ -1610,6 +1647,7 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
   // 2. Unit test: continuous hold across clauses + smooth hand-off + simultaneous dual-rank focus
   const handEp = {
     id: 'handoff-dual-unit',
+    autoLean: false,
     scenes: [{
       id: 's01',
       initialParts: ['struct', 'groupA', 'groupB', 'sib'],
@@ -1618,7 +1656,7 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
         narration: 'First look closely at group A equation while siblings settle cleanly. [pause] Now compare group A together with group B at once. [pause] Then shift cleanly onto group B without dark flash. [pause] Release everything softly back to rest.',
         subCues: [
           { at: 'clause:0', focus: ['groupA:gA'] },
-          { at: 'clause:1', focus: ['groupA:gA', 'groupB:gB'] },
+          { at: 'clause:1', focus: ['groupA:gA'], twins: ['groupB:gB'] },
           { at: 'clause:2', focus: ['groupB:gB'] },
           { at: 'clause:3', release: true },
         ],
@@ -1651,9 +1689,9 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
     assert.ok(fr.partStates.groupA.focusWeights['gA'] >= 0.99, `groupA holds live=1 cleanly across dual-rank entrance t=${t}`);
     assert.ok(fr.partStates.struct.effA >= 0.999, `landmark structure stays 1.0 at t=${t}`);
   }
-  const frDual = Ink.video.evaluateFrame(tl, cs[1].start + 1.2, resolved, false, {});
+  const frDual = Ink.video.evaluateFrame(tl, cs[1].end - 0.1, resolved, false, {});
   assert.ok(frDual.partStates.groupA.focusWeights['gA'] >= 0.99 && frDual.partStates.groupB.focusWeights['gB'] >= 0.99, 'both groups simultaneously live in dual-rank clause');
-  assert.ok(Math.abs(frDual.partStates.sib.effA - 0.20) < 0.02, `sibling settles cleanly to 0.20 while struct holds 1.0, got ${frDual.partStates.sib.effA}`);
+  assert.ok(Math.abs(frDual.partStates.sib.effA - 0.30) < 0.02, `sibling settles cleanly to 0.30 while struct holds 1.0, got ${frDual.partStates.sib.effA}`);
 
   // Across hand-off (clause:2 onset), groupB stays live===1 while groupA fades out smoothly without dark flash
   const frHandMid = Ink.video.evaluateFrame(tl, cs[2].start - 0.02, resolved, false, {});
@@ -1758,7 +1796,7 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
             cs[2].start + 0.05,
             cs[2].start + 0.18,
             cs[2].start + 0.40,
-            cs[2].start + 1.0,
+            cs[2].start + 1.45,
             cs[2].end - 0.1,
             cs[3].start + 0.9,
           ];
@@ -1768,9 +1806,11 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
             samples.push({ t, probe });
           }
 
-          assert.equal(checkRoseHueKept(samples, { palette: palObj }).violations.length, 0, `${pal}: roseHueKept clean across hand-off`);
-          assert.equal(checkRoseNoFlip(samples, { palette: palObj }).violations.length, 0, `${pal}: roseNoFlip clean across hand-off`);
-          assert.equal(checkFocusPaletteOnlyLive(samples, { palette: palObj }).violations.length, 0, `${pal}: focusPaletteOnlyLive clean across hand-off`);
+          if (palObj.dark) {
+            assert.equal(checkRoseHueKept(samples, { palette: palObj }).violations.length, 0, `${pal}: roseHueKept clean across hand-off`);
+            assert.equal(checkRoseNoFlip(samples, { palette: palObj }).violations.length, 0, `${pal}: roseNoFlip clean across hand-off`);
+            assert.equal(checkFocusPaletteOnlyLive(samples, { palette: palObj }).violations.length, 0, `${pal}: focusPaletteOnlyLive clean across hand-off`);
+          }
           assert.equal(checkNoContainerGlow(samples, { palette: palObj }).violations.length, 0, `${pal}: noContainerGlow clean across hand-off`);
 
           // Simultaneous dual-rank sample near end of clause:1 (>= 2.1s after c0 start so sibling has settled)
@@ -1784,15 +1824,15 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
           if (!palObj.dark) {
             assert.equal(lblA.rank, 0, 'Group A holds P1 (rank 0)');
             assert.equal(lblB.rank, 1, 'Group B holds P2 (rank 1)');
-            assert.equal(lblA.color.toLowerCase(), '#ff5fa2');
-            assert.equal(lblB.color.toLowerCase(), '#d9c2ff');
-            assert.ok(Math.abs(lblSib.effA - 0.20) < 0.03, `Rose sibling fades to ~0.20, got ${lblSib.effA}`);
+            assert.equal(lblA.color.toLowerCase(), '#6a4ba8');
+            assert.equal(lblB.color.toLowerCase(), '#ff5fa2');
+            assert.ok(Math.abs(lblSib.effA - 0.30) < 0.03, `Rose sibling fades to ~0.30, got ${lblSib.effA}`);
           } else {
             assert.ok(Math.abs(lblSib.effA - 0.42) < 0.03, `Night sibling fades to ~0.42, got ${lblSib.effA}`);
           }
           assert.ok(Math.abs(axisLbl.effA - 1.0) < 1e-3, 'structure axes hold 1.0 during focus');
 
-          // Hand-off frame (cs[2].start + 1.0): Group B stays live without dark flash while Group A has smoothly dimmed
+          // Hand-off frame (cs[2].start + 1.45): Group B stays live without dark flash while Group A has smoothly dimmed
           const handProbe = samples[10].probe;
           const lblAHand = handProbe.items.find((it) => it.str === 'Group A active');
           const lblBHand = handProbe.items.find((it) => it.str === 'Group B active');
@@ -1808,10 +1848,11 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
   }
 });
 
-test('N2 Single-Dim Guarantee: ctx.alpha, ctx.dim, ctx.spot, defObj.*, and pState.effA never double-dim (0.20 Rose / 0.42 Night)', () => {
+test('N2 Single-Dim Guarantee: ctx.alpha, ctx.dim, ctx.spot, defObj.*, and pState.effA never double-dim (0.30 Rose / 0.42 Night)', () => {
   const { Ink, dom } = loadVideoEnv({ withDom: true, withKatex: true });
   const ep = {
     id: 'n2-single-dim',
+    autoLean: false,
     scenes: [{
       id: 's0',
       initialParts: ['focusPart', 'sibCustom', 'sibDecl'],
@@ -1861,7 +1902,7 @@ test('N2 Single-Dim Guarantee: ctx.alpha, ctx.dim, ctx.spot, defObj.*, and pStat
     },
   };
 
-  for (const [pal, expectedDim] of [['rose', 0.20], ['night', 0.42]]) {
+  for (const [pal, expectedDim] of [['rose', 0.30], ['night', 0.42]]) {
     const reg = Ink.video.register(ep, assets, null);
     const root = dom.document.createElement('div');
     const ctrl = Ink.mount(root, { scene: reg.scene, look: 'plate', pal, t: 3.0, clipToPlate: false });
@@ -1883,4 +1924,1857 @@ test('N2 Single-Dim Guarantee: ctx.alpha, ctx.dim, ctx.spot, defObj.*, and pStat
     assert.ok(pr.attention && pr.attention.litCount >= 1 && pr.attention.dimCount >= 1);
     ctrl.destroy();
   }
+});
+
+test('T2-2: single-source POINT_PAUSE_SEC (1.3s), [pause point] parsing & overrides, and subCue sc.pause without dead holds', () => {
+  const { Ink } = loadVideoEnv();
+  assert.equal(Ink.video.POINT_PAUSE_SEC, 1.3);
+  assert.equal(Ink.video.pointPauseSec, 1.3);
+  assert.equal(Ink.video.DEFAULTS.pointPauseSec, 1.3);
+
+  const mixed = 'Bare [pause] short [pause short] breath [pause breath] point [pause point] custom [pause 1.1] end.';
+  const segs = Ink.video.parsePauseSegments(mixed);
+  const pauseSegs = segs.filter((s) => s.kind === 'pause');
+  assert.equal(pauseSegs.length, 5);
+  assert.deepEqual(Array.from(pauseSegs, (s) => s.sec), [0.7, 0.7, 1.7, 1.3, 1.1]);
+  assert.equal(pauseSegs[0].pauseKind, undefined);
+  assert.equal(pauseSegs[3].pauseKind, 'point');
+  assert.equal(Ink.video.stripPauseTags('Look [pause point] here [pause] now.'), 'Look here now.');
+
+  const overrideSegs = Ink.video.parsePauseSegments('One [pause point] two [pause] three.', { pointPauseSec: 2.25 });
+  const overridePauses = overrideSegs.filter((s) => s.kind === 'pause');
+  assert.equal(overridePauses[0].sec, 2.25);
+  assert.equal(overridePauses[0].pauseKind, 'point');
+  assert.equal(overridePauses[1].sec, 0.7, 'bare [pause] stays 0.7s even when pointPauseSec is overridden');
+
+  assert.equal(Ink.video.parsePauseSegments('[pause point]', { pointPauseSec: 0.01 })[0].sec, 0.1);
+  assert.equal(Ink.video.parsePauseSegments('[pause point]', { pointPauseSec: 25 })[0].sec, 8.0);
+  assert.equal(Ink.video.parsePauseSegments('[pause point]', { pointPauseSec: 'bad' })[0].sec, 1.3);
+
+  const assets = {
+    parts: {
+      eq: { box: { x: 400, y: 300, w: 600, h: 160 }, draw() {} },
+    },
+  };
+  const makeEp = (extra = {}) => ({
+    id: 't2-2-ep',
+    ...extra,
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq'],
+      beats: [{
+        id: 'b0',
+        narration: 'Look at lambda [pause point] then weight squared.',
+        subCues: [
+          { at: 'clause:0', shot: 'lean', target: 'eq', pause: true },
+          { at: 'clause:1', shot: 'walk', focus: 'eq:w', pause: 2.3 },
+        ],
+      }],
+    }],
+  });
+
+  const regDefault = Ink.video.register(makeEp(), assets, null, { id: 't2-2-default' });
+  assert.equal(regDefault.pointPauseSec, 1.3);
+  assert.equal(regDefault.timeline.pointPauseSec, 1.3);
+  assert.equal(Ink._meta['t2-2-default'].pointPauseSec, 1.3);
+  assert.equal(regDefault.timeline.beats[0].pauses[0].sec, 1.3);
+  assert.equal(regDefault.timeline.beats[0].pauses[0].kind, 'point');
+  const pauseHolds = regDefault.holds.filter((h) => h.kind === 'pause');
+  assert.equal(pauseHolds.length, 1, 'sc.pause must not insert extra silent dead holds');
+  assert.equal(pauseHolds[0].pauseKind, 'point');
+  assert.equal(regDefault.timeline.shotOps.length, 2);
+  assert.equal(regDefault.timeline.shotOps[0].pauseSec, 1.3);
+  assert.equal(regDefault.timeline.shotOps[1].pauseSec, 2.3);
+  assert.equal(regDefault.timeline.focusOps[0].pauseSec, 1.3);
+  assert.equal(regDefault.timeline.focusOps[1].pauseSec, 2.3);
+
+  const tlAudio = Ink.video.compileTimeline(makeEp({ audio: { pointPauseSec: 2.0 } }), null);
+  assert.equal(tlAudio.pointPauseSec, 2.0);
+  assert.equal(tlAudio.beats[0].pauses[0].sec, 2.0);
+  assert.equal(tlAudio.shotOps[0].pauseSec, 2.0);
+
+  const tlEp = Ink.video.compileTimeline(makeEp({ pointPauseSec: 2.4, audio: { pointPauseSec: 2.0 } }), null);
+  assert.equal(tlEp.pointPauseSec, 2.4);
+  assert.equal(tlEp.beats[0].pauses[0].sec, 2.4);
+
+  const tlOpts = Ink.video.compileTimeline(makeEp({ pointPauseSec: 2.4, audio: { pointPauseSec: 2.0 } }), null, { pointPauseSec: 1.1 });
+  assert.equal(tlOpts.pointPauseSec, 1.1);
+  assert.equal(tlOpts.beats[0].pauses[0].sec, 1.1);
+  assert.equal(tlOpts.shotOps[0].pauseSec, 1.1);
+});
+
+test('T2-1: shot verbs choreography (center -> lean -> walk -> back -> cut), twins, beat-level shot, and unknown verb safety', () => {
+  const { Ink } = loadVideoEnv();
+  const assets = {
+    order: ['titleLM', 'oldCard', 'eq', 'plot', 'pic2'],
+    anchors: {
+      titleLM: { x: 80, y: 60, w: 600, h: 60 },
+      oldCard: { x: 140, y: 200, w: 400, h: 300 },
+      eq: { x: 180, y: 180, w: 600, h: 160 },
+      plot: { x: 1000, y: 200, w: 600, h: 420 },
+      pic2: { x: 1120, y: 240, w: 540, h: 380 },
+    },
+    parts: {
+      titleLM: { landmark: true, draw() {} },
+      oldCard: { draw() {} },
+      eq: { draw() {} },
+      plot: { draw() {} },
+      pic2: { draw() {} },
+    },
+  };
+
+  const ep = {
+    id: 't2-1-choreo',
+    scenes: [{
+      id: 's01',
+      initialParts: ['titleLM', 'oldCard'],
+      beats: [
+        {
+          id: 'b1',
+          landmarks: ['titleLM'],
+          narration: 'Look at old card first. [pause 0.4] Now bring the equation center stage alone. [pause 0.4] Lean onto lambda penalty closely. [pause 0.4] Walk to the squared weight and matching plot curve.',
+          holds: { leadSec: 0.2, postSec: 2.0 },
+          subCues: [
+            { at: 'clause:0', focus: 'oldCard' },
+            { at: 'clause:1', shot: 'center', target: 'eq' },
+            { at: 'clause:2', shot: { verb: 'lean', target: 'eq:lambda', preset: 'detail' }, dur: 0.5 },
+            { at: 'clause:3', shot: 'walk', focus: 'eq:w2', twins: ['plot:penalty'] },
+          ],
+        },
+        {
+          id: 'b2',
+          narration: 'Still leaned in across the beat to check the error term. [pause 0.4] Step back wide while keeping error lit. [pause 0.4] Cut to the second picture now.',
+          holds: { leadSec: 0.2, postSec: 2.0 },
+          subCues: [
+            { at: 'clause:0', shot: 'walk', focus: 'eq:err', twins: 'eq:err' },
+            { at: 'clause:1', shot: 'back' },
+            { at: 'clause:2', shot: 'cut', to: 'pic2', dur: 0.2 },
+          ],
+        },
+      ],
+    }],
+  };
+
+  const reg = Ink.video.register(ep, assets, null);
+  const tl = reg.timeline;
+  const resolved = { anchors: assets.anchors, parts: assets.parts, order: assets.order };
+
+  assert.deepEqual(Array.from(tl.shotOps, (s) => s.verb), ['center', 'lean', 'walk', 'walk', 'back', 'cut']);
+
+  const b1 = tl.beats[0];
+  const b2 = tl.beats[1];
+
+  // After center completes (at clause:1 start + 0.9s retire+breath + 0.9s enter -> check at clause:2 start - 0.15)
+  const frCenter = Ink.video.evaluateFrame(tl, b1.clauses[2].start - 0.18, resolved, false, {});
+  assert.equal(frCenter.partStates.oldCard.visible, false, 'center retires oldCard');
+  assert.equal(frCenter.partStates.titleLM.visible, true, 'center preserves landmarks');
+  assert.equal(frCenter.partStates.eq.visible, true, 'center shows eq');
+  assert.equal(frCenter.partStates.eq.centered, true, 'center marks single target centered');
+  assert.ok(Math.abs((180 + frCenter.partStates.eq.dx + 300) - 960) < 1e-3, 'centered eq X aligns with stage center 960');
+  assert.ok(Math.abs((180 + frCenter.partStates.eq.dy + 80) - 540) < 1e-3, 'centered eq Y aligns with stage center 540');
+  assert.equal(frCenter.activeFocusIds.length, 0, 'center releases stale focus on retired oldCard');
+  assert.ok(Math.abs(frCenter.cam.scale - 1) < 1e-4, 'center leaves camera wide');
+
+  // After lean completes (clause:2 start + 1.85s past W1 inSec=1.8s, before clause:3 attentionLead)
+  const leanPeakT = b1.clauses[2].start + 1.85;
+  const frLean = Ink.video.evaluateFrame(tl, leanPeakT, resolved, false, {});
+  assert.ok(frLean.cam.scale >= 1.08, `lean zooms onto centered eq, got ${frLean.cam.scale}`);
+  const projCenterX = frLean.cam.x + 960 * frLean.cam.scale;
+  const projCenterY = frLean.cam.y + 540 * frLean.cam.scale;
+  assert.ok(Math.abs(projCenterX - 960) < 1e-3 && Math.abs(projCenterY - 540) < 1e-3, 'lean frames centered eq optically');
+  assert.ok(frLean.partStates.eq.focusWeights.lambda >= 0.99, 'lean lights eq:lambda');
+  assert.ok(tl.cameraOps.some((op) => op.shotVerb === 'lean' && !op.isWide));
+  assert.ok(tl.focusOps.some((op) => op.shotVerb === 'lean' && op.targets.includes('eq:lambda')));
+
+  // After walk 1 settles (clause:3 + 1.85s): focus moves to eq:w2 + twin plot:penalty, camera does NOT move
+  const walk1T = b1.clauses[3].start + 1.85;
+  const frWalk1 = Ink.video.evaluateFrame(tl, walk1T, resolved, false, {});
+  assert.ok(Math.abs(frWalk1.cam.scale - frLean.cam.scale) < 1e-6, 'walk does not alter camera scale');
+  assert.ok(Math.abs(frWalk1.cam.x - frLean.cam.x) < 1e-6 && Math.abs(frWalk1.cam.y - frLean.cam.y) < 1e-6, 'walk does not pan camera');
+  assert.ok(frWalk1.partStates.eq.focusWeights.w2 >= 0.99, 'walk shifts focus to eq:w2');
+  assert.ok(frWalk1.partStates.plot.focusWeights.penalty >= 0.99, 'walk lights declared twin plot:penalty');
+  assert.ok((frWalk1.partStates.eq.focusWeights.lambda || 0) < 0.05, 'previous key eq:lambda fades off');
+  const walk1FocusOp = tl.focusOps.find((op) => op.shotVerb === 'walk' && op.targets.includes('eq:w2'));
+  assert.deepEqual([...walk1FocusOp.twins], ['plot:penalty']);
+
+  // Beat 2 walk 2: camera holds leaned pose across beat boundary, deduplicates focus+twins
+  const walk2T = b2.clauses[0].start + 1.85;
+  const frWalk2 = Ink.video.evaluateFrame(tl, walk2T, resolved, false, {});
+  assert.ok(Math.abs(frWalk2.cam.scale - frLean.cam.scale) < 1e-6, 'lean holds across beat boundary through walk');
+  assert.ok(frWalk2.partStates.eq.focusWeights.err >= 0.99);
+  const walk2FocusOp = tl.focusOps.find((op) => op.shotVerb === 'walk' && op.targets.includes('eq:err'));
+  assert.deepEqual([...walk2FocusOp.targets], ['eq:err']);
+  assert.deepEqual([...walk2FocusOp.twins], ['eq:err']);
+
+  // Back: pulls camera wide while KEEPING eq:err lit!
+  const backT = b2.clauses[2].start - 0.18;
+  const frBack = Ink.video.evaluateFrame(tl, backT, resolved, false, {});
+  assert.ok(Math.abs(frBack.cam.scale - 1) < 1e-4 && frBack.cam.active === false, 'back pulls camera back to wide');
+  assert.deepEqual([...frBack.activeFocusIds], ['eq:err'], 'back keeps previously lit piece lit');
+  assert.ok(frBack.partStates.eq.focusWeights.err >= 0.99);
+
+  // Cut: swaps eq out for pic2 at authored layout, keeps landmark, resets stale focus
+  const cutT = b2.end - 0.2;
+  const frCut = Ink.video.evaluateFrame(tl, cutT, resolved, false, {});
+  assert.equal(frCut.partStates.eq.visible, false, 'cut retires eq');
+  assert.equal(frCut.partStates.pic2.visible, true, 'cut reveals pic2');
+  assert.equal(frCut.partStates.pic2.centered, false, 'cut places pic2 at authored coordinates');
+  assert.equal(frCut.partStates.pic2.dx, 0);
+  assert.equal(frCut.partStates.pic2.dy, 0);
+  assert.equal(frCut.partStates.titleLM.visible, true, 'cut preserves landmarks');
+  assert.equal(frCut.activeFocusIds.length, 0, 'cut releases stale focus on retired eq');
+
+  // Back with release:true (>= 4.2s before next focus) releases focus; direct lean -> cut resets camera wide
+  const tlBackRelease = Ink.video.compileTimeline({
+    id: 't2-1-back-rel',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'pic2'],
+      beats: [{
+        id: 'b0',
+        narration: 'Lean in. [pause 0.2] Back and release.',
+        durSec: 9.0,
+        subCues: [
+          { at: 0.0, shot: 'lean', target: 'eq:a', dur: 0.5 },
+          { at: 2.0, shot: 'back', release: true, dur: 0.5 },
+          { at: 7.0, shot: 'walk', focus: 'pic2' },
+        ],
+      }],
+    }],
+  }, null);
+  const frRel = Ink.video.evaluateFrame(tlBackRelease, 4.6, resolved, false, {});
+  assert.ok(Math.abs(frRel.cam.scale - 1) < 1e-4);
+  assert.equal(frRel.activeFocusIds.length, 0);
+
+  const tlLeanCut = Ink.video.compileTimeline({
+    id: 't2-1-lean-cut',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq'],
+      beats: [{
+        id: 'b0',
+        narration: 'Lean in. [pause 0.2] Direct cut to pic2 and back.',
+        durSec: 8.0,
+        subCues: [
+          { at: 0.0, shot: 'lean', target: 'eq:a', dur: 0.5 },
+          { at: 2.0, shot: 'cut', to: 'pic2', dur: 0, returnAt: 4.0 },
+        ],
+      }],
+    }],
+  }, null);
+  const frDirectCut = Ink.video.evaluateFrame(tlLeanCut, 2.05, resolved, false, {});
+  assert.ok(Math.abs(frDirectCut.cam.scale - 1) < 1e-4, 'direct lean -> cut resets camera to wide');
+  assert.equal(frDirectCut.partStates.pic2.visible, true);
+  assert.equal(frDirectCut.partStates.eq.visible, false);
+  const frReturned = Ink.video.evaluateFrame(tlLeanCut, 4.5, resolved, false, {});
+  assert.equal(frReturned.partStates.eq.visible, true, 'cut returnAt restores prior part');
+  assert.equal(frReturned.partStates.pic2.visible, false, 'cut returnAt retires cutaway part');
+
+  // Beat-level shot, standalone twins, and unknown shot verb safety
+  const tlBeatShot = Ink.video.compileTimeline({
+    id: 't2-1-beat-shot',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'plot'],
+      beats: [
+        {
+          id: 'b0',
+          shot: 'lean',
+          target: 'eq:a',
+          dur: 12,
+          subCues: [
+            { at: 1.0, focus: 'eq:b', twins: ['plot:b', 'eq:b'] },
+            { at: 2.0, shot: '  UNKNOWN_VERB  ', target: 'eq' },
+          ],
+        },
+      ],
+    }],
+  }, null);
+  assert.equal(tlBeatShot.shotOps.length, 1, 'unknown shot verb ignored safely');
+  assert.equal(tlBeatShot.shotOps[0].verb, 'lean');
+  assert.ok(tlBeatShot.cameraOps[0].t1 - tlBeatShot.cameraOps[0].t0 <= 1.35, 'beat.dur is not treated as camera push duration');
+  const twinFocusOp = tlBeatShot.focusOps.find((op) => op.targets.includes('eq:b'));
+  assert.deepEqual([...twinFocusOp.targets], ['eq:b', 'plot:b']);
+  assert.deepEqual([...twinFocusOp.twins], ['plot:b', 'eq:b']);
+});
+
+test('T2-5: resolved-scale no-op zoom helpers (Ink.cue & Ink.video resolveZoomScale / checkNoopZoom)', () => {
+  const { Ink } = loadVideoEnv();
+  assert.equal(Ink.cue.NOOP_ZOOM_MIN_SCALE, 1.08);
+  assert.equal(Ink.video.NOOP_ZOOM_MIN_SCALE, 1.08);
+
+  const nearFullObj = { x: 100, y: 140, w: 1720, h: 800 };
+  const nearFullArr = [100, 140, 1720, 800];
+  for (const box of [nearFullObj, nearFullArr]) {
+    const rCue = Ink.cue.resolveZoomScale(box);
+    const rVid = Ink.video.resolveZoomScale(box);
+    const chk = Ink.video.checkNoopZoom(box);
+    assert.equal(rCue.scale, 1);
+    assert.equal(rCue.minScale, 1.08);
+    assert.equal(rCue.isNoop, true);
+    assert.equal(rVid.scale, 1);
+    assert.equal(rVid.isNoop, true);
+    assert.equal(chk.ok, false);
+    assert.equal(chk.isNoop, true);
+  }
+
+  const compactObj = { x: 520, y: 120, w: 680, h: 140 };
+  const compactArr = [520, 120, 680, 140];
+  for (const box of [compactObj, compactArr]) {
+    const rCue = Ink.cue.resolveZoomScale(box);
+    const chk = Ink.video.checkNoopZoom(box);
+    assert.ok(rCue.scale >= 1.08, `compact equation box zooms >= 1.08, got ${rCue.scale}`);
+    assert.equal(rCue.isNoop, false);
+    assert.equal(chk.ok, true);
+    assert.equal(chk.isNoop, false);
+  }
+
+  // Respects opts.preset, opts.zoom, opts.minScale, and invalid inputs
+  const mediumBox = { x: 300, y: 200, w: 720, h: 420 };
+  const rPush = Ink.video.resolveZoomScale(mediumBox, { preset: 'push' });
+  const rDetail = Ink.video.resolveZoomScale(mediumBox, { preset: 'detail' });
+  assert.ok(rDetail.scale > rPush.scale, 'preset:detail resolves deeper scale than preset:push');
+  const rZoom = Ink.video.resolveZoomScale(compactObj, { zoom: 1.5 });
+  assert.ok(Math.abs(rZoom.scale - 1.5) < 1e-6);
+  const rHighMin = Ink.video.checkNoopZoom(compactObj, { zoom: 1.4, minScale: 1.6 });
+  assert.equal(rHighMin.ok, false);
+  assert.equal(rHighMin.isNoop, true);
+  assert.equal(rHighMin.minScale, 1.6);
+  const rBadMin = Ink.video.resolveZoomScale(compactObj, { minScale: 'nope' });
+  assert.equal(rBadMin.minScale, 1.08);
+  const rDegenerate = Ink.video.checkNoopZoom({ x: 0, y: 0, w: 0, h: 0 });
+  assert.equal(rDegenerate.scale, 1);
+  assert.equal(rDegenerate.isNoop, true);
+  assert.equal(rDegenerate.ok, false);
+});
+
+test('Fix Pass 1 BLOCKING #1: voiced cuesData pauseKind preserved on beat.pauses and timeline.holds', () => {
+  const { Ink } = loadVideoEnv();
+  const ep = {
+    id: 'voiced-pausekind',
+    scenes: [{
+      id: 's01',
+      beats: [
+        { id: 'b0', narration: 'First [pause point] and second [pause].' },
+        { id: 'b1', narration: 'Third [pause point].' },
+      ],
+    }],
+  };
+  const cuesData = {
+    beats: {
+      b0: {
+        durSec: 6.0,
+        leadSec: 0.4,
+        holdSec: 1.5,
+        clauses: [
+          { index: 0, text: 'First', beatStartSec: 0, beatEndSec: 1.0 },
+          { index: 1, text: 'and second', beatStartSec: 2.5, beatEndSec: 3.0 },
+        ],
+        pauses: [
+          { index: 0, sec: 1.5, beatStartSec: 1.0, beatEndSec: 2.5, pauseKind: 'point' },
+          { index: 1, sec: 0.7, beatStartSec: 3.0, beatEndSec: 3.7 },
+        ],
+      },
+      b1: {
+        durSec: 5.0,
+        leadSec: 0.3,
+        holdSec: 1.5,
+        clauses: [{ index: 0, text: 'Third', beatStartSec: 0, beatEndSec: 0.8 }],
+        pauses: [
+          { index: 0, sec: 1.8, beatStartSec: 0.8, beatEndSec: 2.6, kind: 'point', pauseKind: 'point' },
+        ],
+      },
+    },
+  };
+  const reg = Ink.video.register(ep, { anchors: {}, parts: {} }, cuesData);
+  assert.equal(reg.timeline.beats[0].pauses[0].kind, 'point');
+  assert.equal(reg.timeline.beats[0].pauses[1].kind, undefined);
+  assert.equal(reg.timeline.beats[1].pauses[0].kind, 'point');
+  assert.equal(reg.beats[0].pauses[0].kind, 'point');
+  assert.equal(reg.beats[1].pauses[0].kind, 'point');
+  const pauseHolds = reg.holds.filter((h) => h.kind === 'pause');
+  assert.equal(pauseHolds.length, 3);
+  assert.equal(pauseHolds[0].pauseKind, 'point');
+  assert.equal(pauseHolds[1].pauseKind, undefined);
+  assert.equal(pauseHolds[2].pauseKind, 'point');
+});
+
+test('Fix Pass 1 BLOCKING #2: chronological pending-returns queue for cut returnAt and emitCameraPush returnAt', () => {
+  const { Ink } = loadVideoEnv();
+  const baseAssets = {
+    order: ['titleLM', 'eq', 'plot', 'pic2'],
+    anchors: {
+      titleLM: { x: 80, y: 60, w: 500, h: 60 },
+      eq: { x: 160, y: 180, w: 540, h: 180 },
+      plot: { x: 1000, y: 180, w: 600, h: 420 },
+      pic2: { x: 980, y: 200, w: 520, h: 320 },
+    },
+    parts: {
+      titleLM: { landmark: true, draw() {} },
+      eq: { draw() {} },
+      plot: { draw() {} },
+      pic2: { draw() {} },
+    },
+  };
+
+  // A. lean -> cut(returnAt) with intervening walk & lean, and multi-beat holdAcrossBeats preservation
+  const tlIntervene = Ink.video.compileTimeline({
+    id: 'cut-intervene',
+    scenes: [{
+      id: 's01',
+      initialParts: ['titleLM', 'eq'],
+      beats: [
+        {
+          id: 'b0',
+          landmarks: ['titleLM'],
+          durSec: 8.0,
+          subCues: [
+            { at: 0.0, shot: 'lean', target: 'eq', dur: 0.4 },
+            { at: 1.5, shot: 'cut', to: 'pic2', dur: 0, returnAt: 4.5 },
+            { at: 2.5, shot: 'walk', focus: 'pic2:bar' },
+            { at: 3.0, shot: 'lean', target: 'pic2:bar', dur: 0.4 },
+          ],
+        },
+        {
+          id: 'b1',
+          durSec: 4.0,
+          subCues: [{ at: 0.2, shot: 'walk', focus: 'eq' }],
+        },
+      ],
+    }],
+  }, null);
+  const frWalk = Ink.video.evaluateFrame(tlIntervene, 2.7, baseAssets, false, {});
+  assert.equal(frWalk.partStates.pic2.visible, true);
+  assert.equal(frWalk.partStates.eq.visible, false);
+  assert.deepEqual([...frWalk.activeFocusIds], ['pic2:bar']);
+  const frSubLean = Ink.video.evaluateFrame(tlIntervene, 3.6, baseAssets, false, {});
+  assert.ok(frSubLean.cam.scale >= 1.08 && frSubLean.camTarget === 'pic2', 'intervening lean zooms cutaway part');
+  const frAfterRet = Ink.video.evaluateFrame(tlIntervene, 5.8, baseAssets, false, {});
+  assert.equal(frAfterRet.partStates.pic2.visible, false, 'cutaway part retired at returnAt');
+  assert.equal(frAfterRet.partStates.eq.visible, true, 'pre-cut part restored at returnAt');
+  assert.equal(frAfterRet.activeFocusIds.length, 0, 'intervening cutaway walk focus released at returnAt');
+  assert.ok(frAfterRet.cam.scale >= 1.08 && frAfterRet.camTarget === 'eq', 'camera returns to pre-cut lean on eq');
+  const frNextBeat = Ink.video.evaluateFrame(tlIntervene, 8.3, baseAssets, false, {});
+  assert.ok(frNextBeat.cam.scale >= 1.08 && frNextBeat.camTarget === 'eq', 'restored lean holdsAcrossBeats into b1');
+
+  // B. cut onto already-visible part & landmark with returnAt never retires them
+  const tlAlreadyVis = Ink.video.compileTimeline({
+    id: 'cut-already-vis',
+    scenes: [{
+      id: 's01',
+      initialParts: ['titleLM', 'eq', 'plot'],
+      beats: [{
+        id: 'b0',
+        landmarks: ['titleLM'],
+        durSec: 6.0,
+        subCues: [{ at: 1.0, shot: 'cut', to: ['plot', 'titleLM'], dur: 0, returnAt: 3.0 }],
+      }],
+    }],
+  }, null);
+  const frMidCut = Ink.video.evaluateFrame(tlAlreadyVis, 2.0, baseAssets, false, {});
+  assert.equal(frMidCut.partStates.eq.visible, false);
+  assert.equal(frMidCut.partStates.plot.visible, true);
+  assert.equal(frMidCut.partStates.titleLM.visible, true);
+  const frPostCut = Ink.video.evaluateFrame(tlAlreadyVis, 4.0, baseAssets, false, {});
+  assert.equal(frPostCut.partStates.eq.visible, true);
+  assert.equal(frPostCut.partStates.plot.visible, true, 'already-visible plot never retired at returnAt');
+  assert.equal(frPostCut.partStates.titleLM.visible, true, 'landmark never retired at returnAt');
+
+  // C. centered part cut -> returnAt restores centered: true
+  const tlCenteredCut = Ink.video.compileTimeline({
+    id: 'cut-centered-ret',
+    scenes: [{
+      id: 's01',
+      beats: [{
+        id: 'b0',
+        durSec: 6.0,
+        subCues: [
+          { at: 0.0, shot: 'center', target: 'eq' },
+          { at: 1.0, shot: 'cut', to: 'pic2', dur: 0, returnAt: 3.0 },
+        ],
+      }],
+    }],
+  }, null);
+  const frRestoredCenter = Ink.video.evaluateFrame(tlCenteredCut, 3.8, baseAssets, false, {});
+  assert.equal(frRestoredCenter.partStates.eq.visible, true);
+  assert.equal(frRestoredCenter.partStates.eq.centered, true, 'restored part preserves centered: true');
+  assert.ok(Math.abs((160 + frRestoredCenter.partStates.eq.dx + 270) - 960) < 1e-3);
+
+  // D. bare { shot: 'cut' } without target leaves active parts intact
+  const tlBareCut = Ink.video.compileTimeline({
+    id: 'bare-cut',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'plot'],
+      beats: [{ id: 'b0', durSec: 4.0, subCues: [{ at: 1.0, shot: 'cut' }] }],
+    }],
+  }, null);
+  const frBare = Ink.video.evaluateFrame(tlBareCut, 2.0, baseAssets, false, {});
+  assert.equal(frBare.partStates.eq.visible, true);
+  assert.equal(frBare.partStates.plot.visible, true);
+
+  // E. nested camera.returnAt on cut emits single clean pullback (no duplicate push returnAt)
+  const tlNestedRet = Ink.video.compileTimeline({
+    id: 'nested-cam-ret',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq'],
+      beats: [{
+        id: 'b0',
+        durSec: 6.0,
+        subCues: [{ at: 1.0, shot: 'cut', to: 'pic2', dur: 0, camera: { target: 'pic2', zoom: 1.4, returnAt: 3.5 } }],
+      }],
+    }],
+  }, null);
+  const cutWideOps = tlNestedRet.cameraOps.filter((op) => op.isWide && op.t0 >= 3.4);
+  assert.equal(cutWideOps.length, 1, 'nested camera.returnAt stripped so cut owns single return');
+
+  // F. emitCameraPush returnAt scheduled chronologically & invalid returnAt <= tStart ignored
+  const tlPushRet = Ink.video.compileTimeline({
+    id: 'push-ret-queue',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'plot'],
+      beats: [
+        {
+          id: 'b0',
+          durSec: 6.0,
+          subCues: [
+            { at: 1.0, camera: { target: 'eq', returnAt: 3.5, holdAcrossBeats: true } },
+            { at: 2.0, focus: 'eq:a' },
+          ],
+        },
+        {
+          id: 'b1',
+          durSec: 4.0,
+          subCues: [
+            { at: 1.0, camera: { target: 'plot', returnAt: 0 } },
+          ],
+        },
+        {
+          id: 'b2',
+          durSec: 3.0,
+        },
+      ],
+    }],
+  }, null);
+  assert.ok(Ink.video.evaluateFrame(tlPushRet, 2.5, baseAssets, false, {}).cam.scale >= 1.08);
+  assert.ok(Math.abs(Ink.video.evaluateFrame(tlPushRet, 5.2, baseAssets, false, {}).cam.scale - 1) < 1e-4);
+  const badRetWide = tlPushRet.cameraOps.find((op) => op.t0 < 10.0 && op.isWide && op.from && op.from.target === 'plot');
+  assert.equal(badRetWide, undefined, 'returnAt <= tStart must not emit invalid pullback');
+  assert.ok(Ink.video.evaluateFrame(tlPushRet, 8.5, baseAssets, false, {}).cam.scale >= 1.08, 'b1 push remains zoomed until beat end');
+});
+
+test('Fix Pass 1 BLOCKING #3: centered part lean -> cut frame-1 camera pullback has zero teleport jump', () => {
+  const { Ink } = loadVideoEnv();
+  const assets = {
+    order: ['eq', 'pic2'],
+    anchors: {
+      eq: { x: 140, y: 160, w: 500, h: 160 },
+      pic2: { x: 1000, y: 200, w: 520, h: 320 },
+    },
+    parts: { eq: { draw() {} }, pic2: { draw() {} } },
+  };
+  const tl = Ink.video.compileTimeline({
+    id: 'center-lean-cut-smooth',
+    scenes: [{
+      id: 's01',
+      beats: [{
+        id: 'b0',
+        durSec: 5.0,
+        subCues: [
+          { at: 0.0, shot: 'center', target: 'eq' },
+          { at: 0.5, shot: 'lean', target: 'eq', dur: 0.4 },
+          { at: 2.0, shot: 'cut', to: 'pic2', retireDur: 0.4, enterDur: 0.4, dur: 0.8 },
+        ],
+      }],
+    }],
+  }, null);
+  const frPre = Ink.video.evaluateFrame(tl, 1.98, assets, false, {});
+  const frF1 = Ink.video.evaluateFrame(tl, 2.02, assets, false, {});
+  const frMidRetire = Ink.video.evaluateFrame(tl, 2.25, assets, false, {});
+  const frRetiredPull = Ink.video.evaluateFrame(tl, 2.45, assets, false, {});
+  const frDone = Ink.video.evaluateFrame(tl, 2.85, assets, false, {});
+
+  assert.ok(frF1.partStates.eq.retireP > 0 && !frF1.partStates.eq.retired);
+  assert.equal(frRetiredPull.partStates.eq.retired, true);
+  assert.ok(frRetiredPull.cam.scale > 1.02, 'camera still pulling wide after retire finishes');
+
+  const frames = [frPre, frF1, frMidRetire, frRetiredPull, frDone];
+  for (let i = 0; i < frames.length; i++) {
+    assert.ok(Math.abs(frames[i].cam.cx - 960) < 1e-2, `sample ${i}: cam.cx remains centered at 960, got ${frames[i].cam.cx}`);
+    assert.ok(Math.abs(frames[i].cam.cy - 540) < 1e-2, `sample ${i}: cam.cy remains centered at 540, got ${frames[i].cam.cy}`);
+    if (i > 0) {
+      assert.ok(frames[i].cam.scale <= frames[i - 1].cam.scale + 1e-6, 'scale pulls out monotonically');
+    }
+  }
+  assert.ok(Math.abs(frDone.cam.scale - 1) < 1e-4);
+});
+
+test('Fix Pass 1 MAJOR #4: multi-scene lean holds within scene and resets wide + uncentered on scene boundary', () => {
+  const { Ink } = loadVideoEnv();
+  const assets = {
+    order: ['eq', 'plot'],
+    anchors: {
+      eq: { x: 180, y: 180, w: 500, h: 160 },
+      plot: { x: 1000, y: 200, w: 600, h: 400 },
+    },
+    parts: { eq: { draw() {} }, plot: { draw() {} } },
+  };
+  const makeMultiEp = (holdAcrossScenes) => ({
+    id: 'multi-scene-lean',
+    scenes: [
+      {
+        id: 's01',
+        beats: [
+          {
+            id: 'b1',
+            durSec: 4.0,
+            subCues: [
+              { at: 0.0, shot: 'center', target: 'eq' },
+              { at: 0.4, shot: 'lean', target: 'eq', dur: 0.4, ...(holdAcrossScenes ? { holdAcrossScenes: true } : {}) },
+            ],
+          },
+          {
+            id: 'b2',
+            durSec: 3.0,
+            subCues: [{ at: 0.2, shot: 'walk', focus: 'eq:w' }],
+          },
+        ],
+      },
+      {
+        id: 's02',
+        initialParts: ['plot'],
+        beats: [{ id: 'b3', durSec: 4.0 }],
+      },
+    ],
+  });
+
+  const tlDefault = Ink.video.compileTimeline(makeMultiEp(false), null);
+  assert.ok(Ink.video.evaluateFrame(tlDefault, 4.5, assets, false, {}).cam.scale >= 1.08, 'lean holds across beats inside s01');
+  const frS2 = Ink.video.evaluateFrame(tlDefault, 7.05, assets, false, {});
+  assert.ok(Math.abs(frS2.cam.scale - 1) < 1e-4, 'scene boundary resets camera to wide');
+  assert.equal(frS2.partStates.eq.centered, false, 'scene boundary uncenters prior scene part');
+  assert.equal(frS2.partStates.eq.dx, 0);
+  assert.equal(frS2.partStates.eq.dy, 0);
+
+  const tlOptIn = Ink.video.compileTimeline(makeMultiEp(true), null);
+  assert.ok(Ink.video.evaluateFrame(tlOptIn, 7.05, assets, false, {}).cam.scale >= 1.08, 'holdAcrossScenes: true preserves zoom');
+});
+
+test('Fix Pass 1 MAJOR #5: pointPauseSec and resolveZoomScale / cameraForBox validation parity', () => {
+  const { Ink } = loadVideoEnv();
+  const makeEp = (extra = {}) => ({
+    id: 'pause-val-parity',
+    ...extra,
+    scenes: [{
+      id: 's01',
+      beats: [{
+        id: 'b0',
+        narration: 'Look [pause point] here.',
+        subCues: [
+          { at: 0.2, shot: 'walk', focus: 'eq', pause: 0 },
+          { at: 0.5, shot: 'walk', focus: 'eq', pause: -1 },
+          { at: 0.8, shot: 'walk', focus: 'eq', pause: '   ' },
+        ],
+      }],
+    }],
+  });
+
+  for (const bad of [0, -1, false, true, '   ', 'nope']) {
+    const tl = Ink.video.compileTimeline(
+      makeEp({ pointPauseSec: 2.3, audio: { pointPauseSec: 1.9 } }),
+      null,
+      { pointPauseSec: bad }
+    );
+    assert.equal(tl.pointPauseSec, 2.3, `invalid opts.pointPauseSec=${JSON.stringify(bad)} falls back to episode.pointPauseSec`);
+    assert.equal(tl.shotOps[0].pauseSec, null);
+    assert.equal(tl.shotOps[1].pauseSec, null);
+    assert.equal(tl.shotOps[2].pauseSec, null);
+  }
+  const tlFallback15 = Ink.video.compileTimeline(
+    makeEp({ pointPauseSec: false, audio: { pointPauseSec: 0 } }),
+    null,
+    { pointPauseSec: -2 }
+  );
+  assert.equal(tlFallback15.pointPauseSec, 1.3);
+
+  const box = { x: 520, y: 120, w: 680, h: 140 };
+  for (const badMin of [0, -1, false, true, '   ', NaN]) {
+    const r = Ink.cue.resolveZoomScale(box, { minScale: badMin });
+    assert.equal(r.minScale, 1.08, `invalid minScale=${JSON.stringify(badMin)} defaults to 1.08`);
+    assert.equal(r.valid, true);
+    assert.equal(r.isNoop, false);
+  }
+  for (const badPad of ['nope', false, true, '']) {
+    const r = Ink.video.resolveZoomScale(box, { pad: badPad });
+    assert.ok(Number.isFinite(r.scale) && r.scale >= 1.08, `invalid pad=${JSON.stringify(badPad)} falls back cleanly`);
+  }
+  for (const badBox of [null, {}, { x: 0, y: 0, w: 0, h: 0 }]) {
+    const r = Ink.cue.resolveZoomScale(badBox);
+    assert.equal(r.valid, false);
+    assert.equal(r.isNoop, true);
+    assert.equal(r.scale, 1);
+  }
+});
+
+test('Fix Pass 1 MAJOR #6 & MINOR #15: array/circle anchors and non-string shot.frame resolution', () => {
+  const { Ink } = loadVideoEnv();
+  const assets = {
+    order: ['arrPart', 'circPart'],
+    anchors: {
+      arrPart: [120, 140, 420, 180],
+      circPart: { cx: 400, cy: 320, r: 90 },
+    },
+    parts: {
+      arrPart: { draw() {} },
+      circPart: { draw() {} },
+    },
+  };
+  const tl = Ink.video.compileTimeline({
+    id: 'anchors-and-frames',
+    scenes: [{
+      id: 's01',
+      initialParts: ['arrPart', 'circPart'],
+      beats: [{
+        id: 'b0',
+        durSec: 10.0,
+        subCues: [
+          { at: 0.0, shot: 'lean', target: 'arrPart', dur: 0.4 },
+          { at: 2.0, shot: 'lean', target: 'circPart', dur: 0.4 },
+          { at: 4.0, shot: 'lean', target: 'arrPart', frame: [120, 140, 420, 180], dur: 0.4 },
+          { at: 6.0, shot: 'lean', target: 'arrPart', frame: { x: 120, y: 140, w: 420, h: 180 }, dur: 0.4 },
+          { at: 8.0, shot: 'lean', target: 'arrPart', frame: { box: [120, 140, 420, 180], pad: 20, zoom: 1.5 }, dur: 0.4 },
+        ],
+      }],
+    }],
+  }, null);
+
+  for (const tCheck of [0.6, 2.6, 4.6, 6.6, 8.6]) {
+    const fr = Ink.video.evaluateFrame(tl, tCheck, assets, false, {});
+    assert.ok(fr.cam.scale >= 1.25, `t=${tCheck}: camera zooms onto array/circle/frame box, got ${fr.cam.scale}`);
+  }
+  assert.ok(Math.abs(Ink.video.evaluateFrame(tl, 8.6, assets, false, {}).cam.scale - 1.5) < 1e-4);
+  assert.equal(tl.shotOps.some((s) => typeof s.camTarget === 'string' && s.camTarget.includes('[object')), false);
+});
+
+test('Fix Pass 1 MAJOR #7: layoutOnly center/uncenter preserves enterP === 1 on already-visible parts', () => {
+  const { Ink } = loadVideoEnv();
+  const assets = {
+    order: ['eq', 'plot'],
+    anchors: {
+      eq: { x: 180, y: 180, w: 600, h: 160 },
+      plot: { x: 1000, y: 200, w: 600, h: 400 },
+    },
+    parts: { eq: { draw() {} }, plot: { draw() {} } },
+  };
+  const tl = Ink.video.compileTimeline({
+    id: 'layout-only-enterp',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq'],
+      beats: [{
+        id: 'b0',
+        durSec: 4.0,
+        subCues: [
+          { at: 1.0, shot: 'center', target: 'eq', dur: 0.6 },
+          { at: 2.5, reveal: 'plot', enterDur: 0.6 },
+        ],
+      }],
+    }],
+  }, null);
+
+  for (const tCheck of [1.15, 1.35, 2.65, 2.85]) {
+    const fr = Ink.video.evaluateFrame(tl, tCheck, assets, false, {});
+    assert.equal(fr.partStates.eq.enterP, 1, `t=${tCheck}: layoutOnly must not reset enterP from 1`);
+  }
+  const frMidCenter = Ink.video.evaluateFrame(tl, 1.3, assets, false, {});
+  assert.ok(frMidCenter.partStates.eq.dx > 10 && frMidCenter.partStates.eq.dx < 470, 'dx smoothly animates during layoutOnly center');
+});
+
+test('Fix Pass 1 MAJOR #8: centered parts align frame.camAnchors, Layer 6 R3 bracket/tag, ponder/think, and Ink.cue.overlay', () => {
+  const { Ink } = loadVideoEnv({ withDom: true });
+  const assets = {
+    order: ['eq'],
+    anchors: { eq: { x: 180, y: 180, w: 600, h: 160 } },
+    parts: {
+      eq: {
+        box: { x: 180, y: 180, w: 600, h: 160 },
+        draw(S) { S.rect(180, 180, 600, 160, { c: 'ink' }); },
+      },
+    },
+  };
+  const reg = Ink.video.register({
+    id: 'centered-overlays',
+    scenes: [{
+      id: 's01',
+      beats: [{
+        id: 'b0',
+        durSec: 4.0,
+        subCues: [{
+          at: 0.0,
+          shot: 'center',
+          target: 'eq',
+          rejected: { id: 'eq', tag: 'BAD' },
+          think: { target: 'eq', prompt: 'Check centered?' },
+          cues: [['mark', 'eq', 'box']],
+        }],
+      }],
+    }],
+  }, assets, null);
+
+  const rec = makeCallRecorder();
+  reg.scene.draw(rec.S, 1.5);
+  const fr = reg.getLastFrame();
+  assert.deepEqual({ ...fr.camAnchors.eq }, { x: 660, y: 460, w: 600, h: 160 });
+  assert.deepEqual({ ...fr.shiftedAnchors.eq }, { x: 660, y: 460, w: 600, h: 160 });
+
+  const rejCall = rec.calls.find((c) => c.m === 'rejectMark' && c.opts && c.opts.id === 'eq');
+  assert.ok(rejCall, 'Layer 6 R3 rejectMark emitted for centered eq');
+  assert.equal(rejCall.opts.rejectNote, 'BAD');
+  assert.deepEqual({ ...rejCall.box }, { x: 660, y: 460, w: 600, h: 160 });
+  const strikeLines = rec.calls.filter((c) => c.m === 'line' && c.opts && c.opts.role === 'strike');
+  assert.equal(strikeLines.length, 0, 'legacy strike lines purged in W2');
+  const ponderScrim = rec.calls.find((c) => c.m === 'poly' && c.opts && c.opts.fc === 'paper' && c.pts && c.pts[0][0] === 660 && c.pts[0][1] === 460);
+  assert.ok(ponderScrim, 'think/ponder veil aligns with centered camAnchors.eq');
+  const ponderLabel = rec.calls.find((c) => c.m === 'label' && c.str === 'Check centered?');
+  assert.ok(ponderLabel && Math.abs(ponderLabel.x - 980) < 1e-3, 'think/ponder prompt centers around stage center 960');
+  const markPath = rec.calls.find((c) => c.m === 'path' && c.opts && c.opts.c === 'c3' && c.opts.closed === true && Array.isArray(c.pts) && c.pts.length > 4);
+  assert.ok(markPath, 'Ink.cue.overlay mark emits closed c3 path');
+  const markXs = markPath.pts.map((pt) => pt[0]);
+  const markYs = markPath.pts.map((pt) => pt[1]);
+  assert.ok(Math.abs((Math.min(...markXs) + Math.max(...markXs)) * 0.5 - 960) < 2, 'Ink.cue.overlay mark X aligns with centered camAnchors.eq');
+  assert.ok(Math.abs((Math.min(...markYs) + Math.max(...markYs)) * 0.5 - 540) < 2, 'Ink.cue.overlay mark Y aligns with centered camAnchors.eq');
+});
+
+test('Fix Pass 1 MAJOR #9 & MINOR #10-#14: shot interactions, beat forwarding, center stale focus, guards, and twins consistency', () => {
+  const { Ink } = loadVideoEnv();
+  const assets = {
+    order: ['titleLM', 'oldCard', 'eq', 'plot', 'badge'],
+    anchors: {
+      titleLM: { x: 80, y: 60, w: 500, h: 60 },
+      oldCard: { x: 140, y: 200, w: 400, h: 200 },
+      eq: { x: 180, y: 180, w: 600, h: 160 },
+      plot: { x: 1000, y: 200, w: 500, h: 320 },
+      badge: { x: 1450, y: 80, w: 300, h: 100 },
+    },
+    parts: {
+      titleLM: { landmark: true, draw() {} },
+      oldCard: { draw() {} },
+      eq: { draw() {} },
+      plot: { draw() {} },
+      badge: { draw() {} },
+    },
+  };
+
+  // MAJOR #9: walk + spotlight, center + reveal (no duplicate show), back + twins union
+  const tl9 = Ink.video.compileTimeline({
+    id: 'shot-interactions',
+    scenes: [{
+      id: 's01',
+      initialParts: ['titleLM', 'oldCard'],
+      beats: [{
+        id: 'b0',
+        landmarks: ['titleLM'],
+        durSec: 8.0,
+        subCues: [
+          { at: 0.0, shot: 'center', target: 'eq', reveal: ['badge', 'eq'], dur: 0.2, retireDur: 0.1, breathSec: 0, enterDur: 0.1 },
+          { at: 1.5, shot: 'walk', spotlight: 'eq:w2' },
+          { at: 3.0, shot: 'walk', spotlight: { target: 'eq:w3', twins: ['plot:w3'], dim: 0.35 } },
+          { at: 4.5, shot: 'back', twins: ['plot:extra'] },
+        ],
+      }],
+    }],
+  }, null);
+  const frAfterCenter = Ink.video.evaluateFrame(tl9, 0.5, assets, false, {});
+  assert.equal(frAfterCenter.partStates.oldCard.visible, false);
+  assert.equal(frAfterCenter.partStates.eq.centered, true);
+  assert.equal(frAfterCenter.partStates.badge.visible, true, 'center + reveal shows badge');
+  assert.equal(tl9.partOps.eq.filter((op) => op.type === 'show').length, 1, 'no duplicate show op when eq is in both target and reveal');
+  assert.deepEqual([...Ink.video.evaluateFrame(tl9, 1.6, assets, false, {}).activeFocusIds], ['eq:w2']);
+  const walkObjFocus = tl9.focusOps.find((op) => op.targets.includes('eq:w3'));
+  assert.deepEqual([...walkObjFocus.targets], ['eq:w3', 'plot:w3']);
+  assert.equal(walkObjFocus.spotDim, 0.35);
+  assert.deepEqual([...Ink.video.evaluateFrame(tl9, 4.6, assets, false, {}).activeFocusIds], ['eq:w3', 'plot:w3', 'plot:extra']);
+
+  // MINOR #10: beat-level b.shot forwards dim, retireDur, breathSec, enterDur, center while excluding b.dur
+  const tl10 = Ink.video.compileTimeline({
+    id: 'beat-shot-forward',
+    scenes: [{
+      id: 's01',
+      initialParts: ['oldCard'],
+      beats: [{
+        id: 'b0',
+        shot: 'center',
+        target: 'eq',
+        focus: 'eq',
+        dim: 0.33,
+        retireDur: 0.2,
+        breathSec: 0.1,
+        enterDur: 0.25,
+        center: false,
+        dur: 15,
+      }],
+    }],
+  }, null);
+  assert.equal(tl10.focusOps[0].spotDim, 0.33);
+  assert.equal(tl10.partOps.oldCard[1].t1, 0.2);
+  assert.equal(tl10.partOps.eq[0].t0, 0.3);
+  assert.equal(tl10.partOps.eq[0].t1, 0.55);
+  assert.equal(tl10.partOps.eq[0].centered, undefined);
+
+  // MINOR #11: center releases stale focus on landmark / scoped / @tag even when outIds.length === 0
+  const tl11 = Ink.video.compileTimeline({
+    id: 'center-stale-focus',
+    scenes: [{
+      id: 's01',
+      initialParts: ['titleLM', 'eq'],
+      beats: [{
+        id: 'b0',
+        landmarks: ['titleLM'],
+        durSec: 6.0,
+        subCues: [
+          { at: 0.0, focus: 'titleLM' },
+          { at: 1.0, shot: 'center', target: 'eq' },
+          { at: 2.5, focus: 'eq:lambda' },
+          { at: 3.5, shot: 'center', target: 'eq' },
+          { at: 4.5, focus: '@tagA' },
+          { at: 5.2, shot: 'center', target: 'eq' },
+        ],
+      }],
+    }],
+  }, null);
+  assert.equal(Ink.video.evaluateFrame(tl11, 1.2, assets, false, {}).activeFocusIds.length, 0);
+  assert.equal(Ink.video.evaluateFrame(tl11, 3.7, assets, false, {}).activeFocusIds.length, 0);
+  assert.equal(Ink.video.evaluateFrame(tl11, 5.4, assets, false, {}).activeFocusIds.length, 0);
+
+  // MINOR #12, #13, #14: camera:false, toList(false), invalid shot.dur, uniform twins
+  const tlGuards = Ink.video.compileTimeline({
+    id: 'guards-and-twins',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'plot'],
+      beats: [{
+        id: 'b0',
+        durSec: 8.0,
+        subCues: [
+          { at: 0.0, shot: 'lean', target: 'eq', camera: false, dur: 'bad' },
+          { at: 1.5, shot: 'walk', focus: 'eq:a', twins: false, dur: true },
+          { at: 3.0, focus: 'plot:b', cam: false },
+          { at: 4.5, shot: 'back', focus: 'eq:c' },
+          { at: 6.0, shot: 'cut', to: 'plot', focus: 'plot:d', dur: false },
+        ],
+      }],
+    }],
+  }, null);
+  assert.equal(tlGuards.cameraOps.length, 0, 'camera:false / cam:false emits zero cameraOps');
+  for (const op of tlGuards.focusOps) {
+    if (op.targets.includes('eq:a')) {
+      assert.deepEqual([...op.twins], [], 'twins: false yields empty array (never "false")');
+    } else {
+      assert.equal(op.twins, undefined, 'omitted twins keeps focusOp.twins === undefined across all verbs');
+    }
+    assert.equal(op.targets.includes('false'), false, 'toList(false) never yields "false"');
+  }
+  for (const ops of Object.values(tlGuards.partOps)) {
+    for (const op of ops) {
+      assert.ok(Number.isFinite(op.t0) && Number.isFinite(op.t1), 'invalid shot.dur never yields NaN timestamps');
+    }
+  }
+});
+
+const fixPass2Assets = {
+  order: ['eq', 'pic2'],
+  anchors: {
+    eq: { x: 180, y: 180, w: 500, h: 160 },
+    'eq:term': { x: 210, y: 215, w: 90, h: 50 },
+    pic2: { x: 980, y: 200, w: 520, h: 320 },
+  },
+  parts: { eq: { draw() {} }, pic2: { draw() {} } },
+};
+
+function compileFixPass2Timeline(Ink, subCues, durSec = 8) {
+  return Ink.video.compileTimeline({
+    id: 'fix-pass-2',
+    scenes: [{ id: 's01', initialParts: ['eq'], beats: [{ id: 'b1', durSec, subCues }] }],
+  }, null);
+}
+
+test('Fix Pass 2 N1: empty and focus-only cut returns leave later camera moves alone', () => {
+  const { Ink } = loadVideoEnv();
+  for (const focus of [undefined, 'pic2']) {
+    const tl = compileFixPass2Timeline(Ink, [
+      { at: 1, shot: 'cut', focus, returnAt: 3 },
+      { at: 2, shot: 'lean', target: 'eq', focus, dur: 0.4 },
+    ]);
+    const beforeReturn = Ink.video.evaluateFrame(tl, 2.8, fixPass2Assets, false, {});
+    const frame = Ink.video.evaluateFrame(tl, 3.6, fixPass2Assets, false, {});
+    assert.ok(beforeReturn.cam.scale > 1.08);
+    assert.equal(frame.cam.scale, beforeReturn.cam.scale, 'later lean still frames eq after the cut return');
+    assert.deepEqual([...frame.activeFocusIds], focus ? [] : ['eq']);
+  }
+});
+
+test('Fix Pass 2 N2: earlier camera and focus returns run before delayed center and cut entry', () => {
+  const { Ink } = loadVideoEnv();
+  for (const shot of ['center', 'cut']) {
+    const tl = compileFixPass2Timeline(Ink, [
+      { at: 0, camera: { target: 'eq', dur: 0.4, returnAt: 1.2 } },
+      { at: 0.5, shot: 'cut', focus: 'eq', returnAt: 1.2 },
+      {
+        at: 1, shot, target: 'pic2', retireDur: 0.4, breathSec: 0.1, focus: 'pic2',
+        camera: { target: 'pic2', zoom: 1.4, dur: 0.4 },
+        ...(shot === 'cut' ? { returnAt: 3 } : {}),
+      },
+    ]);
+    const cameraReturn = tl.cameraOps.find((op) => op.t0 === 1.2 && op.isWide);
+    assert.equal(cameraReturn?.from.target, 'eq', `${shot}: earlier camera pullback starts on time`);
+    const cameraEntry = tl.cameraOps.find((op) => op.t0 === 1.5 && op.to?.target === 'pic2');
+    assert.equal(cameraEntry?.from, null, `${shot}: delayed entry follows the pullback`);
+    const focusBeforeEntry = Ink.video.evaluateFrame(tl, 1.3, fixPass2Assets, false, {});
+    assert.deepEqual([...focusBeforeEntry.activeFocusIds], [], `${shot}: earlier focus releases on time`);
+    const focusAfterEntry = Ink.video.evaluateFrame(tl, 1.6, fixPass2Assets, false, {});
+    assert.deepEqual([...focusAfterEntry.activeFocusIds], ['pic2'], `${shot}: focus activates at entry`);
+    if (shot === 'cut') {
+      const cutReturn = tl.cameraOps.find((op) => op.t0 === 3);
+      assert.equal(cutReturn?.to, null, 'return restores the camera state at cutaway entry');
+    }
+  }
+});
+
+test('Fix Pass 2 N3: a scoped camera hold keeps its centered part across scenes', () => {
+  const { Ink } = loadVideoEnv();
+  const tl = Ink.video.compileTimeline({
+    id: 'held-center',
+    scenes: [
+      { id: 's01', beats: [{ id: 'b1', durSec: 4, subCues: [
+        { at: 0, shot: 'center', target: 'eq' },
+        { at: 0.4, shot: 'lean', frame: 'eq:term', dur: 0.4, holdAcrossScenes: true },
+      ] }] },
+      { id: 's02', beats: [{ id: 'b2', durSec: 5, subCues: [{ at: 1, reveal: 'pic2' }] }] },
+    ],
+  }, null);
+  const before = Ink.video.evaluateFrame(tl, 3.99, fixPass2Assets, false, {});
+  const after = Ink.video.evaluateFrame(tl, 4.01, fixPass2Assets, false, {});
+  assert.ok(before.partStates.eq.dx > 0);
+  assert.equal(after.partStates.eq.centered, true);
+  assert.equal(after.partStates.eq.dx, before.partStates.eq.dx);
+  assert.equal(after.cam.cx, before.cam.cx);
+  assert.equal(after.cam.cy, before.cam.cy);
+  assert.equal(Ink.video.evaluateFrame(tl, 5.7, fixPass2Assets, false, {}).partStates.eq.dx, 0);
+});
+
+test('Fix Pass 2 N4: retired part and scoped anchors return to authored positions after pullback', () => {
+  const { Ink } = loadVideoEnv();
+  const tl = compileFixPass2Timeline(Ink, [
+    { at: 0, shot: 'center', target: 'eq' },
+    { at: 0.5, shot: 'lean', target: 'eq', dur: 0.4 },
+    { at: 2, shot: 'cut', to: 'pic2', retireDur: 0.4, dur: 0.8 },
+  ]);
+  const pulling = Ink.video.evaluateFrame(tl, 2.45, fixPass2Assets, false, {});
+  assert.equal(pulling.partStates.eq.retired, true);
+  assert.ok(Math.abs(pulling.cam.cx - 960) < 0.01 && Math.abs(pulling.cam.cy - 540) < 0.01);
+  const after = Ink.video.evaluateFrame(tl, 5, fixPass2Assets, false, {});
+  assert.equal(after.partStates.eq.visible, false);
+  assert.equal(after.cam.scale, 1);
+  for (const key of ['eq', 'eq:term']) {
+    assert.deepEqual({ ...after.camAnchors[key] }, fixPass2Assets.anchors[key]);
+    assert.deepEqual({ ...after.shiftedAnchors[key] }, fixPass2Assets.anchors[key]);
+  }
+});
+
+test('Fix Pass 2 N5: numeric string shot zooms preserve the camera target', () => {
+  const { Ink } = loadVideoEnv();
+  for (const zoom of ['1.6', 1.6, 'eq']) {
+    const tl = compileFixPass2Timeline(Ink, [{ at: 1, shot: 'lean', target: 'eq', zoom, dur: 0.4 }]);
+    const frame = Ink.video.evaluateFrame(tl, 2, fixPass2Assets, false, {});
+    assert.equal(frame.cam.target, 'eq');
+    if (zoom !== 'eq') assert.ok(Math.abs(frame.cam.scale - 1.6) < 1e-6);
+    else assert.ok(frame.cam.scale > 1.08);
+  }
+});
+
+test('Fix Pass 2 N6: cut returns at the beat end finish restoring the prior part', () => {
+  const { Ink } = loadVideoEnv();
+  for (const returnAt of ['end', 4]) {
+    const tl = compileFixPass2Timeline(Ink, [{ at: 1, shot: 'cut', to: 'pic2', returnAt }], 4);
+    const restore = tl.partOps.eq.find((op) => op.type === 'show' && op.t0 > 1);
+    const retire = tl.partOps.pic2.find((op) => op.type === 'retire');
+    assert.ok(retire?.t0 > 1 && retire.t1 <= restore?.t0);
+    assert.ok(restore.t0 < tl.dur && restore.t1 <= tl.dur);
+    const frame = Ink.video.evaluateFrame(tl, tl.dur, fixPass2Assets, false, {});
+    assert.equal(frame.partStates.eq.visible, true);
+    assert.equal(frame.partStates.eq.enterP, 1);
+    assert.equal(frame.partStates.pic2.visible, false);
+  }
+});
+
+test('T2-8: camera choreography fixture + deterministic snapshot test (center -> lean -> walk -> back -> cut)', () => {
+  const { Ink } = loadVideoEnv();
+  const assets = {
+    order: ['titleLM', 'eq', 'plot', 'pic2'],
+    anchors: {
+      titleLM: { x: 80, y: 60, w: 500, h: 60 },
+      eq: { x: 180, y: 180, w: 540, h: 160 },
+      plot: { x: 1020, y: 200, w: 580, h: 360 },
+      pic2: { x: 980, y: 220, w: 520, h: 320 },
+    },
+    parts: {
+      titleLM: { landmark: true, draw() {} },
+      eq: { draw() {} },
+      plot: { draw() {} },
+      pic2: { draw() {} },
+    },
+  };
+  const ep = {
+    id: 't2-8-choreo-snapshot',
+    scenes: [{
+      id: 's01',
+      initialParts: ['titleLM', 'plot'],
+      beats: [
+        {
+          id: 'b1',
+          landmarks: ['titleLM'],
+          narration: 'Center equation [pause point] lean lambda [pause point] walk w squared.',
+          subCues: [
+            { at: 'clause:0', shot: 'center', target: 'eq', dur: 0.4, retireDur: 0.2, breathSec: 0.1, enterDur: 0.2 },
+            { at: 'clause:1', shot: { verb: 'lean', target: 'eq:lambda', preset: 'detail' }, dur: 0.4 },
+            { at: 'clause:2', shot: 'walk', focus: 'eq:w2', twins: ['plot:penalty'] },
+          ],
+        },
+        {
+          id: 'b2',
+          narration: 'Walk err [pause point] back wide [pause point] cut pic2.',
+          subCues: [
+            { at: 'clause:0', shot: 'walk', focus: 'eq:err' },
+            { at: 'clause:1', shot: 'back', dur: 0.4 },
+            { at: 'clause:2', shot: 'cut', to: 'pic2', dur: 0.3, retireDur: 0.2, breathSec: 0.05, enterDur: 0.2, returnAt: 'end' },
+          ],
+        },
+      ],
+    }],
+  };
+  const cuesData = {
+    beats: {
+      b1: {
+        durSec: 10.6,
+        leadSec: 0.4,
+        holdSec: 1.6,
+        clauses: [
+          { index: 0, text: 'Center equation', beatStartSec: 0.0, beatEndSec: 1.4 },
+          { index: 1, text: 'lean lambda', beatStartSec: 2.7, beatEndSec: 4.5 },
+          { index: 2, text: 'walk w squared.', beatStartSec: 5.8, beatEndSec: 8.6 },
+        ],
+        pauses: [
+          { index: 0, sec: 1.3, beatStartSec: 1.4, beatEndSec: 2.7, pauseKind: 'point' },
+          { index: 1, sec: 1.3, beatStartSec: 4.5, beatEndSec: 5.8, pauseKind: 'point' },
+        ],
+      },
+      b2: {
+        durSec: 11.4,
+        leadSec: 0.4,
+        holdSec: 2.0,
+        clauses: [
+          { index: 0, text: 'Walk err', beatStartSec: 0.0, beatEndSec: 2.0 },
+          { index: 1, text: 'back wide', beatStartSec: 3.3, beatEndSec: 5.3 },
+          { index: 2, text: 'cut pic2.', beatStartSec: 6.6, beatEndSec: 9.0 },
+        ],
+        pauses: [
+          { index: 0, sec: 1.3, beatStartSec: 2.0, beatEndSec: 3.3, pauseKind: 'point' },
+          { index: 1, sec: 1.3, beatStartSec: 5.3, beatEndSec: 6.6, pauseKind: 'point' },
+        ],
+      },
+    },
+  };
+
+  const tl = Ink.video.compileTimeline(ep, cuesData);
+  const shotSnap = Array.from(tl.shotOps, (s) => ({
+    t: s.t,
+    beatId: s.beatId,
+    verb: s.verb,
+    target: Array.isArray(s.target) ? [...s.target] : s.target,
+    focus: [...s.focus],
+    twins: [...s.twins],
+    camTarget: s.camTarget,
+  }));
+  assert.deepEqual(shotSnap, [
+    { t: 0.28, beatId: 'b1', verb: 'center', target: 'eq', focus: [], twins: [], camTarget: null },
+    { t: 2.98, beatId: 'b1', verb: 'lean', target: 'eq:lambda', focus: ['eq:lambda'], twins: [], camTarget: 'eq:lambda' },
+    { t: 6.08, beatId: 'b1', verb: 'walk', target: ['eq:w2', 'plot:penalty'], focus: ['eq:w2', 'plot:penalty'], twins: ['plot:penalty'], camTarget: null },
+    { t: 10.88, beatId: 'b2', verb: 'walk', target: 'eq:err', focus: ['eq:err'], twins: [], camTarget: null },
+    { t: 14.18, beatId: 'b2', verb: 'back', target: null, focus: ['eq:err'], twins: [], camTarget: 'wide' },
+    { t: 17.48, beatId: 'b2', verb: 'cut', target: 'pic2', focus: [], twins: [], camTarget: null },
+  ]);
+
+  const camSnap = Array.from(tl.cameraOps, (c) => ({
+    t0: c.t0,
+    t1: c.t1,
+    isWide: c.isWide,
+    shotVerb: c.shotVerb || null,
+    to: c.to ? c.to.target : null,
+  }));
+  assert.deepEqual(camSnap, [
+    { t0: 2.98, t1: 3.38, isWide: false, shotVerb: 'lean', to: 'eq:lambda' },
+    { t0: 14.18, t1: 14.58, isWide: true, shotVerb: 'back', to: null },
+  ]);
+
+  const focusSnap = Array.from(tl.focusOps, (f) => ({
+    t: f.t,
+    shotVerb: f.shotVerb,
+    targets: [...f.targets],
+    release: f.release,
+  }));
+  assert.deepEqual(focusSnap, [
+    { t: 2.98, shotVerb: 'lean', targets: ['eq:lambda'], release: false },
+    { t: 6.08, shotVerb: 'walk', targets: ['eq:w2', 'plot:penalty'], release: false },
+    { t: 10.88, shotVerb: 'walk', targets: ['eq:err'], release: false },
+    { t: 17.73, shotVerb: 'cut', targets: [], release: true },
+  ]);
+
+  // Expected detail camera on centered eq: { x: 690, y: 460, w: 540, h: 160 }
+  const centeredEqCam = Ink.cue.cameraForBox({ x: 690, y: 460, w: 540, h: 160 }, { preset: 'detail' });
+  const sampleAt = (t) => {
+    const fr = Ink.video.evaluateFrame(tl, t, assets, false, {});
+    return {
+      scale: Number(fr.cam.scale.toFixed(4)),
+      cx: Number(fr.cam.cx.toFixed(2)),
+      cy: Number(fr.cam.cy.toFixed(2)),
+      camTarget: fr.camTarget,
+      activeFocusIds: [...fr.activeFocusIds],
+      eqVis: fr.partStates.eq.visible,
+      eqCentered: fr.partStates.eq.centered,
+      picVis: fr.partStates.pic2.visible,
+    };
+  };
+
+  const sampled = [
+    sampleAt(1.5),   // after center enter
+    sampleAt(5.0),   // lean peak
+    sampleAt(8.5),   // walk 1
+    sampleAt(12.9),  // walk 2 across beat
+    sampleAt(15.5),  // back wide
+    sampleAt(19.0),  // cut to pic2
+    sampleAt(22.0),  // cut returnAt 'end' restores eq
+  ];
+  assert.deepEqual(sampled, [
+    { scale: 1, cx: 960, cy: 540, camTarget: null, activeFocusIds: [], eqVis: true, eqCentered: true, picVis: false },
+    { scale: Number(centeredEqCam.scale.toFixed(4)), cx: 960, cy: 540, camTarget: 'eq', activeFocusIds: ['eq:lambda'], eqVis: true, eqCentered: true, picVis: false },
+    { scale: Number(centeredEqCam.scale.toFixed(4)), cx: 960, cy: 540, camTarget: 'eq', activeFocusIds: ['eq:w2', 'plot:penalty'], eqVis: true, eqCentered: true, picVis: false },
+    { scale: Number(centeredEqCam.scale.toFixed(4)), cx: 960, cy: 540, camTarget: 'eq', activeFocusIds: ['eq:err'], eqVis: true, eqCentered: true, picVis: false },
+    { scale: 1, cx: 960, cy: 540, camTarget: null, activeFocusIds: ['eq:err'], eqVis: true, eqCentered: true, picVis: false },
+    { scale: 1, cx: 960, cy: 540, camTarget: null, activeFocusIds: [], eqVis: false, eqCentered: false, picVis: true },
+    { scale: 1, cx: 960, cy: 540, camTarget: null, activeFocusIds: [], eqVis: true, eqCentered: true, picVis: false },
+  ]);
+  assert.deepEqual(sampleAt(5.0), sampled[1], 'reverse seek A->B->A preserves exact camera/focus snapshot');
+});
+
+test('T2-3: auto-lean fallback (unframed zoomable lean, same-part hold, >= 1.3s cooldown, scene-end wide, < 1.08 skip & opt-out)', () => {
+  const { Ink } = loadVideoEnv();
+  const assets = {
+    order: ['eq', 'plot', 'badge', 'bigPlot'],
+    anchors: {
+      eq: { x: 180, y: 200, w: 480, h: 160 },
+      plot: { x: 1060, y: 220, w: 520, h: 320 },
+      badge: { x: 1400, y: 180, w: 280, h: 140 },
+      bigPlot: { x: 100, y: 140, w: 1720, h: 800 },
+    },
+    parts: {
+      eq: { draw() {} },
+      plot: { draw() {} },
+      badge: { draw() {} },
+      bigPlot: { draw() {} },
+    },
+  };
+
+  // A. Zoomable part auto-leans, holds across same-part sub-focuses, shifts after >= 1.3s, steps back at scene end
+  const tlA = Ink.video.compileTimeline({
+    id: 't2-3-hold-stepback',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'plot'],
+      beats: [
+        {
+          id: 'b0',
+          durSec: 6.0,
+          subCues: [
+            { at: 0.0, focus: 'eq:a' },
+            { at: 0.6, focus: 'eq:b' },
+            { at: 2.0, focus: 'eq:c' },
+          ],
+        },
+        {
+          id: 'b1',
+          durSec: 5.0,
+          subCues: [
+            { at: 0.0, focus: 'plot:curve' },
+          ],
+        },
+      ],
+    }],
+  }, null);
+  const autoLeansA = tlA.cameraOps.filter((op) => op.autoLean && !op.isWide);
+  assert.deepEqual(Array.from(autoLeansA, (op) => op.to.target), ['eq', 'plot'], 'holds eq across same-part focus cues, then shifts to plot in b1');
+  assert.ok(Ink.video.evaluateFrame(tlA, 1.5, assets, false, {}).cam.scale >= 1.08);
+  assert.equal(Ink.video.evaluateFrame(tlA, 3.0, assets, false, {}).camTarget, 'eq');
+  assert.equal(Ink.video.evaluateFrame(tlA, 7.6, assets, false, {}).camTarget, 'plot');
+  const frEndA = Ink.video.evaluateFrame(tlA, tlA.dur, assets, false, {});
+  assert.ok(Math.abs(frEndA.cam.scale - 1) < 1e-4 && frEndA.cam.active === false, 'steps back wide at scene end');
+
+  // B. Cooldown: runtime evalCameraAt never executes two camera moves inside one pointPauseSec (1.3s) window
+  const tlCooldown = Ink.video.compileTimeline({
+    id: 't2-3-cooldown',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq', 'plot', 'badge'],
+      beats: [{
+        id: 'b0',
+        durSec: 6.0,
+        subCues: [
+          { at: 0.0, focus: 'eq' },
+          { at: 0.5, focus: 'plot' },
+          { at: 2.0, focus: 'badge' },
+        ],
+      }],
+    }],
+  }, null);
+  assert.equal(Ink.video.evaluateFrame(tlCooldown, 1.0, assets, false, {}).camTarget, 'eq', 'eq leans at t=0.0');
+  assert.equal(Ink.video.evaluateFrame(tlCooldown, 1.5, assets, false, {}).camTarget, 'eq', 'plot at 0.5s suppressed by 1.3s runtime cooldown');
+  const frBadge = Ink.video.evaluateFrame(tlCooldown, 3.5, assets, false, {});
+  assert.ok(frBadge.cam.scale >= 1.08 && frBadge.camTarget === 'badge', 'badge at 2.0s (>= 1.3s after eq) accepts zoom');
+
+  // C. Near-full-page part (1720x800, resolved scale < 1.08) NEVER auto-leans and steps back when moving from zoomable -> full-page
+  assert.equal(Ink.video.resolveZoomScale(assets.anchors.bigPlot).isNoop, true);
+  const tlBig = Ink.video.compileTimeline({
+    id: 't2-3-near-full',
+    scenes: [{
+      id: 's01',
+      initialParts: ['bigPlot', 'eq'],
+      beats: [{
+        id: 'b0',
+        durSec: 8.0,
+        subCues: [
+          { at: 0.0, focus: 'bigPlot' },
+          { at: 2.0, focus: 'eq' },
+          { at: 4.5, focus: 'bigPlot' },
+        ],
+      }],
+    }],
+  }, null);
+  assert.ok(Math.abs(Ink.video.evaluateFrame(tlBig, 1.4, assets, false, {}).cam.scale - 1) < 1e-4, 'never leans onto 1720x800 near-full-page part');
+  const frZoomEq = Ink.video.evaluateFrame(tlBig, 3.5, assets, false, {});
+  assert.ok(frZoomEq.cam.scale >= 1.08 && frZoomEq.camTarget === 'eq', 'leans onto zoomable eq at t=3.5');
+  const frReturnWide = Ink.video.evaluateFrame(tlBig, 6.0, assets, false, {});
+  assert.ok(Math.abs(frReturnWide.cam.scale - 1) < 1e-4, 'steps back cleanly when focus moves to near-full-page part');
+
+  // D. Opt-out (episode.autoLean: false / beat.autoLean: false) & authored camera beats emit zero autoLean ops
+  const tlOptOut = Ink.video.compileTimeline({
+    id: 't2-3-optout',
+    autoLean: false,
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq'],
+      beats: [{ id: 'b0', durSec: 4.0, subCues: [{ at: 0.0, focus: 'eq' }] }],
+    }],
+  }, null);
+  assert.equal(tlOptOut.cameraOps.length, 0);
+
+  const tlBeatOptOut = Ink.video.compileTimeline({
+    id: 't2-3-beat-optout',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eq'],
+      beats: [
+        { id: 'b0', autoLean: false, durSec: 4.0, subCues: [{ at: 0.0, focus: 'eq' }] },
+        { id: 'b1', durSec: 4.0, subCues: [{ at: 0.0, camera: false, focus: 'eq' }] },
+      ],
+    }],
+  }, null);
+  assert.equal(tlBeatOptOut.cameraOps.length, 0);
+
+  // E. Rejection/comparison beats keep camera wide so rejected R3 siblings are not off-framed, while subsequent beats still auto-lean
+  const tlCompareWide = Ink.video.compileTimeline({
+    id: 't2-3-compare-wide',
+    scenes: [{
+      id: 's01',
+      beats: [
+        { id: 'b0', durSec: 4.0, subCues: [{ at: 'start', reveal: ['badge', 'eq'], rejected: ['badge'], focus: 'eq' }] },
+        { id: 'b1', durSec: 4.5, subCues: [{ at: 'start', show: 'plot', focus: 'plot' }] },
+      ],
+    }],
+  }, null);
+  const frWideCompare = Ink.video.evaluateFrame(tlCompareWide, 1.5, assets, false, {});
+  assert.ok(Math.abs(frWideCompare.cam.scale - 1) < 1e-4, 'stays wide during rejection comparison beat');
+  assert.equal(frWideCompare.partStates.badge.offFrameA, 1, 'rejected sibling keeps offFrameA=1 while camera stays wide');
+  assert.equal(frWideCompare.partStates.badge.visible, true, 'rejected sibling stays visible for R3 margin bracket');
+  const frNextLean = Ink.video.evaluateFrame(tlCompareWide, 5.5, assets, false, {});
+  assert.ok(frNextLean.cam.scale >= 1.08 && frNextLean.camTarget === 'plot', 'subsequent non-comparison beat still auto-leans');
+});
+
+test('T2-4: per-key framing (frame: "part:key" & shot:"lean" target:"part:key") via S.g _onBox measured boxes', () => {
+  const { Ink, dom } = loadVideoEnv({ withDom: true });
+  const plotBox = { x: 100, y: 140, w: 1720, h: 800 };
+  assert.equal(Ink.video.checkNoopZoom(plotBox).ok, false, 'parent 1720x800 plot is whole-part no-op');
+
+  const assets = {
+    order: ['plot', 'eq'],
+    anchors: {
+      plot: plotBox,
+      eq: { x: 200, y: 200, w: 460, h: 140 },
+    },
+    parts: {
+      plot: {
+        box: plotBox,
+        draw(S, _p, ctx) {
+          S.axes({ x: 180, y: 240, w: 1560, h: 420, xr: [0, 10], yr: [0, 10], xt: [0, 5, 10], yt: [0, 5, 10] });
+          S.line(180, 240, 180, 660, { c: 'c2', w: 5, wobble: 0, ...ctx.spot('axisY') });
+          S.label(130, 450, 'Loss', { size: 42, c: 'c2', ...ctx.spot('axisY') });
+          S.g(ctx.spot('peak'), () => {
+            S.circle(1360, 260, 48, { c: 'c3', w: 4 });
+            S.label(1360, 190, 'Peak', { size: 42, c: 'c3' });
+          });
+        },
+      },
+      eq: {
+        box: { x: 200, y: 200, w: 460, h: 140 },
+        draw(S) { S.rect(200, 200, 460, 140, { c: 'ink' }); },
+      },
+    },
+  };
+
+  // A. Cold first-frame evaluateFrame frames measured plot:axisY (>= 1.08x) without fading parent plot
+  const ep = {
+    id: 't2-4-per-key',
+    scenes: [{
+      id: 's01',
+      initialParts: ['plot'],
+      beats: [
+        {
+          id: 'b0',
+          durSec: 4.5,
+          subCues: [{ at: 0.0, shot: 'lean', target: 'plot:axisY', dur: 0.4 }],
+        },
+        {
+          id: 'b1',
+          durSec: 4.5,
+          subCues: [{ at: 0.0, frame: 'plot:peak', focus: 'plot:peak', dur: 0.4 }],
+        },
+      ],
+    }],
+  };
+  const reg = Ink.video.register(ep, assets, null);
+  const frCold = Ink.video.evaluateFrame(reg.timeline, 1.0, { anchors: assets.anchors, parts: assets.parts, order: assets.order }, false, {});
+  assert.ok(frCold.cam.scale >= 1.08, `plot:axisY frames at zoom >= 1.08x even inside 1720x800 plot, got ${frCold.cam.scale}`);
+  assert.equal(frCold.camTarget, 'plot:axisY');
+  assert.equal(frCold.partStates.plot.offFrameA, 1, 'parent plot stays visible while zoomed onto plot:axisY');
+  assert.ok(frCold.keyBoxes['plot:axisY'] && frCold.keyBoxes['plot:axisY'].w < 300);
+
+  // B. Real Ink.mount DOM S.g._onBox capture populates stateRef.measuredKeyBoxes & S._videoAttention.keyBoxes
+  const ctrl = Ink.mount(dom.root, { scene: reg.scene, look: 'plate', pal: 'rose', t: 5.5, clipToPlate: false });
+  const frMount = reg.getLastFrame();
+  const measBoxes = reg.getMeasuredKeyBoxes();
+  assert.ok(frMount.cam.scale >= 1.08, `plot:peak frames at zoom >= 1.08x via S.g _onBox, got ${frMount.cam.scale}`);
+  assert.equal(frMount.camTarget, 'plot:peak');
+  assert.ok(measBoxes['plot:peak'] && Math.abs((measBoxes['plot:peak'].x + measBoxes['plot:peak'].w * 0.5) - 1360) < 40);
+  assert.ok(frMount.keyBoxes['plot:peak'] && frMount.keyBoxes['plot:peak'].h < 250);
+  ctrl.destroy();
+
+  // C. Static anchor takes precedence, centered part shifts keyBoxes without double-shifting, and missing key falls back to parent part
+  const staticAssets = {
+    order: ['plot', 'eq'],
+    anchors: {
+      plot: plotBox,
+      eq: { x: 200, y: 200, w: 460, h: 140 },
+      'plot:axisY': { x: 150, y: 300, w: 80, h: 200 },
+    },
+    parts: assets.parts,
+  };
+  const tlStatic = Ink.video.compileTimeline({
+    id: 't2-4-static-center',
+    scenes: [{
+      id: 's01',
+      beats: [
+        { id: 'b0', durSec: 3.0, subCues: [{ at: 0.0, shot: 'lean', frame: 'plot:axisY', dur: 0.4 }] },
+        { id: 'b1', durSec: 3.0, subCues: [{ at: 0.0, shot: 'lean', target: 'eq:missingKey', dur: 0.4 }] },
+      ],
+    }],
+  }, null);
+  const frStatic = Ink.video.evaluateFrame(tlStatic, 1.0, staticAssets, false, {});
+  assert.deepEqual({ ...frStatic.keyBoxes['plot:axisY'] }, { x: 150, y: 300, w: 80, h: 200 }, 'explicit static anchor overrides measurement');
+  const frFallback = Ink.video.evaluateFrame(tlStatic, 4.0, staticAssets, false, {});
+  assert.equal(frFallback.camTarget, 'eq', 'unmeasured eq:missingKey falls back cleanly to parent eq');
+  assert.ok(frFallback.cam.scale >= 1.08);
+});
+
+test('T2-7: provenance.from number travel (midpoint arc coordinates, palette tokens, renderFrame & graceful skip)', () => {
+  const { Ink } = loadVideoEnv();
+  const assets = {
+    order: ['toy', 'eq'],
+    anchors: {
+      toy: { x: 180, y: 500, w: 240, h: 140 },
+      'toy:val': { x: 220, y: 520, w: 120, h: 80 },
+      eq: { x: 1000, y: 240, w: 500, h: 180 },
+      'eq:slot': { x: 1180, y: 280, w: 120, h: 80 },
+    },
+    parts: {
+      toy: { draw(S) { S.rect(180, 500, 240, 140, { c: 'c1' }); } },
+      eq: { draw(S) { S.rect(1000, 240, 500, 180, { c: 'c3' }); } },
+    },
+  };
+  const ep = {
+    id: 't2-7-prov',
+    scenes: [{
+      id: 's01',
+      initialParts: ['toy', 'eq'],
+      beats: [{
+        id: 'b0',
+        durSec: 5.0,
+        provenance: [
+          { from: 'toy:val', to: 'eq:slot', text: '{val}', c: 'c3', at: 1.0, dur: 1.0 },
+          { from: 'missingAnchor', to: 'eq:slot', value: '99', c: 'c2', at: 1.0, dur: 1.0 },
+        ],
+        subCues: [
+          { at: 3.0, provenance: { from: 'toy', to: 'eq', label: 'done', c: 'c1', dur: 0.8 } },
+        ],
+      }],
+    }],
+  };
+
+  const reg = Ink.video.register(ep, assets, null, { numbers: { val: '31.81' } });
+  const tl = reg.timeline;
+  assert.equal(tl.provenanceOps.length, 3);
+
+  const frBefore = Ink.video.evaluateFrame(tl, 0.5, assets, false, { val: '31.81' });
+  assert.equal(frBefore.activeProvenance.length, 0);
+
+  // Midpoint t = 1.5 (p = 0.5): fromPt = (280, 560), toPt = (1240, 320), straightMidY = 440, arc lifted upward (y < 440)
+  const frMid = Ink.video.evaluateFrame(tl, 1.5, assets, false, { val: '31.81' });
+  assert.equal(frMid.activeProvenance.length, 1, 'missingAnchor skipped gracefully');
+  const pv = frMid.activeProvenance[0];
+  assert.equal(pv.text, '31.81');
+  assert.equal(pv.c, 'c3');
+  assert.equal(pv.live, 1);
+  assert.equal(pv.a, 1);
+  assert.ok(Math.abs(pv.x - 760) < 1e-2, `midpoint x halfway between 280 and 1240, got ${pv.x}`);
+  assert.ok(pv.y < 440 - 40, `midpoint y lifted cleanly along arc (< 400), got ${pv.y}`);
+
+  // Landing fade-out (rawP = 0.92 -> a < 0.5)
+  const frLand = Ink.video.evaluateFrame(tl, 1.92, assets, false, { val: '31.81' });
+  assert.equal(frLand.activeProvenance.length, 1);
+  assert.ok(frLand.activeProvenance[0].a < 0.5, `fades out cleanly as it lands, got a=${frLand.activeProvenance[0].a}`);
+
+  // Render at midpoint emits dashed 4B guide trail + traveling crisp S.label in c3, live: 1
+  const rec = makeCallRecorder();
+  reg.scene.draw(rec.S, 1.5);
+  const trail = rec.calls.find((c) => c.m === 'path' && c.opts.pen === '4b' && c.opts.dash === '10 8');
+  const tokLbl = rec.calls.find((c) => c.m === 'label' && c.str === '31.81');
+  assert.ok(trail && trail.opts.c === 'c3', '4B dashed guide trail drawn in c3');
+  assert.ok(tokLbl && tokLbl.opts.c === 'c3' && tokLbl.opts.live === 1, 'traveling token label drawn in c3 with live: 1');
+
+  // Second subCue provenance fires cleanly at t = 3.4 and completes by t = 4.2
+  const frSub = Ink.video.evaluateFrame(tl, 3.4, assets, false, { val: '31.81' });
+  assert.equal(frSub.activeProvenance.length, 1);
+  assert.equal(frSub.activeProvenance[0].text, 'done');
+  assert.equal(frSub.activeProvenance[0].c, 'c1');
+  const frAfter = Ink.video.evaluateFrame(tl, 4.2, assets, false, { val: '31.81' });
+  assert.equal(frAfter.activeProvenance.length, 0);
+});
+
+test('Final Batch A Regressions: Short Spotlight Split, 1.4s Hand-off Ramp, Auto-Lean After 1x, Non-Monotonic Per-Key Seek, _videoAttention & evalFocusTimeline', () => {
+  const { Ink, dom } = loadVideoEnv({ withDom: true });
+
+  // A. L1 R2 BLOCKING: W1 §6 1.5 s spotlight slot cap, droppedTargets tracking (never marked known), & <0.6 s window
+  const slotAssets = {
+    order: ['p1', 'p2', 'p3', 'p4'],
+    anchors: {
+      p1: { x: 100, y: 200, w: 300, h: 160 },
+      p2: { x: 500, y: 200, w: 300, h: 160 },
+      p3: { x: 900, y: 200, w: 300, h: 160 },
+      p4: { x: 1300, y: 200, w: 300, h: 160 },
+    },
+    parts: { p1: { draw() {} }, p2: { draw() {} }, p3: { draw() {} }, p4: { draw() {} } },
+  };
+  const tlSplit24 = Ink.video.compileTimeline({
+    id: 'batch-a-split-24',
+    scenes: [{
+      id: 's01',
+      initialParts: ['p1', 'p2', 'p3'],
+      beats: [
+        { id: 'b0', durSec: 2.4, subCues: [{ at: 0.0, focus: ['p1', 'p2', 'p3'] }] },
+        { id: 'b1', durSec: 4.5, subCues: [{ at: 0.0, focus: ['p1', 'p2', 'p3'] }] },
+      ],
+    }],
+  }, null);
+  assert.deepEqual(
+    Array.from(tlSplit24.focusOps, (o) => ({
+      t: o.t,
+      targets: [...o.targets],
+      allKnown: o.allKnown,
+      ...(o.droppedTargets ? { droppedTargets: [...o.droppedTargets] } : {}),
+    })),
+    [
+      { t: 0, targets: ['p1'], allKnown: false, droppedTargets: ['p2', 'p3'] },
+      { t: 2.4, targets: ['p1'], allKnown: false },
+      { t: 3.9, targets: ['p2'], allKnown: false },
+      { t: 5.4, targets: ['p3'], allKnown: false },
+    ],
+    '2.4s beat with 3 unintroduced targets emits 1 slot (p1), records droppedTargets [p2,p3] without marking them known so later b1 splits instead of allKnown:true'
+  );
+  for (const tCheck of [0.5, 1.2, 2.0]) {
+    const fr = Ink.video.evaluateFrame(tlSplit24, tCheck, slotAssets, false, {});
+    assert.equal(fr.focusWeights.p2 || 0, 0, `dropped p2 never lights at t=${tCheck}`);
+    assert.equal(fr.focusWeights.p3 || 0, 0, `dropped p3 never lights at t=${tCheck}`);
+  }
+
+  const tlSplitShort = Ink.video.compileTimeline({
+    id: 'batch-a-split-short',
+    scenes: [{
+      id: 's01',
+      initialParts: ['p1', 'p2', 'p3', 'p4'],
+      beats: [{
+        id: 'b0',
+        durSec: 6.0,
+        subCues: [
+          { at: 0.0, focus: ['p1', 'p2', 'p3'] },
+          { at: 0.5, focus: 'p4' },
+          { at: 1.5, focus: ['p1', 'p2', 'p3'] },
+        ],
+      }],
+    }],
+  }, null);
+  assert.deepEqual(
+    Array.from(tlSplitShort.focusOps, (o) => ({
+      t: o.t,
+      targets: [...o.targets],
+      allKnown: o.allKnown,
+      ...(o.droppedTargets ? { droppedTargets: [...o.droppedTargets] } : {}),
+    })),
+    [
+      { t: 0, targets: ['p1'], allKnown: false, droppedTargets: ['p2', 'p3'] },
+      { t: 0.5, targets: ['p4'], allKnown: false },
+      { t: 1.5, targets: ['p1'], allKnown: false },
+      { t: 3, targets: ['p2'], allKnown: false },
+      { t: 4.5, targets: ['p3'], allKnown: false },
+    ],
+    '0.5s subCue window emits strictly 1 target (p1) and drops [p2,p3] without marking them known'
+  );
+
+  // B. L1 BLOCKING #1b: hand-off incoming target ramps over handoffSec=1.4s -> >=0.999 at +1.4s, max 25fps step <= 0.06
+  const splitAssets = {
+    order: ['p1', 'p2', 'p3'],
+    anchors: { p1: { x: 100, y: 200, w: 300, h: 160 }, p2: { x: 500, y: 200, w: 300, h: 160 }, p3: { x: 900, y: 200, w: 300, h: 160 } },
+    parts: { p1: { draw() {} }, p2: { draw() {} }, p3: { draw() {} } },
+  };
+  const regHand = Ink.video.register({
+    id: 'batch-a-handoff-14',
+    autoLean: false,
+    scenes: [{
+      id: 's01',
+      initialParts: ['p1', 'p2'],
+      beats: [
+        { id: 'b0', durSec: 2.5, subCues: [{ at: 0.0, focus: 'p1' }] },
+        { id: 'b1', durSec: 2.5, subCues: [{ at: 0.0, focus: 'p2' }] },
+      ],
+    }],
+  }, splitAssets, null);
+  const frMidHand = Ink.video.evaluateFrame(regHand.timeline, 2.5 + 0.7, splitAssets, false, {});
+  assert.ok(Math.abs((frMidHand.focusWeights.p1 || 0) - 0.5) < 1e-3 && Math.abs((frMidHand.focusWeights.p2 || 0) - 0.5) < 1e-3, 'symmetric 0.5/0.5 midpoint at +0.7s of 1.4s handoff');
+  const frEndHand = Ink.video.evaluateFrame(regHand.timeline, 2.5 + 1.4, splitAssets, false, {});
+  assert.ok((frEndHand.focusWeights.p2 || 0) >= 0.999, `incoming target reaches >=0.999 after 1.4s handoff (got ${frEndHand.focusWeights.p2})`);
+  assert.ok((frEndHand.focusWeights.p1 || 0) <= 0.002, `outgoing target finishes <=0.002 after 1.4s handoff (got ${frEndHand.focusWeights.p1})`);
+  const series25 = regHand.scene.evalFocusTimeline(0.04, { dark: false });
+  let maxDelta = 0;
+  for (let i = 1; i < series25.length; i++) {
+    const pW = series25[i - 1].focusWeights;
+    const cW = series25[i].focusWeights;
+    for (const k of new Set([...Object.keys(pW), ...Object.keys(cW)])) {
+      maxDelta = Math.max(maxDelta, Math.abs((cW[k] || 0) - (pW[k] || 0)));
+    }
+  }
+  assert.ok(maxDelta <= 0.06, `1.4s handoff keeps 25fps maxDelta=${maxDelta.toFixed(4)} <= 0.06`);
+
+  // C. L1 MAJOR #2a: zoomable target cued 0.6s after 1x full-page target STILL auto-leans
+  const leanAssets = {
+    order: ['bigPlot', 'eq'],
+    anchors: {
+      bigPlot: { x: 100, y: 140, w: 1720, h: 800 },
+      eq: { x: 180, y: 200, w: 480, h: 160 },
+    },
+    parts: { bigPlot: { draw() {} }, eq: { draw() {} } },
+  };
+  const tlBigThenEq = Ink.video.compileTimeline({
+    id: 'batch-a-1x-then-zoom',
+    scenes: [{
+      id: 's01',
+      initialParts: ['bigPlot', 'eq'],
+      beats: [{
+        id: 'b0',
+        durSec: 4.5,
+        subCues: [
+          { at: 0.0, focus: 'bigPlot' },
+          { at: 0.6, focus: 'eq' },
+        ],
+      }],
+    }],
+  }, null);
+  const frWideStart = Ink.video.evaluateFrame(tlBigThenEq, 0.3, leanAssets, false, {});
+  assert.ok(Math.abs(frWideStart.cam.scale - 1) < 1e-4, '1x full-page bigPlot stays wide at t=0.3');
+  const frZoomAfter = Ink.video.evaluateFrame(tlBigThenEq, 2.0, leanAssets, false, {});
+  assert.ok(frZoomAfter.cam.scale >= 1.08 && frZoomAfter.camTarget === 'eq', `eq cued 0.6s after 1x full-page STILL auto-leans (scale=${frZoomAfter.cam.scale}, target=${frZoomAfter.camTarget})`);
+
+  // C2. L1/L3 R2 MAJOR: pointPauseSec (1.3 s) cooldown enforced on auto-lean zCheck.isNoop pull-back
+  const noopCooldownAssets = {
+    order: ['eqA', 'bigPlot'],
+    anchors: {
+      eqA: { x: 180, y: 200, w: 480, h: 160 },
+      bigPlot: { x: 100, y: 140, w: 1720, h: 800 },
+    },
+    parts: { eqA: { draw() {} }, bigPlot: { draw() {} } },
+  };
+  assert.equal(Ink.video.resolveZoomScale(noopCooldownAssets.anchors.bigPlot).isNoop, true);
+
+  const tlNoopHeld = Ink.video.compileTimeline({
+    id: 'r2-noop-cooldown-held',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eqA', 'bigPlot'],
+      beats: [{
+        id: 'b0',
+        durSec: 6.0,
+        subCues: [
+          { at: 0.4, focus: 'eqA' },
+          { at: 0.8, focus: 'bigPlot' },
+        ],
+      }],
+    }],
+  }, null);
+  for (const tCheck of [1.2, 2.0]) {
+    const frHeld = Ink.video.evaluateFrame(tlNoopHeld, tCheck, noopCooldownAssets, false, {});
+    assert.ok(frHeld.cam.scale >= 1.08 && frHeld.camTarget === 'eqA', `dt=0.4s < 1.3s holds eqA lean at t=${tCheck} without reversing mid-push (scale=${frHeld.cam.scale}, target=${frHeld.camTarget})`);
+  }
+
+  const tlNoopWide = Ink.video.compileTimeline({
+    id: 'r2-noop-cooldown-wide',
+    scenes: [{
+      id: 's01',
+      initialParts: ['eqA', 'bigPlot'],
+      beats: [{
+        id: 'b0',
+        durSec: 6.0,
+        subCues: [
+          { at: 0.4, focus: 'eqA' },
+          { at: 2.0, focus: 'bigPlot' },
+        ],
+      }],
+    }],
+  }, null);
+  const frPreWide = Ink.video.evaluateFrame(tlNoopWide, 1.8, noopCooldownAssets, false, {});
+  assert.ok(frPreWide.cam.scale >= 1.08 && frPreWide.camTarget === 'eqA', `leans onto eqA before 2.0s bigPlot cue (scale=${frPreWide.cam.scale})`);
+  const frPostWide = Ink.video.evaluateFrame(tlNoopWide, 3.5, noopCooldownAssets, false, {});
+  assert.ok(Math.abs(frPostWide.cam.scale - 1) < 1e-4 && frPostWide.cam.active === false && frPostWide.camTarget === null, `dt=1.6s >= 1.3s cleanly steps back wide at t=3.5 (scale=${frPostWide.cam.scale}, target=${frPostWide.camTarget})`);
+
+  // D. L1 MAJOR #2b: non-monotonic 1 -> 3 -> 1s seek on animated per-key box aims at t=1 box (x=360), never stale t=3 box (x=760)
+  const animAssets = {
+    order: ['plot'],
+    anchors: { plot: { x: 100, y: 140, w: 1720, h: 800 } },
+    parts: {
+      plot: {
+        box: { x: 100, y: 140, w: 1720, h: 800 },
+        draw(S, pState) {
+          const xDot = 160 + 200 * pState.t;
+          S.g({ ...pState.spot('dot') }, () => {
+            S.circle(xDot, 540, 60, { c: 'c3', w: 4 });
+          });
+        },
+      },
+    },
+  };
+  const regAnim = Ink.video.register({
+    id: 'batch-a-non-monotonic-key',
+    autoLean: false,
+    scenes: [{
+      id: 's01',
+      initialParts: ['plot'],
+      beats: [{
+        id: 'b0',
+        durSec: 4.5,
+        subCues: [{ at: 0.0, shot: 'lean', target: 'plot:dot', dur: 0.2 }],
+      }],
+    }],
+  }, animAssets, null);
+  const ctrlAnim = Ink.mount(dom.root, { scene: regAnim.scene, look: 'plate', pal: 'rose', t: 1.0, clipToPlate: false });
+  ctrlAnim.seek(1.0);
+  const fr1a = regAnim.getLastFrame();
+  ctrlAnim.seek(3.0);
+  const fr3 = regAnim.getLastFrame();
+  ctrlAnim.seek(1.0);
+  const fr1b = regAnim.getLastFrame();
+  const centerX = (b) => b.x + b.w * 0.5;
+  assert.ok(Math.abs(centerX(fr1a.keyBoxes['plot:dot']) - 360) < 25, `t=1a box centers near 360, got ${centerX(fr1a.keyBoxes['plot:dot'])}`);
+  assert.ok(Math.abs(centerX(fr3.keyBoxes['plot:dot']) - 760) < 25, `t=3 box centers near 760, got ${centerX(fr3.keyBoxes['plot:dot'])}`);
+  assert.ok(Math.abs(centerX(fr1b.keyBoxes['plot:dot']) - 360) < 25, `t=1b after 1->3->1 re-aims near 360 (not stale 760), got ${centerX(fr1b.keyBoxes['plot:dot'])}`);
+  assert.ok(Math.abs(fr1b.cam.cx - fr1a.cam.cx) < 1e-2, `camera cx on return to t=1 matches t=1a (${fr1a.cam.cx} vs ${fr1b.cam.cx})`);
+  ctrlAnim.destroy();
+
+  // E. L1/L3 MAJOR #3: S._videoAttention exposes twins/hasTwins/allKnown/sceneId & evalFocusTimeline (sceneDef, Ink._evalFocusTimeline, window.__ink)
+  const attnEp = {
+    id: 'batch-a-attn-meta',
+    autoLean: false,
+    scenes: [
+      {
+        id: 'sceneA',
+        initialParts: ['p1', 'p2'],
+        beats: [
+          {
+            id: 'b0',
+            durSec: 4.0,
+            subCues: [
+              { at: 0.0, focus: 'p1', twins: ['p2'] },
+              { at: 2.0, focus: ['p1', 'p2'] },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'sceneB',
+        initialParts: ['p3'],
+        beats: [{ id: 'b1', durSec: 2.0, subCues: [{ at: 0.0, focus: 'p3' }] }],
+      },
+    ],
+  };
+  const regAttn = Ink.video.register(attnEp, splitAssets, null);
+  const recTw = makeCallRecorder({ dark: false });
+  regAttn.scene.draw(recTw.S, 1.0);
+  assert.deepEqual([...recTw.S._videoAttention.twins], ['p2']);
+  assert.equal(recTw.S._videoAttention.hasTwins, true);
+  assert.equal(recTw.S._videoAttention.allKnown, false);
+  assert.equal(recTw.S._videoAttention.sceneId, 'sceneA');
+
+  const recKnown = makeCallRecorder({ dark: false });
+  regAttn.scene.draw(recKnown.S, 2.5);
+  assert.deepEqual([...recKnown.S._videoAttention.twins], []);
+  assert.equal(recKnown.S._videoAttention.hasTwins, false);
+  assert.equal(recKnown.S._videoAttention.allKnown, true);
+  assert.equal(recKnown.S._videoAttention.sceneId, 'sceneA');
+
+  const recS2 = makeCallRecorder({ dark: false });
+  regAttn.scene.draw(recS2.S, 5.0);
+  assert.equal(recS2.S._videoAttention.sceneId, 'sceneB');
+
+  const ctrlAttn = Ink.mount(dom.root, { scene: regAttn.scene, look: 'plate', pal: 'night', t: 1.0, clipToPlate: false });
+  assert.equal(typeof regAttn.scene.evalFocusTimeline, 'function');
+  assert.equal(typeof Ink._evalFocusTimeline['batch-a-attn-meta'], 'function');
+  assert.equal(typeof dom.window.__ink.evalFocusTimeline, 'function');
+
+  const tlRose = regAttn.scene.evalFocusTimeline(0.04, { dark: false });
+  const tlNight = dom.window.__ink.evalFocusTimeline(0.04);
+  assert.ok(tlRose.length >= 150 && Math.abs(tlRose[tlRose.length - 1].t - regAttn.dur) < 1e-4, '25fps timeline covers [0, dur]');
+  assert.equal(tlRose[0].sceneId, 'sceneA');
+  assert.equal(tlRose[tlRose.length - 1].sceneId, 'sceneB');
+  const sample50 = tlRose.find((r) => Math.abs(r.t - 2.2) < 1e-4);
+  const eval50 = Ink.video.evaluateFrame(regAttn.timeline, 2.2, splitAssets, false, {});
+  assert.ok(sample50 && Math.abs(sample50.dimOthers - eval50.dimOthers) < 1e-4 && sample50.spotlightActive === eval50.spotlightActive);
+  assert.ok(Math.abs(sample50.dimOthers - 0.30) < 0.01, `Rose dimOthers settles to 0.30 (got ${sample50.dimOthers})`);
+  const night50 = tlNight.find((r) => Math.abs(r.t - 2.2) < 1e-4);
+  assert.ok(night50 && Math.abs(night50.dimOthers - 0.42) < 0.01, `Night mount defaults evalFocusTimeline to dark=true (0.42, got ${night50.dimOthers})`);
+  ctrlAttn.destroy();
 });

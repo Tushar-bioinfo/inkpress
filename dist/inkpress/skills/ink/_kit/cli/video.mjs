@@ -353,6 +353,18 @@ export function isBatchContiguous(batchStart, cacheState) {
   return Boolean(cacheState && batchStart === cacheState.lastFrameIndex + 1);
 }
 
+function parsePointPauseOption(rawVal) {
+  if (rawVal === undefined || rawVal === null) return undefined;
+  if (typeof rawVal === 'boolean' || String(rawVal).trim() === '') {
+    throw new Error(`Invalid --point-pause ${JSON.stringify(rawVal)} (expected finite positive seconds, e.g. 1.3)`);
+  }
+  const num = Number(rawVal);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new Error(`Invalid --point-pause ${JSON.stringify(rawVal)} (expected finite positive seconds, e.g. 1.3)`);
+  }
+  return num;
+}
+
 /** Build a self-contained `video-stage.html` bundle for headless Chrome rendering (`stills`, `clip`, `video`). */
 export function buildVideoStageHtml({
   episode,
@@ -363,7 +375,21 @@ export function buildVideoStageHtml({
   look = 'plate',
   pal = 'rose',
   fps = 30,
+  pointPauseSec = undefined,
 } = {}) {
+  const explicitPointPause = parsePointPauseOption(pointPauseSec);
+  const cuesRawPointPause = cues && cues.pointPauseSec;
+  const cuesPointPause = (
+    cuesRawPointPause !== null
+    && cuesRawPointPause !== undefined
+    && cuesRawPointPause !== ''
+    && typeof cuesRawPointPause !== 'boolean'
+    && Number.isFinite(Number(cuesRawPointPause))
+    && Number(cuesRawPointPause) > 0
+  )
+    ? Number(cuesRawPointPause)
+    : undefined;
+  const stagePointPauseSec = explicitPointPause !== undefined ? explicitPointPause : cuesPointPause;
   const { fontsCss, katexCss, typeCss } = buildSharedHead({
     looks: [look],
     fontFamilies: VIDEO_FONT_FAMILIES,
@@ -382,6 +408,7 @@ export function buildVideoStageHtml({
   var PAL = ${JSON.stringify(pal)};
   var SCENE_ID = ${JSON.stringify(sceneId || null)};
   var DEFAULT_FPS = ${defaultFps};
+  var POINT_PAUSE_SEC = ${stagePointPauseSec !== undefined ? JSON.stringify(stagePointPauseSec) : 'undefined'};
   var ASSETS = window.__INK_VIDEO_ASSETS || {};
   var root = document.getElementById('stage-root');
   var q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
@@ -396,12 +423,14 @@ export function buildVideoStageHtml({
   window.__inkDomFingerprintsEqual = domFingerprintsEqual;
   window.__inkRenderPrevParts = null;
 
-  var reg = Ink.video.register(EPISODE, ASSETS, CUES, {
+  var regOpts = {
     id: EPISODE.id || (EPISODE.meta && EPISODE.meta.id) || 'video-episode',
     sceneId: EFF_SCENE_ID,
     numbers: NUMBERS,
     clipToPlate: true,
-  });
+  };
+  if (POINT_PAUSE_SEC !== undefined) regOpts.pointPauseSec = POINT_PAUSE_SEC;
+  var reg = Ink.video.register(EPISODE, ASSETS, CUES, regOpts);
   var ctrl = Ink.mount(root, {
     scene: reg.id,
     look: LOOK,
@@ -538,8 +567,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function compute(knobs = {}) {
-  const count = Math.max(2, Math.min(12, Math.round(Number(knobs.count ?? 6))));
-  const step = Math.max(1, Number(knobs.step ?? 4));
+  const count = Math.max(2, Math.min(8, Math.round(Number(knobs.count ?? 6))));
+  const step = Math.max(1, Math.min(6, Math.round(Number(knobs.step ?? 4))));
   const offset = Number(knobs.offset ?? 2);
   const total = Number((count * step).toFixed(2));
   const shifted = Number((total + offset).toFixed(2));
@@ -563,62 +592,99 @@ if (isMain) {
   const assetsJs = `(function (global) {
   'use strict';
 
-  function drawHeroStage(S, pState, ctx) {
+  function drawGroupProp(S, pState, ctx) {
     var nums = (ctx && ctx.numbers) || {};
     var count = (nums.input && nums.input.count) || 6;
     var step = (nums.input && nums.input.step) || 4;
     var total = (nums.calc && nums.calc.total) || (count * step);
     var speechP = ctx && ctx.speechP != null ? ctx.speechP : 1;
-    var growP = Math.max(0.25, Math.min(1, 0.25 + 0.75 * speechP));
+    // Make the slot divisions readable by the time the camera leans in.
+    var growP = Math.max(0.72, Math.min(1, 0.72 + 0.28 * speechP));
 
-    S.plotBox(100, 110, 1720, 800, { seed: 11 });
-    S.label(960, 175, 'Equal groups of ' + step + ' units (n = ' + count + ')', Object.assign({
+    S.label(960, 224, count + ' equal tray slots', Object.assign({
       size: 42, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
-    }, ctx.spot('blocks')));
+    }, ctx.spot('units')));
 
-    var cols = Math.min(12, Math.max(2, Math.round(count)));
-    var x0 = 160;
-    var spanW = 1600;
-    var gap = 26;
-    var barW = Math.max(60, Math.floor((spanW - gap * (cols - 1)) / cols));
-    var baseY = 780;
-    var barH = Math.round(480 * growP);
+    S.path(
+      [[154, 260], [180, 260], [180, 792], [1740, 792], [1740, 260], [1766, 260]],
+      Object.assign({ c: 'ink', pen: '4b', w: 5, a: pState.effA }, ctx.spot('total'))
+    );
+
+    var cols = Math.min(8, Math.max(2, Math.round(count)));
+    var x0 = 224;
+    var spanW = 1492;
+    var gap = 16;
+    var slotW = Math.max(60, Math.floor((spanW - gap * (cols - 1)) / cols));
+    var endX = x0 + (cols - 1) * (slotW + gap) + slotW;
+    var baseY = 740;
+    var fillH = Math.round(432 * growP);
+    var topY = baseY - fillH;
+    var divisions = Math.max(1, Math.min(6, Math.round(step)));
 
     for (var i = 0; i < cols; i++) {
-      var bx = x0 + i * (barW + gap);
-      var by = baseY - barH;
-      var pts = [[bx, by], [bx + barW, by], [bx + barW, baseY], [bx, baseY]];
+      var bx = x0 + i * (slotW + gap);
+      var pts = [[bx, topY], [bx + slotW, topY], [bx + slotW, baseY], [bx, baseY]];
       S.crayon(pts, Object.assign({
         c: i % 2 === 0 ? 'c1' : 'c2', seed: 30 + i, a: pState.effA,
-      }, ctx.spot('blocks')));
+      }, ctx.spot(i === 0 ? 'slot0' : 'units')));
+      for (var k = 1; k < divisions; k++) {
+        var ty = Math.round(baseY - (fillH * k) / divisions);
+        S.path([[bx + 12, ty], [bx + slotW - 12, ty]], Object.assign({
+          c: 'ink', pen: '4b', w: 3, a: pState.effA,
+        }, ctx.spot(i === 0 ? 'step' : 'units')));
+      }
     }
 
-    S.line(150, baseY, 1770, baseY, Object.assign({
-      c: 'ink', pen: '4b', w: 4, axis: true, a: pState.effA,
-    }, ctx.spot('summary')));
-    S.label(960, 860, 'n = ' + count + '   |   total = ' + total, Object.assign({
-      size: 40, c: 'c3', font: 'tabular', preserveCase: true, a: pState.effA,
-    }, ctx.spot('summary')));
+    S.path([[202, topY], [202, baseY]], Object.assign({
+      c: 'c2', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('step')));
+    S.path([[194, topY], [210, topY]], Object.assign({
+      c: 'c2', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('step')));
+    S.path([[194, baseY], [210, baseY]], Object.assign({
+      c: 'c2', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('step')));
+
+    S.path([[x0, 814], [endX, 814]], Object.assign({
+      c: 'c3', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('total')));
+    S.path([[x0, 806], [x0, 822]], Object.assign({
+      c: 'c3', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('total')));
+    S.path([[endX, 806], [endX, 822]], Object.assign({
+      c: 'c3', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('total')));
+
+    S.label(x0 + slotW / 2, 764, 'step = ' + step + ' units', Object.assign({
+      size: 34, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+    }, ctx.spot('step')));
+    S.label(1380, 856, 'total = ' + total + ' units', Object.assign({
+      size: 42, c: 'c3', font: 'tabular', preserveCase: true, qual: true, a: pState.effA,
+    }, ctx.spot('total')));
   }
 
-  function drawSummaryCard(S, pState, ctx) {
+  function drawPourTray(S, pState, ctx) {
     var nums = (ctx && ctx.numbers) || {};
     var count = (nums.input && nums.input.count) || 6;
     var step = (nums.input && nums.input.step) || 4;
-    var total = (nums.calc && nums.calc.total) || (count * step);
     var speechP = ctx && ctx.speechP != null ? ctx.speechP : 1;
-    var growP = Math.max(0.25, Math.min(1, 0.25 + 0.75 * speechP));
+    var growP = Math.max(0.32, Math.min(1, 0.32 + 0.68 * speechP));
 
-    S.plotBox(100, 110, 1720, 800, { seed: 22 });
-
-    var cols = Math.min(12, Math.max(2, Math.round(count)));
-    var x0 = 160;
-    var spanW = 1600;
-    var gap = 24;
-    var cellW = Math.max(60, Math.floor((spanW - gap * (cols - 1)) / cols));
-    var baseY = 815;
-    var stripH = Math.round(415 * growP);
+    var cols = Math.min(8, Math.max(2, Math.round(count)));
+    var x0 = 144;
+    var spanW = 972;
+    var gap = 14;
+    var cellW = Math.max(48, Math.floor((spanW - gap * (cols - 1)) / cols));
+    var endX = x0 + (cols - 1) * (cellW + gap) + cellW;
+    var baseY = 890;
+    var stripH = Math.round(504 * growP);
     var stripY = baseY - stripH;
+    var divisions = Math.max(1, Math.min(6, Math.round(step)));
+
+    S.path(
+      [[122, 380], [134, 380], [134, 902], [endX + 10, 902], [endX + 10, 380], [endX + 22, 380]],
+      Object.assign({ c: 'ink', pen: '4b', w: 4, a: pState.effA }, ctx.spot('out'))
+    );
 
     for (var i = 0; i < cols; i++) {
       var bx = x0 + i * (cellW + gap);
@@ -626,40 +692,112 @@ if (isMain) {
       S.crayon(pts, Object.assign({
         c: 'c1', seed: 60 + i, a: pState.effA,
       }, ctx.spot('n')));
+      for (var k = 1; k < divisions; k++) {
+        var ty = Math.round(baseY - (stripH * k) / divisions);
+        S.path([[bx + 10, ty], [bx + cellW - 10, ty]], Object.assign({
+          c: 'ink', pen: '4b', w: 3, a: pState.effA,
+        }, ctx.spot('k')));
+      }
     }
-    S.line(150, baseY + 12, 1770, baseY + 12, Object.assign({
-      c: 'ink', pen: '4b', w: 4, axis: true, a: pState.effA,
+
+    S.path([[110, stripY], [110, baseY]], Object.assign({
+      c: 'c2', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('k')));
+    S.path([[102, stripY], [118, stripY]], Object.assign({
+      c: 'c2', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('k')));
+    S.path([[102, baseY], [118, baseY]], Object.assign({
+      c: 'c2', pen: '4b', w: 4, a: pState.effA,
     }, ctx.spot('k')));
 
-    S.label(960, 882, count + ' groups x ' + step + ' = ' + total, Object.assign({
-      size: 38, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+    S.path([[x0, 920], [endX, 920]], Object.assign({
+      c: 'c3', pen: '4b', w: 4, a: pState.effA,
     }, ctx.spot('out')));
+    S.path([[x0, 912], [x0, 928]], Object.assign({
+      c: 'c3', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('out')));
+    S.path([[endX, 912], [endX, 928]], Object.assign({
+      c: 'c3', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('out')));
+
+    S.path([[endX + 28, 638], [endX + 90, 638], [endX + 72, 624]], Object.assign({
+      c: 'ink', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('out')));
+    S.path([[endX + 90, 638], [endX + 72, 652]], Object.assign({
+      c: 'ink', pen: '4b', w: 4, a: pState.effA,
+    }, ctx.spot('out')));
+  }
+
+  function drawCapacityJar(S, pState, ctx) {
+    var nums = (ctx && ctx.numbers) || {};
+    var count = (nums.input && nums.input.count) || 6;
+    var step = (nums.input && nums.input.step) || 4;
+    var total = (nums.calc && nums.calc.total) || (count * step);
+    var speechP = ctx && ctx.speechP != null ? ctx.speechP : 1;
+    var growP = Math.max(0.32, Math.min(1, 0.32 + 0.68 * speechP));
+    var MAX_CAP = 48;
+    var level = Math.max(0.04, Math.min(0.95, (total / MAX_CAP) * growP));
+
+    S.part('jar', 1524, 476, 840, {
+      level: level,
+      ticks: 4,
+      c: 'c1',
+      a: pState.effA,
+      spot: ctx.spot,
+    });
+    S.label(1524, 886, 'Jar holds ' + total, Object.assign({
+      size: 42, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+    }, ctx.spot('liquid')));
   }
 
   function createAssets() {
     return {
-      order: ['heroPlot', 'summaryCard'],
+      order: ['groupProp', 'formulaEq', 'pourTray', 'capacityJar'],
       anchors: {
-        heroPlot: { x: 100, y: 110, w: 1720, h: 800 },
-        summaryCard: { x: 100, y: 110, w: 1720, h: 800 },
+        groupProp: { x: 140, y: 198, w: 1640, h: 684 },
+        // Fits the widest first slot at count=2 and the centered label at count=8.
+        'groupProp:step': { x: 152, y: 302, w: 824, h: 484 },
+        formulaEq: { x: 108, y: 98, w: 840, h: 240 },
+        pourTray: { x: 96, y: 368, w: 1116, h: 568 },
+        capacityJar: { x: 1244, y: 120, w: 560, h: 816 },
       },
       parts: {
-        heroPlot: {
+        groupProp: {
           kind: 'figure',
-          box: { x: 100, y: 110, w: 1720, h: 800 },
-          draw: drawHeroStage,
+          box: { x: 140, y: 198, w: 1640, h: 684 },
+          draw: drawGroupProp,
         },
-        summaryCard: {
-          kind: 'figure',
-          box: { x: 100, y: 110, w: 1720, h: 800 },
-          draw: drawSummaryCard,
-          math: {
-            x: 960,
-            y: 255,
-            tex: 'T = \\\\focus{n}{n} \\\\times \\\\focus{k}{k} = \\\\focus{n}{{input.count}} \\\\times \\\\focus{k}{{input.step}} = \\\\focus{out}{{calc.total}}',
-            size: 70,
-            c: 'c3',
+        formulaEq: {
+          kind: 'equation',
+          box: { x: 108, y: 98, w: 840, h: 240 },
+          label: {
+            x: 528,
+            y: 146,
+            text: 'Equal-group total',
+            size: 44,
+            c: 'mathInk',
+            font: 'labelVideo',
+            preserveCase: true,
+            qual: true,
+            focus: 'out',
           },
+          math: {
+            x: 528,
+            y: 256,
+            tex: 'T = \\\\focus{n}{n} \\\\times \\\\focus{k}{k} = \\\\focus{n}{{input.count}} \\\\times \\\\focus{k}{{input.step}} = \\\\focus{out}{{calc.total}}',
+            size: 64,
+            c: 'mathInk',
+          },
+        },
+        pourTray: {
+          kind: 'figure',
+          box: { x: 96, y: 368, w: 1116, h: 568 },
+          draw: drawPourTray,
+        },
+        capacityJar: {
+          kind: 'figure',
+          box: { x: 1244, y: 120, w: 560, h: 816 },
+          draw: drawCapacityJar,
         },
       },
     };
@@ -723,28 +861,36 @@ if (isMain) {
         beats: [
           {
             id: 's01.a',
-            narration: 'Start by laying out {input.count} equal blocks across the page, each one standing {input.step} units tall [pause 0.7] so you can see the whole pattern at a glance before we touch any formula or shortcut.',
+            narration: 'Picture a divided tray holding {input.count} equal slots right in front of you, [pause 0.7] and look closely at the first slot sitting on the left edge. [pause point] Its crisp marks divide that slot into a steady step of {input.step} units, [pause point] and stepping back shows that same {input.step}-unit step repeating across all {input.count} slots for {calc.total} units in all before we touch a single symbol.',
             shows: [
-              { claim: 'concrete blocks sized by step', target: 'heroPlot', at: 'clause:0' },
-              { claim: 'baseline summary across blocks', target: 'heroPlot', at: 'clause:1' },
+              { claim: 'divided tray holding equal compartments', target: 'groupProp', at: 'clause:0' },
+              { claim: 'first filled slot framed up close', target: 'groupProp', at: 'clause:1' },
+              { claim: 'fixed step size marked inside the first slot', target: 'groupProp', at: 'clause:2' },
+              { claim: 'combined total across the whole tray', target: 'groupProp', at: 'clause:3' },
             ],
             subCues: [
-              { at: 'clause:0', solo: ['heroPlot'], spotlight: { targets: ['heroPlot:blocks'] } },
-              { at: 'clause:1', spotlight: { targets: ['heroPlot:summary'] } },
+              { at: 'clause:0', shot: { verb: 'center', target: 'groupProp' } },
+              { at: 'clause:1', shot: { verb: 'lean', frame: 'groupProp:step', focus: 'groupProp:slot0' } },
+              { at: 'clause:2', shot: { verb: 'walk', focus: 'groupProp:step' } },
+              { at: 'clause:3', shot: { verb: 'back' } },
             ],
             holds: { leadSec: 0.3, postSec: 1.5 },
           },
           {
             id: 's01.b',
             ...(s02BeatThink ? { think: s02BeatThink, stop: true } : {}),
-            narration: 'Put those two pieces together in one clear relationship: [pause 0.7] multiplying {input.count} equal groups by a step of {input.step} units [pause 1.6] lands right on a combined total of {calc.total}, which gives us a clean baseline to build on.',
+            narration: 'Now pour the tray into our marked jar and write the same pattern as one compact equation. [pause 0.7] First, n counts the {input.count} equal groups we lined up, [pause point] while k records the {input.step} units sitting inside each group. [pause point] Multiply those two numbers together to reach {calc.total}, [pause point] so stepping back shows that total of {calc.total} sitting right beside the matching liquid level inside the jar.',
             shows: [
-              { claim: 'combined total paired with visual blocks', target: 'summaryCard', at: 'clause:1' },
+              { claim: 'divided tray strip pouring equal groups into the marked jar', target: 'pourTray', at: 'clause:0' },
+              { claim: 'compact equal-group equation paired with the tray', target: 'formulaEq', at: 'clause:1' },
+              { claim: 'jar liquid level matching the combined total', target: 'capacityJar', at: 'clause:4' },
             ],
             subCues: [
-              { at: 'clause:0', replace: { out: ['heroPlot'], in: ['summaryCard'], breathSec: 0.3 }, spotlight: { targets: ['summaryCard:n'] } },
-              { at: 'clause:1', spotlight: { targets: ['summaryCard:n', 'summaryCard:k'] }, provenance: { symbol: 'n', meaning: 'count of equal groups', color: 'c1' } },
-              { at: 'clause:2', spotlight: { targets: ['summaryCard:out'] }, provenance: { symbol: 'k', meaning: 'size of each step', color: 'c2' } },
+              { at: 'clause:0', shot: { verb: 'cut', to: ['formulaEq', 'pourTray', 'capacityJar'] } },
+              { at: 'clause:1', shot: { verb: 'lean', target: 'formulaEq:n', frame: 'formulaEq' }, provenance: { symbol: 'n', meaning: 'count of equal groups', color: 'c1' } },
+              { at: 'clause:2', shot: { verb: 'walk', focus: 'formulaEq:k' }, provenance: { symbol: 'k', meaning: 'size of each step', color: 'c2' } },
+              { at: 'clause:3', shot: { verb: 'walk', focus: 'formulaEq:out' } },
+              { at: 'clause:4', shot: { verb: 'back' } },
             ],
             result: true,
             holds: { leadSec: 0.3, postSec: 1.7 },
@@ -764,8 +910,8 @@ if (isMain) {
         ],
       },
       knobs: [
-        { id: 'count', tex: 'n', min: 2, max: 12, step: 1, value: 6, color: 'c1', digits: 0 },
-        { id: 'step', tex: 'k', min: 1, max: 12, step: 1, value: 4, color: 'c2', digits: 0 },
+        { id: 'count', tex: 'n', min: 2, max: 8, step: 1, value: 6, color: 'c1', digits: 0 },
+        { id: 'step', tex: 'k', min: 1, max: 6, step: 1, value: 4, color: 'c2', digits: 0 },
       ],
       moves: [
         {
@@ -774,10 +920,10 @@ if (isMain) {
           beatId: 's01.a',
           audioBeat: 's01.a',
           cueAt: 'end',
-          say: 'With n = {input.count} groups and step k = {input.step}, each block stands cleanly side by side.',
+          say: 'With n = {input.count} groups and step k = {input.step}, each tray slot stands cleanly side by side.',
           formulaOrigin: {
-            title: 'Why each block stays the same height',
-            body: 'Adding more groups repeats the same step size without changing individual group height.',
+            title: 'Why each tray slot stays the same height',
+            body: 'Adding more groups repeats the same step size without changing individual slot height.',
           },
         },
         {
@@ -876,19 +1022,30 @@ if (isMain) {
 
   const spineMd = `# ${title} — Teaching Spine
 
-## 0. Start
+## Teaching Brief
+1. **What is really happening, in my own words:** Starter equal-groups example (replace these starter lines with ${title}): uniform tray slots each carry the same step size, so the combined total grows linearly with group count and step size.
+2. **The wrong guess a beginner makes:** Starter equal-groups example: treating the combined total as a black-box shortcut or assuming group count and step size play interchangeable roles.
+3. **What the viewer will see that shows the guess is wrong:** Starter equal-groups example: side-by-side equal compartments in a hand-drawn measuring tray pour into a marked glass jar, showing visibly how count and step size act differently.
+4. **One everyday picture, why it behaves like the math, and where it stops working:** Starter equal-groups example: a divided measuring tray emptied into a marked jar behaves like equal-group multiplication whenever every slot holds the same step, and stops working as soon as slots hold uneven amounts.
+5. **The real situation it lives in:** Starter equal-groups example: measuring repeated batches, doses, or allocations where a fixed amount per unit repeats across a known number of equal groups.
+6. **The arc (question -> surprise -> payoff -> where it breaks):** Starter equal-groups example: ask how equal groups build a total -> separate count from step size in the drawn tray -> tie the equation to the rising jar level -> show where unequal groups break the rule.
+
+## Self-Checks (Yes / No)
+- Would a tired viewer lean in at second 5? (Yes / No)
+- Is there one drawn object they would remember tomorrow? (Yes / No)
+- Does every number have a place on screen? (Yes / No)
+- Is exactly one thing lit per sentence? (Yes / No)
+- Is any scene just a chart with labels? (Yes / No)
+
+## Start
 - Topic: ${title}
 - Part: ${part}
 - Shape: ${shape}
 - Story style: ${style}
 
-## 1. Anchor & Core Idea
-- Start with concrete toy values generated by \`toy.mjs\` into \`numbers.json\`.
-- Keep one primary visual active per beat; transition cleanly before introducing the next view.
-
-## 2–12. Scene & Class Parity
-- Every narrated claim in \`episode.json\` binds to a declared part/anchor in \`assets.js\`.
-- Single-source \`ink video build <ep> --format all\` builds both \`out/episode.mp4\` (<= 19.8 MB) and offline L3+ \`out/class.html\`.
+## Single-Source Build
+- Start with concrete toy values generated by \`toy.mjs\` into \`numbers.json\`; every narrated claim in \`episode.json\` binds to a declared part in \`assets.js\`.
+- \`ink video build <ep> --format all\` builds both \`out/episode.mp4\` (<= 19.8 MB) and offline L3+ \`out/class.html\`.
 `;
 
   const factsJson = {
@@ -959,6 +1116,7 @@ export function initVideoEpisode(slug, opts = {}) {
 
 /** Synthesize episode narration with `[pause Xs]`, adaptive WPM, `cues.json`, WAV clips, and clean `out/captions.vtt`. */
 export async function narrateVideoEpisode(epInput, opts = {}) {
+  const pointPauseSec = parsePointPauseOption(opts.pointPauseSec);
   const bundle = readEpisodeBundle(epInput);
   const profile = loadProfile();
   const interpolatedEpisode = interpolateEpisodeWithNumbers(bundle.episode, bundle.numbers);
@@ -972,6 +1130,7 @@ export async function narrateVideoEpisode(epInput, opts = {}) {
     engine: opts.engine || bundle.episode.audio?.engine || profile.audioEngine,
     voice: opts.voice || bundle.episode.audio?.voice || profile.audioVoice || 'tutor',
     rate: opts.rate != null ? Number(opts.rate) : (bundle.episode.audio?.rate ?? profile.audioRate),
+    pointPauseSec,
     adaptiveWpm: opts.adaptiveWpm !== undefined ? opts.adaptiveWpm : bundle.episode.audio?.adaptiveWpm,
     offline: Boolean(opts.offline),
     cacheDir: opts.cacheDir,
@@ -2351,24 +2510,34 @@ export function resolveColabRenderScript(env = process.env) {
   return resolveSiblingRenderScript('INKPRESS_COLAB_RENDER_SCRIPT', 'render-colab.mjs', env);
 }
 
-let videoStageVmCtx = null;
+let videoStageVmCache = null;
 function loadVideoStageVm() {
-  if (videoStageVmCtx) return videoStageVmCtx;
+  const absPath = path.join(ROOT, 'engine', 'video-stage.js');
+  const stat = fs.statSync(absPath);
+  if (videoStageVmCache && videoStageVmCache.mtimeMs === stat.mtimeMs && videoStageVmCache.size === stat.size) {
+    return videoStageVmCache.ctx;
+  }
   const ctx = vm.createContext({
     Ink: {},
     console: { warn() {}, log() {}, error() {} },
   });
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'engine', 'video-stage.js'), 'utf8'), ctx, {
+  vm.runInContext(fs.readFileSync(absPath, 'utf8'), ctx, {
     filename: 'engine/video-stage.js',
   });
-  videoStageVmCtx = ctx;
+  videoStageVmCache = { mtimeMs: stat.mtimeMs, size: stat.size, ctx };
   return ctx;
 }
 
-function computeEpisodeTimelineMeta(episode, cues = null, sceneId = null) {
+function computeEpisodeTimelineMeta(episode, cues = null, sceneId = null, opts = {}) {
   try {
     const ctx = loadVideoStageVm();
-    const tl = ctx.Ink.video.compileTimeline(episode, cues || null, { sceneId: sceneId || null });
+    const compileOpts = { sceneId: sceneId || null };
+    const rawPP = opts?.pointPauseSec ?? cues?.pointPauseSec;
+    if (rawPP !== null && rawPP !== undefined && rawPP !== '' && typeof rawPP !== 'boolean') {
+      const pp = Number(rawPP);
+      if (Number.isFinite(pp) && pp > 0) compileOpts.pointPauseSec = pp;
+    }
+    const tl = ctx.Ink.video.compileTimeline(episode, cues || null, compileOpts);
     const durSec = Math.max(0.5, Number(tl?.dur) || 0.5);
     const chapters = Array.isArray(tl?.sceneRanges)
       ? tl.sceneRanges.map((s) => ({ id: s.id, start: s.start, end: s.end }))
@@ -3088,11 +3257,15 @@ export function buildVideoClass(epInput, opts = {}) {
   var palId = q.get('pal') || PAL;
   var lookId = q.get('look') || LOOK;
 
-  var adapter = Ink.video.createClassAdapter(EPISODE, ASSETS, CUES, TOY, {
+  var classAdapterOpts = {
     look: lookId,
     pal: palId,
     numbers: NUMBERS,
-  });
+  };
+  if (CUES && typeof CUES.pointPauseSec === 'number' && isFinite(CUES.pointPauseSec) && CUES.pointPauseSec > 0) {
+    classAdapterOpts.pointPauseSec = CUES.pointPauseSec;
+  }
+  var adapter = Ink.video.createClassAdapter(EPISODE, ASSETS, CUES, TOY, classAdapterOpts);
 
   var hasTemplate = ${hasTemplate.toString()};
 
@@ -3399,7 +3572,7 @@ const VIDEO_USAGE = [
   '  ink video init <slug> [--part 1] [--shape build-by-hand|follow-the-data|ground-up] [--style side-by-side|trace-one|break-first|zoom|build-and-break] [--out DIR] [--force]',
   '  ink video lint <ep-dir> [--draft] [--visual] [--look plate|poster] [--pal rose|night] [--scene s01] [--cdp-timeout MS] [--json] [--compact] [--check-gate6]',
   '  ink video verify <ep-dir> [--draft] [--look plate|poster] [--pal rose|night] [--scene s01] [--mid] [--no-mid] [--force-visual] [--check-gate6] [--cdp-timeout MS] [--json] [--compact]',
-  '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--adaptive-wpm] [--offline]',
+  '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--point-pause SEC] [--adaptive-wpm] [--offline]',
   '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--workers N] [--cloud] [--render local|cloud|colab|auto] [--tasks N|auto] [--task-timeout DUR] [--cloud-format png|jpeg] [--cloud-workers N] [--dry-run] [--no-dedup] [--no-direct-mux] [--cdp-timeout MS] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
   '  ink video audit <ep-dir> [--check-gate6] [--json]',
 ].join('\n');
@@ -3576,7 +3749,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         emitVideoError(
           flags,
           'missing <ep-dir> for ink video narrate',
-          'usage: ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--adaptive-wpm]',
+          'usage: ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--point-pause SEC] [--adaptive-wpm] [--offline]',
         );
         return 1;
       }
@@ -3585,6 +3758,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         engine: flags.engine,
         voice: flags.voice,
         rate: flags.rate,
+        pointPauseSec: flags['point-pause'] ?? flags.pointPause ?? flags.pointPauseSec,
         adaptiveWpm: flags['adaptive-wpm'] ? true : undefined,
         offline: Boolean(flags.offline),
       });

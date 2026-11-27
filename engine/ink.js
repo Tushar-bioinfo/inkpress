@@ -136,11 +136,77 @@
     return t ? 't' + t[1] + t[2] : tok;
   }
 
+  const ROSE_PENS_FALLBACK = [
+    { name: 'oldpurple-indigo', top: '#6A4BA8', under: '#2B1A4F' },
+    { name: 'hotpink-oxblood', top: '#FF5FA2', under: '#6B0F2E' },
+    { name: 'lilac-deepviolet', top: '#C9A0FF', under: '#3D1E7A' },
+    { name: 'lavender-magenta', top: '#D9C2FF', under: '#C2187E' },
+  ];
+  const ROSE_SLOT_OF_FALLBACK = {
+    ink: 0, mathInk: 0, mute: 0, c1: 0, cat1: 0,
+    c2: 1, cat2: 1,
+    c3: 2, cat3: 2,
+    c4: 3, cat4: 3,
+  };
+  const ROSE_FOCUS_FALLBACK = {
+    rest: { op: 0.85, inkUnder: '#2B1A4F', inkOp: 0.85 },
+    focusUnderOp: 1.00,
+    pens: ROSE_PENS_FALLBACK,
+    pals: ROSE_PENS_FALLBACK,
+    slotOf: ROSE_SLOT_OF_FALLBACK,
+    dim: 0.30,
+    blurPx: 2.5,
+    inSec: 1.8,
+    outSec: 2.4,
+    handoffSec: 1.4,
+    fadeSec: 2.1,
+    offsetScale: 0.75,
+  };
+  function roseFocusSpec() {
+    return (Ink.riso && Ink.riso.ROSE_FOCUS) ? Ink.riso.ROSE_FOCUS : ROSE_FOCUS_FALLBACK;
+  }
+  function snapRosePen(tok, renderedHex) {
+    const tokStr = tok != null ? String(tok).trim() : '';
+    const isRawTok = /^(?:data:)?#[0-9a-f]{6}$/i.test(tokStr);
+    if (Ink.riso && typeof Ink.riso.rosePenFor === 'function') {
+      if (tokStr && tokStr in ROSE_SLOT_OF_FALLBACK) return Ink.riso.rosePenFor(tokStr);
+      const rawH = isRawTok ? tokStr : String(renderedHex || tokStr).trim();
+      if (/^(?:data:)?#[0-9a-f]{6}$/i.test(rawH)) return Ink.riso.rosePenFor(rawH);
+    }
+    const rf = roseFocusSpec();
+    const pens = (rf && (rf.pens || rf.pals)) || ROSE_PENS_FALLBACK;
+    const slotOf = (rf && rf.slotOf) || ROSE_SLOT_OF_FALLBACK;
+    if (tokStr && slotOf[tokStr] != null) {
+      const slot = slotOf[tokStr] % pens.length;
+      return { ...pens[slot], slot };
+    }
+    const clean = (isRawTok ? tokStr : String(renderedHex || tokStr).trim()).replace(/^data:/i, '').toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(clean)) {
+      const n = parseInt(clean.slice(1), 16);
+      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      let best = 0, bd = Infinity;
+      for (let i = 0; i < pens.length; i++) {
+        const pn = parseInt(String(pens[i].top).slice(1), 16);
+        const pr = (pn >> 16) & 255, pg = (pn >> 8) & 255, pb = pn & 255;
+        const d = (r - pr) * (r - pr) + (g - pg) * (g - pg) + (b - pb) * (b - pb);
+        if (d < bd) { bd = d; best = i; }
+      }
+      return { ...pens[best], slot: best };
+    }
+    return { ...pens[0], slot: 0 };
+  }
+
   Ink.resolveColor = function (pal, tok) {
     const key = tok == null ? 'ink' : tok;
     if (typeof key === 'string') {
       const m = DATA_RE.exec(key);
-      if (m) return '#' + m[1].toLowerCase();
+      if (m) {
+        const rawHex = '#' + m[1].toLowerCase();
+        if (pal && !pal.dark && (!pal.id || pal.id === 'rose' || String(pal.id).startsWith('rose'))) {
+          return snapRosePen(key, rawHex).top;
+        }
+        return rawHex;
+      }
       const t = TRUE_RE.exec(key);
       if (t) {
         const hex = Ink.TRUE[t[1]] && Ink.TRUE[t[1]][t[2]];
@@ -581,23 +647,6 @@
     return out;
   }
 
-  function strikeSegsFromPts(pts, clipBox) {
-    if (!Array.isArray(pts) || pts.length < 2) return [];
-    const simp = simplifyPolyline(pts, 0.5);
-    const segs = [];
-    for (let k = 1; k < simp.length; k++) {
-      const c = clipSegToBox(simp[k - 1][0], simp[k - 1][1], simp[k][0], simp[k][1], clipBox);
-      if (!c) continue;
-      segs.push([
-        Number(c[0].toFixed(1)),
-        Number(c[1].toFixed(1)),
-        Number(c[2].toFixed(1)),
-        Number(c[3].toFixed(1)),
-      ]);
-    }
-    return segs;
-  }
-
   // V6 S1: Crayon tooth filter selector — lighter #crayon-c1-sm for small/muted text (<= 30 px, or <= 36 px muted)
   // so thin diagonal strokes (e.g. 'N' in NIGHT) stay crisp without changing Space Mono 700.
   function crayonFilterId(effSize, effAlpha) {
@@ -850,6 +899,7 @@
   }
 
   // Ensure light-paper resting text achieves >= 3.55:1 (< 36 px) or >= 3.15:1 (>= 36 px) contrast against paper without altering tokens.json.
+  // On the Rose 4-pen palette, snap low-contrast tokens strictly to their locked pen's under color (or pal.ink) — never synthesizing off-pen mix hexes.
   function ensureLightTextContrast(hex, pal, size) {
     if (!pal || pal.dark || !hex || !pal.paper || !pal.ink) return hex;
     if (!/^#[0-9a-fA-F]{6}$/.test(hex) || !/^#[0-9a-fA-F]{6}$/.test(pal.paper) || !/^#[0-9a-fA-F]{6}$/.test(pal.ink)) return hex;
@@ -857,6 +907,19 @@
     const minOk = small ? 3.50 : 3.05;
     const target = small ? 3.55 : 3.15;
     if (wcagContrastHex(hex, pal.paper) >= minOk) return hex;
+    const isRosePal = Boolean(
+      pal.id === 'rose'
+      || (typeof pal.id === 'string' && pal.id.startsWith('rose'))
+      || (!pal.id && String(pal.ink || '').toLowerCase() === '#2b1a4f' && String(pal.paper || '').toLowerCase() === '#f4ecdd')
+    );
+    if (isRosePal) {
+      const pen = snapRosePen(hex);
+      const under = pen && pen.under;
+      if (under && /^#[0-9a-fA-F]{6}$/.test(under) && wcagContrastHex(under, pal.paper) >= target) {
+        return under;
+      }
+      return pal.ink;
+    }
     for (let p = 0.02; p <= 1.0001; p += 0.02) {
       const cand = mixHex(hex, pal.ink, Math.min(1, p));
       if (wcagContrastHex(cand, pal.paper) >= target) return cand;
@@ -873,25 +936,9 @@
     return cPaper >= cInk ? 'paper' : 'ink';
   }
 
-  // Focus Look v2: Rose always-on hue-preserving duotone + ranked P1..P4 breathing palettes + 2.1s slow dim to 0.20;
-  // Night glow recipes + ring-free stroke glow. Scale 1.000 everywhere.
+  // Focus Look (Sprint 5 W1): Rose 4-pen duotone (0.85 -> 1.00, kHue = 0, zero breathing, S2 0.30 dim + 2.5px blur);
+  // Night glow recipes + ring-free stroke glow (N1 Quiet Halo). Scale 1.000 everywhere.
   const GLOW_REACH = 19;
-  const ROSE_FOCUS_FALLBACK = {
-    rest: { shade: 0.35, op: 0.50, inkUnder: 'c3', inkOp: 0.55 },
-    pals: [
-      { name: 'hotpink-oxblood', top: '#FF5FA2', under: '#6B0F2E' },
-      { name: 'lavender-magenta', top: '#D9C2FF', under: '#C2187E' },
-      { name: 'lilac-deepviolet', top: '#C9A0FF', under: '#3D1E7A' },
-      { name: 'heliotrope-grape', top: '#DF73FF', under: '#4A1670' },
-    ],
-    breathe: { lo: 0.50, hi: 1.00, period: 2.2 },
-    dim: 0.20,
-    fadeSec: 2.1,
-    offsetScale: 0.75,
-  };
-  function roseFocusSpec() {
-    return (Ink.riso && Ink.riso.ROSE_FOCUS) ? Ink.riso.ROSE_FOCUS : ROSE_FOCUS_FALLBACK;
-  }
   const FOCUS_DEFAULT = { style: 'neon', dim: 0.45 };
   const FOCUS_DIM = {
     get light() { return roseFocusSpec().dim; },
@@ -903,7 +950,7 @@
   Ink._cacheLimits = { ...(Ink._cacheLimits || {}), paperBg: MAX_PAPER_BG_CACHE };
 
   function duotoneShadowHex(pal) {
-    return (Ink.riso && Ink.riso.shadowPink) ? Ink.riso.shadowPink(pal) : mixHex((pal && pal.c3) || '#D4276F', '#000000', 0.35);
+    return (Ink.riso && Ink.riso.shadowPink) ? Ink.riso.shadowPink(pal) : snapRosePen((pal && pal.c3) || 'c3').under;
   }
   function isInkFamilyToken(tok, pal) {
     if (!tok) return true;
@@ -931,18 +978,17 @@
     const o = (cfgVal && typeof cfgVal === 'object') ? cfgVal : {};
     const rf = roseFocusSpec();
     const restDef = rf.rest || ROSE_FOCUS_FALLBACK.rest;
-    const pals = Array.isArray(o.pals) && o.pals.length ? o.pals : (rf.pals || ROSE_FOCUS_FALLBACK.pals);
-    const breathe = (o.breathe && typeof o.breathe === 'object') ? o.breathe : (rf.breathe || ROSE_FOCUS_FALLBACK.breathe);
+    const pals = Array.isArray(o.pals) && o.pals.length ? o.pals : (rf.pens || rf.pals || ROSE_PENS_FALLBACK);
     const restPrimary = o.restPrimary ? Ink.resolveColor(pal, o.restPrimary) : null;
     const restUnder = o.restUnder ? Ink.resolveColor(pal, o.restUnder) : null;
-    const inkUnder = o.inkUnder ? Ink.resolveColor(pal, o.inkUnder) : Ink.resolveColor(pal, restDef.inkUnder || 'c3');
+    const inkUnder = o.inkUnder ? snapRosePen(o.inkUnder).under : (restDef.inkUnder || '#2B1A4F');
     const hasExplicitFocusColors = Boolean(o.focusPrimary || o.primary || o.focusUnder || o.under);
     const focusPrimary = (o.focusPrimary || o.primary) ? Ink.resolveColor(pal, o.focusPrimary || o.primary) : pals[0].top;
     const focusUnder = (o.focusUnder || o.under) ? Ink.resolveColor(pal, o.focusUnder || o.under) : pals[0].under;
     const restUnderOp = o.restUnderOp != null
       ? Number(o.restUnderOp)
-      : (o.underOp && typeof o.underOp === 'object' && o.underOp.rest != null ? Number(o.underOp.rest) : Number(restDef.op != null ? restDef.op : 0.50));
-    const inkUnderOp = o.inkUnderOp != null ? Number(o.inkUnderOp) : Number(restDef.inkOp != null ? restDef.inkOp : 0.55);
+      : (o.underOp && typeof o.underOp === 'object' && o.underOp.rest != null ? Number(o.underOp.rest) : Number(restDef.op != null ? restDef.op : 0.85));
+    const inkUnderOp = o.inkUnderOp != null ? Number(o.inkUnderOp) : Number(restDef.inkOp != null ? restDef.inkOp : 0.85);
     const hasExplicitFocusUnderOp = o.focusUnderOp != null
       || (o.underOp && typeof o.underOp === 'object' && o.underOp.focus != null)
       || typeof o.underOp === 'number';
@@ -950,7 +996,7 @@
       ? Number(o.focusUnderOp)
       : (o.underOp && typeof o.underOp === 'object' && o.underOp.focus != null
         ? Number(o.underOp.focus)
-        : (typeof o.underOp === 'number' ? Number(o.underOp) : null));
+        : (typeof o.underOp === 'number' ? Number(o.underOp) : Number(rf.focusUnderOp != null ? rf.focusUnderOp : 1.00)));
     const blend = o.blend || 'multiply';
     const offsets = o.offsets && typeof o.offsets === 'object' ? o.offsets : null;
     const offsetScale = o.offsetScale != null ? Number(o.offsetScale) : Number(rf.offsetScale != null ? rf.offsetScale : 0.75);
@@ -958,8 +1004,6 @@
       enabled: true,
       pal,
       pals,
-      breathe,
-      restShade: restDef.shade != null ? Number(restDef.shade) : 0.35,
       restPrimary,
       restUnder,
       inkUnder,
@@ -977,69 +1021,51 @@
     };
   }
   Ink.resolveDuotone = resolveDuotone;
-  function focusBreatheOp(breathe, t) {
-    const b = breathe || ROSE_FOCUS_FALLBACK.breathe;
-    const lo = b.lo != null ? Number(b.lo) : 0.50;
-    const hi = b.hi != null ? Number(b.hi) : 1.00;
-    const period = b.period > 0 ? Number(b.period) : 2.2;
-    const mid = 0.5 * (lo + hi);
-    const amp = 0.5 * (hi - lo);
-    return mid - amp * Math.cos((2 * Math.PI * (Number(t) || 0)) / period);
-  }
-  function roseBreatheOp(breathe, t) {
-    return focusBreatheOp(breathe, t);
-  }
   function itemRestColors(du, tok, renderedHex) {
-    const pal = du && du.pal;
-    const inkHex = renderedHex || (tok && pal ? Ink.resolveColor(pal, tok) : null) || (pal && (pal.mathInk || pal.ink)) || '#2B1A4F';
-    if (isInkFamilyToken(tok, pal) && (!tok || isInkFamilyToken(renderedHex || tok, pal))) {
-      return {
-        primary: (du && du.restPrimary) || inkHex,
-        under: (du && du.restUnder) || (du && du.inkUnder) || (pal && pal.c3) || '#D4276F',
-        underOp: (du && du.inkUnderOp != null) ? du.inkUnderOp : 0.55,
-      };
-    }
-    const baseHex = (du && du.restPrimary) || renderedHex || (tok && pal ? Ink.resolveColor(pal, tok) : inkHex);
-    const shade = du && du.restShade != null ? du.restShade : 0.35;
+    const pen = snapRosePen(tok, renderedHex);
+    const restUnderOp = (du && du.restUnderOp != null) ? du.restUnderOp : 0.85;
     return {
-      primary: baseHex,
-      under: (du && du.restUnder) || mixHex(baseHex, '#000000', shade),
-      underOp: (du && du.restUnderOp != null) ? du.restUnderOp : 0.50,
+      primary: (du && du.restPrimary) || pen.top,
+      under: (du && du.restUnder) || pen.under,
+      underOp: restUnderOp,
+      slot: pen.slot,
     };
   }
-  function duotoneColors(du, live, restInfo, rankIdx, frameT) {
-    const rawK = clamp(Number(live) || 0, 0, 1);
-    const k = rawK <= 0.05 ? 0 : (rawK >= 0.999 ? 1 : (rawK - 0.05) / 0.95);
-    const pals = (du && du.pals && du.pals.length) ? du.pals : ROSE_FOCUS_FALLBACK.pals;
+  function duotoneColors(du, live, restInfo, rankIdx, _frameT) {
+    const w = clamp(Number(live) || 0, 0, 1);
+    const rf = roseFocusSpec();
+    const pals = (du && du.pals && du.pals.length) ? du.pals : (rf.pens || rf.pals || ROSE_PENS_FALLBACK);
     const effRank = rankIdx != null
       ? Math.abs(Math.trunc(Number(rankIdx)))
       : (du && du.rank != null ? Math.abs(Math.trunc(Number(du.rank))) : 0);
-    const palEntry = pals[effRank % pals.length];
-    const restPrimary = (restInfo && restInfo.primary) || (du && du.restPrimary) || (du && du.pal && (du.pal.mathInk || du.pal.ink)) || '#2B1A4F';
-    const restUnder = (restInfo && restInfo.under) || (du && du.restUnder) || (du && du.inkUnder) || (du && du.pal && du.pal.c3) || '#D4276F';
-    const restUnderOp = (restInfo && restInfo.underOp != null) ? restInfo.underOp : ((du && du.restUnderOp != null) ? du.restUnderOp : 0.50);
-    const focusPrimary = (du && du.hasExplicitFocusColors) ? du.focusPrimary : palEntry.top;
-    const focusUnder = (du && du.hasExplicitFocusColors) ? du.focusUnder : palEntry.under;
-    const hasExplicitFocusOp = Boolean(du && du.hasExplicitFocusUnderOp && du.focusUnderOp != null);
-    const focusUnderOp = hasExplicitFocusOp
+    const restPen = snapRosePen(null, restInfo && restInfo.primary);
+    const restPrimary = (restInfo && restInfo.primary) || (du && du.restPrimary) || restPen.top;
+    const restUnder = (restInfo && restInfo.under) || (du && du.restUnder) || restPen.under;
+    const restUnderOp = (restInfo && restInfo.underOp != null) ? restInfo.underOp : ((du && du.restUnderOp != null) ? du.restUnderOp : 0.85);
+    // Focus never changes a colour on Rose (kHue = 0) unless caller passes explicit focus overrides.
+    const focusPrimary = (du && du.hasExplicitFocusColors) ? du.focusPrimary : restPrimary;
+    const focusUnder = (du && du.hasExplicitFocusColors) ? du.focusUnder : restUnder;
+    const focusUnderOp = (du && du.hasExplicitFocusUnderOp && du.focusUnderOp != null)
       ? du.focusUnderOp
-      : roseBreatheOp(du && du.breathe, frameT);
-    const baseFocusUnderOp = hasExplicitFocusOp ? du.focusUnderOp : 1;
-    const primary = k <= 0.001 ? restPrimary : (k >= 0.999 ? focusPrimary : mixHex(restPrimary, focusPrimary, k));
-    const under = k <= 0.001 ? restUnder : (k >= 0.999 ? focusUnder : mixHex(restUnder, focusUnder, k));
-    const underOp = k <= 0.001 ? restUnderOp : (k >= 0.999 ? focusUnderOp : mix(restUnderOp, focusUnderOp, k));
-    const baseUnderOp = k <= 0.001 ? restUnderOp : (k >= 0.999 ? baseFocusUnderOp : mix(restUnderOp, baseFocusUnderOp, k));
-    const breathing = Boolean(k > 0.001 && !hasExplicitFocusOp);
+      : (rf.focusUnderOp != null ? Number(rf.focusUnderOp) : 1.00);
+    const primary = (du && du.hasExplicitFocusColors)
+      ? (w <= 0.001 ? restPrimary : (w >= 0.999 ? focusPrimary : mixHex(restPrimary, focusPrimary, w)))
+      : restPrimary;
+    const under = (du && du.hasExplicitFocusColors)
+      ? (w <= 0.001 ? restUnder : (w >= 0.999 ? focusUnder : mixHex(restUnder, focusUnder, w)))
+      : restUnder;
+    const underOp = mix(restUnderOp, focusUnderOp, w);
     return {
       primary,
       under,
       underOp,
-      baseUnderOp,
-      breathing,
+      baseUnderOp: underOp,
+      breathing: false,
       blend: (du && du.blend) || 'multiply',
-      focusPrimary,
-      focusUnder,
+      focusPrimary: primary,
+      focusUnder: under,
       focusUnderOp,
+      slot: (restInfo && restInfo.slot != null) ? restInfo.slot : restPen.slot,
       rank: effRank % pals.length,
     };
   }
@@ -1433,7 +1459,7 @@
         line-height: 1.05 !important;
       }
       .ink-math-item.ink-has-lv .ink-math-dimq {
-        opacity: 0.20;
+        opacity: 0.30;
       }
       .ink-math-item.ink-dark.ink-has-lv .ink-math-dimq {
         opacity: 0.42;
@@ -1622,21 +1648,6 @@
         font-weight: 700;
         font-style: italic;
         -webkit-text-stroke: 0.027em currentColor;
-      }
-      .ink-math-item.ink-math-rejected .katex {
-        opacity: 0.70;
-        position: relative;
-        z-index: 1;
-      }
-      .ink-math-strike {
-        position: absolute;
-        left: -8px;
-        top: -4px;
-        width: calc(100% + 16px);
-        height: calc(100% + 8px);
-        z-index: 2;
-        pointer-events: none;
-        overflow: visible;
       }
       .ink-ui-bar {
         position: absolute;
@@ -1828,10 +1839,13 @@
     let compoundGroupSeq = 0;
     let frameFocus = null;
     let groupPen = null;
+    let groupRejected = false;
     let ringDepth = 0; // > 0 inside S.ring: S.ring keeps its felt dashed stroke, always
     let unitSeq = 0;
     let seq = 0;
     let items = [];
+    let pendingRejects = [];
+    let sawStrikeOpt = false;
     // Story hooks (contracts section 5): the computed set S.val reads, the numbers it drew this
     // frame, and per-frame clip boxes. Items drawn inside S.hero / S.clip get .hero / .clip.
     let curNums = null;
@@ -1914,7 +1928,47 @@
       return id ? (baseSeed ^ hashStr(id)) >>> 0 : (baseSeed + seq * 2654435761) >>> 0;
     }
 
+    function rejectProgress(st) {
+      if (!st || st.rejected == null || st.rejected === false) return 0;
+      if (st.rejected === true) return 1;
+      const n = Number(st.rejected);
+      return Number.isFinite(n) ? clamp(n, 0, 1) : 0;
+    }
+
+    function rejectNoteOf(st) {
+      if (!st) return null;
+      const v = st.rejectNote != null ? st.rejectNote : st.rejectTag;
+      return v != null && String(v).trim() !== '' ? String(v) : null;
+    }
+
+    function enqueueReject(box, st, baseA, fallbackKind, stageCoords) {
+      const o = st || {};
+      const p = o.p != null ? clamp(Number(o.p), 0, 1) : rejectProgress(o);
+      const a0 = baseA != null ? Number(baseA) : 1;
+      if (!(p > 0.002) || !(a0 > 0.002) || !box || !(box.w > 0 || box.h > 0)) return;
+      let stageBox = { x: Number(box.x) || 0, y: Number(box.y) || 0, w: Math.max(1, Number(box.w) || 0), h: Math.max(1, Number(box.h) || 0) };
+      if (!stageCoords) {
+        const P = transformPts([[stageBox.x, stageBox.y], [stageBox.x + stageBox.w, stageBox.y], [stageBox.x + stageBox.w, stageBox.y + stageBox.h], [stageBox.x, stageBox.y + stageBox.h]]);
+        stageBox = bboxOf(P);
+      }
+      pendingRejects.push({
+        id: o.id || o._rejectId || null,
+        kind: fallbackKind || 'item',
+        itemBox: stageBox,
+        p,
+        a: clamp(a0, 0, 1),
+        note: rejectNoteOf(o),
+        noteSize: o.rejectNoteSize != null ? Number(o.rejectNoteSize) : (o.noteSize != null ? Number(o.noteSize) : 40),
+        noteAt: o.rejectNoteAt || o.noteAt || null,
+        offset: o.offset != null ? Number(o.offset) : 34,
+        padY: o.padY != null ? Number(o.padY) : 8,
+        hook: o.hook != null ? Number(o.hook) : 16,
+        strokeW: o.w != null ? Number(o.w) : 5.5,
+      });
+    }
+
     function liveValue(st) {
+      if (groupRejected || rejectProgress(st) > 0.002) return 0;
       if (st && st.live !== undefined && st.live !== false && st.live !== null) {
         return st.live === true ? 1 : clamp(Number(st.live) || 0, 0, 1);
       }
@@ -1927,12 +1981,14 @@
     function pushShape(desc) {
       const a = (desc.a != null ? desc.a : 1) * groupAlpha;
       if (!(a > 0.002)) return;
+      const isRej = Boolean(desc.rejected || groupRejected);
       items.push({
         type: 'shape',
         ...desc,
         dimExempt: desc.dimExempt != null ? Boolean(desc.dimExempt) : dimExempt,
         a,
-        live: desc.live || 0,
+        live: isRej ? 0 : (desc.live || 0),
+        rejected: isRej,
         duotone: desc.duotone !== undefined ? desc.duotone : groupDuotone,
         focusColor: desc.focusColor || desc.c || 'c3',
         unit: desc.unit != null ? desc.unit : liveUnit,
@@ -1962,6 +2018,12 @@
       let s = st || {};
       const drawP = s.draw != null ? clamp(s.draw, 0, 1) : 1;
       if (drawP <= 0.002) return;
+      if (s.strike || s.role === 'strike' || s['data-role'] === 'strike') sawStrikeOpt = true;
+      const selfRejP = !groupRejected ? rejectProgress(s) : 0;
+      const isRej = Boolean(groupRejected || selfRejP > 0.002);
+      const rejRawOwnA = s.a != null ? s.a : 1;
+      const rejBaseA = rejRawOwnA * groupAlpha;
+      if (selfRejP > 0.002) s = { ...s, a: rejRawOwnA * 0.5, live: 0 };
       // V5: fill 'crayon' = riso wax colouring-in (both print register and reg: true instrument register);
       // falls back to 'shade' when Ink.riso.crayon is absent.
       const reg0 = s.reg != null ? Boolean(s.reg) : groupReg;
@@ -2189,7 +2251,8 @@
             id: s.id || null,
             a: crA,
             dimExempt: bsfDimExempt,
-            live: bsfLv,
+            live: isRej ? 0 : bsfLv,
+            rejected: isRej,
             focusColor: fcTok,
             c: fcTok,
             _focusGroup: bsfFg,
@@ -2213,7 +2276,10 @@
           });
           crayonEmitted = true;
         }
-        if (!strokeD) return;
+        if (!strokeD) {
+          if (selfRejP > 0.002) enqueueReject(shapeBox, st, rejBaseA, (optsGeom && optsGeom.primKind) || 'shape', true);
+          return;
+        }
       }
 
       pushShape({
@@ -2231,18 +2297,23 @@
         shade,
         strokeD,
         linePts,
-        strike: Boolean(s.strike || s.role === 'strike' || s['data-role'] === 'strike'),   // a deliberate cross-out: allowed to run through the text it cancels
+        rejected: isRej,
         primKind: (optsGeom && optsGeom.primKind) || null,
         sw,
         dash,
         a: s.a,
-        live: liveValue(s),
+        live: isRej ? 0 : liveValue(s),
         focusColor: s.c && s.c !== 'ink' ? s.c : (s.fc || 'c3'),
         box: shapeBox,
         isRound: Boolean(optsGeom && optsGeom.isRound),
         isArrow: Boolean(optsGeom && optsGeom.isArrow),
         isAxis: Boolean(s.axis || s.isAxis || (optsGeom && optsGeom.isAxis)),
+        isPlotAxis: Boolean(s.axis),
         isAxisTick: Boolean(s.axisTick),
+        isGrid: Boolean(s.grid || s.isGrid),
+        isTableRule: Boolean(s.isTableRule),
+        isBeam: Boolean(s.isBeam),
+        role: s.role || null,
         isOpen: !closed,
         isTitle: Boolean(s._isTitleDecor || s.isTitle),
         isKnockout: Boolean(s.isKnockout),
@@ -2255,6 +2326,7 @@
         penBuild,
         noCut: Boolean(s.noCut),   // probe hook (W1-B): this line's open ends never count as a "cut" around a label
       });
+      if (selfRejP > 0.002) enqueueReject(shapeBox, st, rejBaseA, (optsGeom && optsGeom.primKind) || 'shape', true);
     }
 
     function measureLabelBox(x, y, str, opts) {
@@ -2559,20 +2631,32 @@
         const prevWobble = groupWobble;
         if (o.reg != null) groupReg = Boolean(o.reg);
         if (o.wobble !== undefined) groupWobble = o.wobble == null ? null : Number(o.wobble);
-        if (o.live !== undefined) {
+        if (o.live !== undefined && !groupRejected) {
           groupLive = o.live === true ? 1 : o.live === false ? 0 : clamp(Number(o.live) || 0, 0, 1);
         }
         if (o.duotone !== undefined) groupDuotone = o.duotone;
         if (o._focusRank !== undefined) groupFocusRank = o._focusRank;
         if (o._focusGroup) groupFocusGroup = o._focusGroup;
         else if (o.id) groupFocusGroup = 'g:' + idPrefix(o.id);
-        else if (o.live !== undefined && !prevFocusGroup) {
+        else if (o.live !== undefined && !prevFocusGroup && !groupRejected) {
           const lgOrd = ++liveGroupOrd;
           if (o.live !== false && o.live !== 0) groupFocusGroup = 'lg#' + lgOrd;
         }
         // V5: dim (number 0..1) = how far this group's non-live items fade while something else is live
         // (dim: false = never dims, as before). pen: '4b' | 'sketch' | 'hb' | 'crayon' | 'colour' | 'felt' | 'none' | false.
         const prevPen = groupPen;
+        const prevRej = groupRejected;
+        const selfRejP = (!prevRej && !o._partRejected) ? rejectProgress(o) : 0;
+        const rejRawOwnA = o.a != null ? clamp(o.a, 0, 1) : 1;
+        const rejBaseA = prevA * rejRawOwnA;
+        if (selfRejP > 0.002) {
+          groupAlpha *= 0.5;
+          groupLive = 0;
+          groupRejected = true;
+        } else if (o._partRejected) {
+          groupLive = 0;
+          groupRejected = true;
+        }
         if (o.pen !== undefined) groupPen = o.pen == null ? null : (o.pen === false ? false : String(o.pen));
         const dimTo = typeof o.dim === 'number' && Number.isFinite(o.dim) ? clamp(o.dim, 0, 1) : null;
         const dimMul = typeof o.dimMultiplier === 'number' && Number.isFinite(o.dimMultiplier) ? clamp(o.dimMultiplier, 0, 1) : null;
@@ -2580,13 +2664,53 @@
         try {
           return fn();
         } finally {
+          if (groupRejected) {
+            for (let k = gi0; k < items.length; k++) {
+              items[k].rejected = true;
+              items[k].live = 0;
+            }
+            if (selfRejP > 0.002) {
+              let ux0 = Infinity, uy0 = Infinity, ux1 = -Infinity, uy1 = -Infinity;
+              for (let k = gi0; k < items.length; k++) {
+                const b = items[k] && items[k].box;
+                if (!b || !(b.w > 0 || b.h > 0)) continue;
+                if (items[k].kind === 'plotBox' || items[k].isHeroPatch) continue;
+                if (b.x < ux0) ux0 = b.x;
+                if (b.y < uy0) uy0 = b.y;
+                if (b.x + b.w > ux1) ux1 = b.x + b.w;
+                if (b.y + b.h > uy1) uy1 = b.y + b.h;
+              }
+              if (Number.isFinite(ux0) && ux1 > ux0 && uy1 > uy0) {
+                enqueueReject({ x: ux0, y: uy0, w: ux1 - ux0, h: uy1 - uy0 }, o, rejBaseA, 'group', true);
+              }
+            }
+          }
           if (dimTo != null) markItems(gi0, 'dimTo', dimTo);
           if (dimMul != null) {
             for (let k = gi0; k < items.length; k++) {
               items[k].partDimMul = items[k].partDimMul == null ? dimMul : items[k].partDimMul * dimMul;
             }
           }
+          if (o._partDimFloor != null) markItems(gi0, '_partDimFloor', clamp(Number(o._partDimFloor), 0, 1));
+          if (o._partSpotActive != null) markItems(gi0, '_partSpotActive', Boolean(o._partSpotActive));
+          if (o._partReleasing != null) markItems(gi0, '_partReleasing', Boolean(o._partReleasing));
+          if (typeof o._onBox === 'function') {
+            let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+            for (let k = gi0; k < items.length; k++) {
+              const b = items[k] && items[k].box;
+              if (!b || !(b.w > 0 || b.h > 0)) continue;
+              if (items[k].kind === 'plotBox' || items[k].isHeroPatch) continue;
+              if (b.x < bx0) bx0 = b.x;
+              if (b.y < by0) by0 = b.y;
+              if (b.x + b.w > bx1) bx1 = b.x + b.w;
+              if (b.y + b.h > by1) by1 = b.y + b.h;
+            }
+            if (Number.isFinite(bx0) && bx1 > bx0 && by1 > by0) {
+              o._onBox({ x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 });
+            }
+          }
           groupPen = prevPen;
+          groupRejected = prevRej;
           M = prevM;
           groupAlpha = prevA;
           dimExempt = prevDim;
@@ -2614,21 +2738,27 @@
         }
       },
 
+      rejectMark(box, opts) {
+        const o = opts || {};
+        if (!box) return;
+        const a = (o.a != null ? Number(o.a) : 1) * groupAlpha;
+        const rejNote = o.rejectNote != null ? o.rejectNote : (o.note != null ? o.note : o.rejectTag);
+        enqueueReject(box, { ...o, rejectNote: rejNote, rejected: o.p != null ? o.p : (o.rejected != null ? o.rejected : 1) }, a, o.kind || 'part', Boolean(o.stageCoords));
+      },
+
       line(x1, y1, x2, y2, st) {
         const pts = resamplePolyline([[x1, y1], [x2, y2]], 20);
         const i0 = items.length;
         buildStrokeAndFill(pts, st, { closed: false, pin: true, primKind: 'line' });
         // st.axis: a plot axis; probe().ungroundedPlots pairs axes that no S.plotBox stock sits under.
-        if (st && st.axis && items.length > i0) items[i0].isAxis = true;
-      },
-
-      strike(x1, y1, x2, y2, st) {
-        const s = st || {};
-        const cam = Number(S._cameraScale);
-        const camSc = Number.isFinite(cam) && cam > 0 ? cam : 1;
-        const reqW = s.w != null ? strokeWidthPx(s.w) : 7.5;
-        const effW = Math.max(reqW, 7.0 * camSc);
-        S.line(x1, y1, x2, y2, { c: 'c2', wobble: 0, reg: true, pen: 'crayon', ...s, w: effW, strike: true, role: 'strike' });
+        if (st && items.length > i0) {
+          if (st.axis) {
+            items[i0].isAxis = true;
+            items[i0].isPlotAxis = true;
+          } else if (st.isAxis) {
+            items[i0].isAxis = true;
+          }
+        }
       },
 
       arrow(x1, y1, x2, y2, st) {
@@ -2688,6 +2818,11 @@
           const s = st || {};
           const drawP = s.draw != null ? clamp(s.draw, 0, 1) : 1;
           if (drawP <= 0.002) return;
+          if (s.strike || s.role === 'strike' || s['data-role'] === 'strike') sawStrikeOpt = true;
+          const selfRejP = !groupRejected ? rejectProgress(s) : 0;
+          const isRej = Boolean(groupRejected || selfRejP > 0.002);
+          const rawOwnA = s.a != null ? s.a : 1;
+          const rejBaseA = rawOwnA * groupAlpha;
           const cTok = s.c || 'ink';
           const fcTok = s.fc || cTok;
           const strokeColor = Ink.resolveColor(pal, cTok);
@@ -2708,6 +2843,10 @@
               regViolation = { kind: 'reg-violation', what: 'wobble-in-reg', box: null };
             }
           }
+          const rawPathBox = svgPathBBox(pointsOrD);
+          const stagePathBox = rawPathBox
+            ? bboxOf(transformPts([[rawPathBox.x, rawPathBox.y], [rawPathBox.x + rawPathBox.w, rawPathBox.y], [rawPathBox.x + rawPathBox.w, rawPathBox.y + rawPathBox.h], [rawPathBox.x, rawPathBox.y + rawPathBox.h]]))
+            : null;
           pushShape({
             id: s.id || null,
             dimExempt: s.dim === false ? true : (s.dim === true ? false : (s.dimExempt != null ? Boolean(s.dimExempt) : dimExempt)),
@@ -2723,17 +2862,26 @@
             strokeD: sw > 0 ? pointsOrD : null,
             sw,
             transform: tr,
-            a: s.a,
-            live: liveValue(s),
+            a: selfRejP > 0.002 ? rawOwnA * 0.5 : s.a,
+            live: isRej ? 0 : liveValue(s),
             focusColor: s.c && s.c !== 'ink' ? s.c : (s.fc || 'c3'),
             duotone: s.duotone,
+            box: stagePathBox || rawPathBox || undefined,
             isAxis: Boolean(s.axis || s.isAxis),
+            isPlotAxis: Boolean(s.axis),
+            isGrid: Boolean(s.grid || s.isGrid),
+            isTableRule: Boolean(s.isTableRule),
+            isBeam: Boolean(s.isBeam),
+            noCut: Boolean(s.noCut),
+            dash: s.dash || null,
+            role: s.role || null,
             isTitle: Boolean(s._isTitleDecor || s.isTitle),
             isKnockout: Boolean(s.isKnockout),
-            strike: Boolean(s.strike || s.role === 'strike' || s['data-role'] === 'strike'),
+            rejected: isRej,
             primKind: 'path',
             regViolation,
           });
+          if (selfRejP > 0.002 && (stagePathBox || rawPathBox)) enqueueReject(stagePathBox || rawPathBox, s, rejBaseA, 'path', true);
           return;
         }
         const pts = resamplePolyline(pointsOrD, 18);
@@ -2844,10 +2992,13 @@
       crayon(pts, opts) {
         const o = opts || {};
         const R = Ink.riso;
-        const a = (o.a != null ? o.a : 1) * groupAlpha;
-        if (!pts || pts.length < 3 || !(a > 0.002)) return;
+        const selfRejP = !groupRejected ? rejectProgress(o) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
+        const baseA = (o.a != null ? o.a : 1) * groupAlpha;
+        const a = selfRejP > 0.002 ? baseA * 0.5 : baseA;
+        if (!pts || pts.length < 3 || !(baseA > 0.002)) return;
         const tp = transformPts(pts);
-        if (!R) { S.poly(pts, { c: o.c || 'c1', fc: o.c || 'c1', fill: 'shade', w: 0, a: o.a, duotone: o.duotone }); return; }
+        if (!R) { S.poly(pts, { c: o.c || 'c1', fc: o.c || 'c1', fill: 'shade', w: 0, a: o.a, duotone: o.duotone, rejected: o.rejected, rejectNote: o.rejectNote, rejectTag: o.rejectTag, rejectNoteSize: o.rejectNoteSize, rejectNoteAt: o.rejectNoteAt, id: o.id }); return; }
         const sc = matScale(M);
         const isReg = o.reg != null ? Boolean(o.reg) : groupReg;
         const crMis = o.mis != null ? o.mis * sc : (isReg ? 0 : undefined);
@@ -2867,18 +3018,20 @@
           return `<defs>${cr.def}</defs>${cr.body}`;
         };
         const svg = scanOnly ? '' : renderDirectCrayon(Ink.resolveColor(pal, o.c || 'c1'));
+        const crBox = bboxOf(tp);
         items.push({
           type: 'riso',
           kind: 'crayon',
           id: o.id || null,
           a,
           dimExempt: o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt)),
-          live: liveValue(o),
+          live: isRej ? 0 : liveValue(o),
+          rejected: isRej,
           focusColor: o.c || 'c1',
           c: o.c || 'c1',
           _focusGroup: o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null)),
           _focusRank: o._focusRank !== undefined ? o._focusRank : groupFocusRank,
-          box: bboxOf(tp),
+          box: crBox,
           wash: crWash,
           isShadow: Boolean(o.shadow),
           hasOutline: false,
@@ -2890,10 +3043,11 @@
           nightFillScale: crMeta && crMeta.nightFillScale != null ? crMeta.nightFillScale : 1.0,
           nightFillOp: crMeta && crMeta.nightFillOp != null ? crMeta.nightFillOp : 1.0,
           effFillAlpha: crMeta && crMeta.effFillAlpha != null ? crMeta.effFillAlpha : null,
-          glowD: pointsToSmoothPath(tp, true),
+          glowD: pointsToSharpPolyPath(tp, true),
           crayonBuild: renderDirectCrayon,
           svg,
         });
+        if (selfRejP > 0.002) enqueueReject(crBox, o, baseA, 'crayon', true);
       },
 
       // S.pip(x, y, r, opts): a small body (data pip, nucleus, particle) as a riso cell: crayon fill + soft 4B
@@ -2901,10 +3055,13 @@
       pip(x, y, r, opts) {
         const o = opts || {};
         const R = Ink.riso;
-        const a = (o.a != null ? o.a : 1) * groupAlpha;
-        if (!(r > 0) || !(a > 0.002)) return;
+        const selfRejP = !groupRejected ? rejectProgress(o) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
+        const baseA = (o.a != null ? o.a : 1) * groupAlpha;
+        const a = selfRejP > 0.002 ? baseA * 0.5 : baseA;
+        if (!(r > 0) || !(baseA > 0.002)) return;
         const filled = o.filled !== false;
-        if (!R) { S.circle(x, y, r, { c: o.c || 'ink', fc: filled ? (o.c || 'ink') : 'paper', fill: 'solid', w: 2, a: o.a, off: false, duotone: o.duotone }); return; }
+        if (!R) { S.circle(x, y, r, { c: o.c || 'ink', fc: filled ? (o.c || 'ink') : 'paper', fill: 'solid', w: 2, a: o.a, off: false, duotone: o.duotone, rejected: o.rejected, rejectNote: o.rejectNote, rejectTag: o.rejectTag, rejectNoteSize: o.rejectNoteSize, rejectNoteAt: o.rejectNoteAt, id: o.id }); return; }
         const [sx, sy] = applyMat(M, x, y);
         const sr = r * matScale(M);
         const lcHex = o.lc ? Ink.resolveColor(pal, o.lc) : undefined;
@@ -2913,16 +3070,18 @@
           return (pc.def ? `<defs>${pc.def}</defs>` : '') + pc.body;
         };
         const gd = `M${f1(sx - sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx + sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx - sr)},${f1(sy)}Z`;
+        const pipBox = { x: sx - sr, y: sy - sr, w: 2 * sr, h: 2 * sr };
         items.push({
           type: 'riso', kind: 'pip', id: o.id || null, a,
           dimExempt: o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt)),
-          live: liveValue(o), focusColor: o.c || 'ink', c: o.c || 'ink',
+          live: isRej ? 0 : liveValue(o), rejected: isRej, focusColor: o.c || 'ink', c: o.c || 'ink',
           duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
           skipGlow: Boolean(o.skipGlow),
           _focusGroup: o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null)),
           _focusRank: o._focusRank !== undefined ? o._focusRank : groupFocusRank,
-          pipRadius: sr, pipBuild: buildPip, box: { x: sx - sr, y: sy - sr, w: 2 * sr, h: 2 * sr }, glowD: gd, svg: scanOnly ? '' : buildPip(Ink.resolveColor(pal, o.c || 'ink')),
+          pipRadius: sr, pipBuild: buildPip, box: pipBox, glowD: gd, svg: scanOnly ? '' : buildPip(Ink.resolveColor(pal, o.c || 'ink')),
         });
+        if (selfRejP > 0.002) enqueueReject(pipBox, o, baseA, 'pip', true);
       },
 
       // S.cell(pts, opts): a small organic/polygon body as a riso cell (crayon fill + soft 4B pencil outline).
@@ -2930,12 +3089,15 @@
       cell(pts, opts) {
         const o = opts || {};
         const R = Ink.riso;
-        const a = (o.a != null ? o.a : 1) * groupAlpha;
-        if (!pts || pts.length < 3 || !(a > 0.002)) return;
+        const selfRejP = !groupRejected ? rejectProgress(o) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
+        const baseA = (o.a != null ? o.a : 1) * groupAlpha;
+        const a = selfRejP > 0.002 ? baseA * 0.5 : baseA;
+        if (!pts || pts.length < 3 || !(baseA > 0.002)) return;
         const tp = transformPts(pts);
         if (!R || typeof R.cell !== 'function') {
           const isKnockout = Boolean(o.hollow && o.n !== 'pip' && (o.fillAlpha == null || o.fillAlpha >= 0.85));
-          S.poly(pts, { c: o.lc || 'ink', fc: o.c || 'c1', fill: 'solid', fillAlpha: o.fillAlpha != null ? o.fillAlpha : 0.45, w: o.w != null ? o.w : 2, a: o.a, draw: o.draw, off: false, reg: true, isKnockout, duotone: o.duotone });
+          S.poly(pts, { c: o.lc || 'ink', fc: o.c || 'c1', fill: 'solid', fillAlpha: o.fillAlpha != null ? o.fillAlpha : 0.45, w: o.w != null ? o.w : 2, a: o.a, draw: o.draw, off: false, reg: true, isKnockout, duotone: o.duotone, rejected: o.rejected, rejectNote: o.rejectNote, rejectTag: o.rejectTag, rejectNoteSize: o.rejectNoteSize, rejectNoteAt: o.rejectNoteAt, id: o.id });
           return;
         }
         const sc = matScale(M);
@@ -2955,17 +3117,19 @@
           return (cl.def ? `<defs>${cl.def}</defs>` : '') + cl.body;
         };
         const isKnockout = Boolean(o.hollow && o.n !== 'pip' && (o.fillAlpha == null || o.fillAlpha >= 0.85));
+        const cellBox = bboxOf(tp);
         items.push({ type: 'riso', kind: 'cell', id: o.id || null, a,
           dimExempt: o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt)),
-          live: liveValue(o), focusColor: o.c || 'c1', c: o.c || 'c1',
+          live: isRej ? 0 : liveValue(o), rejected: isRej, focusColor: o.c || 'c1', c: o.c || 'c1',
           duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
           skipGlow: Boolean(o.skipGlow),
           _focusGroup: o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null)),
           _focusRank: o._focusRank !== undefined ? o._focusRank : groupFocusRank,
-          box: bboxOf(tp),
+          box: cellBox,
           hollow: Boolean(o.hollow), fillAlpha: o.fillAlpha, isKnockout, glowD: pointsToSmoothPath(tp, true),
           cellBuild: buildCell,
           svg: scanOnly ? '' : buildCell(Ink.resolveColor(pal, o.c || 'c1')) });
+        if (selfRejP > 0.002) enqueueReject(cellBox, o, baseA, 'cell', true);
       },
 
       // Marks what fn draws as the hero; Ink.probe reports the union of its boxes as heroBox.
@@ -3044,8 +3208,11 @@
 
       dot(x, y, r, st) {
         const s = st || {};
-        const a = (s.a != null ? s.a : 1) * groupAlpha;
-        if (a <= 0.002) return;
+        const selfRejP = !groupRejected ? rejectProgress(s) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
+        const rawOwnA = s.a != null ? s.a : 1;
+        const baseA = rawOwnA * groupAlpha;
+        if (baseA <= 0.002) return;
         const [sx, sy] = applyMat(M, x, y);
         const sr = r * matScale(M);
         const cTok = s.c || 'ink';
@@ -3082,8 +3249,9 @@
           fillD: fillCol === 'none' ? null : d,
           strokeD: sw > 0 ? d : null,
           sw,
-          a: s.a, // raw: pushShape applies the group alpha once
-          live: liveValue(s),
+          a: selfRejP > 0.002 ? rawOwnA * 0.5 : s.a, // raw: pushShape applies the group alpha once
+          live: isRej ? 0 : liveValue(s),
+          rejected: isRej,
           focusColor: cTok !== 'ink' ? cTok : fcTok,
           duotone: s.duotone,
           box: dotBox,
@@ -3091,6 +3259,7 @@
           primKind: 'dot',
           regViolation: dotRegViolation,
         });
+        if (selfRejP > 0.002) enqueueReject(dotBox, s, baseA, 'dot', true);
       },
 
       wave(x1, y1, x2, y2, st) {
@@ -3132,7 +3301,10 @@
         const box = measureLabelBox(x, y, textStr, o);
         const effNomSize = Number(o.size != null ? o.size : 48);
         noteSize('label', textStr, effNomSize, o.a);
-        const a = (o.a != null ? o.a : 1) * groupAlpha;
+        const selfRejP = !groupRejected ? rejectProgress(o) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
+        const baseA = (o.a != null ? o.a : 1) * groupAlpha;
+        const a = selfRejP > 0.002 ? baseA * 0.5 : baseA;
         const cTok = o.c || 'ink';
         const rawCol = Ink.resolveColor(pal, cTok);
         const col = (o.preserveColor || o._noContrastLift) ? rawCol : ensureLightTextContrast(rawCol, pal, effNomSize);
@@ -3141,11 +3313,13 @@
         const lblFg = o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null));
         const lblRank = o._focusRank !== undefined ? o._focusRank : groupFocusRank;
         const itemSpotDimmed = Boolean(o._spotDimmed || o.spotDimmed || groupSpotDimmed);
+        const lblLive = isRej ? 0 : liveValue(o);
+        const retBox = { x: box.x, y: box.y, w: box.w, h: box.h };
         // V6 S1: Automatically route Greek / macron / math symbol islands through bold math-italic KaTeX islands.
         // Hand notes containing actual Greek Unicode also route through KaTeX islands (never fallback Greek glyphs).
         // Preserve leading/trailing spaces on prose runs using NBSP so SVG/HTML inline boundaries never collapse spaces.
         const useIslands = o.islands !== false && (fontKey === 'hand' ? GREEK_CHAR_RE.test(textStr) : hasSymbolIslands(textStr));
-        if (useIslands && a > 0.002) {
+        if (useIslands && baseA > 0.002) {
           const segs = splitSymbolIslands(textStr);
           const html = scanOnly ? '' : segs.map((seg) => (
             seg.kind === 'math'
@@ -3184,26 +3358,26 @@
             _focusRank: lblRank,
             spotDimmed: itemSpotDimmed,
             explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
-            rejected: Boolean(o.rejected),
+            rejected: isRej,
             unknown: Boolean(o.unknown),
-            live: liveValue(o),
+            live: lblLive,
             focusColor: cTok !== 'ink' ? cTok : 'c3',
             inTag: Boolean(o._inTag),
             qual: Boolean(o.qual),
             box: { x: box.x, y: box.y, w: box.w, h: box.h },
           });
-          return { x: box.x, y: box.y, w: box.w, h: box.h };
+          if (selfRejP > 0.002) enqueueReject(retBox, o, baseA, o._kind || 'label', true);
+          return retBox;
         }
         // V6 L3: hero:true and shadow:true use crisp 2-pass display offset without capsule pills.
         let shadowColor = null, shadowOff = 0;
         let labelTok = cTok;
         let labelCol = col;
-        const retBox = { x: box.x, y: box.y, w: box.w, h: box.h };
-        if ((o.hero || o.shadow) && a > 0.002) {
+        if ((o.hero || o.shadow) && baseA > 0.002) {
           shadowColor = heroTint(cTok);
           shadowOff = o.shadowOff != null ? Number(o.shadowOff) : (o.hero ? 4 : 3);
         }
-        if (a > 0.002) {
+        if (baseA > 0.002) {
           items.push({
             type: 'text',
             id: o.id || null,
@@ -3224,9 +3398,9 @@
             _focusRank: lblRank,
             spotDimmed: itemSpotDimmed,
             explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
-            rejected: Boolean(o.rejected),
+            rejected: isRej,
             unknown: Boolean(o.unknown),
-            live: liveValue(o),
+            live: lblLive,
             focusColor: cTok !== 'ink' ? cTok : 'c3',
             box: { x: box.x, y: box.y, w: box.w, h: box.h },
             sx: box.sx,
@@ -3245,6 +3419,7 @@
             fontKey,
             qual: Boolean(o.qual),
           });
+          if (selfRejP > 0.002) enqueueReject(retBox, o, baseA, o._kind || 'label', true);
         }
         return retBox;
       },
@@ -3285,9 +3460,12 @@
 
         const cTok = o.c || 'c3';
         const rawCol = Ink.resolveColor(pal, cTok);
-        const live = liveValue(o);
+        const selfRejP = !groupRejected ? rejectProgress(o) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
+        const live = isRej ? 0 : liveValue(o);
         const col = (live > 0.05 || o.preserveColor || o._noContrastLift) ? rawCol : ensureLightTextContrast(rawCol, pal, size);
-        const a = (o.a != null ? o.a : 1) * groupAlpha;
+        const baseA = (o.a != null ? o.a : 1) * groupAlpha;
+        const a = selfRejP > 0.002 ? baseA * 0.5 : baseA;
         const family = look.fonts.num || look.fonts.display;
         const weight = look.fonts.numWeight || 700;
         const tracking = look.fonts.numTracking || '-0.04em';
@@ -3360,14 +3538,14 @@
         const box = { x: left, y: top, w: totalW, h };
 
         // Digit ink top and baseline (relative to the central baseline at sy). Accept legacy focusStyle silently as no-op.
-        const numExt = a > 0.002 ? inkExtentsCentral(fixed, `${weight} ${effSize}px ${family}`) : { top: 0, base: 0 };
-        const isFocusedHero = live > 0.05;
+        const numExt = baseA > 0.002 ? inkExtentsCentral(fixed, `${weight} ${effSize}px ${family}`) : { top: 0, base: 0 };
+        const isFocusedHero = !isRej && live > 0.05;
         const baseY = sy + numExt.base;
         const cxNum = left + totalW * 0.5;
         const capH = Math.max(12, numExt.base - numExt.top || effSize * 0.81);
         const reservedBox = box;
 
-        if (a > 0.002) {
+        if (baseA > 0.002) {
           let heroPatchBox = null;
           let waxBandSvg = '';
           let waxBandMeta = null;
@@ -3443,7 +3621,7 @@
             _focusRank: numRank,
             spotDimmed: Boolean(o._spotDimmed || o.spotDimmed || groupSpotDimmed),
             explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
-            rejected: Boolean(o.rejected),
+            rejected: isRej,
             unknown: Boolean(o.unknown),
             live,
             focusColor: cTok,
@@ -3477,12 +3655,14 @@
             const mid2 = [cxNum + (tx - cxNum) * 0.67 + 4, ay0 + (ty - ay0) * 0.67];
             const aColTok = (o.arrow && o.arrow.c) || cTok;
             const aW = (o.arrow && o.arrow.w) || 5;
-            S.path([[cxNum, ay0], mid1, mid2, [tx, ty]], { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0, duotone: o.duotone, id: o.id, _focusGroup: numFg, _focusRank: numRank, dimExempt: numDimExempt });
+            const arrowA = selfRejP > 0.002 ? (o.a != null ? o.a : 1) * 0.5 : o.a;
+            S.path([[cxNum, ay0], mid1, mid2, [tx, ty]], { c: aColTok, w: aW, reg: true, pen: '4b', a: arrowA, live, wobble: 0, duotone: o.duotone, id: o.id, _focusGroup: numFg, _focusRank: numRank, dimExempt: numDimExempt });
             const ang = Math.atan2(ty - mid2[1], tx - mid2[0]);
             const hl = 24;
-            S.line(tx, ty, tx - hl * Math.cos(ang - 0.55), ty - hl * Math.sin(ang - 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0, duotone: o.duotone, id: o.id, _focusGroup: numFg, _focusRank: numRank, dimExempt: numDimExempt });
-            S.line(tx, ty, tx - hl * Math.cos(ang + 0.55), ty - hl * Math.sin(ang + 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: o.a, live, wobble: 0, duotone: o.duotone, id: o.id, _focusGroup: numFg, _focusRank: numRank, dimExempt: numDimExempt });
+            S.line(tx, ty, tx - hl * Math.cos(ang - 0.55), ty - hl * Math.sin(ang - 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: arrowA, live, wobble: 0, duotone: o.duotone, id: o.id, _focusGroup: numFg, _focusRank: numRank, dimExempt: numDimExempt });
+            S.line(tx, ty, tx - hl * Math.cos(ang + 0.55), ty - hl * Math.sin(ang + 0.55), { c: aColTok, w: aW, reg: true, pen: '4b', a: arrowA, live, wobble: 0, duotone: o.duotone, id: o.id, _focusGroup: numFg, _focusRank: numRank, dimExempt: numDimExempt });
           }
+          if (selfRejP > 0.002) enqueueReject(reservedBox, o, baseA, 'num', true);
         }
 
         return reservedBox;
@@ -3510,7 +3690,10 @@
         const tagSeq = ++compoundGroupSeq;
         const tagFg = o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : (liveValue(o) > 0.05 ? ('tag#' + tagSeq) : null)));
 
-        S.g({ x, y, rot, a: o.a, live: o.live, duotone: tagDuotone, _focusGroup: tagFg, _focusRank: o._focusRank }, () => {
+        const tagRejOpts = rejectProgress(o) > 0.002
+          ? { rejected: o.rejected, rejectNote: o.rejectNote, rejectTag: o.rejectTag, rejectNoteSize: o.rejectNoteSize, rejectNoteAt: o.rejectNoteAt, _rejectId: o.id }
+          : {};
+        S.g({ x, y, rot, a: o.a, live: o.live, duotone: tagDuotone, _focusGroup: tagFg, _focusRank: o._focusRank, ...tagRejOpts }, () => {
           const sc = matScale(M);
           const [sx, sy] = applyMat(M, 0, 0);
           const lv = liveValue(o);
@@ -3657,8 +3840,11 @@
         const size = Number(o.size != null ? o.size : 96);
         if (size < MIN_FONT) throw new Error(`Font size below ${MIN_FONT}px: ${size}`);
         noteSize('math', latex, size, o.a);
-        const a = (o.a != null ? o.a : 1) * groupAlpha;
-        if (a <= 0.002) return;
+        const selfRejP = !groupRejected ? rejectProgress(o) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
+        const baseA = (o.a != null ? o.a : 1) * groupAlpha;
+        const a = selfRejP > 0.002 ? baseA * 0.5 : baseA;
+        if (baseA <= 0.002) return null;
         const partCtx = S._partFocusCtx || null;
         const effWeights = {
           ...(frameFocus && frameFocus.weights ? toFocusWeightMap(frameFocus.weights) : {}),
@@ -3727,7 +3913,7 @@
           ? matchFocusWeight(o.focus, effWeights)
           : 0;
         const mathMatchW = Math.max(focusParsed.maxWeight, explicitMatch);
-        const effLive = Math.max(liveValue(o), mathMatchW);
+        const effLive = isRej ? 0 : Math.max(liveValue(o), mathMatchW);
         const cTok = o.c || 'mathInk';
         const rawCol = Ink.resolveColor(pal, cTok);
         const col = (o.preserveColor || o._noContrastLift) ? rawCol : ensureLightTextContrast(rawCol, pal, size);
@@ -3762,9 +3948,11 @@
         const effSize = size * matScale(M);
         const anchor = o.anchor || 'middle';
         const html = scanOnly ? '' : mathHtml(effLatex);
-        const rejected = Boolean(o.rejected);
-        const rejectTok = rejected ? (o.rejectTok || 'c2') : null;
-        const rejectColor = rejected ? Ink.resolveColor(pal, rejectTok) : null;
+        const em = scanOnly ? { w: 0.6, h: 1.1 } : measureMathEm(html);
+        const rawW = (em && em.w > 0.05) ? em.w * effSize : Math.max(effSize, String(effLatex).length * effSize * 0.48);
+        const rawH = (em && em.h > 0.05) ? Math.max(em.h, 1.0) * effSize : effSize * 1.15;
+        const mathX = anchor === 'start' ? sx : anchor === 'end' ? sx - rawW : sx - rawW * 0.5;
+        const mathBox = { x: mathX, y: sy - rawH * 0.5, w: rawW, h: rawH };
         const glowTok = (o.focusColor)
           || ((cTok !== 'ink' && cTok !== 'mathInk') ? cTok : ((partCtx && partCtx.glowTok) || 'c3'));
         const itemDimExempt = o.dimExempt != null
@@ -3781,7 +3969,7 @@
           latex: effLatex,
           rawLatex,
           html,
-          hasLv: focusParsed.hasLv || /\\lv(?:r[zabc])?(?=\{)/.test(effLatex),
+          hasLv: focusParsed.hasLv || /\\lv(?:r[zabc])?(?=\{)|\\htmlClass\{[^}]*\bink-math-lv\b/.test(effLatex),
           hasFocusMacro: focusParsed.hasFocusMacro,
           matchedRanks: Array.isArray(focusParsed.matchedRanks) ? Array.from(new Set(focusParsed.matchedRanks)) : [],
           size,
@@ -3790,6 +3978,7 @@
           sy,
           anchor,
           rot: matRotDeg(M),
+          box: mathBox,
           c: cTok,
           color: col,
           rawColor: rawCol,
@@ -3806,10 +3995,10 @@
           focusColor: glowTok,
           inTag: Boolean(o._inTag),
           qual: Boolean(o.qual),
-          rejected,
-          rejectTok,
-          rejectColor,
+          rejected: isRej,
         });
+        if (selfRejP > 0.002) enqueueReject(mathBox, o, baseA, 'math', true);
+        return mathBox;
       },
 
       note(x, y, str, opts) {
@@ -3821,6 +4010,7 @@
         const noteDimExempt = o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt));
         const noteSeq = o.to ? ++compoundGroupSeq : 0;
         const noteFg = o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : (liveValue(o) > 0.05 && o.to ? ('note#' + noteSeq) : null)));
+        const selfRejP = !groupRejected ? rejectProgress(o) : 0;
         const box = S.label(x, y, str, {
           id: o.id,
           size,
@@ -3835,7 +4025,7 @@
           _focusGroup: noteFg,
           _focusRank: o._focusRank,
           ...(o.spotDimmed || o._spotDimmed ? { spotDimmed: true } : {}),
-          ...(o.rejected ? { rejected: true } : {}),
+          ...(o.rejected !== undefined ? { rejected: o.rejected, rejectNote: o.rejectNote, rejectTag: o.rejectTag, rejectNoteSize: o.rejectNoteSize, rejectNoteAt: o.rejectNoteAt } : {}),
           _kind: 'note',
         });
         if (o.to && Array.isArray(o.to)) {
@@ -3844,12 +4034,14 @@
           const midX = (x + tx) * 0.5 + (tx >= x ? -18 : 18);
           const midY = (startY + ty) * 0.5;
           const pts = resamplePolyline([[x, startY], [midX, midY], [tx, ty]], 14);
+          const arrowA = selfRejP > 0.002 ? (o.a != null ? o.a : 1) * 0.5 : o.a;
+          const arrowLive = (groupRejected || selfRejP > 0.002) ? 0 : o.live;
           buildStrokeAndFill(pts, {
             id: o.id,
             c: cTok,
             w: o.w || 'guide',
-            a: o.a,
-            live: o.live,
+            a: arrowA,
+            live: arrowLive,
             duotone: o.duotone,
             dimExempt: noteDimExempt,
             _focusGroup: noteFg,
@@ -3860,8 +4052,8 @@
           const hl = 15;
           const h1 = [tx - hl * Math.cos(ang - 0.55), ty - hl * Math.sin(ang - 0.55)];
           const h2 = [tx - hl * Math.cos(ang + 0.55), ty - hl * Math.sin(ang + 0.55)];
-          S.line(h1[0], h1[1], tx, ty, { id: o.id, c: cTok, w: o.w || 'guide', a: o.a, live: o.live, duotone: o.duotone, dimExempt: noteDimExempt, _focusGroup: noteFg, _focusRank: o._focusRank, wobble: 0.4 });
-          S.line(h2[0], h2[1], tx, ty, { id: o.id, c: cTok, w: o.w || 'guide', a: o.a, live: o.live, duotone: o.duotone, dimExempt: noteDimExempt, _focusGroup: noteFg, _focusRank: o._focusRank, wobble: 0.4 });
+          S.line(h1[0], h1[1], tx, ty, { id: o.id, c: cTok, w: o.w || 'guide', a: arrowA, live: arrowLive, duotone: o.duotone, dimExempt: noteDimExempt, _focusGroup: noteFg, _focusRank: o._focusRank, wobble: 0.4 });
+          S.line(h2[0], h2[1], tx, ty, { id: o.id, c: cTok, w: o.w || 'guide', a: arrowA, live: arrowLive, duotone: o.duotone, dimExempt: noteDimExempt, _focusGroup: noteFg, _focusRank: o._focusRank, wobble: 0.4 });
         }
         return box;
       },
@@ -3938,8 +4130,11 @@
       bar(x, y, w, h, frac, st) {
         const s = st || {};
         const R = Ink.riso;
+        const selfRejP = !groupRejected ? rejectProgress(s) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
         const segsIn = Array.isArray(frac) ? frac : [{ frac: clamp(Number(frac) || 0, 0, 1), c: s.fc || s.c, live: s.live }];
-        const a = (s.a != null ? s.a : 1) * groupAlpha;
+        const baseA = (s.a != null ? s.a : 1) * groupAlpha;
+        const a = selfRejP > 0.002 ? baseA * 0.5 : baseA;
         const P = transformPts([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
         const bx = Math.min(...P.map((q) => q[0])), by = Math.min(...P.map((q) => q[1]));
         const box = { x: bx, y: by, w: Math.max(...P.map((q) => q[0])) - bx, h: Math.max(...P.map((q) => q[1])) - by };
@@ -3951,24 +4146,25 @@
             const fr = clamp(Math.min(seg.frac || 0, 1 - acc), 0, 1);
             if (fr > 0.003) {
               S.rect(x + w * acc, y, w * fr, h, { c: 'ink', fc: seg.c || s.fc || s.c || 'c1', fill: seg.fill || s.fill || 'shade', w: s.w || 'mark',
-                a: seg.a != null ? seg.a : s.a, r: s.r || 6, live: seg.live != null ? seg.live : s.live, id: s.id ? `${s.id}-${i}` : undefined });
+                a: (seg.a != null ? seg.a : (s.a != null ? s.a : 1)) * (selfRejP > 0.002 ? 0.5 : 1), r: s.r || 6, live: isRej ? 0 : (seg.live != null ? seg.live : s.live), id: s.id ? `${s.id}-${i}` : undefined });
             }
             acc += fr;
           }
+          if (selfRejP > 0.002) enqueueReject(box, s, baseA, 'bar', true);
           return box;
         }
-        if (!(a > 0.002) || !(box.w > 2 && box.h > 1)) return box;
+        if (!(baseA > 0.002) || !(box.w > 2 && box.h > 1)) return box;
         const segs = [];
         const segLiveList = [];
         const hatched = [];
         let acc = 0;
-        let live = liveValue(s);
+        let live = isRej ? 0 : liveValue(s);
         let liveX0 = Infinity, liveX1 = -Infinity;
         for (let i = 0; i < segsIn.length; i++) {
           const seg = segsIn[i] || {};
           const fr = clamp(Math.min(seg.frac || 0, 1 - acc), 0, 1);
           const tok = seg.c || s.fc || s.c || 'c1';
-          const sl = seg.live != null ? liveValue({ live: seg.live }) : live;
+          const sl = isRej ? 0 : (seg.live != null ? liveValue({ live: seg.live }) : live);
           segLiveList.push(sl);
           if (seg.fill === 'hatch') {
             segs.push({ f: fr, hex: null, tok });
@@ -3984,20 +4180,21 @@
         const key = [f1(box.x), f1(box.y), f1(box.w), f1(box.h), segs.map((q) => q.f.toFixed(3) + (q.hex || '-')).join(','), ticks ? ticks.join(',') : 'x'].join('|');
         const seed = (s.id ? hashStr(s.id) : hashStr(key)) % 9973 + 1;
         const svg = scanOnly ? '' : risoUse('br', key + '|' + seed, (gid) => R.barBody(box.x, box.y, box.w, box.h, segs, pal, { ticks, seed, id: gid }));
-        const glowD = live > 0 && liveX1 > liveX0 && R.rrectD
+        const glowD = !isRej && live > 0 && liveX1 > liveX0 && R.rrectD
           ? R.rrectD(box.x + box.w * liveX0, box.y, box.w * (liveX1 - liveX0), box.h, Math.min(6, box.h / 2)) : null;
         const firstTok = (segsIn.find((q) => q && q.c) || {}).c || s.fc || s.c || 'c1';
         const barBuild = { x: box.x, y: box.y, w: box.w, h: box.h, segs: segs.map((q, idx) => ({ f: q.f, hex: q.hex, tok: q.tok, live: segLiveList[idx] })), ticks, seed };
         const barDimExempt = s.dim === false ? true : (s.dim === true ? false : (s.dimExempt != null ? Boolean(s.dimExempt) : dimExempt));
         items.push({
-          type: 'riso', kind: 'bar', id: s.id || null, a, dimExempt: barDimExempt, live, focusColor: firstTok, c: firstTok,
+          type: 'riso', kind: 'bar', id: s.id || null, a, dimExempt: barDimExempt, live: isRej ? 0 : live, rejected: isRej, focusColor: firstTok, c: firstTok,
           duotone: s.duotone !== undefined ? s.duotone : groupDuotone,
           skipGlow: Boolean(s.skipGlow),
           _focusGroup: s._focusGroup !== undefined ? s._focusGroup : (groupFocusGroup || (s.id ? ('id:' + idPrefix(s.id)) : null)),
           _focusRank: s._focusRank !== undefined ? s._focusRank : groupFocusRank,
           barBuild, box: { ...box, h: box.h + (ticks ? 18 : 0) }, glowD, svg,
         });
-        hatched.forEach((hz) => S.rect(x + w * hz.x0, y, w * hz.fr, h, { c: 'mute', w: 0, fc: hz.tok, fill: 'hatch', off: false, r: Math.min(6, h / 2), a: hz.seg.a != null ? hz.seg.a : s.a, duotone: false }));
+        hatched.forEach((hz) => S.rect(x + w * hz.x0, y, w * hz.fr, h, { c: 'mute', w: 0, fc: hz.tok, fill: 'hatch', off: false, r: Math.min(6, h / 2), a: (hz.seg.a != null ? hz.seg.a : (s.a != null ? s.a : 1)) * (selfRejP > 0.002 ? 0.5 : 1), duotone: false }));
+        if (selfRejP > 0.002) enqueueReject(box, s, baseA, 'bar', true);
         return box;
       },
 
@@ -4057,8 +4254,8 @@
           for (let r = r0; r < rows - 1; r++) rules.push({ pts: [[sx + (rowHex[r] ? 34 : 12), sy + (r + 1) * R2], [sx + W2 - 12, sy + (r + 1) * R2]], sw: 2 });
           items.push({ type: 'riso', kind: 'table', a: ta, dimExempt: true, live: 0, duotone: false, box: { x: sx, y: sy, w: W2, h: H * sc }, svg, rules });
         } else if (ta > 0.002) {
-          if (header) S.line(x + 6, y + rowH - 4, x + W - 6, y + rowH - 4, { c: 'ink', w: 4, a: o.a, duotone: false, dimExempt: true });
-          for (let r = r0; r < rows - 1; r++) S.line(x + 12, y + (r + 1) * rowH, x + W - 12, y + (r + 1) * rowH, { c: 'mute', w: 2, a: o.a, duotone: false, dimExempt: true });
+          if (header) S.line(x + 6, y + rowH - 4, x + W - 6, y + rowH - 4, { c: 'ink', w: 4, a: o.a, duotone: false, dimExempt: true, isTableRule: true });
+          for (let r = r0; r < rows - 1; r++) S.line(x + 12, y + (r + 1) * rowH, x + W - 12, y + (r + 1) * rowH, { c: 'mute', w: 2, a: o.a, duotone: false, dimExempt: true, isTableRule: true });
         }
         const cellGrid = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (__, c) => (cell ? cell(r, c) : null)));
         const explicitLiveVal = (info) => (info && info.live !== undefined && info.live !== false && info.live !== null
@@ -4319,6 +4516,10 @@
           shade = { pats: [0, 1, 2].map((k) => `url(#${pid}-${k})`), masks: sh.masks,
             op: o.shade === true ? 0.55 : clamp(Number(o.shade) || 0, 0, 1) };
         }
+        const selfRejP = !groupRejected ? rejectProgress(o) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
+        const rawOwnA = o.a != null ? o.a : 1;
+        const stkBox = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
         pushShape({
           type: 'sticker',
           id: o.id || null,
@@ -4332,19 +4533,21 @@
           toneOp: o.toneA != null ? clamp(o.toneA, 0, 1) : 1,
           trTone: mat(Mtone),
           trLine: mat(Mt),
-          a: o.a,
+          a: selfRejP > 0.002 ? rawOwnA * 0.5 : o.a,
           dimExempt: o.dim === false ? true : (o.dim === true ? false : (o.dimExempt != null ? Boolean(o.dimExempt) : dimExempt)),
-          live: liveValue(o),
+          live: isRej ? 0 : liveValue(o),
+          rejected: isRej,
           duotone: o.duotone !== undefined ? o.duotone : groupDuotone,
           _focusGroup: o._focusGroup !== undefined ? o._focusGroup : (groupFocusGroup || (o.id ? ('id:' + idPrefix(o.id)) : null)),
           _focusRank: o._focusRank !== undefined ? o._focusRank : groupFocusRank,
           spotDimmed: Boolean(o._spotDimmed || o.spotDimmed || groupSpotDimmed),
           explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
           focusColor: cTok,
-          box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY },
+          box: stkBox,
           isRound: true,
         });
-        return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+        if (selfRejP > 0.002) enqueueReject(stkBox, o, rawOwnA * groupAlpha, 'sticker', true);
+        return stkBox;
       },
 
       // A live part is one focus unit: on Rose it shares ONE _focusGroup / rank across everything it draws;
@@ -4353,12 +4556,14 @@
         const fn = Ink._parts[name];
         if (!fn) throw new Error(`Unknown part: ${name}`);
         const p = params || {};
-        const isLive = p.live !== undefined && p.live !== false && p.live !== null && Number(p.live) !== 0;
+        const selfRejP = !groupRejected ? rejectProgress(p) : 0;
+        const isRej = Boolean(groupRejected || selfRejP > 0.002);
+        const isLive = !isRej && p.live !== undefined && p.live !== false && p.live !== null && Number(p.live) !== 0;
         const prevUnit = liveUnit;
         const partUnit = `part${++unitSeq}`;
         if (isLive) liveUnit = partUnit;
         const gOpts = { x, y };
-        if (p.live !== undefined) gOpts.live = p.live;
+        if (p.live !== undefined) gOpts.live = isRej ? 0 : p.live;
         if (p.a != null) gOpts.a = p.a;
         if (p.dim != null) gOpts.dim = p.dim;
         if (p.dimExempt != null) gOpts.dimExempt = p.dimExempt;
@@ -4367,6 +4572,13 @@
         else if (isLive) gOpts._focusGroup = p.id ? ('id:' + idPrefix(p.id)) : liveUnit;
         if (p._focusRank !== undefined) gOpts._focusRank = p._focusRank;
         if (p.id != null) gOpts.id = p.id;
+        if (selfRejP > 0.002) {
+          gOpts.rejected = p.rejected;
+          if (p.rejectNote != null) gOpts.rejectNote = p.rejectNote;
+          if (p.rejectTag != null) gOpts.rejectTag = p.rejectTag;
+          if (p.rejectNoteSize != null) gOpts.rejectNoteSize = p.rejectNoteSize;
+          if (p.rejectNoteAt != null) gOpts.rejectNoteAt = p.rejectNoteAt;
+        }
         try {
           S.g(gOpts, () => fn(S, p, size || 100));
         } finally {
@@ -4413,7 +4625,7 @@
       const focusCfg = { ...focusDefault(pal), ...(sceneFocus || {}), ...(frameFocus || {}) };
       const dimAlpha = dimAlphaOverride != null ? dimAlphaOverride : clamp(Number(focusCfg.dim != null ? focusCfg.dim : focusDefault(pal).dim), 0, 1);
       const glowOn = focusCfg.style !== 'none' && focusCfg.style !== false;
-      const spotLevel = Math.max(maxLive, focusCfg.spotActive ? 1 : 0);
+      const spotLevel = Math.max(maxLive, (focusCfg.spotActive || focusCfg.spotAny) ? 1 : 0);
       const effectiveDuotoneOpt = frameFocus && frameFocus.duotone !== undefined
         ? frameFocus.duotone
         : (mountDuotone !== undefined ? mountDuotone : (scene && scene.duotone !== undefined ? scene.duotone : (sceneFocus && sceneFocus.duotone !== undefined ? sceneFocus.duotone : 'auto')));
@@ -4424,12 +4636,9 @@
         ? frameFocus.ranks
         : ((sceneFocus && sceneFocus.ranks && typeof sceneFocus.ranks === 'object') ? sceneFocus.ranks : null);
       const duotoneCfg = !ornamentOnly ? resolveDuotone(pal, effectiveDuotoneOpt) : null;
-      const nightBreathe = pal.dark
-        ? focusBreatheOp(focusCfg.breathe || roseFocusSpec().breathe, effFrameT)
-        : 1;
       const isPureStructure = (it) => Boolean(
         it.isAxis || it.isAxisTick || it.isKnockout || it.isTagBody || it.isHeroPatch
-        || it.strike || (it.wash && !(it.dataRole === 'cell-highlight' && it.duotone === true && (it.live || 0) > 0.05))
+        || (it.wash && !(it.dataRole === 'cell-highlight' && it.duotone === true && (it.live || 0) > 0.05))
         || it.isShadow || it.kind === 'table' || it.kind === 'table-ground' || it.kind === 'plotBox'
         || it.dataRole === 'row-highlight' || it.dataRole === 'col-highlight'
         || (it.dataRole === 'cell-highlight' && !(it.duotone === true && (it.live || 0) > 0.05))
@@ -4454,13 +4663,18 @@
         return hashStr(String(gk || '')) % 4;
       };
       const computeFocusDim = (it, live) => {
-        if (isStructureItem(it)) return 1;
+        if (isStructureItem(it) || it.rejected) return 1;
         const lv = clamp(live, 0, 1);
+        const effReleasing = it._partReleasing != null ? it._partReleasing : Boolean(focusCfg.releasing);
+        if (effReleasing && lv > 0.002) return 1;
+        if (it.type === 'math' && it.hasLv && lv > 0.002) return 1;
         if (it.partDimMul != null) return mix(it.partDimMul, 1, lv);
-        if (spotLevel > 0) {
-          const targetDim = it.dimTo != null ? it.dimTo : dimAlpha;
-          const relLive = Math.min(1, lv / spotLevel);
-          return mix(mix(1, targetDim, spotLevel), 1, relLive);
+        const effSpotLevel = it._partSpotActive != null ? (it._partSpotActive ? 1 : maxLive) : spotLevel;
+        const effDimAlpha = it._partDimFloor != null ? it._partDimFloor : dimAlpha;
+        if (effSpotLevel > 0) {
+          const targetDim = it.dimTo != null ? it.dimTo : effDimAlpha;
+          const relLive = Math.min(1, lv / effSpotLevel);
+          return mix(mix(1, targetDim, effSpotLevel), 1, relLive);
         }
         return 1;
       };
@@ -4469,7 +4683,7 @@
         if (it.duotone === false) return false;
         if (it.duotone === true) return true;
         const liveNonPlateCard = Boolean(it.frameRect && (it.live || 0) > 0.05 && !(it.box && it.box.w >= 1700 && it.box.h >= 900));
-        if (it.type === 'glow' || it.isAxis || it.isAxisTick || it.strike || it.isTitle || it.kind === 'title'
+        if (it.type === 'glow' || it.isAxis || it.isAxisTick || it.isTitle || it.kind === 'title'
           || it.isKnockout || it.isTagBody || it.isHeroPatch || (it.frameRect && !liveNonPlateCard)
           || (it.wash && !(it.dataRole === 'cell-highlight' && it.duotone === true && (it.live || 0) > 0.05))
           || it.isShadow || it.kind === 'table' || it.kind === 'table-ground' || it.kind === 'plotBox'
@@ -4488,6 +4702,26 @@
       };
       const inlineGlowDefsSeen = new Set();
       let inlineGlowDefs = '';
+      const S2_BLUR_SIGMA = Number(roseFocusSpec().blurPx || 2.5);
+      const inlineBlurDefsSeen = new Set();
+      let inlineBlurDefs = '';
+      const s2BlurUsages = [];
+      const s2BlurIdOf = (m) => `ink-s2-blur-${Math.round(clamp(m, 0, 1) * 50)}`;
+      const ensureS2BlurDef = (m) => {
+        const q = Math.round(clamp(m, 0, 1) * 50) / 50;
+        if (!(q > 0.01)) return null;
+        const fid = s2BlurIdOf(q);
+        if (!inlineBlurDefsSeen.has(fid)) {
+          inlineBlurDefsSeen.add(fid);
+          const k2 = (1 - q).toFixed(3);
+          const k3 = q.toFixed(3);
+          inlineBlurDefs += `<filter id="${fid}" data-ink-s2-blur="1" data-blur-sigma="${S2_BLUR_SIGMA}" data-blur-mix="${q.toFixed(2)}" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">`
+            + `<feGaussianBlur in="SourceGraphic" stdDeviation="${S2_BLUR_SIGMA}" result="b"/>`
+            + `<feComposite in="SourceGraphic" in2="b" operator="arithmetic" k1="0" k2="${k2}" k3="${k3}" k4="0"/>`
+            + `</filter>`;
+        }
+        return fid;
+      };
       const ensureGlowFilter = (sd) => {
         if (!pal.dark || !Ink.riso || typeof Ink.riso.glowFilterId !== 'function') return;
         const fid = Ink.riso.glowFilterId(sd);
@@ -4532,7 +4766,7 @@
       const plotBoxCandidates = [];
       const knockoutCandidates = [];
       const contentGlyphBoxes = [];
-      const frameStrikes = [];
+      const nightGlowOps = [];
       const frameCoverRects = [];
       const cardCandidates = [];
       const wireframeCandidates = [];
@@ -4565,8 +4799,12 @@
         return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
       };
 
-      // Story hooks: only items drawn inside S.clip / S.hero get a wrapper (old scenes: none).
-      const wrapStory = (it, p0) => {
+      // Story hooks: Rose S2 blur on dimmed items + S.clip / S.hero wrappers.
+      const wrapStory = (it, p0, s2BlurId) => {
+        if (s2BlurId && svgParts.length > p0) {
+          const body = svgParts.splice(p0).join('');
+          svgParts.push(`<g data-ink-s2-blurred="1" filter="url(#${s2BlurId})">${body}</g>`);
+        }
         if ((it.clip || it.hero) && svgParts.length > p0) {
           let pre = '';
           if (it.clip && !clipsOut.has(it.clip)) {
@@ -4579,7 +4817,7 @@
         }
       };
 
-      const duoBreatheAttr = (dc) => (dc && dc.breathing ? ` data-ink-breathe="1" data-base-op="${dc.baseUnderOp.toFixed(3)}"` : '');
+      const duoBreatheAttr = () => '';
 
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
@@ -4591,6 +4829,46 @@
         const itemSpotDimmed = Boolean(live <= 0.05 && (it.explicitSpotDimmed || (!itDimExempt && (it.spotDimmed || focusDim < 0.99))));
         if (effA <= 0.002) continue;
         const itemRank = (duotoneCfg || effRanks) ? resolveItemRank(it, live, itemGroupKey) : 0;
+        const isFocusedEq = Boolean(it.type === 'math' && it.hasLv && live > 0.002);
+        const isDimmedSibling = Boolean(itemSpotDimmed || focusDim < 0.99);
+        let s2BlurMix = 0;
+        let s2BlurId = null;
+        if (!pal.dark && !ornamentOnly && !itDimExempt && !it.rejected && !isFocusedEq && it.type !== 'glow') {
+          const effReleasing = it._partReleasing != null ? it._partReleasing : Boolean(focusCfg.releasing);
+          if (isDimmedSibling && !(effReleasing && live > 0.002) && !(live >= 0.99)) {
+            const roseDimFloor = Number(roseFocusSpec().dim != null ? roseFocusSpec().dim : 0.30);
+            const denom = Math.max(0.05, 1 - roseDimFloor);
+            let amt = 0;
+            if (it.partDimMul != null) {
+              amt = clamp((1 - focusDim) / denom, 0, 1);
+            } else {
+              const effSpotLevel = it._partSpotActive != null ? (it._partSpotActive ? 1 : maxLive) : spotLevel;
+              const effDimAlpha = it._partDimFloor != null ? it._partDimFloor : dimAlpha;
+              const curDim = effSpotLevel > 0 ? mix(1, effDimAlpha, effSpotLevel) : 1;
+              const dimRamp = clamp((1 - curDim) / denom, 0, 1);
+              amt = dimRamp * (1 - clamp(live, 0, 1));
+            }
+            const q = Math.round(clamp(amt, 0, 1) * 50) / 50;
+            if (q > 0.01) {
+              s2BlurMix = q;
+              s2BlurId = ensureS2BlurDef(s2BlurMix);
+              if (s2BlurId) {
+                s2BlurUsages.push({
+                  id: s2BlurId,
+                  value: `url(#${s2BlurId})`,
+                  stdDeviation: S2_BLUR_SIGMA,
+                  mix: Number(s2BlurMix.toFixed(3)),
+                  dimmed: isDimmedSibling,
+                  onFocused: Boolean(live >= 0.99 || isFocusedEq),
+                  inFocusedEquation: isFocusedEq,
+                  onStructure: Boolean(itDimExempt),
+                  itemId: it.id || null,
+                  kind: it.kind || it.primKind || it.type || 'item',
+                });
+              }
+            }
+          }
+        }
         const p0 = svgParts.length;
         if (it.frameRect && it.box) frameRects.push(it.box);
         if (!ornamentOnly && it.regViolation) regViolations.push(it.regViolation);
@@ -4670,7 +4948,17 @@
             }
           }
           if (!ornamentOnly && it.kind === 'plotBox' && effA > 0.02 && it.box) plotBoxes.push(cb || it.box);
-          if (!ornamentOnly && it.rules && effA > 0.02) for (const ru of it.rules) drawnLines.push({ pts: ru.pts, sw: ru.sw, clip: it.clip ? clipBoxes[it.clip] : null });
+          if (!ornamentOnly && it.rules && effA > 0.02) {
+            for (const ru of it.rules) {
+              drawnLines.push({
+                pts: ru.pts,
+                sw: ru.sw,
+                clip: it.clip ? clipBoxes[it.clip] : null,
+                isTableRule: true,
+                a: Number(effA.toFixed(3)),
+              });
+            }
+          }
           // Opaque bodies text may sit on: a tag pill, and (probe hook, W1-B) a hollow riso cell = a paper body.
           if (it.cover && cb && effA >= 0.9 && !it.rotTr) covers.push({ box: cb, ord: i });
           if (it.kind === 'cell' && it.hollow && (it.fillAlpha == null || it.fillAlpha >= 0.85) && effA >= 0.85 && cb) {
@@ -4706,8 +4994,7 @@
                 if (q.hex && pw >= 2) {
                   const sDc = duotoneColors(duotoneCfg, q.live, itemRestColors(duotoneCfg, q.tok || it.c, q.hex), itemRank, effFrameT);
                   const dU = Ink.riso.rrectD(b.x + b.w * acc + off.dx, b.y + off.dy, pw, b.h, rr);
-                  const segBreathe = sDc.breathing ? ` data-ink-breathe="1" data-base-fill-op="${sDc.baseUnderOp.toFixed(3)}"` : '';
-                  underRects += `<path d="${dU}" fill="${sDc.under}" fill-opacity="${sDc.underOp.toFixed(3)}"${segBreathe} style="mix-blend-mode:${sDc.blend}" stroke="none"/>`;
+                  underRects += `<path d="${dU}" fill="${sDc.under}" fill-opacity="${sDc.underOp.toFixed(3)}" style="mix-blend-mode:${sDc.blend}" stroke="none"/>`;
                 }
                 acc += q.f;
               }
@@ -4742,10 +5029,11 @@
                 live,
                 effA: Number(effA.toFixed(3)),
                 spotDimmed: itemSpotDimmed,
+                rejected: Boolean(it.rejected),
                 box: cb || it.box,
               });
             }
-            wrapStory(it, p0);
+            wrapStory(it, p0, s2BlurId);
             continue;
           }
 
@@ -4762,8 +5050,7 @@
           const gArea = effGlowBox ? effGlowBox.w * effGlowBox.h : Infinity;
           if (!it.skipGlow && pal.dark && glowOn && it.glowD && live > 0.05 && gArea <= MAX_GLOW_BOX_AREA) {
             const hex = glowHex(it.focusColor, Ink.resolveColor(pal, 'c3'));
-            const baseK = live * effA;
-            const k = baseK * nightBreathe;
+            const k = live * effA;
             let cls;
             if (it.rim || it.kind === 'tag') cls = 'container';
             else if (it.type === 'glow') cls = it.glowGroup === 'motion' || !isClosedD(it.glowD) ? (it.glowFill ? 'body' : 'wire') : (it.glowFill ? 'body' : 'container');
@@ -4773,9 +5060,13 @@
             const shape = cls === 'container'
               ? { d: it.glowD, w: baseW, box: it.glowBox || (it.type === 'glow' ? null : effGlowBox), r: it.glowR != null ? it.glowR : 6, tag: it.kind === 'tag', transform: it.rotTr || '' }
               : { d: it.glowD, w: baseW, radius: it.pipRadius || 0, fill: cls === 'wire' ? false : (it.type === 'glow' ? Boolean(it.glowFill) : it.kind !== 'crayon'), transform: it.rotTr || '' };
-            const fm = focusMarkSvg(pal, cls, shape, hex, k, { baseK, group: it.glowGroup || undefined, onFilter: ensureGlowFilter });
+            const fm = focusMarkSvg(pal, cls, shape, hex, k, { group: it.glowGroup || undefined, onFilter: ensureGlowFilter });
             if (!ornamentOnly && (fm.behind || fm.front)) {
               glowCount += 1;
+              for (const om of String(fm.behind || '').matchAll(/\bopacity="([0-9.]+)"/g)) {
+                const v = Number(om[1]);
+                if (Number.isFinite(v)) nightGlowOps.push(v);
+              }
               const reach = glowReachOf(pal, cls);
               const gb = glowBox(cb || effGlowBox, reach);
               if (gb) {
@@ -4817,14 +5108,15 @@
               live,
               effA: Number(effA.toFixed(3)),
               spotDimmed: itemSpotDimmed,
+              rejected: Boolean(it.rejected),
               box: cb || it.box,
             });
           }
-          wrapStory(it, p0);
+          wrapStory(it, p0, s2BlurId);
           continue;
         }
         if (!ornamentOnly && it.type === 'shape' && effA > 0.02) {
-          if (it.isAxis && !it.isAxisTick && it.linePts && !it.transform) axisLines.push(it.linePts);
+          if (it.isPlotAxis && !it.isAxisTick && it.linePts && !it.transform) axisLines.push(it.linePts);
           const b = it.box;
           if (b && !it.isHeroPatch && !it.transform) {
             const paperFill = it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2');
@@ -4865,7 +5157,7 @@
           const hasSolidFill = Boolean(it.fillD && it.fillAttr && it.fillAttr !== 'none' && !hasPatternFill);
           const bArea = it.box ? (Math.max(0, it.box.w) * Math.max(0, it.box.h)) : 0;
           const bMax = it.box ? Math.max(it.box.w, it.box.h) : 0;
-          const liveOpenHueStroke = Boolean(!hasSolidFill && hasStroke && HUE_TOKENS.has(it.c) && live > 0.05 && !it.isAxis && !it.strike);
+          const liveOpenHueStroke = Boolean(!hasSolidFill && hasStroke && HUE_TOKENS.has(it.c) && live > 0.05 && !it.isAxis);
           const isLiveCard = Boolean(it.frameRect && (hasSolidFill || bMax <= 200) && (it.live || 0) > 0.05 && !(it.box && it.box.w >= 1700 && it.box.h >= 900) && bArea <= MAX_GLOW_BOX_AREA && HUE_TOKENS.has(it.c));
           if (isLiveCard && it.box) {
             const b = it.box;
@@ -4937,8 +5229,7 @@
         const gHex = useGlow
           ? (it.type === 'shape' || it.type === 'sticker' ? glowHue(pal, glowCol) : glowHex(it.c && HUE_TOKENS.has(it.c) ? it.c : it.focusColor, glowCol))
           : null;
-        const gBaseK = useGlow ? clamp(live, 0, 1) * effA : 0;
-        const gK = gBaseK * nightBreathe;
+        const gK = useGlow ? clamp(live, 0, 1) * effA : 0;
 
         if (it.type === 'shape') {
           const cBox = it.clip ? clipBoxes[it.clip] : null;
@@ -4956,37 +5247,6 @@
           const isPaperOnly = isPaperSolid && !(it.strokeD && it.sw > 0);
           let needDomGraphic = false;
           if (!ornamentOnly && !it.isHeroPatch && !it.isTitle) {
-            if (it.strike && effA > 0.05 && cbShape) {
-              const segs = strikeSegsFromPts(it.linePts, cBox);
-              if (!(Array.isArray(it.linePts) && it.linePts.length >= 2 && segs.length === 0)) {
-                const pad = Math.max(4, it.sw || 6);
-                const sbW = Math.max(cbShape.w, pad);
-                const sbH = Math.max(cbShape.h, pad);
-                const sx = cbShape.w < pad ? cbShape.x - (pad - cbShape.w) * 0.5 : cbShape.x;
-                const sy = cbShape.h < pad ? cbShape.y - (pad - cbShape.h) * 0.5 : cbShape.y;
-                const strokeW = Number((it.sw || 6).toFixed(2));
-                const entry = {
-                  x: sx,
-                  y: sy,
-                  w: sbW,
-                  h: sbH,
-                  ord: i,
-                  layer: 'svg',
-                  sw: strokeW,
-                  effA: Number(effA.toFixed(3)),
-                };
-                if (segs.length > 0) {
-                  entry.segs = segs;
-                  if (segs.length === 1) {
-                    entry.x1 = segs[0][0];
-                    entry.y1 = segs[0][1];
-                    entry.x2 = segs[0][2];
-                    entry.y2 = segs[0][3];
-                  }
-                }
-                frameStrikes.push(entry);
-              }
-            }
             if (cbShape) {
               const isFullWipe = cbShape.w >= 1700 && cbShape.h >= 900;
               if (effA >= 0.7 && (it.isKnockout || it.isTagBody || (isPaperSolid && isOpaqueFill))) {
@@ -5006,7 +5266,7 @@
               if (
                 effA > 0.05 && hasStroke && !it.isOpen
                 && (it.primKind === 'rect' || it.primKind === 'poly')
-                && !it.isKnockout && !it.isTagBody && !it.strike && !it.isArrow && !it.hasCrayonFill
+                && !it.isKnockout && !it.isTagBody && !it.isArrow && !it.hasCrayonFill
                 && !it.transform && cbShape.w >= 160 && cbShape.h >= 72 && isWireframeFill
               ) {
                 wireframeCandidates.push({
@@ -5020,7 +5280,7 @@
                 });
               }
             }
-            if (!it.isKnockout && !it.isTagBody && !it.strike && !isEmptyBorderRect && !isPaperOnly && effA > 0.05) {
+            if (!it.isKnockout && !it.isTagBody && !isEmptyBorderRect && !isPaperOnly && effA > 0.05) {
               if (cbShape && !it.transform) {
                 if (!hasFill && it.linePts && it.linePts.length >= 2) {
                   graphicPrimitives.push({
@@ -5032,6 +5292,15 @@
                     ord: i,
                     pts: it.linePts,
                     sw: it.sw || 2,
+                    a: Number(effA.toFixed(3)),
+                    ...(it.isAxis ? { isAxis: true } : {}),
+                    ...(it.isPlotAxis ? { isPlotAxis: true } : {}),
+                    ...(it.isGrid ? { isGrid: true } : {}),
+                    ...(it.isTableRule ? { isTableRule: true } : {}),
+                    ...(it.isBeam ? { isBeam: true } : {}),
+                    ...(it.noCut ? { noCut: true } : {}),
+                    ...(it.dash ? { dash: it.dash } : {}),
+                    ...(it.role ? { role: it.role } : {}),
                   });
                 } else if (cbShape.w > 0 || cbShape.h > 0) {
                   graphicPrimitives.push({
@@ -5042,6 +5311,15 @@
                     kind: it.primKind || 'shape',
                     filled: Boolean(hasFill && !isPaperSolid),
                     ord: i,
+                    a: Number(effA.toFixed(3)),
+                    ...(it.isAxis ? { isAxis: true } : {}),
+                    ...(it.isPlotAxis ? { isPlotAxis: true } : {}),
+                    ...(it.isGrid ? { isGrid: true } : {}),
+                    ...(it.isTableRule ? { isTableRule: true } : {}),
+                    ...(it.isBeam ? { isBeam: true } : {}),
+                    ...(it.noCut ? { noCut: true } : {}),
+                    ...(it.dash ? { dash: it.dash } : {}),
+                    ...(it.role ? { role: it.role } : {}),
                   });
                 }
                 if (hasFill && !isPaperSolid && !it.isHeroPatch && (
@@ -5071,7 +5349,20 @@
             }
             if (it.strokeD && it.sw > 0) {
               if (it.linePts && !it.transform) {
-                if (!it.strike) drawnLines.push({ pts: it.linePts, sw: it.sw, clip: cBox });
+                drawnLines.push({
+                  pts: it.linePts,
+                  sw: it.sw,
+                  clip: cBox,
+                  a: Number(effA.toFixed(3)),
+                  ...(it.isAxis ? { isAxis: true } : {}),
+                  ...(it.isPlotAxis ? { isPlotAxis: true } : {}),
+                  ...(it.isGrid ? { isGrid: true } : {}),
+                  ...(it.isTableRule ? { isTableRule: true } : {}),
+                  ...(it.isBeam ? { isBeam: true } : {}),
+                  ...(it.noCut ? { noCut: true } : {}),
+                  ...(it.dash ? { dash: it.dash } : {}),
+                  ...(it.role ? { role: it.role } : {}),
+                });
                 if (isObjShape && !pushedObj && it.box) {
                   const cb = clipBoxOf(it.box, cBox);
                   if (cb) { objectBoxes.push(cb); pushedObj = true; }
@@ -5105,9 +5396,13 @@
           const primaryDc = fillDc || strokeDc;
           if (useGlow && (it.fillD || it.strokeD)) {
             const solidHue = gCls === 'disc';
-            const fm = focusMarkSvg(pal, gCls, { d: solidHue ? it.fillD : (it.strokeD || it.fillD), w: solidHue ? 0 : (it.sw || 0), fill: solidHue, transform: it.transform || '' }, gHex, gK, { baseK: gBaseK, onFilter: ensureGlowFilter });
+            const fm = focusMarkSvg(pal, gCls, { d: solidHue ? it.fillD : (it.strokeD || it.fillD), w: solidHue ? 0 : (it.sw || 0), fill: solidHue, transform: it.transform || '' }, gHex, gK, { onFilter: ensureGlowFilter });
             svgParts.push(`<g data-ink-glow="shape">${fm.behind}${fm.front}</g>`);
             if (!ornamentOnly && (fm.behind || fm.front)) {
+              for (const om of String(fm.behind || '').matchAll(/(?:^|\s)(?:stroke-)?opacity="([0-9.]+)"/g)) {
+                const v = Number(om[1]);
+                if (Number.isFinite(v)) nightGlowOps.push(v);
+              }
               const bS = cbShape || it.box;
               const reachS = glowReachOf(pal, gCls);
               let gAreaS = bS ? bS.w * bS.h : 0;
@@ -5130,11 +5425,10 @@
             }
           }
           const koAttr = it.isKnockout ? ' data-riso="knockout"' : '';
-          const roleAttr = it.strike ? ' data-role="strike"' : '';
           const roundAttr = it.isRound ? ' data-ink-round="1"' : '';
           const checkedAttr = (cbShape && !it.transform) ? ' data-ink-checked="1"' : '';
           const graphicAttr = needDomGraphic ? ' data-ink-graphic="1"' : '';
-          let grp = `<g${needDomShape ? ' data-ink-shape="1"' : ''}${needDomObj ? ' data-ink-obj="1"' : ''}${graphicAttr}${koAttr}${roleAttr}${roundAttr}${checkedAttr}${opAttr}${trAttr}>`;
+          let grp = `<g${needDomShape ? ' data-ink-shape="1"' : ''}${needDomObj ? ' data-ink-obj="1"' : ''}${graphicAttr}${koAttr}${roundAttr}${checkedAttr}${opAttr}${trAttr}>`;
           if (primaryDc) {
             const off = duotoneOffset(duotoneCfg, (it.hasCrayonFill || it.frameRect || it.primKind === 'rect') ? 'card' : 'shape', null, it.box);
             let underInner = '';
@@ -5182,7 +5476,7 @@
             grp += `<path d="${it.fillD}" fill="${effFillAttr}"${fo} stroke="none"/>`;
           }
           if (it.strokeD && it.sw > 0) {
-            if (it.linePts && !it.strike && !it.transform && effA >= 0.4) lines.push({ pts: it.linePts, sw: it.sw, ord: i, clip: cBox, noCut: Boolean(it.noCut) });
+            if (it.linePts && !it.transform && effA >= 0.4) lines.push({ pts: it.linePts, sw: it.sw, ord: i, clip: cBox, noCut: Boolean(it.noCut) });
             const effStrokeCol = strokeDc ? strokeDc.primary : (nightCoreCol || it.strokeColor);
             if (it.penBuild) {
               grp += `<g data-riso="pen" stroke="${effStrokeCol}">${it.penBuild(effStrokeCol)}</g>`;
@@ -5217,6 +5511,7 @@
               live,
               effA: Number(effA.toFixed(3)),
               spotDimmed: itemSpotDimmed,
+              rejected: Boolean(it.rejected),
               box: cbShape || it.box || null,
             });
           }
@@ -5237,7 +5532,7 @@
           const stkDu = itemUsesDuotone(it);
           const stkDc = stkDu ? duotoneColors(duotoneCfg, live, itemRestColors(duotoneCfg, it.c, it.color), itemRank, effFrameT) : null;
           const stkToneCol = stkDc ? stkDc.primary : it.color;
-          const stkLineCol = stkDc ? (live > 0.05 ? stkDc.under : it.lineColor) : it.lineColor;
+          const stkLineCol = stkDc ? stkDc.under : it.lineColor;
           let shadeHtml = '';
           if (it.shade) {
             shadeHtml = `<g mask="url(#${pre}-tone)" transform="${it.trTone}" opacity="${(it.shade.op * it.toneOp).toFixed(3)}">`;
@@ -5253,14 +5548,14 @@
             if (gRec && Array.isArray(gRec.layers)) {
               for (const L of gRec.layers) {
                 const lc = L.col(gHex, pal);
-                const lBaseOp = Math.min(1, L.op * gBaseK);
                 const lOp = Math.min(1, L.op * gK);
                 if (lOp <= 0.002) continue;
+                if (!ornamentOnly) nightGlowOps.push(Number(lOp.toFixed(3)));
                 const sd = L.blur ? L.blur * sc : Math.max(2, (L.w || 3) * 0.5 * sc);
                 ensureGlowFilter(sd);
                 const filtAttr = ` filter="url(#${Ink.riso.glowFilterId(sd)})"`;
                 const blendAttr = L.blend && L.blend !== 'normal' ? ` style="mix-blend-mode:${L.blend}"` : '';
-                glowInner += `<g opacity="${lOp.toFixed(3)}" data-ink-breathe="1" data-base-op="${lBaseOp.toFixed(3)}"${filtAttr}${blendAttr}>`
+                glowInner += `<g opacity="${lOp.toFixed(3)}"${filtAttr}${blendAttr}>`
                   + `<rect width="${it.n}" height="${it.n}" fill="${lc}"${to} mask="url(#${pre}-tone)" transform="${it.trTone}"/>`
                   + `<rect width="${it.n}" height="${it.n}" fill="${lc}" mask="url(#${pre}-line)" transform="${it.trLine}"/>`
                   + '</g>';
@@ -5308,6 +5603,7 @@
               live,
               effA: Number(effA.toFixed(3)),
               spotDimmed: itemSpotDimmed,
+              rejected: Boolean(it.rejected),
               box: cb || it.box,
             });
           }
@@ -5329,23 +5625,18 @@
             const isCellTxt = Boolean(it.isCell || it.kind === 'cell');
             const rec = isCellTxt ? Ink.riso.GLOW_RECIPES.G3 : Ink.riso.GLOW_RECIPES.G4;
             const scT = isCellTxt ? Ink.riso.CLASS_SCALE.data : Ink.riso.textGlowScale(it.effSize);
-            const baseOpK = Ink.riso.textGlowOp(it.effSize) * clamp(live, 0, 1);
-            const opK = baseOpK * nightBreathe;
+            const opK = Ink.riso.textGlowOp(it.effSize) * clamp(live, 0, 1);
             for (const L of rec.layers) {
               const lc = L.col(gHex, pal);
-              const lBaseOp = Math.min(1, L.op * baseOpK);
               const lOp = Math.min(1, L.op * opK);
+              if (!ornamentOnly && lOp > 0.002) nightGlowOps.push(Number(lOp.toFixed(3)));
               const sd = L.blur ? L.blur * scT : 0;
               let lFilt = '';
               if (sd > 0) { ensureGlowFilter(sd); lFilt = ` filter="url(#${Ink.riso.glowFilterId(sd)})"`; }
               const lTr = (L.dx || L.dy) ? ` transform="translate(${((L.dx || 0) * scT).toFixed(1)} ${((L.dy || 0) * scT).toFixed(1)})"` : '';
               const lBlend = L.blend && L.blend !== 'normal' ? ` style="mix-blend-mode:${L.blend}"` : '';
-              nightTextGlow += `<g data-riso="glow" data-glow="${isCellTxt ? 'data' : 'text'}" opacity="${lOp.toFixed(3)}" data-ink-breathe="1" data-base-op="${lBaseOp.toFixed(3)}"${lFilt}${lTr}${lBlend}>`
+              nightTextGlow += `<g data-riso="glow" data-glow="${isCellTxt ? 'data' : 'text'}" opacity="${lOp.toFixed(3)}"${lFilt}${lTr}${lBlend}>`
                 + `<text x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${lc}" stroke="${lc}" stroke-width="${(L.w * scT).toFixed(2)}" stroke-linejoin="round" style="${styleAttr}"${ls}${tr}>${esc}</text></g>`;
-            }
-            if (rec.shimmer && !it.inTag && it.kind !== 'tag' && it.kind !== 'num' && !isCellTxt && it.box && it.box.w > 0 && typeof Ink.riso.shimmerSvg === 'function') {
-              const bx = it.box;
-              nightTextGlow += Ink.riso.shimmerSvg(bx.x + bx.w * 0.02, bx.x + bx.w * 0.64, bx.y + bx.h * 0.98, gHex, pal, { onFilter: ensureGlowFilter, op: clamp(live, 0, 1) * nightBreathe, baseOp: clamp(live, 0, 1) });
             }
             nightTextCol = rec.core === 'lit' ? litHex(pal, gHex) : (it.c && HUE_TOKENS.has(it.c) ? it.color : pal.c3);
           }
@@ -5380,9 +5671,10 @@
             c: it.c || null,
             color: textDc ? textDc.primary : nightTextCol,
             underColor: textDc ? textDc.under : null,
+            underOp: textDc ? Number(textDc.underOp.toFixed(3)) : null,
             rank: (live > 0.05 && textDc) ? textDc.rank : null,
             rawColor: it.rawColor || null,
-            contrastLifted: Boolean(it.contrastLifted),
+            contrastLifted: textDc ? false : Boolean(it.contrastLifted),
             a: Number((it.a != null ? it.a : 1).toFixed(3)),
             effA: Number(effA.toFixed(3)),
             spotDimmed: itemSpotDimmed,
@@ -5439,14 +5731,14 @@
               const nSc = Ink.riso.CLASS_SCALE.num;
               for (const L of Ink.riso.GLOW_RECIPES.G4.layers) {
                 const lc = L.col(gHex, pal);
-                const lBaseOp = Math.min(1, L.op * kF4);
-                const lOp = Math.min(1, lBaseOp * nightBreathe);
+                const lOp = Math.min(1, L.op * kF4);
+                if (!ornamentOnly && lOp > 0.002) nightGlowOps.push(Number(lOp.toFixed(3)));
                 const sd = L.blur ? L.blur * nSc : 0;
                 let lFilt = '';
                 if (sd > 0) { ensureGlowFilter(sd); lFilt = ` filter="url(#${Ink.riso.glowFilterId(sd)})"`; }
                 const lTr = (L.dx || L.dy) ? ` transform="translate(${((L.dx || 0) * nSc).toFixed(1)} ${((L.dy || 0) * nSc).toFixed(1)})"` : '';
                 const lBlend = L.blend && L.blend !== 'normal' ? ` style="mix-blend-mode:${L.blend}"` : '';
-                numGlowSvg += `<g data-riso="glow" data-glow="num" opacity="${lOp.toFixed(3)}" data-ink-breathe="1" data-base-op="${lBaseOp.toFixed(3)}"${lFilt}${lTr}${lBlend}>`
+                numGlowSvg += `<g data-riso="glow" data-glow="num" opacity="${lOp.toFixed(3)}"${lFilt}${lTr}${lBlend}>`
                   + `<text x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${lc}" stroke="${lc}" stroke-width="${(L.w * nSc).toFixed(2)}" stroke-linejoin="round" style="${baseStyle}"${ls}>${inner}</text></g>`;
               }
             }
@@ -5454,10 +5746,7 @@
             if (it.waxBandSvg) grp += it.waxBandSvg;
             grp += '<g>';
             if (numGlowSvg) grp += numGlowSvg;
-            const numSecondBreathe = (numDc && numDc.breathing && it.secondOp == null)
-              ? ` data-ink-breathe="1" data-base-fill-op="${numDc.baseUnderOp.toFixed(3)}"`
-              : '';
-            grp += `<g data-riso="duotone"${numFiltAttr} style="mix-blend-mode:${secondBlend}"><text x="${f1(it.left + dx2)}" y="${f1(it.sy + dy2)}" text-anchor="start" dominant-baseline="central" fill="${secondCol}" fill-opacity="${secondOp.toFixed(3)}"${numSecondBreathe} style="${baseStyle}"${ls}>${inner}</text></g>`;
+            grp += `<g data-riso="duotone"${numFiltAttr} style="mix-blend-mode:${secondBlend}"><text x="${f1(it.left + dx2)}" y="${f1(it.sy + dy2)}" text-anchor="start" dominant-baseline="central" fill="${secondCol}" fill-opacity="${secondOp.toFixed(3)}" style="${baseStyle}"${ls}>${inner}</text></g>`;
             grp += `<g${numFiltAttr}><text data-ink-text="1" data-kind="num" data-size="${it.size}" x="${mainX}" y="${mainY}" text-anchor="start" dominant-baseline="central" fill="${topCol}" style="${baseStyle}"${ls}>${inner}</text></g>`;
             grp += '</g></g>';
             if (!ornamentOnly) {
@@ -5486,9 +5775,10 @@
             c: it.c || null,
             color: numDc ? numDc.primary : it.color,
             underColor: numDc ? numDc.under : null,
+            underOp: numDc ? Number(numDc.underOp.toFixed(3)) : null,
             rank: (live > 0.05 && numDc) ? numDc.rank : null,
             rawColor: it.rawColor || null,
-            contrastLifted: Boolean(it.contrastLifted),
+            contrastLifted: numDc ? false : Boolean(it.contrastLifted),
             a: Number((it.a != null ? it.a : 1).toFixed(3)),
             effA: Number(effA.toFixed(3)),
             spotDimmed: itemSpotDimmed,
@@ -5523,7 +5813,9 @@
             useGlow,
             glowHex: gHex,
             maxLive,
-            dimAlpha,
+            dimAlpha: it._partDimFloor != null ? it._partDimFloor : dimAlpha,
+            s2BlurId,
+            s2BlurMix,
             focusRank: itemRank,
             frameT: effFrameT,
             duotoneCfg: itemUsesDuotone(it) ? duotoneCfg : null,
@@ -5536,7 +5828,7 @@
             frameTextCenters.push({ cx: mCx, cy: it.sy, kind: 'math', ord: i });
           }
         }
-        wrapStory(it, p0);
+        wrapStory(it, p0, s2BlurId);
       }
 
 
@@ -5593,9 +5885,19 @@
           : graphicPrimitives;
         for (let gi = 0; gi < activeGraphicPrims.length; gi++) {
           const g = activeGraphicPrims[gi];
-          graphicBoxes.push(g.pts
+          const gb = g.pts
             ? { x: g.x, y: g.y, w: g.w, h: g.h, kind: g.kind, pts: g.pts, sw: g.sw, ord: g.ord }
-            : { x: g.x, y: g.y, w: g.w, h: g.h, kind: g.kind, ord: g.ord });
+            : { x: g.x, y: g.y, w: g.w, h: g.h, kind: g.kind, ord: g.ord };
+          if (g.a != null) gb.a = g.a;
+          if (g.isAxis) gb.isAxis = true;
+          if (g.isPlotAxis) gb.isPlotAxis = true;
+          if (g.isGrid) gb.isGrid = true;
+          if (g.isTableRule) gb.isTableRule = true;
+          if (g.isBeam) gb.isBeam = true;
+          if (g.noCut) gb.noCut = true;
+          if (g.dash) gb.dash = g.dash;
+          if (g.role) gb.role = g.role;
+          graphicBoxes.push(gb);
         }
         const STRONG_DATA_KINDS = new Set([
           'pip', 'cell', 'bar', 'crayon', 'table', 'sticker', 'heroNum', 'wedge', 'circle', 'dot',
@@ -5772,9 +6074,9 @@
           if (it.hasLv) {
             attnHasLvMath = true;
             lvSigs.push(String(it.latex || ''));
-            if (it.hasFocusMacro && live > 0.05) {
+            if (it.hasFocusMacro && live > 0.002) {
               attnLit += 1;
-              const nonLv = String(it.latex || '').replace(/\\lv(?:r[zabc])?\{[\s\S]*?\}/g, '').replace(/[{}\s]/g, '');
+              const nonLv = String(it.latex || '').replace(/\\lv(?:r[zabc])?\{[\s\S]*?\}|\\htmlClass\{[^}]*\}\{[\s\S]*?\}/g, '').replace(/[{}\s]/g, '');
               if (nonLv.length > 0) attnDim += 1;
             } else if (live >= 0.35 && hasActiveSpotlight) {
               attnLit += 1;
@@ -5790,10 +6092,107 @@
         else if (!itDimExempt && (focusDim < 0.95 || effA < it.a * 0.95)) attnDim += 1;
         else attnUnfocusedBright += 1;
       }
+      const frameFocusWeights = {
+        ...(videoAttn && videoAttn.focusWeights ? videoAttn.focusWeights : {}),
+        ...(frameFocus && frameFocus.weights ? toFocusWeightMap(frameFocus.weights) : {}),
+      };
+      const videoWeightKeys = videoAttn && videoAttn.focusWeights && typeof videoAttn.focusWeights === 'object'
+        ? Object.keys(videoAttn.focusWeights)
+        : [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (!it || isPureStructure(it) || it.type === 'glow') continue;
+        const fk = it._focusGroup || it.focusKey || it.id;
+        if (!fk || frameFocusWeights[fk] != null || !((it.live || 0) > 0.002)) continue;
+        if (videoWeightKeys.length > 0) {
+          const baseFk = String(fk).startsWith('id:') ? String(fk).slice(3) : String(fk);
+          const subPrefix = `${baseFk}:`;
+          const hasSubInVideo = videoWeightKeys.some((wk) => wk.startsWith(subPrefix));
+          const mathDelegatesToVideo = Boolean(
+            it.type === 'math' && it.hasLv && it.hasFocusMacro
+            && (hasSubInVideo || (it.focusKey && videoWeightKeys.some((wk) => wk === it.focusKey || wk.endsWith(`:${it.focusKey}`))))
+          );
+          if (hasSubInVideo || mathDelegatesToVideo) continue;
+        }
+        frameFocusWeights[fk] = Number(clamp(it.live, 0, 1).toFixed(4));
+      }
+      const spotClusterBoxDist = (a, b) => Math.hypot(
+        Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w)),
+        Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h))
+      );
+      const spotGroupsMap = new Map();
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const live = it.live || 0;
+        const focusDim = computeFocusDim(it, live);
+        const effA = clamp(it.a * focusDim, 0, 1);
+        if (effA <= 0.02 || isPureStructure(it) || it.type === 'glow' || !it.box) continue;
+        const key = it._focusGroup || it.focusKey || (it.id ? ('id:' + idPrefix(it.id)) : null);
+        if (!key) continue;
+        const cb = it.clip ? clipBoxOf(it.box, clipBoxes[it.clip]) : it.box;
+        if (!cb || !(cb.w > 0 || cb.h > 0)) continue;
+        if (!spotGroupsMap.has(key)) spotGroupsMap.set(key, { key, live, boxes: [] });
+        const grp = spotGroupsMap.get(key);
+        if (live > grp.live) grp.live = live;
+        grp.boxes.push({ x: Number(cb.x.toFixed(1)), y: Number(cb.y.toFixed(1)), w: Math.max(1, Number(cb.w.toFixed(1))), h: Math.max(1, Number(cb.h.toFixed(1))) });
+      }
+      const spotClusters = [];
+      for (const grp of spotGroupsMap.values()) {
+        const bs = grp.boxes;
+        if (!bs.length) continue;
+        const visited = new Uint8Array(bs.length);
+        const clusters = [];
+        let maxGapPx = 0;
+        for (let i = 0; i < bs.length; i++) {
+          for (let j = i + 1; j < bs.length; j++) {
+            const d = spotClusterBoxDist(bs[i], bs[j]);
+            if (d > maxGapPx) maxGapPx = d;
+          }
+          if (visited[i]) continue;
+          const q = [i];
+          visited[i] = 1;
+          let cx0 = Infinity, cy0 = Infinity, cx1 = -Infinity, cy1 = -Infinity;
+          let count = 0;
+          while (q.length) {
+            const curI = q.shift();
+            const b = bs[curI];
+            count += 1;
+            if (b.x < cx0) cx0 = b.x;
+            if (b.y < cy0) cy0 = b.y;
+            if (b.x + b.w > cx1) cx1 = b.x + b.w;
+            if (b.y + b.h > cy1) cy1 = b.y + b.h;
+            for (let j = 0; j < bs.length; j++) {
+              if (!visited[j] && spotClusterBoxDist(b, bs[j]) <= 160) {
+                visited[j] = 1;
+                q.push(j);
+              }
+            }
+          }
+          clusters.push({ count, box: { x: cx0, y: cy0, w: cx1 - cx0, h: cy1 - cy0 } });
+        }
+        let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+        for (const b of bs) {
+          if (b.x < bx0) bx0 = b.x;
+          if (b.y < by0) by0 = b.y;
+          if (b.x + b.w > bx1) bx1 = b.x + b.w;
+          if (b.y + b.h > by1) by1 = b.y + b.h;
+        }
+        spotClusters.push({
+          key: grp.key,
+          live: Number(grp.live.toFixed(4)),
+          count: bs.length,
+          clusterCount: clusters.length,
+          maxGapPx: Number(maxGapPx.toFixed(1)),
+          bbox: { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 },
+          boxes: bs,
+          clusters,
+        });
+      }
       const attention = {
         maxLive,
         spotActive: Boolean(focusCfg.spotActive),
         spotlightActive: Boolean(spotLevel > 0 || (videoAttn && videoAttn.spotlightActive)),
+        dimOthers: (videoAttn && videoAttn.dimOthers != null) ? videoAttn.dimOthers : (spotLevel > 0 ? dimAlpha : 1),
         litCount: attnLit,
         dimCount: attnDim,
         unfocusedBrightCount: attnUnfocusedBright,
@@ -5807,8 +6206,661 @@
         ...(videoAttn || {}),
       };
 
+      const frameRejectedItems = [];
+      if (pendingRejects.length > 0) {
+        const existingInkBoxes = [];
+        const rejectGraphicEntries = [];
+        for (let di = 0; di < drawnBoxes.length; di++) {
+          const b = drawnBoxes[di];
+          if (!b || !(b.w > 0 && b.h > 0)) continue;
+          if (b.w >= 1700 && b.h >= 900) continue;
+          existingInkBoxes.push(b);
+          rejectGraphicEntries.push(b);
+        }
+        for (let gi = 0; gi < graphicBoxes.length; gi++) {
+          const g = graphicBoxes[gi];
+          if (!g || g.kind === 'plotBox' || !(g.w > 0 && g.h > 0)) continue;
+          if (g.w >= 1700 && g.h >= 900) continue;
+          rejectGraphicEntries.push(g);
+        }
+        const rejectTextEntries = [];
+        for (let ii = 0; ii < items.length; ii++) {
+          const it = items[ii];
+          const itA = it && (it.a != null ? it.a : 1);
+          if (!it || itA <= 0.02) continue;
+          let tBox = null;
+          if ((it.type === 'text' || it.type === 'num') && it.box && it.box.w > 0 && it.box.h > 0) {
+            tBox = it.box;
+          } else if (it.type === 'math') {
+            if (it.mathBox && it.mathBox.w > 0 && it.mathBox.h > 0) {
+              tBox = it.mathBox;
+            } else if (it.box && it.box.w > 0 && it.box.h > 0) {
+              tBox = it.box;
+            } else {
+              const es = Number(it.effSize || it.size || 44);
+              const ew = Math.max(es, String(it.latex || '').length * es * 0.45);
+              const mx = it.anchor === 'start' ? it.sx : it.anchor === 'end' ? it.sx - ew : it.sx - ew * 0.5;
+              tBox = { x: mx, y: it.sy - es * 0.5, w: ew, h: es };
+            }
+          }
+          if (tBox) {
+            existingInkBoxes.push(tBox);
+            if (itA > 0.05) rejectTextEntries.push({ id: it.id || null, box: tBox });
+          }
+        }
+        const existingInkLines = drawnLines;
+        const placedRejectBoxes = [];
+        const REJECT_SAFE = { x0: 68, y0: 68, x1: STAGE_W - 68, y1: STAGE_H - 68 };
+        const CLEAR = 28;
+        const c2Hex = Ink.resolveColor(pal, 'c2');
+        const insideSafe = (b) => b.x >= REJECT_SAFE.x0 && b.y >= REJECT_SAFE.y0
+          && (b.x + b.w) <= REJECT_SAFE.x1 && (b.y + b.h) <= REJECT_SAFE.y1;
+        const boxGapRect = (a, b) => {
+          const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w));
+          const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h));
+          return (dx === 0 && dy === 0) ? -1 : Math.hypot(dx, dy);
+        };
+        const signedBoxGap = (a, b) => {
+          const dx = Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w));
+          const dy = Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h));
+          if (dx > 0 || dy > 0) return Math.hypot(dx, dy);
+          const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+          const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+          const pen = Math.min(ox, oy);
+          return pen > 0 ? -pen : -0.01;
+        };
+        const ptDistToSeg = (px, py, x0, y0, x1, y1) => {
+          const dx = x1 - x0;
+          const dy = y1 - y0;
+          const lenSq = dx * dx + dy * dy;
+          if (lenSq <= 1e-9) return Math.hypot(px - x0, py - y0);
+          const t = clamp(((px - x0) * dx + (py - y0) * dy) / lenSq, 0, 1);
+          return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
+        };
+        const ptDistToRect = (px, py, r) => {
+          const dx = Math.max(0, r.x - px, px - (r.x + r.w));
+          const dy = Math.max(0, r.y - py, py - (r.y + r.h));
+          return Math.hypot(dx, dy);
+        };
+        const segDistToRect = (x0, y0, x1, y1, r) => {
+          if (segIntersectsRect(x0, y0, x1, y1, r.x, r.y, r.w, r.h)) return 0;
+          const rx1 = r.x + r.w;
+          const ry1 = r.y + r.h;
+          return Math.min(
+            ptDistToRect(x0, y0, r),
+            ptDistToRect(x1, y1, r),
+            ptDistToSeg(r.x, r.y, x0, y0, x1, y1),
+            ptDistToSeg(rx1, r.y, x0, y0, x1, y1),
+            ptDistToSeg(r.x, ry1, x0, y0, x1, y1),
+            ptDistToSeg(rx1, ry1, x0, y0, x1, y1),
+          );
+        };
+        const hitsInk = (b, extGraphicsForNote) => {
+          const pad = 26;
+          const pb = { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad };
+          for (let ei = 0; ei < existingInkBoxes.length; ei++) {
+            if (boxesOverlap(pb, existingInkBoxes[ei])) return true;
+          }
+          if (extGraphicsForNote) {
+            for (let gi = 0; gi < extGraphicsForNote.length; gi++) {
+              if (boxGapRect(b, extGraphicsForNote[gi]) < 2) return true;
+            }
+          }
+          for (let pi = 0; pi < placedRejectBoxes.length; pi++) {
+            if (boxGapRect(b, placedRejectBoxes[pi]) < 2) return true;
+          }
+          for (let li = 0; li < existingInkLines.length; li++) {
+            const ln = existingInkLines[li];
+            if (!ln || !Array.isArray(ln.pts) || ln.pts.length < 2) continue;
+            const lp = 24 + (ln.sw || 2) * 0.5;
+            const rx = b.x - lp, ry = b.y - lp, rw = b.w + 2 * lp, rh = b.h + 2 * lp;
+            for (let k = 1; k < ln.pts.length; k++) {
+              if (segIntersectsRect(ln.pts[k - 1][0], ln.pts[k - 1][1], ln.pts[k][0], ln.pts[k][1], rx, ry, rw, rh)) return true;
+            }
+          }
+          return false;
+        };
+        const savedM = M;
+        M = [1, 0, 0, 1, 0, 0];
+        try {
+          for (let ri = 0; ri < pendingRejects.length; ri++) {
+            const rj = pendingRejects[ri];
+            const effRejA = clamp(rj.a, 0, 1);
+            const effP = clamp(rj.p, 0, 1);
+            if (effRejA * effP <= 0.002) continue;
+            const ib = rj.itemBox;
+            const hook = rj.hook;
+            const sw = rj.strokeW;
+            const strokePad = Math.ceil(sw * 0.5) + 4;
+            const extTexts = rejectTextEntries.filter((t) => {
+              if (rj.id && t.id && String(t.id) === String(rj.id)) return false;
+              return boxGapRect(t.box, ib) >= 0;
+            });
+            const extGraphics = rejectGraphicEntries.filter((g) => !(
+              g.x >= ib.x - 4 && g.y >= ib.y - 4
+              && g.x + g.w <= ib.x + ib.w + 4 && g.y + g.h <= ib.y + ib.h + 4
+            ));
+            let hasAttachedRules = false;
+            const extLines = existingInkLines.filter((ln) => {
+              if (!ln || !Array.isArray(ln.pts) || ln.pts.length < 2) return false;
+              const insideIb = ln.pts.every((pt) => (
+                pt[0] >= ib.x - 4 && pt[0] <= ib.x + ib.w + 4
+                && pt[1] >= ib.y - 4 && pt[1] <= ib.y + ib.h + 4
+              ));
+              if (insideIb) {
+                hasAttachedRules = true;
+                return false;
+              }
+              return true;
+            });
+            const minBracketH = Math.min(18, ib.h * 0.45);
+            const mkBracketCand = (side, off, candHook = hook, padTop = rj.padY, padBot = padTop) => {
+              const hW = Math.max(4, Math.min(hook, candHook));
+              const cy0 = clamp(ib.y - padTop, REJECT_SAFE.y0, REJECT_SAFE.y1 - 1);
+              const cy1 = clamp(ib.y + ib.h + padBot, REJECT_SAFE.y0, REJECT_SAFE.y1);
+              const cbh = cy1 - cy0;
+              if (cbh < minBracketH || cy1 <= cy0) return null;
+              if (side === 'right') {
+                const cx = ib.x + ib.w + off;
+                return {
+                  side: 'right',
+                  bx: cx,
+                  hook: hW,
+                  padY: Math.min(padTop, padBot),
+                  padTop,
+                  padBot,
+                  y0: cy0,
+                  y1: cy1,
+                  box: { x: cx - hW, y: cy0, w: hW, h: cbh },
+                  pts: [[cx - hW, cy0], [cx, cy0], [cx, cy1], [cx - hW, cy1]],
+                };
+              }
+              const cx = ib.x - off;
+              return {
+                side: 'left',
+                bx: cx,
+                hook: hW,
+                padY: Math.min(padTop, padBot),
+                padTop,
+                padBot,
+                y0: cy0,
+                y1: cy1,
+                box: { x: cx, y: cy0, w: hW, h: cbh },
+                pts: [[cx + hW, cy0], [cx, cy0], [cx, cy1], [cx + hW, cy1]],
+              };
+            };
+            const hitsBracketHard = (cand, hOpts) => {
+              const ho = hOpts || {};
+              const minGap = Math.max(0, ho.minGap != null ? Number(ho.minGap) : 5);
+              const minIbGap = Math.max(0, ho.minIbGap != null ? Number(ho.minIbGap) : 5);
+              const useStrokePad = ho.useStrokePad !== false;
+              const effStrokePad = useStrokePad ? strokePad : 0;
+              if (!insideSafe(cand.box)) return true;
+              if (boxGapRect(cand.box, ib) < minIbGap) return true;
+              for (let gi = 0; gi < extGraphics.length; gi++) {
+                const g = extGraphics[gi];
+                const gSwPad = (useStrokePad && g && g.sw) ? Math.ceil(Number(g.sw) * 0.5) : 0;
+                if (boxGapRect(cand.box, g) < minGap + effStrokePad + gSwPad) return true;
+              }
+              for (let pi = 0; pi < placedRejectBoxes.length; pi++) {
+                if (boxGapRect(cand.box, placedRejectBoxes[pi]) < minGap + effStrokePad) return true;
+              }
+              for (let ti = 0; ti < extTexts.length; ti++) {
+                if (boxGapRect(cand.box, extTexts[ti].box) < 0) return true;
+              }
+              for (let li = 0; li < extLines.length; li++) {
+                const ln = extLines[li];
+                const padL = minGap + effStrokePad + Math.ceil((Number(ln.sw) || 2) * 0.5);
+                const rx = cand.box.x - padL, ry = cand.box.y - padL;
+                const rw = cand.box.w + 2 * padL, rh = cand.box.h + 2 * padL;
+                for (let k = 1; k < ln.pts.length; k++) {
+                  if (segIntersectsRect(ln.pts[k - 1][0], ln.pts[k - 1][1], ln.pts[k][0], ln.pts[k][1], rx, ry, rw, rh)) return true;
+                }
+              }
+              return false;
+            };
+            const crowdsAnyText = (cand) => {
+              for (let ti = 0; ti < extTexts.length; ti++) {
+                if (boxGapRect(cand.box, extTexts[ti].box) < CLEAR) return true;
+              }
+              return false;
+            };
+            const hasLintOverlap = (cand) => {
+              if (!insideSafe(cand.box)) return true;
+              if (boxGapRect(cand.box, ib) < 0) return true;
+              for (let gi = 0; gi < extGraphics.length; gi++) {
+                if (boxGapRect(cand.box, extGraphics[gi]) < 0) return true;
+              }
+              for (let pi = 0; pi < placedRejectBoxes.length; pi++) {
+                if (boxGapRect(cand.box, placedRejectBoxes[pi]) < 0) return true;
+              }
+              for (let ti = 0; ti < extTexts.length; ti++) {
+                if (boxGapRect(cand.box, extTexts[ti].box) < 0) return true;
+              }
+              return false;
+            };
+            const candMinClearance = (cand) => {
+              let minC = signedBoxGap(cand.box, ib);
+              for (let gi = 0; gi < extGraphics.length; gi++) {
+                const c = signedBoxGap(cand.box, extGraphics[gi]);
+                if (c < minC) minC = c;
+              }
+              for (let pi = 0; pi < placedRejectBoxes.length; pi++) {
+                const c = signedBoxGap(cand.box, placedRejectBoxes[pi]);
+                if (c < minC) minC = c;
+              }
+              for (let ti = 0; ti < extTexts.length; ti++) {
+                const c = signedBoxGap(cand.box, extTexts[ti].box);
+                if (c < minC) minC = c;
+              }
+              for (let li = 0; li < extLines.length; li++) {
+                const ln = extLines[li];
+                const halfLnSw = (Number(ln.sw) || 2) * 0.5;
+                for (let k = 1; k < ln.pts.length; k++) {
+                  const d = segDistToRect(ln.pts[k - 1][0], ln.pts[k - 1][1], ln.pts[k][0], ln.pts[k][1], cand.box) - halfLnSw;
+                  if (d < minC) minC = d;
+                }
+              }
+              return minC;
+            };
+            const pickMaxClearance = (cands, pred) => {
+              let best = null;
+              let bestClr = -Infinity;
+              for (let ci = 0; ci < cands.length; ci++) {
+                const c = cands[ci];
+                if (pred && !pred(c)) continue;
+                const clr = candMinClearance(c);
+                if (!best || clr > bestClr + 1e-6) {
+                  best = c;
+                  bestClr = clr;
+                }
+              }
+              return best;
+            };
+            const rawDefY0 = clamp(ib.y - rj.padY, REJECT_SAFE.y0, REJECT_SAFE.y1 - 1);
+            const rawDefY1 = clamp(ib.y + ib.h + rj.padY, rawDefY0 + 1, REJECT_SAFE.y1);
+            const fallbackDefCand = {
+              side: 'left',
+              bx: ib.x - rj.offset,
+              hook,
+              padY: rj.padY,
+              padTop: rj.padY,
+              padBot: rj.padY,
+              y0: rawDefY0,
+              y1: rawDefY1,
+              box: { x: ib.x - rj.offset, y: rawDefY0, w: hook, h: Math.max(1, rawDefY1 - rawDefY0) },
+              pts: [[ib.x - rj.offset + hook, rawDefY0], [ib.x - rj.offset, rawDefY0], [ib.x - rj.offset, rawDefY1], [ib.x - rj.offset + hook, rawDefY1]],
+            };
+            const defCand = mkBracketCand('left', rj.offset, hook, rj.padY);
+            let chosenBr = null;
+            if (defCand && !hitsBracketHard(defCand) && !crowdsAnyText(defCand)) {
+              chosenBr = defCand;
+            } else {
+              const stdCands = [];
+              const seenStd = new Set([`left:${rj.offset}`]);
+              const pushStd = (side, off) => {
+                const ck = `${side}:${off}`;
+                if (seenStd.has(ck)) return;
+                seenStd.add(ck);
+                const cand = mkBracketCand(side, off, hook, rj.padY);
+                if (cand) stdCands.push(cand);
+              };
+              for (const off of [24, 22, 18, 12, 44, 54, 64, 78, 96, 116]) pushStd('left', off);
+              for (const off of [rj.offset, 24, 44, 54, 64, 78, 96, 116]) pushStd('right', off);
+
+              const hSmall = Math.min(hook, 6);
+              const hMed = Math.min(hook, 7);
+              const compactCands = [];
+              const seenComp = new Set();
+              const pushComp = (side, off, hW) => {
+                const ck = `${side}:${off}:${hW}`;
+                if (seenComp.has(ck)) return;
+                seenComp.add(ck);
+                const cand = mkBracketCand(side, off, hW, rj.padY);
+                if (cand) compactCands.push(cand);
+              };
+              for (const [off, hW] of [[15, hSmall], [16, hMed], [16, hSmall], [14, hSmall], [14, hMed], [13, hSmall], [12, hSmall]]) pushComp('left', off, hW);
+              for (const [off, hW] of [[15, hSmall], [16, hMed], [16, hSmall], [14, hSmall], [14, hMed], [13, hSmall], [12, hSmall]]) pushComp('right', off, hW);
+
+              const reducedPadCands = [];
+              const seenRed = new Set();
+              const pushRed = (side, off, hW, pTop, pBot = pTop) => {
+                const ck = `${side}:${off}:${hW}:${pTop}:${pBot}`;
+                if (seenRed.has(ck)) return;
+                seenRed.add(ck);
+                const cand = mkBracketCand(side, off, hW, pTop, pBot);
+                if (cand) reducedPadCands.push(cand);
+              };
+              const pushRedPadPair = (pTop, pBot) => {
+                for (const off of [rj.offset, 24, 22, 18, 12, 44, 54, 64, 78, 96, 116]) pushRed('left', off, hook, pTop, pBot);
+                for (const off of [rj.offset, 24, 44, 54, 64, 78, 96, 116]) pushRed('right', off, hook, pTop, pBot);
+                for (const [off, hW] of [[15, hSmall], [16, hMed], [12, hSmall]]) pushRed('left', off, hW, pTop, pBot);
+                for (const [off, hW] of [[15, hSmall], [16, hMed], [12, hSmall]]) pushRed('right', off, hW, pTop, pBot);
+              };
+              for (const candPadY of [2, 0]) {
+                if (candPadY >= rj.padY) continue;
+                pushRedPadPair(candPadY, candPadY);
+              }
+              const maxCandOff = Math.max(116, rj.offset) + hook + strokePad + 8;
+              const candX0 = ib.x - maxCandOff;
+              const candX1 = ib.x + ib.w + maxCandOff;
+              const topZoneY0 = ib.y - rj.padY - 4;
+              const topZoneY1 = ib.y + 18;
+              const botZoneY0 = ib.y + ib.h - 18;
+              const botZoneY1 = ib.y + ib.h + rj.padY + 4;
+              const asymPadTops = new Set();
+              const asymPadBots = new Set();
+              const recordObsYRange = (obsTop, obsBottom) => {
+                if (!(Number.isFinite(obsTop) && Number.isFinite(obsBottom))) return;
+                if (obsTop <= topZoneY1 && obsBottom >= topZoneY0) {
+                  const trimPadTop = ib.y - (Math.ceil(obsBottom) + 2);
+                  if (trimPadTop < rj.padY) asymPadTops.add(trimPadTop);
+                }
+                if (obsTop <= botZoneY1 && obsBottom >= botZoneY0) {
+                  const trimPadBot = (Math.floor(obsTop) - 2) - (ib.y + ib.h);
+                  if (trimPadBot < rj.padY) asymPadBots.add(trimPadBot);
+                }
+              };
+              for (let gi = 0; gi < extGraphics.length; gi++) {
+                const g = extGraphics[gi];
+                if (g.x > candX1 || (g.x + g.w) < candX0) continue;
+                recordObsYRange(g.y, g.y + g.h);
+              }
+              for (let li = 0; li < extLines.length; li++) {
+                const ln = extLines[li];
+                const halfSw = (Number(ln.sw) || 2) * 0.5;
+                let lnMinY = Infinity;
+                let lnMaxY = -Infinity;
+                for (let k = 1; k < ln.pts.length; k++) {
+                  const x0 = ln.pts[k - 1][0], y0 = ln.pts[k - 1][1];
+                  const x1 = ln.pts[k][0], y1 = ln.pts[k][1];
+                  if (Math.min(x0, x1) - halfSw > candX1 || Math.max(x0, x1) + halfSw < candX0) continue;
+                  if (y0 < lnMinY) lnMinY = y0;
+                  if (y1 < lnMinY) lnMinY = y1;
+                  if (y0 > lnMaxY) lnMaxY = y0;
+                  if (y1 > lnMaxY) lnMaxY = y1;
+                }
+                if (lnMinY <= lnMaxY) recordObsYRange(lnMinY - halfSw, lnMaxY + halfSw);
+              }
+              const sortedTops = Array.from(asymPadTops).sort((a, b) => b - a);
+              const sortedBots = Array.from(asymPadBots).sort((a, b) => b - a);
+              for (let ti = 0; ti < sortedTops.length; ti++) pushRedPadPair(sortedTops[ti], rj.padY);
+              for (let bi = 0; bi < sortedBots.length; bi++) pushRedPadPair(rj.padY, sortedBots[bi]);
+              if (sortedTops.length > 0 && sortedBots.length > 0) {
+                pushRedPadPair(sortedTops[sortedTops.length - 1], sortedBots[sortedBots.length - 1]);
+              }
+              for (const candPadY of [-4, -8, -12]) {
+                if (candPadY >= rj.padY) continue;
+                pushRedPadPair(candPadY, candPadY);
+              }
+
+              const strictRuleGap = hasAttachedRules ? 8 : 5;
+              const allCands = [...(defCand ? [defCand] : []), ...stdCands, ...compactCands, ...reducedPadCands];
+              const pickFirst = (list, fn) => {
+                for (let ci = 0; ci < list.length; ci++) {
+                  if (fn(list[ci])) return list[ci];
+                }
+                return null;
+              };
+
+              chosenBr = pickFirst(stdCands, (c) => !hitsBracketHard(c) && !crowdsAnyText(c))
+                || pickFirst(compactCands, (c) => !hitsBracketHard(c, { minGap: 5, minIbGap: strictRuleGap }) && !crowdsAnyText(c))
+                || pickFirst(reducedPadCands, (c) => !hitsBracketHard(c) && !crowdsAnyText(c))
+                || pickFirst(allCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 5 }) && !crowdsAnyText(c))
+                || pickFirst(allCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 1 }) && !crowdsAnyText(c))
+                || pickMaxClearance(allCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 1, useStrokePad: false }) && !crowdsAnyText(c))
+                || pickMaxClearance(allCands, (c) => !hasLintOverlap(c) && !crowdsAnyText(c))
+                || pickFirst(stdCands, (c) => !hitsBracketHard(c))
+                || pickFirst(compactCands, (c) => !hitsBracketHard(c, { minGap: 5, minIbGap: strictRuleGap }))
+                || pickFirst(compactCands, (c) => !hitsBracketHard(c, { minGap: 5, minIbGap: 5 }))
+                || pickFirst(reducedPadCands, (c) => !hitsBracketHard(c))
+                || pickFirst(allCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 1 }))
+                || pickMaxClearance(allCands, (c) => !hasLintOverlap(c))
+                || pickMaxClearance(allCands, (c) => insideSafe(c.box))
+                || defCand
+                || fallbackDefCand;
+            }
+            const bx = chosenBr.bx;
+            const bracketSide = chosenBr.side;
+            const effHook = chosenBr.hook;
+            const brY0 = chosenBr.y0;
+            const brY1 = chosenBr.y1;
+            const fullPts = chosenBr.pts;
+            const drawnPts = effP >= 0.999 ? fullPts : slicePolylineByFrac(fullPts, effP);
+            if (drawnPts.length >= 2) {
+              let brInner = '';
+              const brSeed = ((nextSeed(rj.id || `rj:${ri}`) % 99991) + 1);
+              const bracketBox = chosenBr.box;
+              const drawBracketCol = (colHex) => {
+                if (!scanOnly && Ink.riso && typeof Ink.riso.draw === 'function') {
+                  const brKey = [bracketSide, f1(bx), f1(brY0), f1(brY1), f1(effHook), f1(sw), f2(effP), colHex, brSeed].join('|');
+                  return risoUse('rb', brKey, () => ({
+                    def: '',
+                    body: Ink.riso.draw('sketch', 'soft', drawnPts, {
+                      paper: pal.paper,
+                      c: colHex,
+                      w: sw,
+                      closed: false,
+                      exact: true,
+                      overshoot: 0,
+                      seed: brSeed,
+                    }),
+                  }));
+                }
+                return `<path d="${pointsToSharpPolyPath(drawnPts, false)}" fill="none" stroke="${colHex}" stroke-width="${sw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+              };
+              const rjDu = !pal.dark ? duotoneCfg : null;
+              if (rjDu) {
+                const rjDc = duotoneColors(rjDu, 0, itemRestColors(rjDu, 'c2', c2Hex), 1, effFrameT);
+                const off = duotoneOffset(rjDu, 'line', null, bracketBox);
+                brInner = `<g data-riso="duotone" opacity="${rjDc.underOp.toFixed(3)}" style="mix-blend-mode:${rjDc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">${drawBracketCol(rjDc.under)}</g>`
+                  + drawBracketCol(rjDc.primary);
+              } else {
+                brInner = drawBracketCol(c2Hex);
+              }
+              const opAttr = effRejA < 0.999 ? ` opacity="${effRejA.toFixed(3)}"` : '';
+              const idAttr = rj.id ? ` data-reject-id="${escapeXml(String(rj.id))}"` : '';
+              const boxAttr = `${f1(bracketBox.x)},${f1(bracketBox.y)},${f1(bracketBox.w)},${f1(bracketBox.h)}`;
+              svgParts.push(
+                `<g data-role="reject-bracket"${idAttr} data-reject-p="${effP.toFixed(3)}" data-stroke-width="${sw.toFixed(2)}" data-ink-box="${boxAttr}"${opAttr}>${brInner}</g>`
+              );
+              if (!ornamentOnly) {
+                existingInkBoxes.push(bracketBox);
+                placedRejectBoxes.push(bracketBox);
+              }
+
+              let chosen = null;
+              let noteBox = null;
+              let placement = null;
+              const noteEffA = effRejA * effP;
+              if (rj.note && noteEffA > 0.002) {
+                const nsz = Math.max(34, rj.noteSize || 40);
+                const noteDu = !pal.dark ? duotoneCfg : null;
+                const noteDc = noteDu ? duotoneColors(noteDu, 0, itemRestColors(noteDu, 'c2', c2Hex), 1, effFrameT) : null;
+                const c2TextHex = noteDc ? noteDc.primary : (pal.dark ? c2Hex : ensureLightTextContrast(c2Hex, pal, nsz));
+                const c2ContrastLifted = noteDc ? false : (String(c2TextHex || '').toLowerCase() !== String(c2Hex || '').toLowerCase());
+                const nMeas = measureLabelBox(0, 0, rj.note, { font: 'labelVideo', size: nsz, preserveCase: true, anchor: 'start' });
+                const nw = Math.max(20, nMeas.w);
+                const nh = Math.max(nsz * 0.92, nMeas.h);
+                const mkLeft = () => {
+                  const sx = (bracketSide === 'left' ? bx : ib.x) - CLEAR;
+                  const sy = (brY0 + brY1) * 0.5;
+                  return { placement: 'left', sx, sy, anchor: 'end', box: { x: sx - nw, y: sy - nh * 0.5, w: nw, h: nh } };
+                };
+                const mkBelow = () => {
+                  const sx = clamp(ib.x + ib.w * 0.5, REJECT_SAFE.x0 + nw * 0.5, REJECT_SAFE.x1 - nw * 0.5);
+                  const sy = Math.max(ib.y + ib.h, brY1) + CLEAR + nh * 0.5;
+                  return { placement: 'below', sx, sy, anchor: 'middle', box: { x: sx - nw * 0.5, y: sy - nh * 0.5, w: nw, h: nh } };
+                };
+                const mkRight = () => {
+                  const sx = (bracketSide === 'right' ? bx : ib.x + ib.w) + CLEAR;
+                  const sy = (brY0 + brY1) * 0.5;
+                  return { placement: 'right', sx, sy, anchor: 'start', box: { x: sx, y: sy - nh * 0.5, w: nw, h: nh } };
+                };
+                const mkAbove = () => {
+                  const sx = clamp(ib.x + ib.w * 0.5, REJECT_SAFE.x0 + nw * 0.5, REJECT_SAFE.x1 - nw * 0.5);
+                  const sy = Math.min(ib.y, brY0) - CLEAR - nh * 0.5;
+                  return { placement: 'above', sx, sy, anchor: 'middle', box: { x: sx - nw * 0.5, y: sy - nh * 0.5, w: nw, h: nh } };
+                };
+                const builders = { left: mkLeft, below: mkBelow, right: mkRight, above: mkAbove };
+                const baseOrder = bracketSide === 'right' ? ['right', 'below', 'left', 'above'] : ['left', 'below', 'right', 'above'];
+                const order = (rj.noteAt && builders[rj.noteAt])
+                  ? [rj.noteAt, ...baseOrder.filter((k) => k !== rj.noteAt)]
+                  : baseOrder;
+                const candidates = order.map((k) => builders[k]());
+                for (let ci = 0; ci < candidates.length; ci++) {
+                  const cand = candidates[ci];
+                  if (insideSafe(cand.box) && !hitsInk(cand.box, extGraphics)) { chosen = cand; break; }
+                }
+                if (!chosen) {
+                  for (let ci = 0; ci < candidates.length; ci++) {
+                    if (insideSafe(candidates[ci].box)) { chosen = candidates[ci]; break; }
+                  }
+                }
+                if (!chosen) {
+                  const fb = mkBelow();
+                  const cxClamped = clamp(fb.sx, REJECT_SAFE.x0 + nw * 0.5, Math.max(REJECT_SAFE.x0 + nw * 0.5, REJECT_SAFE.x1 - nw * 0.5));
+                  const cyClamped = clamp(fb.sy, REJECT_SAFE.y0 + nh * 0.5, Math.max(REJECT_SAFE.y0 + nh * 0.5, REJECT_SAFE.y1 - nh * 0.5));
+                  chosen = {
+                    placement: 'below',
+                    sx: cxClamped,
+                    sy: cyClamped,
+                    anchor: 'middle',
+                    box: { x: cxClamped - nw * 0.5, y: cyClamped - nh * 0.5, w: nw, h: nh },
+                  };
+                }
+                noteBox = chosen.box;
+                placement = chosen.placement;
+                if (!ornamentOnly) {
+                  existingInkBoxes.push(noteBox);
+                  placedRejectBoxes.push(noteBox);
+                }
+                if (hasSymbolIslands(rj.note)) {
+                  const segs = splitSymbolIslands(rj.note);
+                  const html = scanOnly ? '' : segs.map((seg) => (
+                    seg.kind === 'math'
+                      ? `<span class="ink-katex-island">${mathHtml(seg.tex)}</span>`
+                      : `<span class="ink-prose-run">${escapeXml(seg.text.replace(/^ +| +$/g, (m) => m.replace(/ /g, '\u00A0')))}</span>`
+                  )).join('');
+                  mathItems.push({
+                    type: 'math',
+                    isLab: true,
+                    kind: 'reject-note',
+                    isCell: false,
+                    isAxis: false,
+                    duotone: Boolean(noteDu),
+                    id: rj.id ? `${rj.id}:reject-note` : null,
+                    latex: rj.note,
+                    rawStr: rj.note,
+                    html,
+                    hasLv: false,
+                    hasKatexIslands: true,
+                    size: nsz,
+                    effSize: nsz,
+                    sx: chosen.sx,
+                    sy: chosen.sy,
+                    anchor: chosen.anchor,
+                    rot: 0,
+                    family: nMeas.family,
+                    weight: nMeas.weight,
+                    tracking: nMeas.tracking,
+                    c: 'c2',
+                    color: c2TextHex,
+                    rawColor: c2Hex,
+                    contrastLifted: c2ContrastLifted,
+                    a: noteEffA,
+                    effA: noteEffA,
+                    dimExempt: true,
+                    _focusGroup: null,
+                    _focusRank: null,
+                    spotDimmed: false,
+                    explicitSpotDimmed: false,
+                    rejected: true,
+                    unknown: false,
+                    live: 0,
+                    focusColor: 'c2',
+                    inTag: false,
+                    qual: false,
+                    box: noteBox,
+                    useGlow: false,
+                    glowHex: c2Hex,
+                    maxLive,
+                    dimAlpha,
+                    focusRank: 0,
+                    frameT: effFrameT,
+                    duotoneCfg: noteDu,
+                    clipBox: null,
+                  });
+                } else {
+                  const nFiltId = crayonFilterId(nsz, noteEffA);
+                  const nFiltAttr = nFiltId ? ` filter="url(#${nFiltId})"` : '';
+                  const nEsc = formatSvgLabelInner(rj.note, false);
+                  const nOp = noteEffA < 0.999 ? ` opacity="${noteEffA.toFixed(3)}"` : '';
+                  const nStyle = `font-family:${nMeas.family};font-weight:${nMeas.weight};font-size:${nsz.toFixed(1)}px;`;
+                  const nLs = nMeas.tracking && nMeas.tracking !== '0em' ? ` letter-spacing="${nMeas.tracking}"` : '';
+                  if (noteDc) {
+                    const nOff = duotoneOffset(noteDu, 'label', nsz, noteBox);
+                    const underNote = `<g data-riso="duotone" opacity="${noteDc.underOp.toFixed(3)}" style="mix-blend-mode:${noteDc.blend}" transform="translate(${f2(nOff.dx)} ${f2(nOff.dy)})">`
+                      + `<text x="${f1(chosen.sx)}" y="${f1(chosen.sy)}" text-anchor="${chosen.anchor}" dominant-baseline="central" fill="${noteDc.under}" style="${nStyle}"${nLs}${nFiltAttr}>${nEsc}</text></g>`;
+                    const primNote = `<text data-ink-text="1" data-kind="reject-note" data-size="${nsz}" x="${f1(chosen.sx)}" y="${f1(chosen.sy)}" text-anchor="${chosen.anchor}" dominant-baseline="central" fill="${noteDc.primary}" style="${nStyle}"${nLs}${nFiltAttr}>${nEsc}</text>`;
+                    svgParts.push(`<g${nOp}>${underNote}${primNote}</g>`);
+                  } else {
+                    svgParts.push(
+                      `<text data-ink-text="1" data-kind="reject-note" data-size="${nsz}" x="${f1(chosen.sx)}" y="${f1(chosen.sy)}" text-anchor="${chosen.anchor}" dominant-baseline="central" fill="${c2TextHex}" style="${nStyle}"${nLs}${nOp}${nFiltAttr}>${nEsc}</text>`
+                    );
+                  }
+                  probeTexts.push({
+                    kind: 'reject-note',
+                    id: rj.id ? `${rj.id}:reject-note` : null,
+                    str: rj.note,
+                    size: nsz,
+                    ord: items.length + ri,
+                    heroWord: false,
+                    qual: false,
+                    c: 'c2',
+                    color: c2TextHex,
+                    underColor: noteDc ? noteDc.under : null,
+                    rank: null,
+                    rawColor: c2Hex,
+                    contrastLifted: c2ContrastLifted,
+                    a: Number(noteEffA.toFixed(3)),
+                    effA: Number(noteEffA.toFixed(3)),
+                    spotDimmed: false,
+                    live: 0,
+                    isAxis: false,
+                    isCell: false,
+                    inTag: false,
+                    isTitle: false,
+                    fontKey: 'labelVideo',
+                    rejected: true,
+                    unknown: false,
+                    box: noteBox,
+                  });
+                }
+              }
+              frameRejectedItems.push({
+                id: rj.id || null,
+                kind: rj.kind || 'item',
+                p: Number(effP.toFixed(3)),
+                itemBox: { x: ib.x, y: ib.y, w: ib.w, h: ib.h },
+                bracketBox,
+                note: rj.note || null,
+                noteBox,
+                placement,
+              });
+            }
+          }
+        } finally {
+          M = savedM;
+        }
+      }
+
+      const allInlineDefs = inlineGlowDefs + inlineBlurDefs;
       return {
-        svgHtml: (inlineGlowDefs ? `<defs>${inlineGlowDefs}</defs>` : '') + svgParts.join(''),
+        svgHtml: (allInlineDefs ? `<defs>${allInlineDefs}</defs>` : '') + svgParts.join(''),
+        s2BlurUsages,
+        focusWeights: frameFocusWeights,
+        spotClusters,
         mathItems,
         probeTexts,
         paintedItems,
@@ -5843,7 +6895,10 @@
         wireframePendingCandidates,
         knockoutCandidates,
         contentGlyphBoxes,
-        strikes: frameStrikes,
+        strikes: [],
+        rejectedItems: frameRejectedItems,
+        nightGlowOps,
+        sawStrikeOpt,
         coverRects: frameCoverRects,
         cam: S._lastCam || null,
         boxedCards,
@@ -5880,7 +6935,7 @@
         }
         return keys;
       },
-      reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; frameFocus = null; groupPen = null; ringDepth = 0; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupSpotDimmed = false; groupLive = 0; groupReg = false; groupWobble = null; liveGroupOrd = 0; groupFocusGroup = null; groupFocusRank = null; compoundGroupSeq = 0; S._partFocusCtx = null; S._videoAttention = null; S._lastCam = null; S._cameraScale = 1; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; frameDefsUsed = new Set(); risoSeq = 0; },
+      reset() { items = []; seq = 0; unitSeq = 0; liveUnit = null; frameFocus = null; groupPen = null; groupRejected = false; pendingRejects = []; sawStrikeOpt = false; ringDepth = 0; M = [1, 0, 0, 1, 0, 0]; groupAlpha = 1; dimExempt = false; groupSpotDimmed = false; groupLive = 0; groupReg = false; groupWobble = null; liveGroupOrd = 0; groupFocusGroup = null; groupFocusRank = null; compoundGroupSeq = 0; S._partFocusCtx = null; S._videoAttention = null; S._lastCam = null; S._cameraScale = 1; curNums = null; numsRec = {}; issuesRec = []; smallRec = []; transitionRec = null; clipSeq = 0; clipBoxes = {}; frameDefsUsed = new Set(); risoSeq = 0; },
     };
   }
 
@@ -5949,18 +7004,17 @@
   function preprocessMathFocus(latex, activeWeights, opts) {
     const src = String(latex == null ? '' : latex);
     if (src.indexOf('\\focus') === -1) {
-      return { tex: src, hasFocusMacro: false, maxWeight: 0, matchedKeys: [], matchedRanks: [], hasLv: /\\lv(?:r[zabc])?(?=\{)/.test(src) };
+      return { tex: src, hasFocusMacro: false, maxWeight: 0, matchedKeys: [], matchedRanks: [], hasLv: /\\lv(?:r[zabc])?(?=\{)|\\htmlClass\{[^}]*\bink-math-lv\b/.test(src) };
     }
     const weights = activeWeights && !Array.isArray(activeWeights) ? activeWeights : toFocusWeightMap(activeWeights);
     const o = opts || {};
     const insideLv = Boolean(o.insideLv);
     const resolveRank = typeof o.resolveRank === 'function' ? o.resolveRank : null;
-    const LV_MACROS = ['\\lvrz', '\\lvra', '\\lvrb', '\\lvrc'];
     let out = '';
     let maxWeight = 0;
     const matchedKeys = [];
     const matchedRanks = [];
-    let hasLv = /\\lv(?:r[zabc])?(?=\{)/.test(src);
+    let hasLv = /\\lv(?:r[zabc])?(?=\{)|\\htmlClass\{[^}]*\bink-math-lv\b/.test(src);
     let hasFocusMacro = false;
     let i = 0;
     while (i < src.length) {
@@ -5988,7 +7042,7 @@
       const keyTrim = gKey.content.trim();
       const w = matchFocusWeight(gKey.content, weights);
       if (w > maxWeight) maxWeight = w;
-      const matched = w > 0.05;
+      const matched = w > 0.002;
       if (matched) matchedKeys.push(keyTrim);
       const inner = preprocessMathFocus(gExpr.content, weights, { ...o, insideLv: insideLv || matched });
       if (inner.maxWeight > maxWeight) maxWeight = inner.maxWeight;
@@ -5998,12 +7052,10 @@
       if (matched && !insideLv) {
         const rk = resolveRank ? resolveRank(keyTrim) : null;
         if (rk != null && Number.isFinite(Number(rk))) {
-          const rIdx = Math.abs(Math.trunc(Number(rk))) % 4;
-          out += `${LV_MACROS[rIdx]}{${inner.tex}}`;
-          matchedRanks.push(rIdx);
-        } else {
-          out += `\\lv{${inner.tex}}`;
+          matchedRanks.push(Math.abs(Math.trunc(Number(rk))) % 4);
         }
+        const wMill = Math.round(clamp(w, 0, 1) * 1000);
+        out += `\\htmlClass{ink-math-lv ink-lvw-${wMill}}{${inner.tex}}`;
         hasLv = true;
       } else {
         out += `{${inner.tex}}`;
@@ -6091,7 +7143,7 @@
         dataKeys: new Set(),
         stickerKeys: new Set(),
         shadeDefsSeen: new Set(),
-        lastFrameData: { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], coverRects: [], boxedCards: [], flatAreas: [], itemCount: 0 },
+        lastFrameData: { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], rejectedItems: [], nightGlowOps: [], sawStrikeOpt: false, coverRects: [], boxedCards: [], flatAreas: [], itemCount: 0 },
         cacheKey: null,
       };
     }
@@ -6404,7 +7456,7 @@
       underPane.mathLayer.innerHTML = '';
       underPane.mathFxLayer = null;
       underPane.mathNodes.clear();
-      underPane.lastFrameData = { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], coverRects: [], boxedCards: [], itemCount: 0 };
+      underPane.lastFrameData = { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], rejectedItems: [], nightGlowOps: [], sawStrikeOpt: false, coverRects: [], boxedCards: [], itemCount: 0 };
       underPane.cacheKey = null;
       underPane.paneEl.style.display = 'none';
       overPane.paneEl.style.display = '';
@@ -6424,7 +7476,7 @@
 
     function createMathClone(node, m, extraClasses) {
       const cl = document.createElement('div');
-      const rawHtml = String(node.innerHTML || '').replace(/<svg\b[^>]*class="ink-math-strike"[\s\S]*?<\/svg>/gi, '');
+      const rawHtml = String(node.innerHTML || '');
       cl.innerHTML = rawHtml;
       if (typeof cl.querySelectorAll === 'function') {
         const all = cl.querySelectorAll('*');
@@ -6459,6 +7511,10 @@
       cl.style.fontFamily = m.isLab ? (m.family || "'Space Mono', monospace") : '';
       cl.style.fontWeight = m.isLab ? String(m.weight || 700) : '';
       cl.style.letterSpacing = m.isLab && m.tracking && m.tracking !== '0em' ? m.tracking : '';
+      if (m && m.s2BlurId) {
+        const crFilt = m.isLab ? crayonFilterId(m.effSize, m.effA) : null;
+        cl.style.filter = crFilt ? `url(#${crFilt}) url(#${m.s2BlurId})` : `url(#${m.s2BlurId})`;
+      }
       return cl;
     }
 
@@ -6483,10 +7539,18 @@
       const activeKeys = new Set();
       const activeOrder = [];
       const clipped = [];
-      const shimmerJobs = [];
       if (p.mathFxLayer) p.mathFxLayer.innerHTML = '';
+      const hexToRgbaCss = (hx, al) => {
+        const clean = String(hx || '#2B1A4F').replace('#', '');
+        const n = parseInt(clean, 16);
+        return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${clamp(al, 0, 1).toFixed(3)})`;
+      };
+      const lvW = (el, fallbackLive) => {
+        const mm = /(?:^|\s)ink-lvw-(\d+)(?:\s|$)/.exec(String((el && el.className) || ''));
+        return mm ? clamp(Number(mm[1]) / 1000, 0, 1) : clamp(Number(fallbackLive) || 0, 0, 1);
+      };
       const hasAnyFx = mathItems.some((m) => (m && m.effA > 0.002) && (
-        (palObj.dark && m.useGlow && m.live > 0.05) || (!palObj.dark && m.duotoneCfg)
+        (palObj.dark && m.useGlow && m.live > 0.002) || (!palObj.dark && m.duotoneCfg)
       ));
       const fxLayer = hasAnyFx ? ensureMathFxLayer(p) : null;
 
@@ -6506,7 +7570,6 @@
         } else if (node.dataset.htmlKey !== m.latex) {
           node.innerHTML = m.html;
           node.dataset.htmlKey = m.latex;
-          node._strikeEl = null;
           if (m.hasLv) markMathDim(node);
         }
         activeOrder.push(node);
@@ -6556,7 +7619,6 @@
             node.style.removeProperty('--ink-dimq-op');
           }
         }
-        node.classList.toggle('ink-math-rejected', Boolean(m.rejected));
         node.classList.toggle('ink-duotone-primary', false);
         node.classList.toggle('ink-duotone-lv', false);
 
@@ -6573,7 +7635,13 @@
         node.style.transform = baseTransform;
         node.style.borderBottom = '';
         node.style.paddingBottom = '';
-        node.style.filter = '';
+        if (m.s2BlurId) {
+          node.style.filter = m.isLab
+            ? `url(#${isSmallTooth ? 'crayon-c1-sm' : 'crayon-c1-0'}) url(#${m.s2BlurId})`
+            : `url(#${m.s2BlurId})`;
+        } else {
+          node.style.filter = '';
+        }
         node.style.textShadow = '';
         if (typeof node.style.setProperty === 'function') {
           if (typeof node.style.removeProperty === 'function') {
@@ -6605,20 +7673,29 @@
         }
 
         const gk = m.useGlow ? clamp(m.live, 0, 1) : 0;
-        if (gk > 0 && palObj.dark && Ink.riso && Ink.riso.GLOW_RECIPES) {
+        if (gk > 0.002 && palObj.dark && Ink.riso && Ink.riso.GLOW_RECIPES) {
           const isCellM = Boolean(m.isCell || m.kind === 'cell');
           const rec = isCellM ? Ink.riso.GLOW_RECIPES.G3 : Ink.riso.GLOW_RECIPES.G4;
           const scM = isCellM ? Ink.riso.CLASS_SCALE.data : Ink.riso.textGlowScale(m.effSize);
-          const nightBreatheM = focusBreatheOp((Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.breathe) || ROSE_FOCUS_FALLBACK.breathe, m.frameT);
-          const opK = Ink.riso.textGlowOp(m.effSize) * gk * nightBreatheM;
+          const opK = Ink.riso.textGlowOp(m.effSize) * gk;
           const gHue = glowHue(palObj, m.glowHex || palObj.c3);
           const lit = litHex(palObj, gHue);
           const coreC = rec.core === 'lit' ? lit : (m.c && HUE_TOKENS.has(m.c) ? m.color : palObj.c3);
           if (m.hasLv) {
             if (node.style.setProperty) node.style.setProperty('--ink-lv-hue', coreC);
+            if (node.querySelectorAll) {
+              const dimQOp = m.dimAlpha != null ? clamp(Number(m.dimAlpha), 0, 1) : 0.42;
+              node.querySelectorAll('.ink-math-lv').forEach((el) => {
+                el.style.opacity = mix(dimQOp, 1, lvW(el, m.live)).toFixed(3);
+              });
+            }
           } else {
             node.style.color = coreC;
           }
+          node.dataset.underColor = '';
+          node.dataset.underOp = '';
+          node.dataset.focusRank = '';
+          node.dataset.renderedColor = coreC;
           if (fxLayer) {
             for (const L of rec.layers) {
               const cl = createMathClone(node, m, ['ink-glow-clone', ...(m.hasLv ? ['ink-lvonly'] : [])]);
@@ -6636,9 +7713,6 @@
               cl.dataset.inkGlowClone = '1';
               fxLayer.appendChild(cl);
             }
-            if (rec.shimmer && !m.inTag && m.kind !== 'tag' && !isCellM) {
-              shimmerJobs.push({ node, m, gHue, opK });
-            }
           }
         } else if (!palObj.dark && m.duotoneCfg) {
           const du = m.duotoneCfg;
@@ -6648,65 +7722,51 @@
           const effMainRank = uniqueRanks.length > 0 ? uniqueRanks[0] : m.focusRank;
           const dc = duotoneColors(du, m.live, mRest, effMainRank, m.frameT);
           const cloneTr = `translate(${off.dx.toFixed(2)}px, ${off.dy.toFixed(2)}px) ${baseTransform}`;
-          if (m.hasLv && (m.live || 0) > 0.05) {
+          if (m.hasLv && (m.live || 0) > 0.002) {
             const dimA = m.dimAlpha != null ? m.dimAlpha : roseFocusSpec().dim;
-            const restC = mixHex(mRest.primary, palObj.paper, 1 - dimA);
+            const restC = hexToRgbaCss(mRest.primary, dimA);
+            const dcFull = duotoneColors(du, 1, mRest, effMainRank, m.frameT);
             node.classList.add('ink-duotone-lv');
             if (node.style.setProperty) {
               node.style.setProperty('--ink-drest', restC);
-              node.style.setProperty('--ink-dp', dc.primary);
-              if (uniqueRanks.length === 1) node.style.setProperty(`--ink-dp-${uniqueRanks[0]}`, dc.primary);
+              node.style.setProperty('--ink-dp', hexToRgbaCss(dcFull.primary, mix(dimA, 1, clamp(m.live, 0, 1))));
+            }
+            if (node.querySelectorAll) {
+              node.querySelectorAll('.ink-math-lv').forEach((el) => {
+                if (el.style && el.style.setProperty) {
+                  el.style.setProperty('--ink-dp', hexToRgbaCss(dcFull.primary, mix(dimA, 1, lvW(el, m.live))));
+                }
+              });
             }
             node.style.color = restC;
             if (fxLayer) {
               const clRest = createMathClone(node, m, ['ink-duotone-clone', 'ink-nonlvonly']);
               if (clRest.style.setProperty) clRest.style.setProperty('--ink-dc', mRest.under);
               clRest.style.color = mRest.under;
-              clRest.style.opacity = (mRest.underOp * dimA * 0.72 * m.effA).toFixed(3);
+              clRest.style.opacity = (mRest.underOp * dimA * m.effA).toFixed(3);
               clRest.style.mixBlendMode = du.blend;
               clRest.style.transform = cloneTr;
               clRest.dataset.inkDuotoneClone = '1';
               fxLayer.appendChild(clRest);
 
-              if (uniqueRanks.length > 1) {
-                for (const rIdx of uniqueRanks) {
-                  const dcR = duotoneColors(du, m.live, mRest, rIdx, m.frameT);
-                  if (node.style.setProperty) node.style.setProperty(`--ink-dp-${rIdx}`, dcR.primary);
-                  const clLvR = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly', `ink-rankonly-${rIdx}`]);
-                  if (clLvR.style.setProperty) clLvR.style.setProperty('--ink-dc', dcR.under);
-                  clLvR.style.color = dcR.under;
-                  clLvR.style.opacity = (dcR.underOp * m.effA).toFixed(3);
-                  clLvR.style.mixBlendMode = du.blend;
-                  clLvR.style.transform = cloneTr;
-                  clLvR.dataset.inkDuotoneClone = '1';
-                  fxLayer.appendChild(clLvR);
-                }
-                const hasPlainLv = /(?:^|[^\\])(?:\\\\)*\\lv(?=\{)/.test(String(m.latex || ''));
-                if (hasPlainLv) {
-                  const clPlain = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly', 'ink-rankonly-plain']);
-                  if (clPlain.style.setProperty) clPlain.style.setProperty('--ink-dc', dc.under);
-                  clPlain.style.color = dc.under;
-                  clPlain.style.opacity = (dc.underOp * m.effA).toFixed(3);
-                  clPlain.style.mixBlendMode = du.blend;
-                  clPlain.style.transform = cloneTr;
-                  clPlain.dataset.inkDuotoneClone = '1';
-                  fxLayer.appendChild(clPlain);
-                }
-              } else {
-                const clLv = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly']);
-                if (clLv.style.setProperty) clLv.style.setProperty('--ink-dc', dc.under);
-                clLv.style.color = dc.under;
-                clLv.style.opacity = (dc.underOp * m.effA).toFixed(3);
-                clLv.style.mixBlendMode = du.blend;
-                clLv.style.transform = cloneTr;
-                clLv.dataset.inkDuotoneClone = '1';
-                fxLayer.appendChild(clLv);
+              const clLv = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly']);
+              if (clLv.style.setProperty) clLv.style.setProperty('--ink-dc', dcFull.under);
+              clLv.style.color = dcFull.under;
+              clLv.style.opacity = (dcFull.underOp * m.effA).toFixed(3);
+              clLv.style.mixBlendMode = du.blend;
+              clLv.style.transform = cloneTr;
+              clLv.dataset.inkDuotoneClone = '1';
+              if (clLv.querySelectorAll) {
+                const rU = mRest.underOp * dimA;
+                const fU = Math.max(1e-3, dcFull.underOp);
+                clLv.querySelectorAll('.ink-math-lv').forEach((el) => {
+                  const f = clamp(mix(rU, fU, lvW(el, m.live)) / fU, 0, 1);
+                  if (el.style && el.style.setProperty) {
+                    el.style.setProperty('--ink-dc', mixHex(dcFull.under, '#FFFFFF', 1 - f));
+                  }
+                });
               }
-            } else if (uniqueRanks.length > 1 && node.style.setProperty) {
-              for (const rIdx of uniqueRanks) {
-                const dcR = duotoneColors(du, m.live, mRest, rIdx, m.frameT);
-                node.style.setProperty(`--ink-dp-${rIdx}`, dcR.primary);
-              }
+              fxLayer.appendChild(clLv);
             }
           } else {
             node.classList.add('ink-duotone-primary');
@@ -6724,39 +7784,22 @@
             }
           }
           node.dataset.underColor = dc.under;
+          node.dataset.underOp = dc.underOp.toFixed(3);
+          node.dataset.contrastLifted = '';
           node.dataset.focusRank = (m.live > 0.05) ? String(dc.rank) : '';
           node.dataset.renderedColor = dc.primary;
         } else {
           let resolvedMathHex = m.color;
-          if (palObj.dark && gk > 0 && Ink.riso && Ink.riso.GLOW_RECIPES) {
+          if (palObj.dark && gk > 0.002 && Ink.riso && Ink.riso.GLOW_RECIPES) {
             const isCellM = Boolean(m.isCell || m.kind === 'cell');
             const rec = isCellM ? Ink.riso.GLOW_RECIPES.G3 : Ink.riso.GLOW_RECIPES.G4;
             const gHue = glowHue(palObj, m.glowHex || palObj.c3);
             resolvedMathHex = rec.core === 'lit' ? litHex(palObj, gHue) : (m.c && HUE_TOKENS.has(m.c) ? m.color : palObj.c3);
           }
           node.dataset.underColor = '';
+          node.dataset.underOp = '';
           node.dataset.focusRank = '';
           node.dataset.renderedColor = resolvedMathHex;
-        }
-        let strikeEl = node._strikeEl || (typeof node.querySelector === 'function' ? node.querySelector('svg.ink-math-strike') : null);
-        if (m.rejected) {
-          if (!strikeEl && typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
-            strikeEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            strikeEl.setAttribute('class', 'ink-math-strike');
-            strikeEl.setAttribute('data-role', 'strike');
-            strikeEl.setAttribute('viewBox', '0 0 100 40');
-            strikeEl.setAttribute('preserveAspectRatio', 'none');
-            strikeEl.setAttribute('aria-hidden', 'true');
-            node.appendChild(strikeEl);
-            node._strikeEl = strikeEl;
-          }
-          if (strikeEl) {
-            const strikeW = Math.max(6, Math.round(m.effSize * 0.105));
-            strikeEl.innerHTML = `<line x1="4" y1="33" x2="96" y2="7" stroke="${m.rejectColor}" stroke-width="${strikeW}" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
-          }
-        } else if (strikeEl) {
-          if (strikeEl.parentNode) strikeEl.parentNode.removeChild(strikeEl);
-          node._strikeEl = null;
         }
         if (m.hero || node.dataset.hero) node.dataset.hero = m.hero ? '1' : '';
         if (m.clipBox) {
@@ -6764,47 +7807,6 @@
         } else if (node.dataset.clipped) {
           node.style.clipPath = '';
           node.dataset.clipped = '';
-        }
-      }
-
-      if (shimmerJobs.length > 0 && fxLayer && typeof document !== 'undefined' && typeof document.createElementNS === 'function' && Ink.riso && typeof Ink.riso.shimmerSvg === 'function') {
-        const vpRect = typeof contentViewport.getBoundingClientRect === 'function' ? contentViewport.getBoundingClientRect() : null;
-        const scX = vpRect && vpRect.width > 0 ? STAGE_W / vpRect.width : 1;
-        const scY = vpRect && vpRect.height > 0 ? STAGE_H / vpRect.height : 1;
-        let shimHtml = '';
-        for (const { node, m, gHue, opK } of shimmerJobs) {
-          const lvNodes = m.hasLv && typeof node.querySelectorAll === 'function'
-            ? Array.from(node.querySelectorAll('.ink-math-lv'))
-            : [];
-          const targets = lvNodes.length > 0 ? lvNodes : [node];
-          for (const tgt of targets) {
-            let r = null;
-            if (vpRect && vpRect.width > 0 && typeof tgt.getBoundingClientRect === 'function') {
-              const tr = tgt.getBoundingClientRect();
-              if (tr && tr.width > 0 && tr.width < STAGE_W - 2) {
-                r = { x: (tr.left - vpRect.left) * scX, y: (tr.top - vpRect.top) * scY, w: tr.width * scX, h: tr.height * scY };
-              }
-            }
-            if (!r) {
-              const estW = Math.max(m.effSize, String(m.latex || '').length * m.effSize * 0.45);
-              const estH = m.effSize * 0.9;
-              const estX = m.anchor === 'start' ? m.sx : m.anchor === 'end' ? m.sx - estW : m.sx - estW * 0.5;
-              r = { x: estX, y: m.sy - estH * 0.5, w: estW, h: estH };
-            }
-            const x0 = r.x + r.w * (m.hasLv ? 0 : 0.02);
-            const x1 = x0 + r.w * (m.hasLv ? 1 : 0.62);
-            const y = r.y + r.h - r.h * (m.hasLv ? 0.02 : 0.10);
-            shimHtml += Ink.riso.shimmerSvg(x0, x1, y, gHue, palObj, { op: opK * m.effA });
-          }
-        }
-        if (shimHtml) {
-          const ov = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-          ov.setAttribute('data-ink-overlay', 'glow');
-          ov.setAttribute('width', String(STAGE_W));
-          ov.setAttribute('height', String(STAGE_H));
-          ov.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;pointer-events:none';
-          ov.innerHTML = `<defs>${Ink.riso.glowFilterDef(3.5)}</defs>${shimHtml}`;
-          fxLayer.appendChild(ov);
         }
       }
 
@@ -7045,6 +8047,7 @@
           ...(meta.c ? { c: meta.c } : {}),
           ...(meta.color ? { color: meta.color } : {}),
           ...(meta.underColor ? { underColor: meta.underColor } : {}),
+          ...(meta.underOp != null ? { underOp: meta.underOp } : {}),
           ...(meta.rank != null ? { rank: meta.rank } : {}),
           ...(meta.rawColor ? { rawColor: meta.rawColor } : {}),
           ...(meta.contrastLifted ? { contrastLifted: true } : {}),
@@ -7086,6 +8089,7 @@
           ...(node.dataset.c ? { c: node.dataset.c } : {}),
           ...(node.dataset.renderedColor ? { color: node.dataset.renderedColor } : {}),
           ...(node.dataset.underColor ? { underColor: node.dataset.underColor } : {}),
+          ...(node.dataset.underOp != null && node.dataset.underOp !== '' ? { underOp: Number(node.dataset.underOp) } : {}),
           ...(node.dataset.focusRank != null && node.dataset.focusRank !== '' ? { rank: Number(node.dataset.focusRank) } : {}),
           ...(node.dataset.rawColor ? { rawColor: node.dataset.rawColor } : {}),
           ...(node.dataset.contrastLifted === '1' ? { contrastLifted: true } : {}),
@@ -7638,63 +8642,32 @@
         };
       });
 
-      const strikes = (lastFrameData.strikes || []).map((s) => ({
-        ...s,
-        ...(Array.isArray(s.segs) ? { segs: s.segs.map((sg) => sg.slice()) } : {}),
-      }));
-      const coverRects = (lastFrameData.coverRects || []).map((c) => ({ ...c }));
-      if (typeof fgGroup.querySelectorAll === 'function') {
-        const readDomOpacity = (node) => {
-          let op = 1;
-          let cur = node;
-          while (cur && cur !== fgGroup) {
-            if (typeof cur.getAttribute === 'function') {
-              const raw = cur.getAttribute('opacity');
-              if (raw != null && raw !== '') {
-                const v = Number(raw);
-                if (Number.isFinite(v)) op *= v;
-              }
-            }
-            cur = cur.parentNode;
-          }
-          return op;
-        };
-        fgGroup.querySelectorAll('[data-role="strike"]').forEach((elNode, idx) => {
-          if (typeof elNode.getBoundingClientRect !== 'function') return;
-          if (elNode.getAttribute && elNode.getAttribute('data-ink-checked') === '1') return;
-          const domEffA = readDomOpacity(elNode);
-          if (!(domEffA > 0.05)) return;
-          const b = toStage(elNode.getBoundingClientRect());
-          if (!(b.w > 0 || b.h > 0)) return;
-          const sb = { x: b.x, y: b.y, w: Math.max(b.w, 6), h: Math.max(b.h, 6) };
-          if (strikes.some((s) => sameApproxBox(s, sb))) return;
-          const entry = {
-            ...sb,
-            ord: (lastFrameData.itemCount || 0) + idx,
-            layer: 'svg',
-            effA: Number(domEffA.toFixed(3)),
-          };
-          const lineEl = elNode.tagName && String(elNode.tagName).toLowerCase() === 'line'
-            ? elNode
-            : (typeof elNode.querySelector === 'function' ? elNode.querySelector('line') : null);
-          if (lineEl && typeof lineEl.getAttribute === 'function') {
-            const lx1 = Number(lineEl.getAttribute('x1'));
-            const ly1 = Number(lineEl.getAttribute('y1'));
-            const lx2 = Number(lineEl.getAttribute('x2'));
-            const ly2 = Number(lineEl.getAttribute('y2'));
-            const lsw = Number(lineEl.getAttribute('stroke-width'));
-            if (Number.isFinite(lsw) && lsw > 0) entry.sw = Number(lsw.toFixed(2));
-            if (Number.isFinite(lx1) && Number.isFinite(ly1) && Number.isFinite(lx2) && Number.isFinite(ly2)) {
-              entry.x1 = Number(lx1.toFixed(1));
-              entry.y1 = Number(ly1.toFixed(1));
-              entry.x2 = Number(lx2.toFixed(1));
-              entry.y2 = Number(ly2.toFixed(1));
-              entry.segs = [[entry.x1, entry.y1, entry.x2, entry.y2]];
-            }
-          }
-          strikes.push(entry);
-        });
+      const strikes = [];
+      let hasStrikeOrCross = Boolean(lastFrameData.sawStrikeOpt);
+      const countSelOrRegex = (rootEl, sel, re) => {
+        if (!rootEl) return 0;
+        let domN = 0;
+        if (typeof rootEl.querySelectorAll === 'function') {
+          try { domN = rootEl.querySelectorAll(sel).length || 0; } catch {}
+        }
+        const htmlStr = typeof rootEl.innerHTML === 'string' ? rootEl.innerHTML : '';
+        let reN = 0;
+        if (htmlStr) {
+          const m = htmlStr.match(re);
+          if (m) reN = m.length;
+        }
+        return Math.max(domN, reN);
+      };
+      const strikeSel = '[data-role="strike"], [data-riso="strike"], svg.ink-math-strike, .ink-math-rejected';
+      const strikeRe = /data-role="strike"|data-riso="strike"|class="[^"]*ink-math-(?:strike|rejected)/g;
+      if (
+        countSelOrRegex(fgGroup, strikeSel, strikeRe) > 0
+        || countSelOrRegex(activePane.mathFxLayer, strikeSel, strikeRe) > 0
+        || countSelOrRegex(ornSvg, strikeSel, strikeRe) > 0
+      ) {
+        hasStrikeOrCross = true;
       }
+      const coverRects = (lastFrameData.coverRects || []).map((c) => ({ ...c }));
       const baseMathOrd = (lastFrameData.itemCount || 0) + 1000;
       const mathItemsArr = Array.isArray(lastFrameData.mathItems) ? lastFrameData.mathItems : [];
       const hasActiveOrder = Array.isArray(activePane.activeMathNodes);
@@ -7716,33 +8689,12 @@
         if (node.style.backgroundColor && mEffA >= 0.7 && mBox.w > 0 && mBox.h > 0) {
           coverRects.push({ x: mBox.x, y: mBox.y, w: mBox.w, h: mBox.h, ord: baseMathOrd + nodeIdx * 2, layer: 'math' });
         }
-        const hasMathStrike = Boolean(node._strikeEl || (typeof node.querySelector === 'function' && node.querySelector('svg.ink-math-strike, [data-role="strike"]')));
-        if (hasMathStrike && mEffA > 0.05 && mBox.w > 0 && mBox.h > 0) {
-          const x1 = Number((mBox.x + mBox.w * 0.04).toFixed(1));
-          const y1 = Number((mBox.y + mBox.h * (33 / 40)).toFixed(1));
-          const x2 = Number((mBox.x + mBox.w * 0.96).toFixed(1));
-          const y2 = Number((mBox.y + mBox.h * (7 / 40)).toFixed(1));
-          const rawStyleSize = node.style && node.style.fontSize ? parseFloat(node.style.fontSize) : NaN;
-          const rawDsSize = node.dataset && node.dataset.size != null && node.dataset.size !== '' ? Number(node.dataset.size) : NaN;
-          const mSize = (Number.isFinite(rawStyleSize) && rawStyleSize > 0)
-            ? rawStyleSize
-            : ((Number.isFinite(rawDsSize) && rawDsSize > 0) ? rawDsSize : 44);
-          const mSw = Math.max(6, Math.round(mSize * 0.105));
-          strikes.push({
-            x: mBox.x,
-            y: mBox.y,
-            w: mBox.w,
-            h: mBox.h,
-            x1,
-            y1,
-            x2,
-            y2,
-            segs: [[x1, y1, x2, y2]],
-            sw: mSw,
-            effA: Number(mEffA.toFixed(3)),
-            ord: baseMathOrd + nodeIdx * 2 + 1,
-            layer: 'math',
-          });
+        if (
+          node._strikeEl
+          || (node.classList && typeof node.classList.contains === 'function' && node.classList.contains('ink-math-rejected'))
+          || (typeof node.querySelector === 'function' && node.querySelector('svg.ink-math-strike, [data-role="strike"]'))
+        ) {
+          hasStrikeOrCross = true;
         }
       });
 
@@ -7751,6 +8703,27 @@
 
       const filters = [];
       const seenFilterIds = new Set();
+      const parseFilterDefMeta = (id, inner) => {
+        const sdM = /<feGaussianBlur\b[^>]*\bstdDeviation\s*=\s*["']([^"']+)["']/i.exec(inner);
+        const stdDeviation = sdM ? Number(sdM[1].trim().split(/[\s,]+/)[0]) : null;
+        const hasBlur = /<feGaussianBlur\b|<feDropShadow\b/i.test(inner);
+        const hasDropShadow = /<feDropShadow\b/i.test(inner);
+        const hasArithmeticComp = /<feComposite\b[^>]*\boperator\s*=\s*["']arithmetic["']/i.test(inner);
+        const s2Blur = Boolean(
+          /^ink-s2-blur-\d+$/i.test(id)
+          && hasBlur && !hasDropShadow && hasArithmeticComp
+          && stdDeviation != null && Math.abs(stdDeviation - 2.5) < 1e-3
+        );
+        return {
+          kind: 'svg-filter',
+          id,
+          value: id ? `url(#${id})` : '',
+          hasBlur,
+          stdDeviation,
+          s2Blur,
+          engineGlow: /^ink-glow-b\d+(?:_\d+)?$/i.test(id) && !hasDropShadow,
+        };
+      };
       const collectSvgFilters = (htmlStr) => {
         if (!htmlStr || typeof htmlStr !== 'string') return;
         const re = /<filter\b([^>]*)>([\s\S]*?)<\/filter>/gi;
@@ -7763,13 +8736,7 @@
           const key = `def:${id || inner.slice(0, 40)}`;
           if (seenFilterIds.has(key)) continue;
           seenFilterIds.add(key);
-          filters.push({
-            kind: 'svg-filter',
-            id,
-            value: id ? `url(#${id})` : '',
-            hasBlur: /<feGaussianBlur\b|<feDropShadow\b/i.test(inner),
-            engineGlow: /^ink-glow-b\d+(?:_\d+)?$/i.test(id) && !/<feDropShadow\b/i.test(inner),
-          });
+          filters.push(parseFilterDefMeta(id, inner));
         }
       };
       const collectFilterElements = (rootEl) => {
@@ -7780,13 +8747,7 @@
           const key = `def:${id || inner.slice(0, 40)}`;
           if (seenFilterIds.has(key)) return;
           seenFilterIds.add(key);
-          filters.push({
-            kind: 'svg-filter',
-            id,
-            value: id ? `url(#${id})` : '',
-            hasBlur: /<feGaussianBlur\b|<feDropShadow\b/i.test(inner),
-            engineGlow: /^ink-glow-b\d+(?:_\d+)?$/i.test(id) && !/<feDropShadow\b/i.test(inner),
-          });
+          filters.push(parseFilterDefMeta(id, inner));
         });
       };
       collectFilterElements(stage);
@@ -7795,12 +8756,18 @@
         if (document.__inkFxDefs) collectSvgFilters(document.__inkFxDefs.innerHTML);
       }
       collectSvgFilters(activePane.fgSvg.innerHTML);
+      collectSvgFilters(fgGroup.innerHTML);
       collectSvgFilters(ornSvg.innerHTML);
       if (activePane.mathFxLayer) {
         collectFilterElements(activePane.mathFxLayer);
         collectSvgFilters(activePane.mathFxLayer.innerHTML);
       }
 
+      const isOnlyAllowedS2Attr = (val) => {
+        if (!/#ink-s2-blur-\d+/i.test(val)) return false;
+        const leftover = val.replace(/url\(\s*['"]?(?:[^'")#]*)?#(?:crayon-c1-(?:0|sm)|ink-s2-blur-\d+)['"]?\s*\)/gi, '').trim();
+        return leftover === '';
+      };
       const seenAttrFilters = new Set();
       const collectAttrFilters = (htmlStr) => {
         if (!htmlStr || typeof htmlStr !== 'string') return;
@@ -7808,9 +8775,12 @@
           const v = String(m[1] || '').trim();
           if (v && v !== 'none' && !seenAttrFilters.has(v)) {
             seenAttrFilters.add(v);
+            const s2IdM = /#?(ink-s2-blur-\d+)/i.exec(v);
             filters.push({
               kind: 'svg-filter-attr',
+              id: s2IdM ? s2IdM[1] : '',
               value: v,
+              s2Blur: isOnlyAllowedS2Attr(v),
               engineGlow: /^url\(\s*['"]?(?:[^'")#]*)?#ink-glow-b\d+(?:_\d+)?['"]?\s*\)$/i.test(v),
             });
           }
@@ -7819,9 +8789,12 @@
           const v = String(m[1] || '').trim();
           if (v && v !== 'none' && !seenAttrFilters.has(v)) {
             seenAttrFilters.add(v);
+            const s2IdM = /#?(ink-s2-blur-\d+)/i.exec(v);
             filters.push({
               kind: 'css-filter',
+              id: s2IdM ? s2IdM[1] : '',
               value: v,
+              s2Blur: isOnlyAllowedS2Attr(v),
               engineGlow: /^url\(\s*['"]?(?:[^'")#]*)?#ink-glow-b\d+(?:_\d+)?['"]?\s*\)$/i.test(v),
             });
           }
@@ -7849,7 +8822,8 @@
         if (node.style.display === 'none' || Number(node.style.opacity || 1) <= 0.002) return;
         const sf = node.style && node.style.filter ? String(node.style.filter).trim() : '';
         if (sf && sf !== 'none') {
-          filters.push({ kind: 'css-filter', value: sf, target: node.dataset.latex || 'math' });
+          const s2IdM = /#(ink-s2-blur-\d+)/i.exec(sf);
+          filters.push({ kind: 'css-filter', id: s2IdM ? s2IdM[1] : '', value: sf, s2Blur: isOnlyAllowedS2Attr(sf), target: node.dataset.latex || 'math' });
         }
         if (typeof getComputedStyle === 'function') {
           try {
@@ -7859,7 +8833,8 @@
             for (const tEl of targets) {
               const cf = String(getComputedStyle(tEl).filter || '').trim();
               if (cf && cf !== 'none' && cf !== sf) {
-                filters.push({ kind: 'css-filter', value: cf, target: node.dataset.latex || 'math' });
+                const s2IdM = /#(ink-s2-blur-\d+)/i.exec(cf);
+                filters.push({ kind: 'css-filter', id: s2IdM ? s2IdM[1] : '', value: cf, s2Blur: isOnlyAllowedS2Attr(cf), target: node.dataset.latex || 'math' });
               }
             }
           } catch {}
@@ -7925,12 +8900,37 @@
         }
       });
       const allowNightGlow = Boolean(canonicalPal && canonicalPal.dark);
+      const s2BlurUsages = (lastFrameData.s2BlurUsages || []).map((u) => ({ ...u }));
+      const s2UsagesById = new Map();
+      for (const u of s2BlurUsages) {
+        if (!u || !u.id) continue;
+        if (!s2UsagesById.has(u.id)) s2UsagesById.set(u.id, []);
+        s2UsagesById.get(u.id).push(u);
+      }
       const focusBlurs = [];
+      const blurFilters = s2BlurUsages.slice();
       for (const fl of filters) {
         const v = String((fl && fl.value) || '');
-        if ((fl && fl.hasBlur) || /blur\s*\(|drop-shadow\s*\(|feGaussianBlur|feDropShadow/i.test(v)) {
-          if (allowNightGlow && fl && fl.engineGlow && !/drop-shadow|feDropShadow/i.test(v)) continue;
+        const hasAnyBlur = Boolean((fl && fl.hasBlur) || /blur\s*\(|drop-shadow\s*\(|feGaussianBlur|feDropShadow/i.test(v));
+        if (!hasAnyBlur && !(fl && fl.s2Blur)) continue;
+        if (allowNightGlow) {
+          if (fl && fl.engineGlow && !/drop-shadow|feDropShadow/i.test(v)) continue;
           focusBlurs.push({ kind: (fl && fl.kind) || 'filter', id: (fl && fl.id) || '', value: v, engineGlow: Boolean(fl && fl.engineGlow) });
+          blurFilters.push({ id: (fl && fl.id) || '', value: v, stdDeviation: fl && fl.stdDeviation != null ? fl.stdDeviation : null, dimmed: false, onFocused: true, onStructure: false });
+          continue;
+        }
+        const fid = (fl && fl.id) || ((/#(ink-s2-blur-\d+)/i.exec(v) || [])[1] || '');
+        const usages = fid ? (s2UsagesById.get(fid) || []) : [];
+        const allUsagesValid = Boolean(
+          fl && fl.s2Blur
+          && usages.length > 0
+          && usages.every((u) => Math.abs(Number(u.stdDeviation) - 2.5) < 1e-3 && u.dimmed && !u.onFocused && !u.onStructure && !u.inFocusedEquation)
+          && !/drop-shadow|feDropShadow/i.test(v)
+        );
+        if (allUsagesValid) continue;
+        focusBlurs.push({ kind: (fl && fl.kind) || 'filter', id: (fl && fl.id) || '', value: v, engineGlow: false, s2Blur: Boolean(fl && fl.s2Blur) });
+        if (!fl || !fl.s2Blur) {
+          blurFilters.push({ id: (fl && fl.id) || '', value: v, stdDeviation: fl && fl.stdDeviation != null ? fl.stdDeviation : null, dimmed: false, onFocused: true, onStructure: false });
         }
       }
       const focusItems = (lastFrameData.focusItems || []).map((fi) => ({ ...fi }));
@@ -8043,6 +9043,80 @@
         return { ...gl, box: gb, enclosedItems };
       });
 
+      const nightShimmerCount = (canonicalPal && canonicalPal.dark)
+        ? (countSelOrRegex(fgGroup, '[data-riso="shimmer"]', /data-riso="shimmer"/g)
+          + countSelOrRegex(ornSvg, '[data-riso="shimmer"]', /data-riso="shimmer"/g)
+          + countSelOrRegex(activePane.mathFxLayer, '[data-riso="shimmer"]', /data-riso="shimmer"/g))
+        : 0;
+      let mathFxBreathe = 0;
+      const nightGlowOps = [];
+      if (canonicalPal && canonicalPal.dark) {
+        if (Array.isArray(lastFrameData.nightGlowOps)) {
+          for (const opv of lastFrameData.nightGlowOps) {
+            if (Number.isFinite(Number(opv))) nightGlowOps.push(Number(opv));
+          }
+        }
+        if (activePane.mathFxLayer && activePane.mathFxLayer.children) {
+          for (let ci = 0; ci < activePane.mathFxLayer.children.length; ci++) {
+            const ch = activePane.mathFxLayer.children[ci];
+            if (!ch) continue;
+            if (ch.dataset && ch.dataset.inkBreathe === '1') mathFxBreathe += 1;
+            if (ch.dataset && ch.dataset.inkGlowClone === '1') {
+              const opv = Number(ch.style && ch.style.opacity);
+              if (Number.isFinite(opv)) nightGlowOps.push(Number(opv.toFixed(3)));
+            }
+          }
+        }
+      }
+      const totalBreatheNodes = (
+        countSelOrRegex(fgGroup, '[data-ink-breathe="1"]', /data-ink-breathe="1"/g)
+        + countSelOrRegex(ornSvg, '[data-ink-breathe="1"]', /data-ink-breathe="1"/g)
+        + Math.max(mathFxBreathe, countSelOrRegex(activePane.mathFxLayer, '[data-ink-breathe="1"]', /data-ink-breathe="1"/g))
+      );
+      const nightBreatheCount = (canonicalPal && canonicalPal.dark) ? totalBreatheNodes : 0;
+      const roseBreatheCount = (canonicalPal && !canonicalPal.dark) ? totalBreatheNodes : 0;
+      const rejectedItems = (lastFrameData.rejectedItems || []).map((r) => ({
+        ...r,
+        itemBox: r.itemBox ? { ...r.itemBox } : null,
+        bracketBox: r.bracketBox ? { ...r.bracketBox } : null,
+        noteBox: r.noteBox ? { ...r.noteBox } : null,
+      }));
+      let rejectBrackets = [];
+      if (typeof fgGroup.querySelectorAll === 'function') {
+        const domBrackets = fgGroup.querySelectorAll('[data-role="reject-bracket"]');
+        if (domBrackets && domBrackets.length > 0) {
+          domBrackets.forEach((elNode, idx) => {
+            const meta = rejectedItems[idx] || {};
+            const r = typeof elNode.getBoundingClientRect === 'function' ? elNode.getBoundingClientRect() : null;
+            const rect = r ? toStage(r) : null;
+            const box = (rect && (rect.w > 0 || rect.h > 0)) ? rect : (meta.bracketBox ? { ...meta.bracketBox } : null);
+            const swAttr = elNode.getAttribute && elNode.getAttribute('data-stroke-width');
+            const pAttr = elNode.getAttribute && elNode.getAttribute('data-reject-p');
+            const idAttr = elNode.getAttribute && elNode.getAttribute('data-reject-id');
+            rejectBrackets.push({
+              id: meta.id || idAttr || null,
+              p: meta.p != null ? meta.p : (pAttr != null ? Number(pAttr) : 1),
+              strokeW: swAttr != null && Number.isFinite(Number(swAttr)) ? Number(swAttr) : 5.5,
+              box,
+              note: meta.note || null,
+              noteBox: meta.noteBox ? { ...meta.noteBox } : null,
+              placement: meta.placement || null,
+            });
+          });
+        }
+      }
+      if (rejectBrackets.length === 0 && rejectedItems.length > 0) {
+        rejectBrackets = rejectedItems.map((r) => ({
+          id: r.id || null,
+          p: r.p,
+          strokeW: 5.5,
+          box: r.bracketBox ? { ...r.bracketBox } : null,
+          note: r.note || null,
+          noteBox: r.noteBox ? { ...r.noteBox } : null,
+          placement: r.placement || null,
+        }));
+      }
+
       return {
         t: curT,
         items: textBoxes,
@@ -8084,6 +9158,13 @@
         wireframeTextBoxes,
         knockoutRects,
         strikes,
+        rejectedItems,
+        rejectBrackets,
+        nightShimmerCount,
+        nightBreatheCount,
+        roseBreatheCount,
+        nightGlowOps,
+        hasStrikeOrCross,
         coverRects,
         boxedCards,
         activePanelCount,
@@ -8098,6 +9179,14 @@
         labelContainers,
         focusContainers,
         focusBlurs,
+        blurFilters,
+        focusWeights: { ...(lastFrameData.focusWeights || {}) },
+        spotClusters: (lastFrameData.spotClusters || []).map((c) => ({
+          ...c,
+          bbox: c.bbox ? { ...c.bbox } : null,
+          boxes: Array.isArray(c.boxes) ? c.boxes.map((b) => ({ ...b })) : [],
+          clusters: Array.isArray(c.clusters) ? c.clusters.map((cl) => ({ count: cl.count, box: { ...cl.box } })) : [],
+        })),
         focusItems,
         greekOutsideKatex,
         textBackdrops,

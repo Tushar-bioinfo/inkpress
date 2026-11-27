@@ -148,8 +148,8 @@ test('3. ghostChips: empty knockout pill fails non-opt-in check; populated pill 
   assert.equal(populatedRes.checks.ghostChips, 0);
 });
 
-// ---------- 4. zOcclusion ----------
-test('4. zOcclusion: cover painted AFTER strike (>15% overlap) fails; strike AFTER cover and <=15% overlap pass', () => {
+// ---------- 4. zOcclusion & W2 noCrossOrStrike / R3 Margin bracket ----------
+test('4. zOcclusion & W2 noCrossOrStrike / R3 Margin bracket: cover after strike fails zOcclusion, strikes fail noCrossOrStrike, clean R3 passes', () => {
   const strike = { x: 400, y: 300, w: 200, h: 60, ord: 3, layer: 'svg' };
   const coverAfter = { x: 420, y: 295, w: 160, h: 70, ord: 5, layer: 'svg' }; // 80% overlap, ord 5 > 3
   const failSvg = evaluate([{
@@ -159,6 +159,8 @@ test('4. zOcclusion: cover painted AFTER strike (>15% overlap) fails; strike AFT
   assert.equal(failSvg.pass, false);
   assert.equal(failSvg.checks.zOcclusion, 1);
   assert.ok(failSvg.fails.some((f) => f.check === 'zOcclusion'));
+  assert.equal(failSvg.checks.noCrossOrStrike, 1);
+  assert.ok(failSvg.fails.some((f) => f.check === 'noCrossOrStrike'));
 
   // HTML math cover over SVG strike also fails
   const htmlCover = { x: 410, y: 290, w: 180, h: 80, ord: 10, layer: 'math' };
@@ -168,37 +170,111 @@ test('4. zOcclusion: cover painted AFTER strike (>15% overlap) fails; strike AFT
   }], { comp: 'static' });
   assert.equal(failHtmlOverSvg.pass, false);
   assert.equal(failHtmlOverSvg.checks.zOcclusion, 1);
+  assert.equal(failHtmlOverSvg.checks.noCrossOrStrike, 1);
+  assert.ok(failHtmlOverSvg.fails.some((f) => f.check === 'noCrossOrStrike'));
 
-  // Strike painted AFTER cover passes
+  // Under default W2 limits, any strike still fails noCrossOrStrike even when zOcclusion is 0;
+  // disabling noCrossOrStrike isolates legacy zOcclusion pass behavior.
   const coverBefore = { x: 420, y: 295, w: 160, h: 70, ord: 1, layer: 'svg' };
-  const passOrder = evaluate([{
+  const strikeOrderBlocked = evaluate([{
     t: 2.0,
     probe: baseProbe({ strikes: [strike], coverRects: [coverBefore] }),
   }], { comp: 'static' });
+  assert.equal(strikeOrderBlocked.pass, false);
+  assert.equal(strikeOrderBlocked.checks.zOcclusion, 0);
+  assert.equal(strikeOrderBlocked.checks.noCrossOrStrike, 1);
+  assert.ok(strikeOrderBlocked.fails.some((f) => f.check === 'noCrossOrStrike'));
+
+  const passOrder = evaluate([{
+    t: 2.0,
+    probe: baseProbe({ strikes: [strike], coverRects: [coverBefore] }),
+  }], { comp: 'static', limits: { noCrossOrStrike: false } });
   assert.equal(passOrder.pass, true);
   assert.equal(passOrder.checks.zOcclusion, 0);
 
-  // <= 15% overlap even after strike passes
+  // <= 15% overlap even after strike passes legacy zOcclusion when noCrossOrStrike is isolated
   const tinyCornerCover = { x: 580, y: 300, w: 40, h: 60, ord: 8, layer: 'svg' }; // 20*60 / (200*60) = 10%
-  const passSmall = evaluate([{
+  const strikeSmallBlocked = evaluate([{
     t: 2.0,
     probe: baseProbe({ strikes: [strike], coverRects: [tinyCornerCover] }),
   }], { comp: 'static' });
+  assert.equal(strikeSmallBlocked.pass, false);
+  assert.equal(strikeSmallBlocked.checks.zOcclusion, 0);
+  assert.equal(strikeSmallBlocked.checks.noCrossOrStrike, 1);
+  assert.ok(strikeSmallBlocked.fails.some((f) => f.check === 'noCrossOrStrike'));
+
+  const passSmall = evaluate([{
+    t: 2.0,
+    probe: baseProbe({ strikes: [strike], coverRects: [tinyCornerCover] }),
+  }], { comp: 'static', limits: { noCrossOrStrike: false } });
   assert.equal(passSmall.pass, true);
   assert.equal(passSmall.checks.zOcclusion, 0);
+
+  // W2 R3 Margin bracket: clean placement passes; graphic overlap fails rejectBracketClear; > 1 warns rejectOveruse
+  const r3ItemBox = { x: 1400, y: 500, w: 160, h: 60 };
+  const r3BracketBox = { x: 1366, y: 492, w: 16, h: 76 };
+  const r3NoteBox = { x: 1180, y: 512, w: 150, h: 36 };
+  const r3Clean = evaluate([{
+    t: 2.0,
+    probe: baseProbe({
+      rejectedItems: [{ id: 'rej-clean', itemBox: r3ItemBox, bracketBox: r3BracketBox, note: 'trap', noteBox: r3NoteBox }],
+      rejectBrackets: [{ id: 'rej-clean', box: r3BracketBox, note: 'trap', noteBox: r3NoteBox }],
+    }),
+  }], { comp: 'static' });
+  assert.equal(r3Clean.pass, true, `clean R3 bracket should pass: ${JSON.stringify(r3Clean.fails)}`);
+  assert.equal(r3Clean.checks.zOcclusion, 0);
+  assert.equal(r3Clean.checks.noCrossOrStrike, 0);
+  assert.equal(r3Clean.checks.rejectBracketClear, 0);
+  assert.equal(r3Clean.checks.rejectOveruse, 0);
+
+  const r3Collide = evaluate([{
+    t: 2.0,
+    probe: baseProbe({
+      graphicBoxes: [
+        { x: 200, y: 140, w: 1480, h: 740, kind: 'plotBox' },
+        { x: 1340, y: 480, w: 60, h: 120, kind: 'bar' },
+      ],
+      rejectedItems: [{ id: 'rej-hit', itemBox: r3ItemBox, bracketBox: r3BracketBox, note: 'trap', noteBox: r3NoteBox }],
+      rejectBrackets: [{ id: 'rej-hit', box: r3BracketBox, note: 'trap', noteBox: r3NoteBox }],
+    }),
+  }], { comp: 'static' });
+  assert.equal(r3Collide.pass, false);
+  assert.ok(r3Collide.checks.rejectBracketClear >= 1);
+  assert.ok(r3Collide.fails.some((f) => f.check === 'rejectBracketClear'));
+
+  const r3Overuse = evaluate([{
+    t: 2.0,
+    probe: baseProbe({
+      rejectedItems: [
+        { id: 'rej-1', itemBox: r3ItemBox, bracketBox: r3BracketBox, note: 'trap', noteBox: r3NoteBox },
+        { id: 'rej-2', itemBox: { x: 1400, y: 260, w: 160, h: 60 }, bracketBox: { x: 1366, y: 252, w: 16, h: 76 }, note: 'trap2', noteBox: { x: 1180, y: 272, w: 150, h: 36 } },
+      ],
+    }),
+  }], { comp: 'static' });
+  assert.equal(r3Overuse.checks.rejectOveruse, 1);
+  assert.ok(r3Overuse.warns.some((w) => w.check === 'rejectOveruse'));
 });
 
-// ---------- 5. Exact CIEDE2000 paletteCollision ----------
-test('5. Exact CIEDE2000: rose & night official tokens pass without false-failing c1-c3/c2-c4/mathInk; low-delta pairs fail', () => {
+// ---------- 5. Exact CIEDE2000 paletteCollision & W1 Rose 4-pen rosePensOnly ----------
+test('5. Exact CIEDE2000 & W1 rosePensOnly: locked Rose 4-pen & Night tokens pass without false-failing c3-c4/mathInk; low-delta & off-pen colors fail', () => {
   const rose = TOKENS.palettes.rose;
   const night = TOKENS.palettes.night;
 
-  assert.ok(Math.abs(ciede2000(rose.ink, rose.paper) - 81.5) < 0.25);
-  assert.ok(Math.abs(ciede2000(rose.mathInk, rose.paper) - 72.9) < 0.25);
-  assert.ok(Math.abs(ciede2000(rose.c1, rose.c2) - 30.5) < 0.25);
-  assert.ok(Math.abs(ciede2000(rose.c2, rose.c3) - 26.9) < 0.25);
-  assert.ok(Math.abs(ciede2000(rose.c1, rose.c3) - 9.4) < 0.25);
-  assert.ok(Math.abs(ciede2000(rose.c2, rose.c4) - 6.7) < 0.25);
+  assert.equal(rose.ink, '#2B1A4F');
+  assert.equal(rose.mathInk, '#2B1A4F');
+  assert.equal(rose.mute, '#7B6E88');
+  assert.equal(rose.c1, '#6A4BA8');
+  assert.equal(rose.c2, '#FF5FA2');
+  assert.equal(rose.c3, '#C9A0FF');
+  assert.equal(rose.c4, '#D9C2FF');
+
+  assert.ok(Math.abs(ciede2000(rose.ink, rose.paper) - 81.53) < 0.25);
+  assert.ok(Math.abs(ciede2000(rose.mathInk, rose.paper) - 81.53) < 0.25);
+  assert.ok(Math.abs(ciede2000(rose.c1, rose.c2) - 33.55) < 0.25);
+  assert.ok(Math.abs(ciede2000(rose.c2, rose.c3) - 23.67) < 0.25);
+  assert.ok(Math.abs(ciede2000(rose.c1, rose.c3) - 31.05) < 0.25);
+  assert.ok(Math.abs(ciede2000(rose.c2, rose.c4) - 26.83) < 0.25);
+  assert.ok(Math.abs(ciede2000(rose.c3, rose.c4) - 9.42) < 0.25);
 
   assert.ok(Math.abs(ciede2000(night.ink, night.paper) - 89.7) < 0.25);
   assert.ok(Math.abs(ciede2000(night.c1, night.c2) - 27.1) < 0.25);
@@ -212,6 +288,36 @@ test('5. Exact CIEDE2000: rose & night official tokens pass without false-failin
   // Official rose & night pass through evaluate()
   assert.equal(evaluate([{ t: 0, probe: baseProbe({ palette: rose }) }], { comp: 'static' }).pass, true);
   assert.equal(evaluate([{ t: 0, probe: baseProbe({ palette: night }) }], { comp: 'static' }).pass, true);
+
+  // W1 locked 4 Rose duotone pens (P1-P4) + mute pass rosePensOnly; off-palette hex fails
+  const rosePensOk = evaluate([{
+    t: 0,
+    probe: baseProbe({
+      palette: rose,
+      items: [
+        { kind: 'label', str: 'P1', size: 42, color: '#6A4BA8', underColor: '#2B1A4F', box: { x: 240, y: 160, w: 100, h: 48 } },
+        { kind: 'label', str: 'P2', size: 42, color: '#FF5FA2', underColor: '#6B0F2E', box: { x: 400, y: 160, w: 100, h: 48 } },
+        { kind: 'label', str: 'P3', size: 42, color: '#C9A0FF', underColor: '#3D1E7A', box: { x: 560, y: 160, w: 100, h: 48 } },
+        { kind: 'label', str: 'P4', size: 42, color: '#D9C2FF', underColor: '#C2187E', box: { x: 720, y: 160, w: 100, h: 48 } },
+        { kind: 'label', str: 'Mute', size: 42, color: '#7B6E88', box: { x: 880, y: 160, w: 100, h: 48 } },
+      ],
+    }),
+  }], { comp: 'static' });
+  assert.equal(rosePensOk.pass, true, `locked Rose 4-pen probe should pass: ${JSON.stringify(rosePensOk.fails)}`);
+  assert.equal(rosePensOk.checks.rosePensOnly, 0);
+
+  const rosePensBad = evaluate([{
+    t: 0,
+    probe: baseProbe({
+      palette: rose,
+      items: [
+        { kind: 'label', str: 'Off pen', size: 42, color: '#006633', box: { x: 240, y: 160, w: 180, h: 48 } },
+      ],
+    }),
+  }], { comp: 'static' });
+  assert.equal(rosePensBad.pass, false);
+  assert.equal(rosePensBad.checks.rosePensOnly, 1);
+  assert.ok(rosePensBad.fails.some((f) => f.check === 'rosePensOnly'));
 
   // c2 === c3 fails
   const sameC2C3 = evaluate([{
@@ -244,8 +350,8 @@ test('5. Exact CIEDE2000: rose & night official tokens pass without false-failin
   assert.equal(goodSemantic.checks.paletteCollision, 0);
 });
 
-// ---------- 6. #crayon-c1-0 light-palette filter allowlist ----------
-test('6. #crayon-c1-0 allowlist: passes light-palette check while blur/drop-shadow/unknown url(#...) fail', () => {
+// ---------- 6. #crayon-c1-0 light-palette allowlist, W1 focusBlurOnlyDimmed (S2 blur), & Night N1 Quiet Halo ----------
+test('6. #crayon-c1-0, W1 focusBlurOnlyDimmed, & Night N1: dimmed Rose S2 2.5px blur & Night #ink-glow-b* pass while disallowed blur/drop-shadow fail', () => {
   const allowedFilters = [
     { kind: 'svg-filter', id: 'crayon-c1-0', value: 'url(#crayon-c1-0)', hasBlur: false },
     { kind: 'css-filter', value: 'url(#crayon-c1-0)' },
@@ -270,7 +376,7 @@ test('6. #crayon-c1-0 allowlist: passes light-palette check while blur/drop-shad
     assert.ok(res.fails.some((f) => f.check === 'lightFilter'));
   }
 
-  // Dark palette skips lightFilter (checks.lightFilter === 0), while focusNoBlur rejects drop-shadow blur on all palettes (only engine #ink-glow-b* blur is allowed on Night)
+  // Dark palette skips lightFilter (checks.lightFilter === 0), while focusBlurOnlyDimmed rejects drop-shadow blur on all palettes (only engine #ink-glow-b* blur is allowed on Night)
   const darkDropRes = evaluate([{
     t: 0,
     probe: baseProbe({
@@ -280,7 +386,8 @@ test('6. #crayon-c1-0 allowlist: passes light-palette check while blur/drop-shad
   }], { comp: 'static' });
   assert.equal(darkDropRes.checks.lightFilter, 0);
   assert.equal(darkDropRes.pass, false);
-  assert.ok(darkDropRes.fails.some((f) => f.check === 'focusNoBlur'));
+  assert.equal(darkDropRes.checks.focusBlurOnlyDimmed, 1);
+  assert.ok(darkDropRes.fails.some((f) => f.check === 'focusBlurOnlyDimmed'));
 
   // Clean Night palette with #crayon-c1-0 and #crayon-c1-sm passes cleanly
   const darkCleanRes = evaluate([{
@@ -296,7 +403,7 @@ test('6. #crayon-c1-0 allowlist: passes light-palette check while blur/drop-shad
   assert.equal(darkCleanRes.pass, true);
   assert.equal(darkCleanRes.checks.lightFilter, 0);
 
-  // Engine #ink-glow-b* blur passes on Night, while Rose still rejects it with focusNoBlur + lightFilter
+  // Night N1 Quiet Halo (#ink-glow-b*) passes on Night, while Rose rejects it with focusBlurOnlyDimmed + lightFilter
   const nightGlowRes = evaluate([{
     t: 0,
     probe: baseProbe({
@@ -305,7 +412,7 @@ test('6. #crayon-c1-0 allowlist: passes light-palette check while blur/drop-shad
     }),
   }], { comp: 'static' });
   assert.equal(nightGlowRes.pass, true, `Night #ink-glow-b0 should pass: ${JSON.stringify(nightGlowRes.fails)}`);
-  assert.equal(nightGlowRes.checks.focusNoBlur, 0);
+  assert.equal(nightGlowRes.checks.focusBlurOnlyDimmed, 0);
   assert.equal(nightGlowRes.checks.lightFilter, 0);
 
   const roseGlowRes = evaluate([{
@@ -316,8 +423,92 @@ test('6. #crayon-c1-0 allowlist: passes light-palette check while blur/drop-shad
     }),
   }], { comp: 'static' });
   assert.equal(roseGlowRes.pass, false);
-  assert.ok(roseGlowRes.fails.some((f) => f.check === 'focusNoBlur'));
+  assert.ok(roseGlowRes.fails.some((f) => f.check === 'focusBlurOnlyDimmed'));
   assert.ok(roseGlowRes.fails.some((f) => f.check === 'lightFilter'));
+
+  // W1 S2 blur: fixed stdDeviation=2.5 #ink-s2-blur-* arithmetic blur passes ONLY on dimmed Rose siblings
+  const roseS2Dimmed = evaluate([{
+    t: 0,
+    probe: baseProbe({
+      palette: TOKENS.palettes.rose,
+      filters: [{
+        kind: 'svg-filter',
+        id: 'ink-s2-blur-1',
+        value: '<feGaussianBlur stdDeviation="2.5"/><feComposite operator="arithmetic"/>',
+        hasBlur: true,
+        s2Blur: true,
+        stdDeviation: 2.5,
+      }],
+      blurFilters: [{
+        id: 'ink-s2-blur-1',
+        stdDeviation: 2.5,
+        dimmed: true,
+        onFocused: false,
+        onStructure: false,
+        onUnlitInFocusedEq: false,
+      }],
+    }),
+  }], { comp: 'static' });
+  assert.equal(roseS2Dimmed.pass, true, `dimmed Rose S2 2.5px blur should pass: ${JSON.stringify(roseS2Dimmed.fails)}`);
+  assert.equal(roseS2Dimmed.checks.lightFilter, 0);
+  assert.equal(roseS2Dimmed.checks.focusBlurOnlyDimmed, 0);
+
+  const roseS2Focused = evaluate([{
+    t: 0,
+    probe: baseProbe({
+      palette: TOKENS.palettes.rose,
+      filters: [{
+        kind: 'svg-filter',
+        id: 'ink-s2-blur-1',
+        value: '<feGaussianBlur stdDeviation="2.5"/><feComposite operator="arithmetic"/>',
+        hasBlur: true,
+        s2Blur: true,
+        stdDeviation: 2.5,
+      }],
+      blurFilters: [{ id: 'ink-s2-blur-1', stdDeviation: 2.5, dimmed: false, onFocused: true }],
+    }),
+  }], { comp: 'static' });
+  assert.equal(roseS2Focused.pass, false);
+  assert.ok(roseS2Focused.fails.some((f) => f.check === 'focusBlurOnlyDimmed'));
+  assert.ok(roseS2Focused.fails.some((f) => f.check === 'lightFilter'));
+
+  const roseS2WrongSigma = evaluate([{
+    t: 0,
+    probe: baseProbe({
+      palette: TOKENS.palettes.rose,
+      filters: [{
+        kind: 'svg-filter',
+        id: 'ink-s2-blur-2',
+        value: '<feGaussianBlur stdDeviation="4.0"/><feComposite operator="arithmetic"/>',
+        hasBlur: true,
+        s2Blur: true,
+        stdDeviation: 4.0,
+      }],
+      blurFilters: [{ id: 'ink-s2-blur-2', stdDeviation: 4.0, dimmed: true, onFocused: false, onStructure: false, onUnlitInFocusedEq: false }],
+    }),
+  }], { comp: 'static' });
+  assert.equal(roseS2WrongSigma.pass, false);
+  assert.ok(roseS2WrongSigma.fails.some((f) => f.check === 'focusBlurOnlyDimmed'));
+  assert.ok(roseS2WrongSigma.fails.some((f) => f.check === 'lightFilter'));
+
+  const nightS2Blur = evaluate([{
+    t: 0,
+    probe: baseProbe({
+      palette: TOKENS.palettes.night,
+      filters: [{
+        kind: 'svg-filter',
+        id: 'ink-s2-blur-1',
+        value: '<feGaussianBlur stdDeviation="2.5"/><feComposite operator="arithmetic"/>',
+        hasBlur: true,
+        s2Blur: true,
+        stdDeviation: 2.5,
+      }],
+      blurFilters: [{ id: 'ink-s2-blur-1', stdDeviation: 2.5, dimmed: true, onFocused: false }],
+    }),
+  }], { comp: 'static' });
+  assert.equal(nightS2Blur.checks.lightFilter, 0);
+  assert.equal(nightS2Blur.pass, false);
+  assert.ok(nightS2Blur.fails.some((f) => f.check === 'focusBlurOnlyDimmed'));
 });
 
 // ---------- 7. Qualified symbol exemption ----------
@@ -552,7 +743,20 @@ function makeRichDomStub() {
       });
     }
 
-    return { texts, koNodes, strikeNodes };
+    const rejectBracketNodes = [];
+    for (const m of (html || '').matchAll(/<g\b([^>]*data-role="reject-bracket"[^>]*)>/g)) {
+      const attrs = parseTagAttrs(m[1]);
+      const boxParts = attrs['data-ink-box'] ? attrs['data-ink-box'].split(',').map(Number) : null;
+      const rect = (boxParts && boxParts.length === 4 && boxParts.every(Number.isFinite))
+        ? { left: boxParts[0], top: boxParts[1], width: boxParts[2], height: boxParts[3] }
+        : { left: 0, top: 0, width: 0, height: 0 };
+      rejectBracketNodes.push({
+        getAttribute: (k) => (k in attrs ? attrs[k] : null),
+        getBoundingClientRect: () => rect,
+      });
+    }
+
+    return { texts, koNodes, strikeNodes, rejectBracketNodes };
   }
 
   function makeEl(tag) {
@@ -611,16 +815,24 @@ function makeRichDomStub() {
       addEventListener() {},
       removeEventListener() {},
       getBoundingClientRect() {
-        if (el.className.includes('ink-math-item') && el.style.transform) {
-          const tm = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(el.style.transform);
-          if (tm) {
-            const sx = Number(tm[1]);
-            const sy = Number(tm[2]);
-            const sz = Number(el.dataset.size || 48);
-            const w = Math.max(sz, String(el.dataset.latex || '').length * sz * 0.45);
-            const h = sz * 1.1;
-            return { left: sx - w * 0.5, top: sy - h * 0.5, width: w, height: h };
+        if (el.className.includes('ink-math-item')) {
+          if (el.style.transform) {
+            const tm = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(el.style.transform);
+            if (tm) {
+              const sx = Number(tm[1]);
+              const sy = Number(tm[2]);
+              const sz = Number(el.dataset.size || 48);
+              const w = Math.max(sz, String(el.dataset.latex || '').length * sz * 0.45);
+              const h = sz * 1.1;
+              return { left: sx - w * 0.5, top: sy - h * 0.5, width: w, height: h };
+            }
           }
+          const css = String(el.style.cssText || '');
+          const fsz = Number((css.match(/font-size\s*:\s*([\d.]+)px/i) || [])[1]) || Number(el.dataset.size || 100);
+          const plain = _innerHTML.replace(/<[^>]+>/g, '').trim();
+          const w = Math.max(fsz, plain.length * fsz * 0.45);
+          const h = fsz * 1.1;
+          return { left: -99999, top: 0, width: w, height: h };
         }
         return { left: 0, top: 0, width: 1920, height: 1080 };
       },
@@ -639,7 +851,8 @@ function makeRichDomStub() {
         const parsed = makeSvgNodeList(_innerHTML);
         if (sel === 'text[data-ink-text="1"]') return parsed.texts;
         if (sel === '[data-riso="knockout"]') return parsed.koNodes;
-        if (sel === '[data-role="strike"]') return parsed.strikeNodes;
+        if (sel === '[data-role="reject-bracket"]') return parsed.rejectBracketNodes;
+        if (sel === '[data-role="strike"]' || sel.includes('data-role="strike"')) return parsed.strikeNodes;
         if (sel === 'filter') {
           const list = [];
           for (const m of _innerHTML.matchAll(/<filter\b([^>]*)>([\s\S]*?)<\/filter>/gi)) {
@@ -740,15 +953,18 @@ function loadMountedEnv() {
   return { Ink: dom.window.Ink, dom };
 }
 
-test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, knockoutRects, strikes, coverRects, boxedCards, filters, palette, and qual', () => {
+test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, knockoutRects, rejectedItems, rejectBrackets, hasStrikeOrCross, coverRects, boxedCards, filters, palette, and qual', () => {
   const { Ink, dom } = loadMountedEnv();
+  assert.equal(Ink.cue.drawStrike, undefined, 'W2 Wave A purged Ink.cue.drawStrike');
 
-  // 10a. Empty plotBox excluded; populated plotBox (axes + real data mark) included; ghost chip & zOcclusion caught; qual preserved
+  // 10a. Empty plotBox excluded; populated plotBox (axes + real data mark) included; ghost chip & R3 rejectMark caught; qual preserved
   Ink.scene({
     id: 'probe-semantic-bad',
     dur: 1,
     static: true,
     draw(S) {
+      assert.equal(S.strike, undefined, 'W2 Wave A purged S.strike');
+
       // Populated plotBox (has 2 axes + bar data mark inside) -> MUST appear in graphicBoxes
       S.plotBox(140, 120, 1100, 780);
       S.line(220, 820, 1180, 820, { c: 'ink', w: 'mark', axis: true });
@@ -770,9 +986,9 @@ test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, kno
       Ink.micro.knockout(S, { x: 360, y: 240, w: 220, h: 40 });
       S.label(470, 260, 'sample SD of individuals (s)', { size: 38, c: 'ink', font: 'labelVideo', qual: true });
 
-      // Strike painted BEFORE opaque paper cover + digits (V2 s03.d H1 bug) -> zOcclusion === 1
-      Ink.cue.drawStrike(S, { x: 520, y: 420, w: 220, h: 70 });
-      S.rect(500, 405, 260, 100, { c: 'paper', fc: 'paper', fill: 'solid', w: 0 });
+      // W2 R3 margin bracket via S.rejectMark alongside an opaque paper cover + digits
+      S.rejectMark({ x: 520, y: 420, w: 220, h: 70 }, { id: 'rej-part', rejectNote: 'trap' });
+      S.rect(520, 420, 220, 70, { c: 'paper', fc: 'paper', fill: 'solid', w: 0 });
       S.label(630, 455, '1.771', { size: 48, c: 'ink' });
     },
   });
@@ -791,8 +1007,17 @@ test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, kno
   assert.equal(pBad.knockoutRects.length, 3, `expected 3 knockoutRects, got ${JSON.stringify(pBad.knockoutRects)}`);
   assert.equal(pBad.knockoutRects.filter((k) => !k.hasContent).length, 1, 'empty knockout pill detected non-opt-in');
   assert.equal(pBad.knockoutRects.filter((k) => k.hasContent).length, 2, 'populated knockout pills detected');
-  assert.ok(pBad.strikes.length >= 1 && pBad.strikes[0].layer === 'svg');
-  assert.ok(pBad.coverRects.some((c) => c.ord > pBad.strikes[0].ord), 'cover painted after strike recorded');
+  assert.equal(pBad.strikes.length, 0, 'W2 Wave A purged S.strike/drawStrike; strikes stays empty');
+  assert.equal(pBad.hasStrikeOrCross, false, 'R3 margin bracket must report hasStrikeOrCross === false');
+  assert.ok(pBad.coverRects.length >= 1, 'opaque paper cover still recorded in coverRects');
+  assert.equal(pBad.rejectedItems.length, 1);
+  assert.equal(pBad.rejectedItems[0].id, 'rej-part');
+  assert.equal(pBad.rejectedItems[0].note, 'trap');
+  assert.ok(Math.abs(pBad.rejectedItems[0].bracketBox.x - (520 - 34)) < 1, 'R3 bracket sits 34px left of itemBox');
+  assert.equal(pBad.rejectBrackets.length, 1);
+  assert.equal(pBad.rejectBrackets[0].id, 'rej-part');
+  assert.equal(pBad.rejectBrackets[0].strokeW, 5.5);
+  assert.equal(pBad.rejectBrackets[0].note, 'trap');
   assert.equal(pBad.activePanelCount, 3, '3 disjoint boxed cards detected for antiCollage');
   assert.ok(pBad.filters.some((f) => f.id === 'crayon-c1-0' && !f.hasBlur), '#crayon-c1-0 recorded in filters');
   assert.equal(pBad.palette.id, 'rose');
@@ -801,13 +1026,12 @@ test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, kno
   const badLint = evaluate([{ t: 0, probe: pBad }], { comp: 'static' });
   assert.equal(badLint.pass, false);
   assert.ok(badLint.fails.some((f) => f.check === 'ghostChips'));
-  assert.ok(badLint.fails.some((f) => f.check === 'zOcclusion'));
   assert.ok(badLint.fails.some((f) => f.check === 'antiCollage'));
   assert.equal(badLint.checks.lightFilter, 0);
   assert.equal(badLint.checks.paletteCollision, 0);
   ctrlBad.destroy();
 
-  // 10b. Clean scene: 1 solo hero plotBox (with >= 2 marks), populated knockout, strike painted AFTER cover, rejected math
+  // 10b. Clean scene: 1 solo hero plotBox (with >= 2 marks), populated knockout, R3 margin bracket on rejected math
   Ink.scene({
     id: 'probe-semantic-clean',
     dur: 1,
@@ -819,19 +1043,30 @@ test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, kno
       S.bar(300, 420, 900, 60, 0.72, { c: 'c1' });
       Ink.micro.knockout(S, { x: 400, y: 240, w: 320, h: 48 });
       S.label(560, 264, 'sample mean of pulse (bpm)', { size: 40, c: 'ink', font: 'labelVideo' });
-      // Cover painted BEFORE strike -> zOcclusion === 0
+      // Populated cover + label
       S.rect(800, 620, 240, 90, { c: 'paper', fc: 'paper', fill: 'solid', w: 0 });
       S.label(920, 665, '1.771', { size: 52, c: 'ink' });
-      S.strike(800, 690, 1040, 640, { c: 'c2', w: 7 });
-      // Rejected KaTeX math with .ink-math-strike + live sunlit backing
-      S.math(1300, 665, '1.771', { size: 56, live: 1, rejected: true });
+      // Rejected KaTeX math with R3 margin bracket (live: 1 coerced to 0; note clears left rect)
+      S.math(1420, 665, '1.771', { size: 60, live: 1, rejected: true, rejectNote: 'only 90%', id: 'rej-math' });
     },
   });
   const rootClean = dom.makeEl('div');
   const ctrlClean = Ink.mount(rootClean, { scene: 'probe-semantic-clean', look: 'plate', pal: 'rose', t: 0 });
   const pClean = ctrlClean.probe(0);
   assert.equal(pClean.activePanelCount, 0, 'v3 invisible S.plotBox draws zero visible boxed cards');
-  assert.ok(pClean.strikes.some((s) => s.layer === 'math'), 'rejected math records .ink-math-strike');
+  assert.equal(pClean.strikes.length, 0, 'rejected math emits no .ink-math-strike');
+  assert.equal(pClean.hasStrikeOrCross, false, 'clean R3 scene has hasStrikeOrCross === false');
+  assert.equal(pClean.rejectedItems.length, 1);
+  assert.equal(pClean.rejectedItems[0].kind, 'math');
+  assert.equal(pClean.rejectedItems[0].id, 'rej-math');
+  assert.equal(pClean.rejectedItems[0].note, 'only 90%');
+  assert.equal(pClean.rejectedItems[0].placement, 'left');
+  assert.ok(Math.abs(pClean.rejectedItems[0].bracketBox.x - (pClean.rejectedItems[0].itemBox.x - 34)) < 1);
+  assert.equal(pClean.rejectBrackets.length, 1);
+  assert.equal(pClean.rejectBrackets[0].strokeW, 5.5);
+  assert.equal(pClean.rejectBrackets[0].note, 'only 90%');
+  const rejMathProbeItem = pClean.items.find((it) => it.kind === 'math');
+  assert.ok(rejMathProbeItem && rejMathProbeItem.rejected === true && rejMathProbeItem.live === 0, 'R3 rejected math keeps rejected=true and live=0');
   assert.ok(pClean.items.some((it) => it.qual === true && it.str.includes('sample mean of pulse')), 'qualified pattern auto-recognized');
 
   const cleanLint = evaluate([{ t: 0, probe: pClean }], { comp: 'static' });
@@ -842,6 +1077,9 @@ test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, kno
   assert.equal(cleanLint.checks.paletteCollision, 0);
   assert.equal(cleanLint.checks.lightFilter, 0);
   assert.equal(cleanLint.checks.antiCollage, 0);
+  assert.equal(cleanLint.checks.rejectBracketClear, 0);
+  assert.equal(cleanLint.checks.noCrossOrStrike, 0);
+  assert.equal(cleanLint.checks.rosePensOnly, 0);
 
   // Injecting a GaussianBlur filter in fgSvg is caught by probe().filters & evaluate()
   const fgSvg = rootClean.children[0].children[2].children[1].children[0];
@@ -850,6 +1088,7 @@ test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, kno
   const blurLint = evaluate([{ t: 0, probe: pBlur }], { comp: 'static' });
   assert.equal(blurLint.pass, false);
   assert.ok(blurLint.fails.some((f) => f.check === 'lightFilter' && f.msg.includes('bad-blur')));
+  assert.ok(blurLint.fails.some((f) => f.check === 'focusBlurOnlyDimmed'));
   ctrlClean.destroy();
 
   // 10c. Bare empty paper S.rect pill (without Ink.micro.knockout) also fails non-opt-in ghostChips
@@ -893,6 +1132,40 @@ test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, kno
   assert.ok(gamedLint.checks.graphicFill < 0.05, `expected tiny graphicFill, got ${gamedLint.checks.graphicFill}`);
   assert.ok(gamedLint.fails.some((f) => f.check === 'graphicFill'));
   ctrlGamed.destroy();
+
+  // 10e. R3 rejected S.label & legacy strike:true detection via probe().hasStrikeOrCross
+  Ink.scene({
+    id: 'probe-r3-label',
+    dur: 1,
+    static: true,
+    draw(S) {
+      S.label(960, 500, 'Wrong guess', { size: 48, c: 'ink', live: 1, rejected: true, rejectNote: 'too narrow', id: 'rej-lbl' });
+    },
+  });
+  const rootLbl = dom.makeEl('div');
+  const ctrlLbl = Ink.mount(rootLbl, { scene: 'probe-r3-label', look: 'plate', pal: 'rose', t: 0 });
+  const pLbl = ctrlLbl.probe(0);
+  assert.equal(pLbl.rejectedItems.length, 1);
+  assert.equal(pLbl.rejectedItems[0].id, 'rej-lbl');
+  assert.equal(pLbl.rejectedItems[0].note, 'too narrow');
+  assert.equal(pLbl.rejectBrackets.length, 1);
+  assert.equal(pLbl.hasStrikeOrCross, false);
+  const rejLblItem = pLbl.items.find((it) => it.kind === 'label');
+  assert.ok(rejLblItem && rejLblItem.rejected === true && rejLblItem.live === 0, 'R3 rejected label coerces live=0');
+  ctrlLbl.destroy();
+
+  Ink.scene({
+    id: 'probe-legacy-strike-opt',
+    dur: 1,
+    static: true,
+    draw(S) {
+      S.line(500, 500, 900, 500, { c: 'c2', w: 6, strike: true });
+    },
+  });
+  const rootStrikeOpt = dom.makeEl('div');
+  const ctrlStrikeOpt = Ink.mount(rootStrikeOpt, { scene: 'probe-legacy-strike-opt', look: 'plate', pal: 'rose', t: 0 });
+  assert.equal(ctrlStrikeOpt.probe(0).hasStrikeOrCross, true, 'legacy strike: true option flagged via probe().hasStrikeOrCross');
+  ctrlStrikeOpt.destroy();
 });
 
 // ---------- 11. Taste Lock §4: Honest graphicFill & wireframeTextBox anti-slop guard ----------
@@ -1099,9 +1372,27 @@ test('12. W5 video-lint: calmPacing [112,155] (warn >158/<112, fail >168/<102, r
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-semantic-v2-'));
   try {
     fs.mkdirSync(path.join(tmpDir, 'narration'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'SPINE.md'), `# Teaching Spine
+
+## Teaching Brief
+1. **What is really happening, in my own words?** Fourteen pulses spread around a single steady center.
+2. **Wrong guess a beginner makes:** Thinking the center fixes how widely individual beats vary.
+3. **What the viewer will see that shows the guess is wrong:** Individual dots stretch wide around the same center line.
+4. **One everyday picture, why it behaves like the math, and where it stops working:** Beads sliding along one numbered wooden ruler; stops working when measurements twist in two directions.
+5. **Real situation it lives in:** Comparing clinic pulse readings before and after rest.
+6. **Arc (question -> surprise -> payoff -> where it breaks):** Question why averages match -> surprise at wide scatter -> payoff reading center plus spread -> breaks with skewed outliers.
+`);
     fs.writeFileSync(path.join(tmpDir, 'assets.js'), `globalThis.__INK_VIDEO_ASSETS = {
       parts: {
-        heroPlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } }
+        heroPlot: {
+          kind: 'diagram',
+          customPicture: true,
+          box: { x: 560, y: 280, w: 800, h: 360 },
+          draw(S, pState, ctx) {
+            S.poly([[600, 580], [960, 320], [1320, 580]], ctx.spot('band'));
+            S.path([[640, 480], [1280, 480]], ctx.spot('band'));
+          }
+        }
       }
     };`);
     const makeEpisode = (beatOverrides = {}) => ({
@@ -1113,11 +1404,15 @@ test('12. W5 video-lint: calmPacing [112,155] (warn >158/<112, fail >168/<102, r
       audio: { preset: 'calm-tutor', rate: CALM_PACING_BOUNDS.rate },
       scenes: [{
         id: 's01',
+        initialParts: ['heroPlot'],
         beats: [{
           id: 's01.a',
           narration: 'Picture fourteen resting pulse readings laid out cleanly across the plate [pause 0.7] so we can inspect their calm steady center and individual spread together before opening any formula.',
           shows: [{ claim: 'pulse plot', target: 'heroPlot', at: 'clause:0' }],
-          subCues: [{ at: 'clause:0', solo: ['heroPlot'], focus: ['heroPlot'] }],
+          subCues: [
+            { at: 'clause:0', shot: 'lean', target: 'heroPlot' },
+            { at: 'clause:1', shot: 'back' },
+          ],
           ...beatOverrides,
         }],
       }],

@@ -176,10 +176,10 @@
         "tier": "l3",
         "midRounds": 2,
         "verdict": "APPROVE",
-        "gitHeadSha": "a588d2eef27a90b2845d921bee210e290fb54059",
+        "gitHeadSha": "0f8cafa3b79b693debe3b9f46eff5b0e774a212c",
         "reviewerThreadId": "thread:delegated-task:command%3Amcp%3A5fd155d2-1ebd-4ed8-99b5-9e99c8e3e1f6%3Adelegate-task%3Ateam1-s5-phase1-auditor-final-v1",
         "evidencePath": "/tmp/inkpress-sprint5-team1-review/auditor-final-report.md",
-        "note": "W3 T1-1/T1-2/T1-4/T1-5 + Phase 0 1.3s/Natural Flow + W1/W2 sync; L1 Sol (14/14) -> L3 mid R1-R2 (cap 2/2) -> Haiku Exception Auditor APPROVE + fresh L1 Sol confirm APPROVE on test/lint-semantic.test.mjs:991 clearance fix (blob c3d824d, 31/31 story-lint + 13/13 lint-semantic; re-bind gitHeadSha on Sprint 5 commit)",
+        "note": "W3 T1-1/T1-2/T1-4/T1-5 + Phase 0 1.3s/Natural Flow + W1/W2 sync; L1 Sol (14/14) -> L3 mid R1-R2 (cap 2/2) -> Haiku Exception Auditor APPROVE + fresh L1 Sol confirm APPROVE on test/lint-semantic.test.mjs:991 clearance fix (blob c3d824d, 31/31 story-lint + 13/13 lint-semantic; bound to 0f8cafa)",
         "reviewedAt": "2026-11-27T17:21:00Z"
       },
       "team2": {
@@ -187,21 +187,21 @@
         "midRounds": 2,
         "verdict": "APPROVE",
         "perceptualChecked": true,
-        "gitHeadSha": "a588d2eef27a90b2845d921bee210e290fb54059",
+        "gitHeadSha": "0f8cafa3b79b693debe3b9f46eff5b0e774a212c",
         "reviewerThreadId": "thread:delegated-task:command%3Amcp%3A6cc9a5a5-db13-4304-9a8c-abc2b06726de%3Adelegate-task%3Ateam2-s5-integ5-review-l2-opus-r4",
         "evidencePath": "/tmp/inkpress-sprint5-team2-r2-review-packet.md",
-        "note": "W1+W2+W3 T2-1..T2-9+lint+docs+patterns+class-shell + all 5 Integration sweep regression fixes (badges 4/4, cli 14/14, tour 7/7, scale 2/2, audio-video-render 22/22, video-cli:677 PASS, tools 33/33, v8 15/15, video-stage 38/38, DESIGN -261 B, ENGINE -17 B); L3 mid R2 (2/2) + Haiku R3 Audit PASS + R4 Sol 6.2 high L1 APPROVE + R4 Opus 5.5 high L2 APPROVE (perceptualChecked:true, 0B/0M/0m; re-bind gitHeadSha on Sprint 5 commit)",
+        "note": "W1+W2+W3 T2-1..T2-9+lint+docs+patterns+class-shell + all 5 Integration sweep regression fixes (badges 4/4, cli 14/14, tour 7/7, scale 2/2, audio-video-render 22/22, video-cli:677 PASS, tools 33/33, v8 15/15, video-stage 38/38, DESIGN -261 B, ENGINE -17 B); L3 mid R2 (2/2) + Haiku R3 Audit PASS + R4 Sol 6.2 high L1 APPROVE + R4 Opus 5.5 high L2 APPROVE (perceptualChecked:true, 0B/0M/0m; bound to 0f8cafa)",
         "reviewedAt": "2026-11-27T22:18:00Z"
       },
       "team3": {
         "tier": "l2",
         "midRounds": 0,
         "verdict": "APPROVE",
-        "gitHeadSha": "a588d2eef27a90b2845d921bee210e290fb54059",
+        "gitHeadSha": "0f8cafa3b79b693debe3b9f46eff5b0e774a212c",
         "reviewerThreadId": "thread:delegated-task:command%3Amcp%3A9f37c11f-9990-438b-8e83-8175bdb67765%3Adelegate-task%3Ateam3-s5-phase1-l2-eco-r2",
         "authorThreadId": "thread:delegated-task:command%3Amcp%3A9f37c11f-9990-438b-8e83-8175bdb67765%3Adelegate-task%3Ateam3-s5-phase1-closeout2-v1",
         "evidencePath": "/tmp/inkpress-studio-guard/team3-s5-phase1-l2-eco-r2-evidence.md",
-        "note": "pointPauseSec 1.3s + T1-3 init starter (5/5 SCOPE_OK, 58/58 L0 green: 18/18 audio + 17/17 audio-pacing + 22/22 audio-video-render + video-cli init); Full 3-Lab Unanimous APPROVE (Opus 5.5 high + Gemini Neon high + Codex gpt-6.2-sol high auto-resumed R5 APPROVE, 0 defects; re-bind gitHeadSha on Sprint 5 commit)",
+        "note": "pointPauseSec 1.3s + T1-3 init starter (5/5 SCOPE_OK, 58/58 L0 green: 18/18 audio + 17/17 audio-pacing + 22/22 audio-video-render + video-cli init); Full 3-Lab Unanimous APPROVE (Opus 5.5 high + Gemini Neon high + Codex gpt-6.2-sol high auto-resumed R5 APPROVE, 0 defects; bound to 0f8cafa)",
         "reviewedAt": "2026-11-27T18:03:00Z"
       },
       "integration": {
@@ -209,7 +209,7 @@
         "midRounds": 0,
         "verdict": "APPROVE",
         "perceptualChecked": true,
-        "gitHeadSha": "a588d2eef27a90b2845d921bee210e290fb54059",
+        "gitHeadSha": "0f8cafa3b79b693debe3b9f46eff5b0e774a212c",
         "reviewerThreadId": "thread:delegated-task:command%3Amcp%3A55caea9a-8d82-4312-8a32-ae0b1154ec19%3Adelegate-task%3Ainteg-s5-l2-opus-ux-v1",
         "authorThreadId": "thread:delegated-task:command%3Amcp%3Ae1c52436-15cb-4c75-b9a0-63a04495a65b%3Adelegate-task%3Ainteg-s5-sync-pack-sweep-v2",
         "evidencePath": "/tmp/inkpress-sprint5-integ/l2-opus-ux-review.md",

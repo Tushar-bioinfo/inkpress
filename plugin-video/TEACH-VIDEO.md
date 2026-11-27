@@ -7,8 +7,8 @@ Read once per episode before editing `SPINE.md`, `assets.js`, `episode.json`. Au
 ## 1. Voice, Pedagogy & Visual-Proof Rules
 
 1. **Friend-Over-Coffee Voice:** Talk to a half-tired listener reluctant to study right now. Hook a real tension (*"pause with me — this is where almost everyone grabs the wrong number"*, *"your brain naturally goes..."*), use fuller, slightly wordy human sentences + check-ins (*"right?"*, *"here's the wild part"*, *"what I mean by that is..."*, *"all that really means is..."*). Never read clipped bullets aloud.
-2. **Real Terms, Earned (Unassumed-Term Rule):** Never hide vocabulary. Only terms under `ink learner show` `skip` (`knows >= 2`) are assumed. Otherwise: **show** concrete toy quantity -> **say** in plain words -> **name** real term -> **then** symbol/formula. Echo profile `connection`/`anchor` when helpful (`knows: 1`: show+plain in 1 clause; `knows >= 2`: name + 1-clause anchor).
-3. **Calm Divided Beats & Dwell (`calm-tutor`):** Split formula, cutaway, and resolution into separate calm beats (`~3–5` lines, **`30–65` words**; warn `<20`/`>75`, fail `>90`) with **`[pause 0.7]`** (`0.5–0.7 s`/`[pause short]`) after new quantities/cuts + **`[pause 1.5]`–`[pause 2.0]`** / **`[pause breath]`** (`1.7 s`). Locked `calm-tutor`: `af_heart` **`rate: 0.87`**, **`[112, 155]` WPM** (target `135`, warn `<112`/`>158`, fail `<102`/`>168`), **`leadSec: 0.30`**, **`holdSec: 1.50`** (`1.80 s` gap), **`resultHoldSec: 1.70`** (`2.00 s` gap), `predictHoldSec: 5.50`, `computeHoldSec: 6.50`, `--sfx subtle`, clean `captions.vtt` (isolate `pronounce`). Feel it on `--format clip --first 1`.
+2. **Real Terms, Earned (Unassumed-Term Rule):** Never hide vocabulary. Only terms under `ink learner show` `skip` (`knows >= 2`) are assumed. Otherwise: **show** concrete toy quantity -> **plain** words -> **name & unpack** real term conversationally (*"what I mean by that is..."*) -> **formula**/symbol. Echo profile `connection`/`anchor` when helpful (`knows: 1`: show+plain in 1 clause; `knows >= 2`: name + 1-clause anchor).
+3. **Calm Divided Beats & Dwell (`calm-tutor`):** Split formula, cutaway, and resolution into separate calm beats (`~3–5` lines, **`30–65` words**; warn `<20`/`>75`, fail `>90`) with **`[pause 0.7]`** (`0.6–0.8 s`/`[pause short]`) after new quantities/cuts + **`[pause 1.5]`–`[pause 2.0]`** / **`[pause breath]`** (`1.7 s`). Locked `calm-tutor`: `af_heart` **`rate: 0.87`**, **`[112, 155]` WPM** (target `135`, warn `<112`/`>158`, fail `<102`/`>168`), **`leadSec: 0.30`**, **`holdSec: 1.50`** (`1.80 s` gap), **`resultHoldSec: 1.70`** (`2.00 s` gap), `predictHoldSec: 5.50`, `computeHoldSec: 6.50`, `--sfx subtle`, clean `captions.vtt` (isolate `pronounce`). Feel it on `--format clip --first 1`.
    - **Transitions & Dwell:** `replace`/`solo` `~1.70–1.80 s` (`0.60` retire + `0.20–0.30` breath + `0.90` enter), `cutaway` `~0.90 s` (return `0.85 s`, `hardCut` `0 s`), `reveal` `0.40 s`. Enforce **`<= 2` transitions/beat**; states **`>= 1.5 s`** dwell (`>= 2.2–2.5 s` target, `< voiceEnd`, **`holds.postSec >= 0.8 s`** targeting `1.50`/`1.70 s`); formulas **`>= 4.0 s`** (`>= 4.5 s` target, NO mid-beat multi-overwrite).
 4. **BINGO Rule (Zero Unshown Mental Math):** Never park on a static table/card during causal, spatial, geometric, area, or comparative claims (*mirror, split, shrink, stretch, explode, push outward, spill, overlap, project, rotate, fold, bind, cancel, widen/narrow, leaves X%*). Prove change via active cuts/zooms in `shows[]` (`kind: "contrast"`/`"cutaway"`) targeting geometry/mechanism parts.
 5. **Micro-Mechanism Cutaways:** Never teleport Input -> Output. Cut/zoom into the engine doing the work (`shows[]` `cutaway: true` or `kind: "cutaway"`).
@@ -16,13 +16,13 @@ Read once per episode before editing `SPINE.md`, `assets.js`, `episode.json`. Au
    - **Provenance:** Concrete toy -> plain-words recipe (`formulaPart`) before plugged numbers -> operand `clause:i` `subCues` (`{ provenance: { symbol, meaning, color } }`, Symbol Ledger color) lighting operand twins and dimming siblings (§3) while voicing value + meaning (*"<value>, <what it counts>"*). Waived to 1-clause anchor when `meta.prereqKnows >= 2`.
    - **4 Angles** (`<= 3` new ideas/ep; `meta.angles`/`angles[]`): **Logical**, **Mathematical**, **Visual**, **Geometrical**.
 
-**5-Move Beat Structure:** **(1) Hook** misconception -> **(2) Ground & Unpack** toy -> plain words -> **(3) Name** real term -> **(4) Walk** logic/math (formula-first + provenance) -> **(5) Prove visually** via back-and-forth cuts + micro-mechanism cutaway.
+**5-Move Beat Structure:** **(1) Hook** misconception -> **(2) Show & Plain** concrete toy in plain words -> **(3) Name & Unpack** real term conversationally -> **(4) Walk** logic/math (formula-first + provenance) -> **(5) Prove visually** via back-and-forth cuts + micro-mechanism cutaway.
 
 ## 2. Calibration Anchors (Voice Rhythm & Cross-Domain Cutaways)
 
 ### 2.1 Bad vs. Good — Voice & Visual-Proof Contrast (pattern, fill with your topic)
 - **BAD (clipped + parked):** *"Don't pick `<trap value>`, because `<claim>`. Pick `<answer>`."* while holding a static table/card.
-- **GOOD:** *"Pause with me — `<trap value>` is the classic trap. `[pause 0.6]` Watch what happens if we use it: `<claim slowly, right?>` `[pause 0.7]` So we cross it out — all that really means is `<plain gloss>` — `[pause 0.6]` and lock in `<answer>` as our **`<real term>`**."*
+- **GOOD:** *"Pause with me for a second — `<trap value>` is where almost everyone accidentally grabs the wrong number, right? `[pause 0.7]` Watch what actually happens if we use it: `<show physical/geometric failure in plain words>`. `[pause breath]` So we cross it out and lock in `<answer>` — what we call our **`<real term>`**; all that really means is `<plain gloss>`."*
   - *Stage:* `clause:0` zooms trap -> `clause:1` hard `cutaway: true` (`replace`) to geometry/mechanism move -> `clause:2` snaps back, `c2` strike on trap, spotlights answer (`release` at `post`).
 
 ### 2.2 Cross-Domain Cutaway Pattern Table (Anchors, Never Templates)
@@ -86,12 +86,12 @@ Read once per episode before editing `SPINE.md`, `assets.js`, `episode.json`. Au
         {"at":"post","release":true}
       ], "holds": { "leadSec": 0.30, "postSec": 1.70 } },
     { "id": "s03.d1", "concept": "core", "formulaPart": "formula", "angles": ["mathematical"],
-      "narration": "Here's the recipe in plain words first. [pause 0.7] Now our numbers: {toy.a}, what a counts, [pause 0.7] over {toy.b}, what b counts, gives {calc.y}.",
+      "narration": "Let's write the recipe in plain words first, before touching any numbers, right? [pause 0.7] Now we plug in {toy.a} — the first quantity we actually measured — [pause 0.7] divide by {toy.b}, our matching baseline count, and land cleanly on {calc.y}.",
       "shows": [{"claim":"plain recipe","target":"formula","at":"clause:0"},{"claim":"plugged twins","target":"worked","at":"clause:1"}],
       "subCues": [
         {"at":"clause:0","reveal":["formula"],"focus":["formula:a","@a"]},
-        {"at":"clause:1","reveal":["worked"],"spotlight":{"targets":["worked:a","@a"],"zoom":true},"provenance":{"symbol":"a","meaning":"what a counts","color":"c2"}},
-        {"at":"clause:2","focus":["worked:b","@b"],"provenance":{"symbol":"b","meaning":"what b counts","color":"c1"}},
+        {"at":"clause:1","reveal":["worked"],"spotlight":{"targets":["worked:a","@a"],"zoom":true},"provenance":{"symbol":"a","meaning":"first measured quantity","color":"c2"}},
+        {"at":"clause:2","focus":["worked:b","@b"],"provenance":{"symbol":"b","meaning":"matching baseline count","color":"c1"}},
         {"at":"post","release":true}
       ], "holds": { "leadSec": 0.30, "postSec": 1.70 } }
   ] }],

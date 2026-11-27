@@ -16,6 +16,7 @@ import {
   parsePauseSegments,
   stripPauseTags,
 } from './audio-text.mjs';
+import * as audioText from './audio-text.mjs';
 import { loadProfile } from './kit.mjs';
 import { TEX_FIELD_KEYS, findInlineSlashFractions } from './lesson-lint.mjs';
 import {
@@ -55,7 +56,7 @@ export const GATE6_RUBRICS = Object.freeze({
   fourAngleIntuition: 'All 4 transfer intuition angles (Logical, Mathematical, Visual, Geometrical) organically proven and mapped via meta.angles or beat angles[].',
   qualifiedNaming: 'Keep real technical terms and unpack generously; exact "of what" qualifiers across speech, bare L3 plate labels (S1), and Symbol Ledger.',
   calmPacing: 'Warm friend-over-coffee voice, divided breathing beats (30-65 words), [pause 0.7] short + [pause 1.5]-[pause 2.0] / [pause breath] (1.7s) breathing pauses, 0.30/1.50/1.70s holds (1.80s/2.00s inter-beat gaps), [112, 155] spoken WPM (target 135, warn >158, fail >168, rate 0.87), clean captions.vtt.',
-  fullPlateCraft: 'paintPastelBg oil-pastel ground, engine-automatic live:1 1.0x focus (zero expansion/containers: Rose flipped duotone no glow, Night soft theme glow, dim 0.38/0.42), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera.',
+  fullPlateCraft: 'paintPastelBg oil-pastel ground, engine-automatic live: 1 1.0x focus (Rose own-hue rest + P1-P4 focus no glow, Night glow no container rings, dim 0.20/0.42), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera, W1-W3 gates (attentionChoreography, canvasUtilization, textScaleToSpace, restingContrast, motionLiveness, roseHueKept, roseNoFlip, focusPaletteOnlyLive, noContainerGlow).',
   l3ClassFidelity: 'All 9 L3+ sections complete in offline class.html, live toy.compute sliders, per-move Kokoro Listen .mk sync, mobile Expand >= 820px, zero stretching.',
 });
 
@@ -196,7 +197,7 @@ const MATH_TRANSFORM_PATTERNS = [
   'e\\^',
   'sigmoid',
   'logits?',
-  'temperature',
+  '(?:softmax|scaling|boltzmann|annealing|inverse)\\s+temperature|temperature(?:\\s+|[-])(?:scaling|scaled|parameter|dial|schedule)',
   'normaliz(?:e|es|ed|ing|ation)',
   'roc\\b',
   'auc\\b',
@@ -306,14 +307,53 @@ const MATH_TRANSFORM_PATTERNS = [
 ];
 export const MATH_TRANSFORM_RE = new RegExp(`\\b(?:${MATH_TRANSFORM_PATTERNS.join('|')})(?:\\b|(?<=\\^))`, 'i');
 
-const BUILTIN_PHONETIC_LEAKS = [
-  'rel-loo',
-  't-snee',
-  'u-map',
-  'single cell r n a seek',
-  'single nucleus r n a seek',
-  'r n a seek',
-];
+const BUILTIN_PRONOUNCE_PROBES = Object.freeze([
+  'scRNA-seq',
+  'snRNA-seq',
+  'RNA-seq',
+  'H&E',
+  'ReLU',
+  'softmax',
+  'PCA',
+  'SVD',
+  'AUC',
+  'ROC',
+  'UMAP',
+  't-SNE',
+  'GLM',
+  'MLE',
+  'DNA',
+  'RNA',
+  'CPU',
+  'GPU',
+]);
+
+function deriveBuiltinPhoneticLeaks() {
+  const seen = new Set();
+  const leaks = [];
+  const pushLeak = (rawTerm, rawRep) => {
+    const rep = String(rawRep || '').replace(/\s+/g, ' ').trim();
+    if (!rep) return;
+    if (rawTerm && rep.toLowerCase() === String(rawTerm).trim().toLowerCase()) return;
+    const norm = rep.toLowerCase();
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    leaks.push(rep);
+  };
+  if (Array.isArray(audioText.DEFAULT_PRONOUNCE)) {
+    for (const entry of audioText.DEFAULT_PRONOUNCE) {
+      if (Array.isArray(entry) && typeof entry[1] === 'string') {
+        pushLeak(null, entry[1]);
+      }
+    }
+  }
+  for (const term of BUILTIN_PRONOUNCE_PROBES) {
+    pushLeak(term, audioText.normalizeForSpeech(term, {}));
+  }
+  return Object.freeze(leaks.sort((a, b) => b.length - a.length));
+}
+
+export const BUILTIN_PHONETIC_LEAKS = deriveBuiltinPhoneticLeaks();
 
 function isPlainObject(v) {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -333,15 +373,25 @@ function interpolateNumbersInText(text, numbers) {
   });
 }
 
+function parseVttTimestamp(raw) {
+  const m = /^\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})\s*$/.exec(String(raw || ''));
+  if (!m) return null;
+  const hh = m[1] ? Number(m[1]) : 0;
+  const mm = Number(m[2]);
+  const ss = Number(m[3]);
+  const ms = Number(m[4]);
+  return hh * 3600 + mm * 60 + ss + ms / 1000;
+}
+
 /**
- * Extract spoken cue payload text from WebVTT, skipping header/metadata blocks,
- * cue identifiers, timestamps, and standard WebVTT inline cue span tags.
+ * Parse WebVTT blocks into ordered `{ index, id, startSec, endSec, text }` cue objects,
+ * skipping header/metadata blocks and inline cue span tags while preserving math inequalities.
  */
-export function extractVttCueText(vttText) {
+export function parseVttCues(vttText) {
   const norm = String(vttText || '').replace(/\r\n?/g, '\n');
   const blocks = norm.split(/\n[ \t]*\n/);
-  const parts = [];
-  const tsRe = /^\s*(?:\d{2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->\s*(?:\d{2}:)?\d{2}:\d{2}[.,]\d{3}/;
+  const cues = [];
+  const tsRe = /^\s*((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})\s*-->\s*((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})(?:\s+.*)?$/;
   const vttTagRe = /<\/?(?:c|i|b|u|v|lang|ruby|rt)(?:\.[^>\s]+)?(?:\s+[^>]*)?>/gi;
   for (const block of blocks) {
     const lines = block.split('\n').map((l) => l.trimEnd());
@@ -349,14 +399,46 @@ export function extractVttCueText(vttText) {
     if (!firstNonEmpty) continue;
     if (/^(?:WEBVTT|NOTE|STYLE|REGION)\b/i.test(firstNonEmpty.trim())) continue;
     const tsIdx = lines.findIndex((l) => tsRe.test(l));
-    const textLines = tsIdx >= 0
-      ? lines.slice(tsIdx + 1)
-      : lines.filter((l) => l.trim().length > 0 && !/^\d+$/.test(l.trim()));
+    let id = null;
+    let startSec = null;
+    let endSec = null;
+    let textLines;
+    if (tsIdx >= 0) {
+      const tsMatch = tsRe.exec(lines[tsIdx]);
+      startSec = tsMatch ? parseVttTimestamp(tsMatch[1]) : null;
+      endSec = tsMatch ? parseVttTimestamp(tsMatch[2]) : null;
+      for (let k = tsIdx - 1; k >= 0; k--) {
+        const cand = lines[k].trim();
+        if (cand) {
+          id = cand;
+          break;
+        }
+      }
+      textLines = lines.slice(tsIdx + 1);
+    } else {
+      textLines = lines.filter((l) => l.trim().length > 0 && !/^\d+$/.test(l.trim()));
+    }
     if (textLines.length === 0) continue;
-    const cleaned = textLines.join(' ').replace(vttTagRe, ' ').trim();
-    if (cleaned) parts.push(cleaned);
+    const cleaned = textLines.join(' ').replace(vttTagRe, ' ').replace(/\s+/g, ' ').trim();
+    if (cleaned) {
+      cues.push({
+        index: cues.length,
+        id,
+        startSec,
+        endSec,
+        text: cleaned,
+      });
+    }
   }
-  return parts.join(' ').replace(/\s+/g, ' ').trim();
+  return cues;
+}
+
+/**
+ * Extract spoken cue payload text from WebVTT, skipping header/metadata blocks,
+ * cue identifiers, timestamps, and standard WebVTT inline cue span tags.
+ */
+export function extractVttCueText(vttText) {
+  return parseVttCues(vttText).map((c) => c.text).join(' ').replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -374,19 +456,144 @@ export function countPhraseTokenMatches(text, phrase) {
   return (normText.match(re) || []).length;
 }
 
-function collectEpisodeAuthoredPlainText(episode, numbers) {
-  const chunks = [];
+function collectEpisodeAuthoredBeats(episode, numbers) {
+  const beatsOut = [];
   const scenes = Array.isArray(episode?.scenes) ? episode.scenes : [];
   for (const sc of scenes) {
+    const sceneId = typeof sc?.id === 'string' ? sc.id : null;
     const beats = Array.isArray(sc?.beats) ? sc.beats : [];
     for (const beat of beats) {
       if (!isPlainObject(beat)) continue;
       const raw = interpolateNumbersInText(collectBeatNarrationText(beat), numbers);
-      const plain = stripPauseTags(raw);
-      if (plain) chunks.push(plain);
+      const authoredPlain = stripPauseTags(raw);
+      if (!authoredPlain) continue;
+      beatsOut.push({
+        beatId: typeof beat.id === 'string' && beat.id.trim() ? beat.id.trim() : null,
+        sceneId,
+        authoredPlain,
+      });
     }
   }
-  return chunks.join(' ').replace(/\s+/g, ' ').trim();
+  return beatsOut;
+}
+
+function collectEpisodeAuthoredPlainText(episode, numbers) {
+  return collectEpisodeAuthoredBeats(episode, numbers)
+    .map((b) => b.authoredPlain)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getCueBeatWindow(beatCue) {
+  if (!isPlainObject(beatCue)) return null;
+  const vs = toFiniteNumber(beatCue.voiceStartSec);
+  const ve = toFiniteNumber(beatCue.voiceEndSec);
+  if (vs !== null && ve !== null && ve > vs) {
+    return { startSec: vs, endSec: ve };
+  }
+  const bs = toFiniteNumber(beatCue.beatStartSec);
+  const be = toFiniteNumber(beatCue.beatEndSec);
+  if (bs !== null && be !== null && be > bs) {
+    return { startSec: bs, endSec: be };
+  }
+  if (Array.isArray(beatCue.clauses) && beatCue.clauses.length > 0) {
+    const starts = beatCue.clauses.map((c) => toFiniteNumber(c?.episodeStartSec)).filter((v) => v !== null);
+    const ends = beatCue.clauses.map((c) => toFiniteNumber(c?.episodeEndSec)).filter((v) => v !== null);
+    if (starts.length > 0 && ends.length > 0) {
+      const s = Math.min(...starts);
+      const e = Math.max(...ends);
+      if (e > s) return { startSec: s, endSec: e };
+    }
+  }
+  return null;
+}
+
+function alignVttCuesToBeats(vttCues, authoredBeats, cues) {
+  if (!cues || !Array.isArray(vttCues) || vttCues.length === 0 || !Array.isArray(authoredBeats) || authoredBeats.length === 0) {
+    return { aligned: false, mode: 'episode', pairs: null };
+  }
+  const beatRecords = authoredBeats.map((b) => {
+    const beatCue = b.beatId ? lookupLintBeatCue(cues, b.beatId) : null;
+    return {
+      beatId: b.beatId,
+      authoredPlain: b.authoredPlain,
+      beatCue,
+      window: getCueBeatWindow(beatCue),
+      vttTexts: [],
+    };
+  });
+  const byBeatId = new Map();
+  for (const rec of beatRecords) {
+    if (rec.beatId) byBeatId.set(rec.beatId, rec);
+  }
+
+  // Strategy A: explicit VTT cue identifier matching beatId
+  if (vttCues.every((c) => c.id && byBeatId.has(c.id))) {
+    for (const c of vttCues) byBeatId.get(c.id).vttTexts.push(c.text);
+    return { aligned: true, mode: 'id', pairs: beatRecords };
+  }
+
+  // Strategy B: VTT cue timestamps matched against cues.json beat/voice windows
+  const windowedBeats = beatRecords.filter((r) => r.window !== null);
+  const allVttTimed = vttCues.every((c) => c.startSec !== null && c.endSec !== null);
+  if (windowedBeats.length > 0 && allVttTimed) {
+    let allMatched = true;
+    for (const c of vttCues) {
+      let bestRec = null;
+      let bestOverlap = 0;
+      for (const rec of windowedBeats) {
+        const overlap = Math.min(c.endSec, rec.window.endSec) - Math.max(c.startSec, rec.window.startSec);
+        if (overlap > bestOverlap) {
+          bestOverlap = overlap;
+          bestRec = rec;
+        }
+      }
+      if (!bestRec) {
+        const mid = (c.startSec + c.endSec) / 2;
+        let bestDist = Infinity;
+        for (const rec of windowedBeats) {
+          if (mid >= rec.window.startSec - 0.25 && mid <= rec.window.endSec + 0.25) {
+            const center = (rec.window.startSec + rec.window.endSec) / 2;
+            const dist = Math.abs(mid - center);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestRec = rec;
+            }
+          }
+        }
+      }
+      if (!bestRec) {
+        allMatched = false;
+        break;
+      }
+      bestRec.vttTexts.push(c.text);
+    }
+    if (allMatched) {
+      return { aligned: true, mode: 'timestamp', pairs: beatRecords };
+    }
+    return { aligned: false, mode: 'episode', pairs: null };
+  }
+
+  // Strategy C: ordered beat cues in cues.json when timestamps are absent (1:1 with VTT cues)
+  const rawOrderedIds = Array.isArray(cues.beatList)
+    ? cues.beatList.map((b) => (b && typeof b.beatId === 'string' ? b.beatId.trim() : null))
+    : authoredBeats.map((b) => (b.beatId && isPlainObject(cues.beats?.[b.beatId]) ? b.beatId : null));
+  const orderedCueBeatIds = [];
+  const seenIds = new Set();
+  for (const bid of rawOrderedIds) {
+    if (!bid || seenIds.has(bid) || !byBeatId.has(bid)) continue;
+    seenIds.add(bid);
+    orderedCueBeatIds.push(bid);
+  }
+  if (orderedCueBeatIds.length > 0 && orderedCueBeatIds.length === vttCues.length) {
+    for (let i = 0; i < vttCues.length; i++) {
+      byBeatId.get(orderedCueBeatIds[i]).vttTexts.push(vttCues[i].text);
+    }
+    return { aligned: true, mode: 'order', pairs: beatRecords };
+  }
+
+  return { aligned: false, mode: 'episode', pairs: null };
 }
 
 function toList(val) {
@@ -3275,40 +3482,68 @@ export function lintVideoEpisode(epInput, opts = {}) {
         fix: 'regenerate captions.vtt via `ink video narrate` using stripPauseTags()',
       });
     }
-    const vttCueText = extractVttCueText(vttText);
-    const authoredPlain = collectEpisodeAuthoredPlainText(episode, numbers);
-    const reportedLeaks = new Set();
+    const checkVttScopeForLeaks = (vttScopeText, authoredScopeText, beatId = null) => {
+      if (!vttScopeText) return;
+      const reportedLeaks = new Set();
+      const reportedExcess = [];
 
-    for (const [k, v] of Object.entries(episode.pronounce || {})) {
-      const key = String(k || '').trim();
-      const rep = String(v || '').replace(/\s+/g, ' ').trim();
-      if (!rep || rep.toLowerCase() === key.toLowerCase()) continue;
-      const vttCount = countPhraseTokenMatches(vttCueText, rep);
-      if (vttCount === 0) continue;
-      const authoredCount = countPhraseTokenMatches(authoredPlain, rep);
-      if (vttCount > authoredCount) {
-        reportedLeaks.add(rep.toLowerCase());
-        fails.push({
-          rule: 'vtt-pronounce-leak',
-          field: 'captions.vtt',
-          msg: `captions.vtt contains leaked phonetic pronounce replacement ${JSON.stringify(rep)} (for ${JSON.stringify(key)}; ${vttCount} in VTT vs ${authoredCount} authored)`,
-          fix: 'keep normalizeForSpeech() strictly on TTS input; write sayPlain to captions.vtt',
-        });
+      for (const [k, v] of Object.entries(episode.pronounce || {})) {
+        const key = String(k || '').trim();
+        const rep = String(v || '').replace(/\s+/g, ' ').trim();
+        if (!rep || rep.toLowerCase() === key.toLowerCase()) continue;
+        const vttCount = countPhraseTokenMatches(vttScopeText, rep);
+        if (vttCount === 0) continue;
+        const authoredCount = countPhraseTokenMatches(authoredScopeText, rep);
+        if (vttCount > authoredCount) {
+          reportedLeaks.add(rep.toLowerCase());
+          reportedExcess.push({ phrase: rep, excess: vttCount - authoredCount });
+          fails.push({
+            rule: 'vtt-pronounce-leak',
+            field: 'captions.vtt',
+            msg: beatId
+              ? `captions.vtt (beat "${beatId}") contains leaked phonetic pronounce replacement ${JSON.stringify(rep)} (for ${JSON.stringify(key)}; ${vttCount} in VTT vs ${authoredCount} authored)`
+              : `captions.vtt contains leaked phonetic pronounce replacement ${JSON.stringify(rep)} (for ${JSON.stringify(key)}; ${vttCount} in VTT vs ${authoredCount} authored)`,
+            fix: 'keep normalizeForSpeech() strictly on TTS input; write sayPlain to captions.vtt',
+          });
+        }
       }
-    }
-    for (const leak of BUILTIN_PHONETIC_LEAKS) {
-      if (reportedLeaks.has(leak.toLowerCase())) continue;
-      const vttCount = countPhraseTokenMatches(vttCueText, leak);
-      if (vttCount === 0) continue;
-      const authoredCount = countPhraseTokenMatches(authoredPlain, leak);
-      if (vttCount > authoredCount) {
-        fails.push({
-          rule: 'vtt-pronounce-leak',
-          field: 'captions.vtt',
-          msg: `captions.vtt contains phonetic TTS artifact ${JSON.stringify(leak)}`,
-          fix: 'regenerate captions.vtt from sayPlain text instead of spoken TTS string',
-        });
+      for (const leak of BUILTIN_PHONETIC_LEAKS) {
+        if (reportedLeaks.has(leak.toLowerCase())) continue;
+        const vttCount = countPhraseTokenMatches(vttScopeText, leak);
+        if (vttCount === 0) continue;
+        const authoredCount = countPhraseTokenMatches(authoredScopeText, leak);
+        const covered = reportedExcess.reduce(
+          (sum, prev) => sum + prev.excess * countPhraseTokenMatches(prev.phrase, leak),
+          0,
+        );
+        const netExcess = vttCount - covered - authoredCount;
+        if (netExcess > 0) {
+          reportedLeaks.add(leak.toLowerCase());
+          reportedExcess.push({ phrase: leak, excess: netExcess });
+          fails.push({
+            rule: 'vtt-pronounce-leak',
+            field: 'captions.vtt',
+            msg: beatId
+              ? `captions.vtt (beat "${beatId}") contains phonetic TTS artifact ${JSON.stringify(leak)} (${vttCount} in VTT vs ${authoredCount} authored)`
+              : `captions.vtt contains phonetic TTS artifact ${JSON.stringify(leak)}`,
+            fix: 'regenerate captions.vtt from sayPlain text instead of spoken TTS string',
+          });
+        }
       }
+    };
+
+    const parsedVttCues = parseVttCues(vttText);
+    const authoredBeats = collectEpisodeAuthoredBeats(episode, numbers);
+    const alignment = alignVttCuesToBeats(parsedVttCues, authoredBeats, cues);
+    if (alignment.aligned) {
+      for (const rec of alignment.pairs) {
+        if (rec.vttTexts.length === 0) continue;
+        checkVttScopeForLeaks(rec.vttTexts.join(' ').replace(/\s+/g, ' ').trim(), rec.authoredPlain, rec.beatId);
+      }
+    } else {
+      const vttCueText = parsedVttCues.map((c) => c.text).join(' ').replace(/\s+/g, ' ').trim();
+      const authoredPlain = authoredBeats.map((b) => b.authoredPlain).join(' ').replace(/\s+/g, ' ').trim();
+      checkVttScopeForLeaks(vttCueText, authoredPlain, null);
     }
   }
 

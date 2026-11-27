@@ -18,10 +18,10 @@ Build calm Riso videos (`<= 19.8 MB` MP4, `captions.vtt`, `cues.json`) and synce
 
 ## 1. Eight-Step Workflow
 
-1. **Read memory** (1 batch; read `~/.viz-os/learner.yaml` only via `ink learner show`, write only via `ink learner record` / `ink series add`; media prefs: `~/.inkpress/profile.json`):
+1. **Read memory** (1 batch; read `~/.viz-os/learner.yaml` only via `ink learner show`, write `learner.yaml` only via `ink learner record`; series JSON via `ink series add`; media prefs: `~/.inkpress/profile.json`):
    ```bash
    ink learner show --topic "<topic>" --prereqs "<p1,p2,...>"   # skip / refresh / teach-from-zero, anchors, connections
-   ink series show <slug>
+   ink series show <slug> --compact   # includes visualsUsed.analogies
    ```
 2. **Calibrate (1 brief message, 2–3 questions, wait):** Drop any the profile answers — (a) prior topics or mental models you know well? (b) familiar analogy world to compare to? (c) depth (`big-picture | working | full-maths`) & goal? Cold/non-interactive/`"just build"`: don't wait — unrated prereqs default to `knows: 0` (`teach-from-zero`), `working`, profile `anchors` or everyday objects, warm voice; record 1 line in `SPINE.md`.
 3. **Shape × Style (`<= 3` new ideas/ep):** Shapes `build-by-hand` | `follow-the-data` | `ground-up`; Styles `trace-one` | `break-first` | `side-by-side` | `zoom` | `build-and-break`. Split `> 3` ideas into What/How/Why (`part >= 2` needs `reachBack` + `think: { reachBack: true }` in scenes 1–3):

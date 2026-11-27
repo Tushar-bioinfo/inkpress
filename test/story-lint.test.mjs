@@ -10,13 +10,16 @@ import {
   CALM_TUTOR_HOLDS as AUDIO_HOLDS,
   CALM_TUTOR_WPM_BOUNDS as AUDIO_WPM_BOUNDS,
 } from '../cli/audio.mjs';
+import { normalizeForSpeech } from '../cli/audio-text.mjs';
 import {
   BEAT_PACING_BOUNDS,
+  BUILTIN_PHONETIC_LEAKS,
   CALM_PACING_BOUNDS,
   CALM_TUTOR_HOLDS,
   CALM_TUTOR_WPM_BOUNDS,
   CAUSAL_GEOMETRIC_CLAIM_RE,
   GATE6_PILLARS,
+  GATE6_RUBRICS,
   GATE6_STORY_CHECKS,
   GEOMETRY_PART_KINDS,
   MATH_TRANSFORM_RE,
@@ -34,6 +37,7 @@ import {
   formatVisualLintLines,
   lintVideoEpisode,
   parseFocusTarget,
+  parseVttCues,
   runVideoLint,
   validateGate6Audit,
 } from '../cli/video-lint.mjs';
@@ -2761,5 +2765,339 @@ test('19. W2 attention choreography: accepts partId:subKey, @tag, spotlight (zoo
     } finally {
       ep.cleanup();
     }
+  }
+});
+
+// ---------- 20. GATE6_RUBRICS.fullPlateCraft W1 & W1-W3 gates (Sprint 4 P1 #1) ----------
+test('20. GATE6_RUBRICS.fullPlateCraft: reflects W1 focus rule (0.20/0.42, P1-P4, no glow on Rose, no container rings on Night) & all W1-W3 gates', () => {
+  const rubric = GATE6_RUBRICS.fullPlateCraft;
+  assert.ok(!/flipped duotone/i.test(rubric), `stale flipped duotone text must be removed: ${rubric}`);
+  assert.ok(!rubric.includes('0.38/0.42'), `stale 0.38/0.42 dim must be removed: ${rubric}`);
+  for (const snippet of [
+    'live: 1',
+    'Rose own-hue rest',
+    'P1-P4',
+    'no glow',
+    'Night glow no container rings',
+    '0.20/0.42',
+    'attentionChoreography',
+    'canvasUtilization',
+    'textScaleToSpace',
+    'restingContrast',
+    'motionLiveness',
+    'roseHueKept',
+    'roseNoFlip',
+    'focusPaletteOnlyLive',
+    'noContainerGlow',
+  ]) {
+    assert.ok(rubric.includes(snippet), `GATE6_RUBRICS.fullPlateCraft missing ${JSON.stringify(snippet)}: ${rubric}`);
+  }
+});
+
+// ---------- 21. Narrowed temperature transform regex (Sprint 4 P2 #1) ----------
+test('21. MATH_TRANSFORM_RE temperature: ignores ordinary temperature mentions while catching transform-qualified phrases', () => {
+  for (const ordinary of [
+    'room temperature',
+    'body temperature',
+    'uniform temperature',
+    'ambient water temperature rises smoothly',
+  ]) {
+    assert.equal(MATH_TRANSFORM_RE.test(ordinary), false, `ordinary phrase must NOT trigger MATH_TRANSFORM_RE: ${ordinary}`);
+  }
+  for (const transformPhrase of [
+    'softmax temperature',
+    'scaling temperature',
+    'boltzmann temperature',
+    'annealing temperature',
+    'inverse temperature',
+    'temperature scaling',
+    'temperature-scaling',
+    'temperature parameter',
+    'temperature dial',
+    'temperature schedule',
+  ]) {
+    assert.equal(MATH_TRANSFORM_RE.test(transformPhrase), true, `transform phrase MUST trigger MATH_TRANSFORM_RE: ${transformPhrase}`);
+  }
+
+  const assets = {
+    parts: {
+      heroPlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } },
+    },
+  };
+  const makeTempEp = (id, narration) => makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id, title: id, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          narration,
+          shows: [{ claim: 'plot display', target: 'heroPlot', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['heroPlot'] }],
+          holds: { leadSec: 0.3, postSec: 1.5 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  const epRoom = makeTempEp('room-temp-ok', 'Hold the sample steadily at room temperature [pause 0.7] while checking baseline counts on our clean plot.');
+  const epScaling = makeTempEp('temp-scaling-cut', 'Apply temperature scaling directly to the score vector [pause 0.7] before inspecting final values on our plot.');
+  const epSoftmax = makeTempEp('softmax-temp-cut', 'Adjust the softmax temperature parameter carefully [pause 0.7] before inspecting final values on our plot.');
+  try {
+    const okRes = lintVideoEpisode(epRoom.dir, { draft: false });
+    assert.equal(okRes.ok, true, `room temperature without cutaway must pass: ${JSON.stringify(okRes.fails)}`);
+
+    const scalingRes = lintVideoEpisode(epScaling.dir, { draft: false });
+    assert.equal(scalingRes.ok, false);
+    assert.ok(scalingRes.fails.some((f) => f.rule === 'mechanism-cutaway-present'), `temperature scaling must require cutaway: ${JSON.stringify(scalingRes.fails)}`);
+
+    const softmaxRes = lintVideoEpisode(epSoftmax.dir, { draft: false });
+    assert.equal(softmaxRes.ok, false);
+    assert.ok(softmaxRes.fails.some((f) => f.rule === 'mechanism-cutaway-present'), `softmax temperature must require cutaway: ${JSON.stringify(softmaxRes.fails)}`);
+  } finally {
+    epRoom.cleanup();
+    epScaling.cleanup();
+    epSoftmax.cleanup();
+  }
+});
+
+// ---------- 22. Per-cue VTT pronounce leak detection & DEFAULT_PRONOUNCE alignment (Sprint 4 P2 #2) ----------
+test('22. Per-cue VTT pronounce check: aligns BUILTIN_PHONETIC_LEAKS with audio-text, catches cross-beat masking, and preserves episode-wide fallback', () => {
+  for (const tok of ['ReLU', 'softmax', 'PCA', 't-SNE', 'UMAP', 'scRNA-seq', 'H&E', 'GPU']) {
+    const spoken = normalizeForSpeech(tok, {});
+    assert.ok(BUILTIN_PHONETIC_LEAKS.includes(spoken), `expected BUILTIN_PHONETIC_LEAKS to include ${JSON.stringify(spoken)} for ${tok}`);
+  }
+
+  const parsed = parseVttCues(
+    'WEBVTT\n\nNOTE ignore\n\ns01.a\n00:00:00.300 --> 00:00:04.500\n<v Tutor>Check <i>soft-max</i> first.</v>\n\n2\n00:00:05.000 --> 00:00:09.000\nThen compute P C A.\n',
+  );
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].id, 's01.a');
+  assert.equal(parsed[0].startSec, 0.3);
+  assert.equal(parsed[0].endSec, 4.5);
+  assert.equal(parsed[0].text, 'Check soft-max first.');
+  assert.equal(parsed[1].id, '2');
+  assert.equal(parsed[1].text, 'Then compute P C A.');
+
+  const assets = {
+    parts: {
+      heroPlot: { kind: 'plot', box: { x: 160, y: 140, w: 1600, h: 760 } },
+    },
+  };
+
+  // 22a. Expanded DEFAULT_PRONOUNCE builtin leaks ('soft-max', 'P C A') & single longest-match deduplication ('single cell R N A seek')
+  const epSingleEp = (narration, vtt) => makeTempEpisode({
+    assets,
+    episode: {
+      meta: { id: 'builtin-vtt-check', title: 'Builtin VTT leak check', angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        layout: 'solo',
+        beats: [{
+          id: 's01.a',
+          narration,
+          shows: [{ claim: 'plot display', target: 'heroPlot', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['heroPlot'] }],
+          holds: { leadSec: 0.3, postSec: 1.5 },
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+    vtt,
+  });
+
+  const epSoftmaxPca = epSingleEp(
+    'Pass scores through softmax [pause 0.7] and inspect the PCA axes on screen.',
+    'WEBVTT\n\n1\n00:00:00.300 --> 00:00:06.000\nPass scores through soft-max and inspect the P C A axes on screen.\n',
+  );
+  const epScRna = epSingleEp(
+    'Cluster scRNA-seq measurements smoothly [pause 0.7] across the clean reference plot.',
+    'WEBVTT\n\n1\n00:00:00.300 --> 00:00:06.000\nCluster single cell R N A seek measurements smoothly across the clean reference plot.\n',
+  );
+  try {
+    const res1 = lintVideoEpisode(epSoftmaxPca.dir, { draft: false });
+    assert.equal(res1.ok, false);
+    assert.ok(res1.fails.some((f) => f.rule === 'vtt-pronounce-leak' && f.msg.includes('"soft-max"')));
+    assert.ok(res1.fails.some((f) => f.rule === 'vtt-pronounce-leak' && f.msg.includes('"P C A"')));
+
+    const res2 = lintVideoEpisode(epScRna.dir, { draft: false });
+    assert.equal(res2.ok, false);
+    const rnaLeaks = res2.fails.filter((f) => f.rule === 'vtt-pronounce-leak');
+    assert.equal(rnaLeaks.length, 1, `overlapping RNA sub-phrases must deduplicate to 1 fail, got: ${JSON.stringify(rnaLeaks)}`);
+    assert.ok(rnaLeaks[0].msg.includes('"single cell R N A seek"'));
+  } finally {
+    epSoftmaxPca.cleanup();
+    epScRna.cleanup();
+  }
+
+  // 22b. Per-cue timestamp-aligned anti-masking test (authored "eta" in beat A omitted in cue 1; leaked "eta" in beat B cue 2)
+  const twoBeatEp = {
+    meta: { id: 'per-cue-vtt-mask', title: 'Per-cue VTT masking check', angles: fullAngles('s01.a') },
+    pronounce: { 'η': 'eta' },
+    scenes: [{
+      id: 's01',
+      layout: 'solo',
+      beats: [
+        {
+          id: 's01.a',
+          narration: 'First introduce plain eta clearly [pause 0.7] before plotting the baseline rate.',
+          shows: [{ claim: 'plot display', target: 'heroPlot', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', solo: ['heroPlot'] }],
+          holds: { leadSec: 0.3, postSec: 1.5 },
+        },
+        {
+          id: 's01.b',
+          narration: 'Then update symbol η calmly [pause 0.7] until the step settles.',
+          shows: [{ claim: 'plot display', target: 'heroPlot', at: 'clause:0' }],
+          subCues: [{ at: 'clause:0', focus: ['heroPlot'] }],
+          holds: { leadSec: 0.3, postSec: 1.5 },
+        },
+      ],
+    }],
+    class: { cover: {}, knobs: [], moves: [], l3: {} },
+  };
+  const timedCues = {
+    preset: 'calm-tutor',
+    beatList: [
+      { beatId: 's01.a', words: 11, spokenSec: 5.0, spokenWpm: 132, voiceStartSec: 0.3, voiceEndSec: 5.5 },
+      { beatId: 's01.b', words: 9, spokenSec: 4.1, spokenWpm: 132, voiceStartSec: 7.5, voiceEndSec: 12.5 },
+    ],
+  };
+
+  const maskedTimed = makeTempEpisode({
+    assets,
+    episode: twoBeatEp,
+    cues: timedCues,
+    vtt: [
+      'WEBVTT',
+      '',
+      '1',
+      '00:00:00.300 --> 00:00:05.500',
+      'First introduce plain step size clearly before plotting the baseline rate.',
+      '',
+      '2',
+      '00:00:07.500 --> 00:00:12.500',
+      'Then update symbol eta calmly until the step settles.',
+      '',
+    ].join('\n'),
+  });
+  const cleanTimed = makeTempEpisode({
+    assets,
+    episode: twoBeatEp,
+    cues: timedCues,
+    vtt: [
+      'WEBVTT',
+      '',
+      '1',
+      '00:00:00.300 --> 00:00:05.500',
+      'First introduce plain eta clearly before plotting the baseline rate.',
+      '',
+      '2',
+      '00:00:07.500 --> 00:00:12.500',
+      'Then update symbol η calmly until the step settles.',
+      '',
+    ].join('\n'),
+  });
+  const splitCleanTimed = makeTempEpisode({
+    assets,
+    episode: twoBeatEp,
+    cues: timedCues,
+    vtt: [
+      'WEBVTT',
+      '',
+      '1',
+      '00:00:00.300 --> 00:00:02.800',
+      'First introduce plain eta clearly',
+      '',
+      '2',
+      '00:00:02.800 --> 00:00:05.500',
+      'before plotting the baseline rate.',
+      '',
+      '3',
+      '00:00:07.500 --> 00:00:12.500',
+      'Then update symbol η calmly until the step settles.',
+      '',
+    ].join('\n'),
+  });
+
+  // 22c. Order-aligned (untimed 1:1 cues) vs episode-wide fallback (merged cue when counts mismatch)
+  const untimedCues = {
+    preset: 'calm-tutor',
+    beatList: [{ beatId: 's01.a' }, { beatId: 's01.b' }],
+  };
+  const maskedOrdered = makeTempEpisode({
+    assets,
+    episode: twoBeatEp,
+    cues: untimedCues,
+    vtt: [
+      'WEBVTT',
+      '',
+      '1',
+      '00:00:00.300 --> 00:00:05.500',
+      'First introduce plain step size clearly before plotting the baseline rate.',
+      '',
+      '2',
+      '00:00:07.500 --> 00:00:12.500',
+      'Then update symbol eta calmly until the step settles.',
+      '',
+    ].join('\n'),
+  });
+  const fallbackPass = makeTempEpisode({
+    assets,
+    episode: twoBeatEp,
+    cues: untimedCues,
+    vtt: [
+      'WEBVTT',
+      '',
+      '1',
+      '00:00:00.300 --> 00:00:12.500',
+      'First introduce plain eta clearly before plotting the baseline rate. Then update symbol η calmly until the step settles.',
+      '',
+    ].join('\n'),
+  });
+  const fallbackFail = makeTempEpisode({
+    assets,
+    episode: twoBeatEp,
+    cues: untimedCues,
+    vtt: [
+      'WEBVTT',
+      '',
+      '1',
+      '00:00:00.300 --> 00:00:12.500',
+      'First introduce plain eta clearly before plotting the baseline rate. Then update symbol eta calmly until the step settles.',
+      '',
+    ].join('\n'),
+  });
+
+  try {
+    const maskedRes = lintVideoEpisode(maskedTimed.dir, { draft: false });
+    assert.equal(maskedRes.ok, false, 'beat B leak must NOT be masked by omitted word in beat A');
+    assert.ok(
+      maskedRes.fails.some((f) => f.rule === 'vtt-pronounce-leak' && f.msg.includes('s01.b') && f.msg.includes('"eta"')),
+      `expected beat s01.b eta leak fail, got: ${JSON.stringify(maskedRes.fails)}`,
+    );
+
+    assert.equal(lintVideoEpisode(cleanTimed.dir, { draft: false }).ok, true);
+    assert.equal(lintVideoEpisode(splitCleanTimed.dir, { draft: false }).ok, true);
+
+    const ordRes = lintVideoEpisode(maskedOrdered.dir, { draft: false });
+    assert.equal(ordRes.ok, false, 'untimed 1:1 cue order alignment must catch beat B leak');
+    assert.ok(ordRes.fails.some((f) => f.rule === 'vtt-pronounce-leak' && f.msg.includes('s01.b')));
+
+    assert.equal(lintVideoEpisode(fallbackPass.dir, { draft: false }).ok, true);
+
+    const fbFailRes = lintVideoEpisode(fallbackFail.dir, { draft: false });
+    assert.equal(fbFailRes.ok, false);
+    assert.ok(fbFailRes.fails.some((f) => f.rule === 'vtt-pronounce-leak' && /2 in VTT vs 1 authored/.test(f.msg)));
+  } finally {
+    maskedTimed.cleanup();
+    cleanTimed.cleanup();
+    splitCleanTimed.cleanup();
+    maskedOrdered.cleanup();
+    fallbackPass.cleanup();
+    fallbackFail.cleanup();
   }
 });

@@ -13,7 +13,7 @@ Author a v8 film (`Ink.lesson({...})` in `lessons/<id>.js`); runtime handles pla
 
 Use `ink-motion` when learners need **order**, **dataflow**, step-by-step `calc`, whole-to-part zoom (`dive` / `rise` / `focus`), or a what-if `knob` (single still -> `ink`).
 
-Each `data` key and `ops` output is a part: `pick` lifts a row/column/cell (`do NOT set blank: true` on `pick`), `stage` composes parts + operators + faded context (`{ id, s: 0.6, a: 0.45 }`, `s >= 0.54`), and `focus` pushes in without rebuilding. Borrow small moves from `lessons/softmax.js` and `lessons/parts-demo.js`.
+Each `data` key and `ops` output is a part: `pick` lifts a row/column/cell (`do NOT set blank: true` on `pick`), `stage` composes parts + operators + faded context (`{ id, s: 0.6, a: 0.45 }`, `s >= 0.54`), and `focus` pushes in without rebuilding.
 
 ## 2. Progressive-disclosure workflow
 

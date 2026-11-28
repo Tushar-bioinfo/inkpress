@@ -65,3 +65,10 @@ Never raise `knows` without learner confirmation (only pass `--confirm-knows con
 - Max **8 tool calls** per lesson; use `ink catalog --compact` instead of opening `engine/`, `forms/`, `patterns/`, or single-figure cards.
 - Add `--audio` to `ink lesson build` (supports `--preset calm-tutor|standard-clip`, `beats[*].narration`, and inline `[pause Xs]`; `InkClassShell` plays per-move Listen clips natively with no duplicate floating voice bar).
 - Reply in `<= 5` lines: output path, toy + depth, check status, and next question.
+
+## Runtime Signatures
+
+Lesson specs are data: the lesson engine takes no author draw callbacks.
+- `drawMarker(S, st)`: `opts.drawMarker` of `Ink.motion.drawStepPath(S, waypoints, p, opts)` / `Ink.motion.drawRollAlong(S, curveOrPts, p, opts)`; replaces the bead. `st`: `x`, `y` (roll adds `dx`, `dy`, `angle`). Only for hand-written sheet code, e.g. `Ink.motion.drawRollAlong(S, pts, 0.5, { drawMarker: (S, st) => S.dot(st.x, st.y, 12, { c: 'c2' }) });`
+- `strikeBox`, `autoGlow`: video `assets.js` part fields only; no lesson use.
+- `ctx.beat`: lesson-engine internal (`les.beats[k]`: `k`, `t0`, `steps`, `at`); authors never read it.

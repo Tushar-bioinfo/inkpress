@@ -219,6 +219,13 @@ export const Q_HOLD_MIN_SEC = 3.5;
 export const THINK_PROMPT_WARN_WORDS = 14;
 export const THINK_PROMPT_MAX_WORDS = 18;
 export const THINK_PROMPT_MAX_CHARS = 110;
+export const STACKED_PAUSE_CAP_SEC = 2.0;
+export const TEMPORAL_LINT_RULES = Object.freeze([
+  'cut-continuity',
+  'stacked-pause-cap',
+  'raw-latex-leak',
+  'camera-noop-zoom',
+]);
 
 const VIDEO_TEX_FIELDS = new Set([...TEX_FIELD_KEYS, 'formulaTex', 'pluggedTex']);
 
@@ -1012,7 +1019,7 @@ function probePartDraw(def, numbers, inkObj, trackingState, ctxOverrides = null)
           return noopBox;
         };
       }
-      if (prop === 'text' || prop === 'label' || prop === 'note') {
+      if (prop === 'text' || prop === 'label' || prop === 'note' || prop === 'tag') {
         return (...args) => {
           const optsObj = isPlainObject(args[3]) ? args[3] : null;
           if (optsObj && typeof optsObj.a === 'number' && optsObj.a <= 0.002) {
@@ -1021,9 +1028,18 @@ function probePartDraw(def, numbers, inkObj, trackingState, ctxOverrides = null)
           const rawStr = typeof args[2] === 'string'
             ? args[2]
             : args.find((a) => typeof a === 'string');
+          if (prop === 'tag' && optsObj?.math === true) {
+            if (typeof rawStr === 'string' && rawStr.trim()) info.mathTexts.push(rawStr);
+            return noopBox;
+          }
           if (typeof rawStr === 'string' && rawStr.trim()) {
             const str = isPlainObject(numbers) ? interpolateStageString(rawStr, numbers) : rawStr;
-            info.textCalls.push({ method: prop, text: String(str).replace(/\s+/g, ' ').trim() });
+            info.textCalls.push({
+              method: prop,
+              text: String(str).replace(/\s+/g, ' ').trim(),
+              rawText: String(rawStr),
+              islandsFalse: optsObj?.islands === false,
+            });
           }
           return noopBox;
         };
@@ -1109,6 +1125,9 @@ function probePartDraw(def, numbers, inkObj, trackingState, ctxOverrides = null)
     Object.assign(probeCtx, ctxOverrides);
     if (ctxOverrides.clauseIdx != null && ctxOverrides.clause == null) {
       probeCtx.clause = { index: ctxOverrides.clauseIdx, text: '' };
+    }
+    for (const k of ['beatT', 'beatDur', 'beatP', 'speechP', 'clauseIdx', 'clauseT', 'clauseDur', 'clauseP', 'live']) {
+      if (ctxOverrides[k] !== undefined) probePState[k] = ctxOverrides[k];
     }
   }
   const mapProbeSub = (p, a = 0, b = 1) => {
@@ -4212,10 +4231,37 @@ function extractCameraPushesFromEvent(ev, evPath) {
   return pushes;
 }
 
-function runCameraNoopZoomCheck(episode, assetsInfo, fails) {
+const WIDE_CAMERA_POSE = Object.freeze({
+  isWide: true,
+  scale: 1,
+  cx: 960,
+  cy: 540,
+  target: null,
+});
+
+function hasSchemaFailOnField(fails, prefix) {
+  if (!Array.isArray(fails) || !prefix) return false;
+  const dotPrefix = `${prefix}.`;
+  return fails.some((f) => f && f.rule !== 'camera-noop-zoom' && typeof f.field === 'string'
+    && (f.field === prefix || f.field.startsWith(dotPrefix)));
+}
+
+function runCameraNoopZoomCheck(episode, assetsInfo, fails, cues = null, pointPauseSec = DEFAULT_POINT_PAUSE_SEC) {
   const { checkNoopZoom, NOOP_ZOOM_MIN_SCALE: engineMinScale } = loadVideoEngineHelpers();
   if (typeof checkNoopZoom !== 'function') return;
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
   const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  let cursorSec = 0;
+
+  let curPose = WIDE_CAMERA_POSE;
+  let holdAcrossBeats = false;
+  let holdAcrossScenes = false;
+  let activeFromSubCue = false;
+  let sceneHadPriorZoom = false;
+  let lastPushTime = -Infinity;
+  let pendingReturn = null;
+  let prevBeatEndedZoomed = false;
+  let schemaUnknownCam = false;
 
   for (let si = 0; si < scenes.length; si++) {
     const sc = scenes[si];
@@ -4224,19 +4270,58 @@ function runCameraNoopZoomCheck(episode, assetsInfo, fails) {
     const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
     const scAnchors = { ...assetsInfo.global.anchors, ...(scChunk?.anchors || {}) };
 
+    if (si > 0 && !holdAcrossScenes) {
+      curPose = WIDE_CAMERA_POSE;
+      holdAcrossBeats = false;
+      activeFromSubCue = false;
+      sceneHadPriorZoom = false;
+      pendingReturn = null;
+      prevBeatEndedZoomed = false;
+      schemaUnknownCam = false;
+    }
+
     for (let bi = 0; bi < sc.beats.length; bi++) {
       const beat = sc.beats[bi];
       if (!isPlainObject(beat)) continue;
       const bp = `scenes[${si}].beats[${bi}]`;
-      const evList = [{ ev: beat, evPath: bp }];
-      if (Array.isArray(beat.subCues)) {
-        beat.subCues.forEach((sub, sci) => {
-          if (isPlainObject(sub)) evList.push({ ev: sub, evPath: `${bp}.subCues[${sci}]` });
-        });
+      const beatId = String(beat.id || `${sc.id || 's'}.b${bi + 1}`);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec });
+      cursorSec = bt.end;
+
+      if (bi > 0) {
+        if (pendingReturn && pendingReturn.t <= bt.start + 1e-6) {
+          curPose = pendingReturn.toPose || WIDE_CAMERA_POSE;
+          pendingReturn = null;
+        }
+        prevBeatEndedZoomed = !curPose.isWide;
+        if (!curPose.isWide && !holdAcrossBeats) {
+          curPose = WIDE_CAMERA_POSE;
+          activeFromSubCue = false;
+        }
       }
 
-      for (const { ev, evPath } of evList) {
-        const pushes = extractCameraPushesFromEvent(ev, evPath);
+      const evList = [{ order: 0, t: bt.start, ev: beat, evPath: bp, isSubCue: false }];
+      if (Array.isArray(beat.subCues)) {
+        beat.subCues.forEach((sub, sci) => {
+          if (!isPlainObject(sub)) return;
+          const { t } = resolveLintCueTime(sub.at, bt, sub.leadAdvance);
+          evList.push({ order: sci + 1, t, ev: sub, evPath: `${bp}.subCues[${sci}]`, isSubCue: true });
+        });
+      }
+      evList.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.order - b.order));
+
+      const setWidePose = () => {
+        curPose = WIDE_CAMERA_POSE;
+        holdAcrossBeats = false;
+        holdAcrossScenes = false;
+        activeFromSubCue = false;
+        prevBeatEndedZoomed = false;
+        pendingReturn = null;
+        schemaUnknownCam = false;
+      };
+
+      const validatePushes = (pushes, ev, evPath, t, isSubCue, opts = {}) => {
         for (const push of pushes) {
           const camOpts = push.camOpts || {};
           const targetLabel = typeof push.target === 'string' ? push.target.trim() : '';
@@ -4253,7 +4338,19 @@ function runCameraNoopZoomCheck(episode, assetsInfo, fails) {
           }
 
           const resolved = resolveCameraTargetBox(push, scParts, scAnchors);
-          if (!resolved.box) continue;
+          if (!resolved.box) {
+            if (!hasSchemaFailOnField(fails, push.fieldPath) && !hasSchemaFailOnField(fails, evPath)) {
+              const label = targetLabel || 'camera.box';
+              fails.push({
+                rule: 'camera-noop-zoom',
+                field: `${push.fieldPath}.camera-noop-zoom`,
+                msg: `camera/lean target "${label}" has no declared box or anchor in assets.js; resolved camera does not change`,
+                fix: `declare box/anchor for "${label}" in assets.js (smaller than plate so zoom >= ${engineMinScale.toFixed(2)}x) or remove the absent camera move`,
+              });
+            }
+            continue;
+          }
+
           const zoomRes = checkNoopZoom(resolved.box, camOpts);
           if (!zoomRes.ok) {
             const label = targetLabel || 'camera.box';
@@ -4269,7 +4366,1112 @@ function runCameraNoopZoomCheck(episode, assetsInfo, fails) {
               msg: `camera/lean target "${label}"${fallbackNote} (${dims}) resolves to ${obsScale}x zoom (< ${minScale}x minimum)`,
               fix: `part "${label}" resolved to ${obsScale}x (< ${minScale}x minimum): give it its own smaller part (or declare/frame a smaller sub-key anchor like "${targetLabel.split(':')[0] || 'partId'}:<key>") so resolved zoom >= ${minScale}x`,
             });
+            continue;
           }
+
+          const nextPose = {
+            isWide: false,
+            scale: toFiniteNumber(zoomRes.cam?.scale) ?? toFiniteNumber(zoomRes.scale) ?? 1,
+            cx: toFiniteNumber(zoomRes.cam?.cx) ?? (resolved.box.x + resolved.box.w * 0.5),
+            cy: toFiniteNumber(zoomRes.cam?.cy) ?? (resolved.box.y + resolved.box.h * 0.5),
+            target: targetLabel || null,
+          };
+
+          const priorPose = curPose;
+          curPose = nextPose;
+          lastPushTime = t;
+          activeFromSubCue = isSubCue;
+          prevBeatEndedZoomed = false;
+          schemaUnknownCam = false;
+          holdAcrossBeats = opts.holdAcrossBeats != null ? opts.holdAcrossBeats : Boolean(camOpts.holdAcrossBeats);
+          holdAcrossScenes = opts.holdAcrossScenes != null ? opts.holdAcrossScenes : Boolean(camOpts.holdAcrossScenes);
+          const retAt = opts.returnAt ?? camOpts.returnAt ?? (isPlainObject(ev.cutaway) ? ev.cutaway.returnAt : null);
+          if (retAt != null) {
+            const retT = resolveLintCueTime(retAt, bt, 0).t;
+            if (retT > t + 1e-6) {
+              pendingReturn = { t: retT, toPose: opts.returnToPrev ? priorPose : WIDE_CAMERA_POSE };
+            }
+          }
+        }
+      };
+
+      for (const { ev, evPath, t, isSubCue } of evList) {
+        if (!curPose.isWide && lastPushTime < t - 1e-4) {
+          sceneHadPriorZoom = true;
+        }
+        if (pendingReturn && t >= pendingReturn.t - 1e-6) {
+          curPose = pendingReturn.toPose || WIDE_CAMERA_POSE;
+          pendingReturn = null;
+        }
+
+        if (ev.shot != null) {
+          const shot = normalizeLintShotSpec(ev);
+          if (!shot || shot.invalid) {
+            if (hasSchemaFailOnField(fails, evPath)) schemaUnknownCam = true;
+            continue;
+          }
+          const camDisabled = shot.camera === false || shot.cam === false;
+          const hasExplicitCam = [shot.frame, shot.camera, shot.cam, shot.zoom].some((v) => v != null && v !== false);
+
+          if (shot.verb === 'back') {
+            if (camDisabled) {
+              fails.push({
+                rule: 'camera-noop-zoom',
+                field: `${evPath}.shot.camera-noop-zoom`,
+                msg: 'shot "back" disables camera with camera: false; resolved camera does not change',
+                fix: 'remove camera: false on shot "back" so camera returns wide cleanly',
+              });
+            } else if (!schemaUnknownCam && curPose.isWide && !sceneHadPriorZoom && !(prevBeatEndedZoomed && t <= bt.voiceStart + 0.05)) {
+              fails.push({
+                rule: 'camera-noop-zoom',
+                field: `${evPath}.shot.camera-noop-zoom`,
+                msg: 'shot "back" declared while camera is already wide (1.00x -> 1.00x); resolved camera does not change',
+                fix: 'pair shot "back" after an effective zoom/lean (>= 1.08x) or remove the no-op shot "back"',
+              });
+            } else if (!curPose.isWide && Math.abs(t - lastPushTime) <= 1e-4) {
+              fails.push({
+                rule: 'camera-noop-zoom',
+                field: `${evPath}.shot.camera-noop-zoom`,
+                msg: 'shot "back" fires at the same timestamp as preceding zoom; resolved camera stays wide (1.00x -> 1.00x)',
+                fix: 'place shot "back" on a later clause/timestamp after the lean settles',
+              });
+            }
+            setWidePose();
+            continue;
+          }
+
+          if (shot.verb === 'lean') {
+            if (camDisabled) {
+              fails.push({
+                rule: 'camera-noop-zoom',
+                field: `${evPath}.shot.camera-noop-zoom`,
+                msg: 'shot "lean" disables camera with camera: false; resolved camera does not change',
+                fix: 'remove camera: false or use shot "walk" for focus-only moves without zooming',
+              });
+              continue;
+            }
+            const isExplicitWide = buildLintShotCameraSpec(shot, null) === 'wide';
+            if (isExplicitWide) {
+              if (!schemaUnknownCam && curPose.isWide && !(prevBeatEndedZoomed && t <= bt.voiceStart + 0.05)) {
+                fails.push({
+                  rule: 'camera-noop-zoom',
+                  field: `${evPath}.shot.camera-noop-zoom`,
+                  msg: 'shot "lean" declares wide framing while camera is already wide; resolved camera does not change',
+                  fix: 'frame a smaller target part/anchor (>= 1.08x) on shot "lean" or use shot "back" after a zoom',
+                });
+              }
+              setWidePose();
+              continue;
+            }
+            const pushes = extractCameraPushesFromEvent(ev, evPath);
+            if (pushes.length === 0) {
+              if (hasSchemaFailOnField(fails, evPath)) {
+                schemaUnknownCam = true;
+              } else {
+                fails.push({
+                  rule: 'camera-noop-zoom',
+                  field: `${evPath}.shot.camera-noop-zoom`,
+                  msg: 'shot "lean" has no resolvable camera target or box; resolved camera does not change',
+                  fix: 'set shot.target / shot.frame to a declared smaller part or anchor in assets.js',
+                });
+              }
+              continue;
+            }
+            validatePushes(pushes, ev, evPath, t, isSubCue, {
+              holdAcrossBeats: shot.holdAcrossBeats !== false,
+              holdAcrossScenes: Boolean(shot.holdAcrossScenes),
+              returnAt: shot.returnAt,
+            });
+            continue;
+          }
+
+          if (hasExplicitCam && !camDisabled) {
+            if (buildLintShotCameraSpec(shot, null) === 'wide') {
+              if (shot.verb === 'walk' && !schemaUnknownCam && curPose.isWide && !sceneHadPriorZoom && !(prevBeatEndedZoomed && t <= bt.voiceStart + 0.05)) {
+                fails.push({
+                  rule: 'camera-noop-zoom',
+                  field: `${evPath}.shot.camera-noop-zoom`,
+                  msg: 'shot "walk" declares wide camera while camera is already wide; resolved camera does not change',
+                  fix: 'use shot "back" after an active zoom or remove redundant wide camera on shot "walk"',
+                });
+              }
+              setWidePose();
+            } else {
+              const pushes = extractCameraPushesFromEvent(ev, evPath);
+              if (pushes.length === 0) {
+                if (hasSchemaFailOnField(fails, evPath)) {
+                  schemaUnknownCam = true;
+                } else {
+                  fails.push({
+                    rule: 'camera-noop-zoom',
+                    field: `${evPath}.shot.camera-noop-zoom`,
+                    msg: `shot "${shot.verb}" declares camera/zoom move without a resolvable target or box; resolved camera does not change`,
+                    fix: `set a declared target or box on shot "${shot.verb}" or remove the empty camera directive`,
+                  });
+                }
+              } else {
+                validatePushes(pushes, ev, evPath, t, isSubCue, {
+                  holdAcrossBeats: Boolean(shot.holdAcrossBeats),
+                  holdAcrossScenes: Boolean(shot.holdAcrossScenes),
+                  returnAt: shot.returnAt,
+                  returnToPrev: shot.verb === 'cut',
+                });
+              }
+            }
+          } else if (!camDisabled) {
+            const rawCutTo = shot.to ?? shot.target ?? shot.part ?? shot.show;
+            if (shot.verb === 'center' || (shot.verb === 'cut' && extractPartIds(rawCutTo).length > 0)) {
+              setWidePose();
+            }
+          }
+          continue;
+        }
+
+        if (ev.camera === false || ev.cam === false) continue;
+
+        const mainCam = getEffectiveNonShotCameraSpec(ev, evPath);
+        if (hasSchemaFailOnField(fails, evPath)) {
+          const hasCamLike = mainCam.spec !== undefined || (isPlainObject(ev.cutaway) && (ev.cutaway.camera !== undefined || ev.cutaway.zoom !== undefined));
+          if (hasCamLike) schemaUnknownCam = true;
+        }
+
+        if (mainCam.spec === 'wide' || mainCam.spec === '*' || (isPlainObject(mainCam.spec) && mainCam.spec.wide)) {
+          if (!schemaUnknownCam && curPose.isWide && !sceneHadPriorZoom && !(prevBeatEndedZoomed && t <= bt.voiceStart + 0.05) && !ev.replace && !ev.solo && !ev.cutaway) {
+            fails.push({
+              rule: 'camera-noop-zoom',
+              field: `${mainCam.fieldPath}.camera-noop-zoom`,
+              msg: `${mainCam.fieldPath} declares wide pullback while camera is already wide (1.00x -> 1.00x); resolved camera does not change`,
+              fix: 'pair camera: "wide" after an effective zoom (>= 1.08x) or remove the no-op wide move',
+            });
+          }
+          setWidePose();
+          continue;
+        }
+
+        const pushes = extractCameraPushesFromEvent(ev, evPath);
+        if (mainCam.spec === true && pushes.length === 0) {
+          if (!hasSchemaFailOnField(fails, evPath)) {
+            fails.push({
+              rule: 'camera-noop-zoom',
+              field: `${mainCam.fieldPath}.camera-noop-zoom`,
+              msg: `${mainCam.fieldPath} is true without a focus target; resolved camera does not change`,
+              fix: `set ${mainCam.fieldPath} to a declared partId/anchor or pair it with focus/spotlight targets`,
+            });
+          }
+          continue;
+        }
+
+        if (typeof mainCam.spec === 'number') {
+          if (!hasSchemaFailOnField(fails, mainCam.fieldPath)) {
+            fails.push({
+              rule: 'camera-noop-zoom',
+              field: `${mainCam.fieldPath}.camera-noop-zoom`,
+              msg: `bare numeric ${mainCam.fieldPath} (${mainCam.spec}) has no target or box; resolved camera does not change`,
+              fix: `set ${mainCam.fieldPath} to { target: "<partId>", zoom: ${mainCam.spec} } or a declared partId`,
+            });
+          }
+          continue;
+        }
+
+        if (pushes.length > 0) {
+          validatePushes(pushes, ev, evPath, t, isSubCue);
+        }
+
+        if (ev.cutaway === 'return' || (isPlainObject(ev.cutaway) && ev.cutaway.return === true)) {
+          setWidePose();
+        }
+        const spObj = isPlainObject(ev.spotlight) ? ev.spotlight : null;
+        const isRelease = ev.release === true || (spObj && spObj.release === true) || ev.spotlight === false;
+        if (isSubCue && isRelease && mainCam.spec == null && activeFromSubCue) {
+          setWidePose();
+        }
+      }
+      if (!curPose.isWide) {
+        sceneHadPriorZoom = true;
+      }
+    }
+  }
+}
+
+const CUT_RELEASE_WINDOW_SEC = 4.2;
+
+function hasResetFlagOnObj(obj) {
+  if (!isPlainObject(obj)) return false;
+  return obj.reset === true
+    || obj.cutReset === true
+    || obj.resetFocus === true
+    || obj.resetState === true
+    || obj.deliberateReset === true;
+}
+
+function isDeliberateCutReset(...objs) {
+  for (const obj of objs) {
+    if (hasResetFlagOnObj(obj)) return true;
+    if (isPlainObject(obj?.shot) && hasResetFlagOnObj(obj.shot)) return true;
+    if (obj?.verb === 'cut' && obj?.release === true) return true;
+    if (isPlainObject(obj?.shot) && (obj.shot.verb === 'cut' || obj.shot === 'cut') && obj.shot.release === true) return true;
+  }
+  return false;
+}
+
+function getEventDeclaredPenColor(ev, shot) {
+  const spObj = isPlainObject(ev?.spotlight) ? ev.spotlight : null;
+  const shotSp = isPlainObject(shot?.spotlight) ? shot.spotlight : null;
+  const raw = shot?.c ?? shot?.color ?? shot?.pen
+    ?? shotSp?.c ?? shotSp?.color
+    ?? ev?.c ?? ev?.color ?? ev?.pen
+    ?? spObj?.c ?? spObj?.color
+    ?? null;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+function collectDeclaredPersistentSet(container, outSet) {
+  if (!isPlainObject(container)) return;
+  for (const key of ['persistent', 'carry', 'carryParts', 'persistentParts', 'landmarks']) {
+    for (const id of extractPartIds(container[key])) outSet.add(id);
+  }
+}
+
+function isPartDeclaredPersistent(partId, scParts, landmarksSet, declaredPersistentSet) {
+  if (!partId) return false;
+  if (landmarksSet.has(partId) || declaredPersistentSet.has(partId)) return true;
+  const def = scParts?.[partId];
+  return Boolean(isPlainObject(def) && (def.persistent === true || def.carry === true || def.landmark === true));
+}
+
+function runCutContinuityCheck(episode, assetsInfo, cues, pointPauseSec, fails) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const episodePersistent = new Set();
+  collectDeclaredPersistentSet(episode, episodePersistent);
+  collectDeclaredPersistentSet(episode.meta, episodePersistent);
+
+  const activeParts = new Set();
+  const dockedParts = new Set();
+  const landmarks = new Set();
+  const cutawayStack = [];
+  const chosenParts = new Map();
+  const preCutRevertedStates = new Map();
+  let activeFocus = null; // { targets: string[], partIds: Set<string>, color: string|null, beatIndex: number, t: number, fieldPath: string }
+  let pendingRelease = null; // { t: number, beatIndex: number, fieldPath: string, prevTargets: string[], prevPartIds: Set<string>, prevColor: string|null, deliberate: boolean, ev: object }
+  let hasPriorEvents = false;
+  let flatBeatIdx = 0;
+  let cursorSec = 0;
+  let prevBeatObj = null;
+  let prevSceneObj = null;
+
+  const partIdsFromFocusList = (targets) => new Set(extractPartIds(targets));
+
+  const runCutChecksAtCut = ({ cutT, cutBeatIdx, ev, evPath, shot, carriedParts, scParts, declaredPersistent, nextBeat, nextScene }) => {
+    if (isDeliberateCutReset(ev, shot, pendingRelease?.ev, prevBeatObj, nextBeat, prevSceneObj, nextScene)) {
+      return;
+    }
+
+    // (1) 94a6302 / W1 §2 pre-cut focus/color wear-off right before a cut
+    if (
+      pendingRelease
+      && !pendingRelease.deliberate
+      && pendingRelease.prevTargets.length > 0
+      && (pendingRelease.beatIndex >= cutBeatIdx - 1 || (cutT - pendingRelease.t) <= CUT_RELEASE_WINDOW_SEC + 1e-6)
+    ) {
+      fails.push({
+        rule: 'cut-continuity',
+        field: `${pendingRelease.fieldPath}.cut-continuity`,
+        msg: `focus/pen state on (${pendingRelease.prevTargets.join(', ')}) is released just before cut at ${evPath} (${Math.max(0, cutT - pendingRelease.t).toFixed(2)}s gap <= ${CUT_RELEASE_WINDOW_SEC.toFixed(1)}s) without deliberate reset`,
+        fix: 'remove the pre-cut release: true so state holds across the cut, or declare reset: true on the cut if the reversion is intentional',
+      });
+    }
+
+    // (2) Pre-cut semantic state revert (e.g. chosen -> settled/unknown) on carried or persistent part
+    for (const [pid, rev] of preCutRevertedStates.entries()) {
+      if (rev.deliberate || rev.beatIndex < cutBeatIdx - 1) continue;
+      if (!carriedParts.has(pid) && !isPartDeclaredPersistent(pid, scParts, landmarks, declaredPersistent)) continue;
+      fails.push({
+        rule: 'cut-continuity',
+        field: `${rev.fieldPath}.cut-continuity`,
+        msg: `part "${pid}" state reverts (${rev.fromState} -> ${rev.toState}) right before cut at ${evPath} without deliberate reset`,
+        fix: `preserve "${pid}" state up to the cut or declare reset: true on the cut if reverting is intentional`,
+      });
+    }
+
+    // (3) Shot 'cut' specific checks
+    if (shot?.verb === 'cut') {
+      const fEv = extractFocusEvent(ev);
+      const rawCutTo = shot.to ?? shot.target ?? shot.part ?? shot.show;
+      const inIds = extractPartIds(rawCutTo);
+      if (inIds.length > 0 && !fEv.hasOp && activeFocus && activeFocus.targets.length > 0) {
+        const droppedCarried = [...activeFocus.partIds].filter((pid) => carriedParts.has(pid));
+        if (droppedCarried.length > 0) {
+          fails.push({
+            rule: 'cut-continuity',
+            field: `${evPath}.shot.cut-continuity`,
+            msg: `cut to (${inIds.join(', ')}) silently drops active focus on carried part(s) (${droppedCarried.join(', ')}) without explicit focus or reset`,
+            fix: `keep focus on the carried part(s) (focus: ${JSON.stringify(activeFocus.targets.length === 1 ? activeFocus.targets[0] : activeFocus.targets)}) or declare reset: true / release: true on the cut`,
+          });
+        }
+      }
+      const cutColor = getEventDeclaredPenColor(ev, shot);
+      if (cutColor && activeFocus?.color && cutColor !== activeFocus.color) {
+        const recoloredCarried = [...activeFocus.partIds].filter((pid) => carriedParts.has(pid));
+        if (recoloredCarried.length > 0) {
+          fails.push({
+            rule: 'cut-continuity',
+            field: `${evPath}.shot.cut-continuity`,
+            msg: `cut changes pen color (${activeFocus.color} -> ${cutColor}) on carried focused part(s) (${recoloredCarried.join(', ')}) without reset: true`,
+            fix: `keep consistent pen color ${activeFocus.color} across the cut or declare reset: true`,
+          });
+        }
+      }
+    }
+  };
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    const scChunk = assetsInfo.byScene?.[sc.id];
+    const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
+    const scenePersistent = new Set(episodePersistent);
+    if (prevSceneObj) collectDeclaredPersistentSet(prevSceneObj, scenePersistent);
+    collectDeclaredPersistentSet(sc, scenePersistent);
+
+    // Scene boundary check (scenes[si - 1] -> scenes[si])
+    if (si > 0 && hasPriorEvents && sc.beats.length > 0) {
+      const firstBeat = sc.beats.find((b) => isPlainObject(b)) || null;
+      if (firstBeat) {
+        const firstBeatId = String(firstBeat.id || `${sc.id || 's'}.b1`);
+        const firstCue = cues ? lookupLintBeatCue(cues, firstBeatId) : null;
+        const firstBt = buildLintBeatTiming(firstBeat, firstCue, cursorSec, { pointPauseSec: resolvedPointPauseSec });
+        const scenePath = `scenes[${si}]`;
+        const entryRetired = new Set([
+          ...toList(firstBeat.retire),
+          ...toList(firstBeat.replace?.out),
+        ]);
+        if (Array.isArray(firstBeat.subCues)) {
+          for (const sub of firstBeat.subCues) {
+            if (!isPlainObject(sub)) continue;
+            if (sub.at == null || sub.at === 'start' || sub.at === 'clause:0') {
+              for (const rid of toList(sub.retire)) entryRetired.add(rid);
+              for (const rid of toList(sub.replace?.out)) entryRetired.add(rid);
+            }
+          }
+        }
+        const carriedParts = new Set();
+        for (const pid of activeParts) {
+          if (entryRetired.has(pid)) continue;
+          if (
+            isPartDeclaredPersistent(pid, scParts, landmarks, scenePersistent)
+            || toList(sc.initialParts).includes(pid)
+          ) {
+            carriedParts.add(pid);
+          }
+        }
+        const entryRefs = collectSceneReferencedParts({ beats: [firstBeat] });
+        for (const pid of entryRefs) {
+          if (activeParts.has(pid) && !entryRetired.has(pid)) carriedParts.add(pid);
+        }
+
+        runCutChecksAtCut({
+          cutT: firstBt.start,
+          cutBeatIdx: flatBeatIdx,
+          ev: firstBeat,
+          evPath: scenePath,
+          shot: null,
+          carriedParts,
+          scParts,
+          declaredPersistent: scenePersistent,
+          nextBeat: firstBeat,
+          nextScene: sc,
+        });
+
+        // Carried persistent part pen color or focus drop at scene entry
+        if (!isDeliberateCutReset(firstBeat, firstBeat.shot, prevBeatObj, prevSceneObj, sc) && activeFocus) {
+          const carriedPersistentFocused = [...activeFocus.partIds].filter((pid) => (
+            carriedParts.has(pid) && isPartDeclaredPersistent(pid, scParts, landmarks, scenePersistent)
+          ));
+          if (carriedPersistentFocused.length > 0) {
+            const firstEv = (Array.isArray(firstBeat.subCues) && firstBeat.subCues.find((s) => isPlainObject(s) && (s.at == null || s.at === 'start' || s.at === 'clause:0'))) || firstBeat;
+            const firstEvShot = firstEv?.shot != null ? normalizeLintShotSpec(firstEv) : null;
+            const firstEvFocus = extractFocusEvent(firstEv);
+            if (firstEvFocus.isRelease) {
+              fails.push({
+                rule: 'cut-continuity',
+                field: `${scenePath}.beats[0].cut-continuity`,
+                msg: `scene "${sc.id || si}" drops focus on persistent carried part(s) (${carriedPersistentFocused.join(', ')}) at scene cut without reset: true`,
+                fix: 'carry the persistent focus into the new scene or declare reset: true',
+              });
+            }
+            const nextColor = getEventDeclaredPenColor(firstEv, firstEvShot);
+            if (nextColor && activeFocus.color && nextColor !== activeFocus.color) {
+              fails.push({
+                rule: 'cut-continuity',
+                field: `${scenePath}.beats[0].cut-continuity`,
+                msg: `scene "${sc.id || si}" changes pen color (${activeFocus.color} -> ${nextColor}) on persistent carried part(s) (${carriedPersistentFocused.join(', ')}) without reset: true`,
+                fix: `keep pen color ${activeFocus.color} on persistent carried part(s) or declare reset: true`,
+              });
+            }
+          }
+        }
+      }
+      pendingRelease = null;
+      preCutRevertedStates.clear();
+    }
+
+    for (const lm of toList(sc.landmarks)) landmarks.add(lm);
+    for (const pid of toList(sc.initialParts)) activeParts.add(pid);
+
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const beatId = String(beat.id || `${sc.id || 's'}.b${bi + 1}`);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec });
+      cursorSec = bt.end;
+
+      const beatPersistent = new Set(scenePersistent);
+      collectDeclaredPersistentSet(beat, beatPersistent);
+
+      const evList = [{ order: 0, t: bt.start, ev: beat, evPath: bp }];
+      if (Array.isArray(beat.subCues)) {
+        beat.subCues.forEach((sub, sci) => {
+          if (!isPlainObject(sub)) return;
+          const { t } = resolveLintCueTime(sub.at, bt, sub.leadAdvance);
+          evList.push({ order: sci + 1, t, ev: sub, evPath: `${bp}.subCues[${sci}]` });
+        });
+      }
+      evList.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.order - b.order));
+
+      for (const { ev, evPath, t } of evList) {
+        for (const lm of toList(ev.landmarks)) landmarks.add(lm);
+
+        const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+        if (shot && !shot.invalid && shot.verb === 'cut') {
+          if (hasPriorEvents) {
+            const rawCutTo = shot.to ?? shot.target ?? shot.part ?? shot.show;
+            const inIds = extractPartIds(rawCutTo);
+            const inSet = new Set(inIds);
+            const revealSet = new Set(toList(ev.reveal));
+            const carriedParts = new Set();
+            for (const pid of activeParts) {
+              const stays = inIds.length === 0 || shot.retireOthers === false
+                || inSet.has(pid) || revealSet.has(pid)
+                || isPartDeclaredPersistent(pid, scParts, landmarks, beatPersistent)
+                || dockedParts.has(pid);
+              if (stays) carriedParts.add(pid);
+            }
+            runCutChecksAtCut({
+              cutT: t,
+              cutBeatIdx: flatBeatIdx,
+              ev,
+              evPath,
+              shot,
+              carriedParts,
+              scParts,
+              declaredPersistent: beatPersistent,
+              nextBeat: beat,
+              nextScene: sc,
+            });
+          }
+          pendingRelease = null;
+          preCutRevertedStates.clear();
+        }
+
+        // Track visibility transitions chronologically
+        const isStructural = Boolean(shot && !shot.invalid && (shot.verb === 'center' || shot.verb === 'cut'));
+        if (isStructural) {
+          if (shot.verb === 'center') {
+            const rawTarget = shot.target ?? shot.part ?? shot.to ?? shot.show;
+            const keepSet = new Set([...extractPartIds(rawTarget), ...toList(ev.reveal)]);
+            if (keepSet.size > 0 && shot.retireOthers !== false) {
+              for (const curId of Array.from(activeParts)) {
+                if (!keepSet.has(curId) && !landmarks.has(curId) && !dockedParts.has(curId)) {
+                  activeParts.delete(curId);
+                  chosenParts.delete(curId);
+                }
+              }
+            }
+            for (const id of keepSet) { activeParts.add(id); dockedParts.delete(id); }
+          } else {
+            const rawTo = shot.to ?? shot.target ?? shot.part ?? shot.show;
+            const inIds = extractPartIds(rawTo);
+            const keepSet = new Set([...inIds, ...toList(ev.reveal)]);
+            if (shot.returnAt == null) {
+              if (inIds.length > 0 && shot.retireOthers !== false) {
+                for (const curId of Array.from(activeParts)) {
+                  if (!keepSet.has(curId) && !landmarks.has(curId) && !dockedParts.has(curId)) {
+                    activeParts.delete(curId);
+                    chosenParts.delete(curId);
+                  }
+                }
+              }
+              for (const id of keepSet) { activeParts.add(id); dockedParts.delete(id); }
+            }
+          }
+        } else {
+          if (isPlainObject(ev.replace)) {
+            for (const outId of toList(ev.replace.out)) { activeParts.delete(outId); dockedParts.delete(outId); chosenParts.delete(outId); }
+            for (const inId of toList(ev.replace.in)) { activeParts.add(inId); dockedParts.delete(inId); }
+          }
+          if (ev.solo) {
+            const soloObj = isPlainObject(ev.solo) ? ev.solo : null;
+            const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : ev.solo);
+            const soloSet = new Set(soloIds);
+            for (const curId of Array.from(activeParts)) {
+              if (!soloSet.has(curId) && !landmarks.has(curId) && !dockedParts.has(curId)) {
+                activeParts.delete(curId);
+                chosenParts.delete(curId);
+              }
+            }
+            for (const id of soloIds) { activeParts.add(id); dockedParts.delete(id); }
+          }
+          if (ev.cutaway) {
+            const isReturn = ev.cutaway === 'return' || (isPlainObject(ev.cutaway) && ev.cutaway.return === true);
+            if (isReturn) {
+              const popped = cutawayStack.pop();
+              if (popped) {
+                for (const id of popped.to) { activeParts.delete(id); dockedParts.delete(id); }
+                for (const id of popped.saved) { activeParts.add(id); dockedParts.delete(id); }
+              }
+            } else {
+              const cw = isPlainObject(ev.cutaway) ? ev.cutaway : { to: ev.cutaway };
+              const toIds = toList(cw.to || cw.parts || cw.target || cw.in);
+              const toSet = new Set(toIds);
+              const outIds = cw.from
+                ? toList(cw.from).filter((id) => !toSet.has(id))
+                : Array.from(activeParts).filter((id) => !toSet.has(id) && !landmarks.has(id) && !dockedParts.has(id));
+              if (cw.returnAt == null) {
+                for (const id of outIds) activeParts.delete(id);
+                for (const id of toIds) { activeParts.add(id); dockedParts.delete(id); }
+                cutawayStack.push({ saved: outIds, to: toIds });
+              }
+            }
+          }
+          for (const id of [...toList(ev.reveal), ...toList(ev.show)]) {
+            activeParts.add(id);
+            dockedParts.delete(id);
+          }
+        }
+        for (const id of toList(ev.retire)) {
+          activeParts.delete(id);
+          dockedParts.delete(id);
+          chosenParts.delete(id);
+        }
+        if (ev.dockChip != null) {
+          const items = Array.isArray(ev.dockChip) ? ev.dockChip : [ev.dockChip];
+          for (const item of items) {
+            const id = isPlainObject(item) ? String(item.id || item.part || '') : String(item || '');
+            if (id) { activeParts.add(id); dockedParts.add(id); }
+          }
+        }
+
+        // Track semantic state & chosen -> settled/unknown reversions
+        for (const id of toList(ev.chosen)) {
+          chosenParts.set(id, { t, beatIndex: flatBeatIdx });
+          preCutRevertedStates.delete(id);
+        }
+        for (const toState of ['settled', 'unknown']) {
+          for (const id of toList(ev[toState])) {
+            if (chosenParts.has(id)) {
+              chosenParts.delete(id);
+              preCutRevertedStates.set(id, {
+                fromState: 'chosen',
+                toState,
+                t,
+                beatIndex: flatBeatIdx,
+                fieldPath: evPath,
+                deliberate: isDeliberateCutReset(ev, shot, beat),
+              });
+            }
+          }
+        }
+
+        // Track focus & release
+        const fEv = extractFocusEvent(ev);
+        if (fEv.hasOp) {
+          if (fEv.isRelease) {
+            if (activeFocus && activeFocus.targets.length > 0 && !(shot?.verb === 'cut')) {
+              pendingRelease = {
+                t,
+                beatIndex: flatBeatIdx,
+                fieldPath: evPath,
+                prevTargets: activeFocus.targets.slice(),
+                prevPartIds: new Set(activeFocus.partIds),
+                prevColor: activeFocus.color,
+                deliberate: isDeliberateCutReset(ev, shot, beat, sc),
+                ev,
+              };
+            }
+            activeFocus = null;
+          } else if (fEv.targets.length > 0) {
+            pendingRelease = null;
+            activeFocus = {
+              targets: fEv.targets.slice(),
+              partIds: partIdsFromFocusList(fEv.targets),
+              color: getEventDeclaredPenColor(ev, shot),
+              beatIndex: flatBeatIdx,
+              t,
+              fieldPath: evPath,
+            };
+          }
+        }
+        hasPriorEvents = true;
+      }
+
+      prevBeatObj = beat;
+      flatBeatIdx += 1;
+    }
+    prevSceneObj = sc;
+  }
+}
+
+function resolveLintSubCuePauseSec(pauseVal, pointPauseSec) {
+  if (pauseVal == null || pauseVal === false) return 0;
+  if (pauseVal === true || (typeof pauseVal === 'string' && pauseVal.trim().toLowerCase() === 'point')) {
+    return resolveLintPointPauseSec(null, { pointPauseSec });
+  }
+  const n = toFiniteNumber(pauseVal);
+  if (n == null || n <= 0) return 0;
+  return clampLintPauseSec(n);
+}
+
+function isZeroWordSpeechSegment(seg) {
+  return Boolean(seg && seg.kind === 'speech' && countSpokenWords(seg.text) === 0);
+}
+
+function isBeatEndCueAt(atSpec, bt) {
+  if (atSpec == null) return false;
+  if (typeof atSpec === 'string') {
+    const raw = atSpec.trim().toLowerCase();
+    if (['end', 'beat-end', 'beatend', 'settled', 'post', 'hold', 'voiceend'].includes(raw)) return true;
+  }
+  const { t } = resolveLintCueTime(atSpec, bt, 0);
+  return t >= bt.voiceEnd - 0.05;
+}
+
+function runStackedPauseCapCheck(episode, cues, pointPauseSec, numbers, fails, timingOpts = {}) {
+  const resolved = resolveLintAudioPreset(episode, timingOpts);
+  const targetWpm = resolveDraftTargetWpm(episode, resolved.presetName, resolved.preset, timingOpts);
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const draft = Boolean(timingOpts.draft);
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const flatBeats = [];
+  let cursorSec = 0;
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const beatId = String(beat.id || `${sc.id || 's'}.b${bi + 1}`);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, {
+        preset: resolved.preset,
+        targetWpm,
+        pointPauseSec: resolvedPointPauseSec,
+        numbers,
+        episode,
+      });
+      cursorSec = bt.end;
+
+      const rawNarration = collectBeatNarrationText(beat);
+      const narration = isPlainObject(numbers) ? interpolateNumbersInText(rawNarration, numbers) : rawNarration;
+      const segs = parsePauseSegments(narration, { pointPauseSec: resolvedPointPauseSec });
+      const hasSpeech = segs.some((s) => s.kind === 'speech' && countSpokenWords(s.text) > 0);
+
+      let trailingPauseSec = 0;
+      let trailingStartIdx = segs.length;
+      if (hasSpeech) {
+        for (let idx = segs.length - 1; idx >= 0; idx--) {
+          const seg = segs[idx];
+          if (seg.kind !== 'pause') break;
+          trailingPauseSec += Number(seg.sec) || 0;
+          trailingStartIdx = idx;
+        }
+      } else {
+        for (let idx = 0; idx < segs.length; idx++) {
+          if (segs[idx].kind === 'pause') {
+            trailingPauseSec += Number(segs[idx].sec) || 0;
+            trailingStartIdx = Math.min(trailingStartIdx, idx);
+          }
+        }
+      }
+      trailingPauseSec = roundLintSec(trailingPauseSec);
+
+      let leadingPauseSec = 0;
+      if (hasSpeech) {
+        for (let idx = 0; idx < segs.length; idx++) {
+          const seg = segs[idx];
+          if (seg.kind !== 'pause') break;
+          leadingPauseSec += Number(seg.sec) || 0;
+        }
+      }
+      leadingPauseSec = roundLintSec(leadingPauseSec);
+
+      let endSubCuePauseSec = 0;
+      let hasBeatEndStopSubCue = false;
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (const sub of subCues) {
+        if (!isPlainObject(sub)) continue;
+        const shot = sub.shot != null ? normalizeLintShotSpec(sub) : null;
+        const pVal = sub.pause !== undefined ? sub.pause : (shot?.pause);
+        if (pVal != null && pVal !== false && isBeatEndCueAt(sub.at, bt)) {
+          endSubCuePauseSec += resolveLintSubCuePauseSec(pVal, resolvedPointPauseSec);
+        }
+        const hasSubStop = Boolean(
+          getDirectStopObj(sub)
+          || (sub.think != null && sub.think !== false)
+          || (sub.predict != null && sub.predict !== false)
+          || (sub.compute != null && sub.compute !== false)
+          || isThinkStopToken(sub.stop)
+        );
+        if (hasSubStop) {
+          const t0 = resolveLintCueTime(sub.at, bt, sub.leadAdvance).t;
+          const rawTEnd = sub.until != null ? resolveLintCueTime(sub.until, bt, 0).t : bt.end;
+          const clampedEnd = Math.min(bt.end, rawTEnd);
+          const minT1 = Math.min(bt.end, t0 + Q_HOLD_MIN_SEC);
+          const t1 = Math.min(bt.end, Math.max(minT1, clampedEnd));
+          if (t1 >= bt.end - 0.05) hasBeatEndStopSubCue = true;
+        }
+      }
+      endSubCuePauseSec = roundLintSec(endSubCuePauseSec);
+
+      const explicitPostSec = toFiniteNumber(beat?.holds?.postSec)
+        ?? toFiniteNumber(beat?.audioHold)
+        ?? toFiniteNumber(beat?.holdSec);
+      const hasFullBeatCue = Boolean(
+        !draft
+        && beatCue
+        && Number.isFinite(Number(beatCue.durSec))
+        && Number(beatCue.durSec) > 0
+        && Array.isArray(beatCue.clauses)
+      );
+      const effectivePostHoldSec = roundLintSec(
+        (hasFullBeatCue && Number.isFinite(Number(beatCue.holdSec))) ? Number(beatCue.holdSec) : bt.holdSec
+      );
+      const effectiveLeadSec = roundLintSec(
+        (hasFullBeatCue && Number.isFinite(Number(beatCue.leadSec))) ? Number(beatCue.leadSec) : bt.leadSec
+      );
+
+      // Exempt beats declaring a question/think/predict/compute stop (beat-level or beat-end subCue);
+      // their Q_HOLD_MIN_SEC (3.5s+) holds are intentional learner thinking cards, not stacked silence.
+      const isExempt = isLintQuestionStopBeat(beat) || hasBeatEndStopSubCue;
+
+      flatBeats.push({
+        bp,
+        beatId,
+        segs,
+        hasSpeech,
+        trailingPauseSec,
+        trailingStartIdx,
+        leadingPauseSec,
+        endSubCuePauseSec,
+        explicitPostSec,
+        effectivePostHoldSec,
+        effectiveLeadSec,
+        isExempt,
+      });
+    }
+  }
+
+  for (let i = 0; i < flatBeats.length; i++) {
+    const cur = flatBeats[i];
+    const next = i + 1 < flatBeats.length ? flatBeats[i + 1] : null;
+
+    if (!cur.isExempt) {
+      const nextLeadSec = next ? next.effectiveLeadSec : 0;
+      const nextLeadingPauseSec = next ? next.leadingPauseSec : 0;
+      const boundaryTotalSec = roundLintSec(
+        cur.trailingPauseSec + cur.endSubCuePauseSec + cur.effectivePostHoldSec + nextLeadSec + nextLeadingPauseSec
+      );
+      if (boundaryTotalSec > STACKED_PAUSE_CAP_SEC + 1e-6) {
+        fails.push({
+          rule: 'stacked-pause-cap',
+          field: `${cur.bp}.stacked-pause-cap`,
+          msg: `beat "${cur.beatId}" stacks ${boundaryTotalSec.toFixed(2)}s pause at beat boundary (trailing=${cur.trailingPauseSec.toFixed(2)}s + subCue=${cur.endSubCuePauseSec.toFixed(2)}s + hold=${cur.effectivePostHoldSec.toFixed(2)}s + nextLead=${nextLeadSec.toFixed(2)}s + nextLeading=${nextLeadingPauseSec.toFixed(2)}s > ${STACKED_PAUSE_CAP_SEC.toFixed(2)}s cap)`,
+          fix: `keep stacked pauses at beat boundary <= ${STACKED_PAUSE_CAP_SEC.toFixed(2)}s (remove duplicate trailing [pause ...] or reduce holds.postSec / next leadSec)`,
+        });
+      }
+    }
+
+    // Also flag mid-beat consecutive stacked inline pause tags (> 2.0s) outside the trailing boundary group
+    let runSum = 0;
+    let runCount = 0;
+    const flushMidRun = () => {
+      if (runCount >= 2 && runSum > STACKED_PAUSE_CAP_SEC + 1e-6) {
+        fails.push({
+          rule: 'stacked-pause-cap',
+          field: `${cur.bp}.narration.stacked-pause-cap`,
+          msg: `beat "${cur.beatId}" stacks ${runCount} consecutive mid-beat [pause] tags totaling ${runSum.toFixed(2)}s (> ${STACKED_PAUSE_CAP_SEC.toFixed(2)}s cap)`,
+          fix: `collapse consecutive mid-beat pause tags to a single pause <= ${STACKED_PAUSE_CAP_SEC.toFixed(2)}s`,
+        });
+      }
+      runSum = 0;
+      runCount = 0;
+    };
+    const midLimit = cur.hasSpeech ? cur.trailingStartIdx : 0;
+    for (let si = 0; si < midLimit; si++) {
+      const seg = cur.segs[si];
+      if (isZeroWordSpeechSegment(seg)) continue;
+      if (seg.kind === 'pause') {
+        runSum += Number(seg.sec) || 0;
+        runCount += 1;
+      } else {
+        flushMidRun();
+      }
+    }
+    flushMidRun();
+  }
+}
+
+const RAW_LATEX_LEAK_CMD_RE = /\\[A-Za-z]{2,}\s*\{/;
+const LINT_WINDOWS_PATH_RE = /(?:[A-Za-z]:\\[^\s"'<>|{}()]+|(?<=^|[\s"'(])\\\\[A-Za-z0-9._-]+(?:\\[^\s"'<>|{}()]+)+|\b[A-Za-z0-9_.-]+(?:\\[A-Za-z0-9_.-]+)+\.[A-Za-z0-9]{1,6}\b)/g;
+
+function maskLintFilePaths(str) {
+  const raw = String(str ?? '');
+  if (!raw.includes('\\')) return raw;
+  return raw.replace(LINT_WINDOWS_PATH_RE, (m) => ' '.repeat(m.length));
+}
+
+function matchRawLatexLeakCmd(str) {
+  const masked = maskLintFilePaths(str);
+  const m = RAW_LATEX_LEAK_CMD_RE.exec(masked);
+  return m ? m[0].trim() : null;
+}
+
+function stripBalancedLatexCommands(str) {
+  let out = String(str ?? '');
+  for (let pass = 0; pass < 4; pass++) {
+    const next = out
+      .replace(/\\[A-Za-z]+\s*\{[^{}]*\}/g, ' ')
+      .replace(/\\[A-Za-z]+\b/g, ' ')
+      .replace(/[_^]\s*\{[^{}]*\}/g, ' ')
+      .replace(/[_^][A-Za-z0-9]+/g, ' ');
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+function hasProseMixedWithLatex(str) {
+  if (!matchRawLatexLeakCmd(str)) return false;
+  const leftover = stripBalancedLatexCommands(maskLintFilePaths(str));
+  return /[A-Za-z]{2,}/.test(leftover);
+}
+
+function runRawLatexLeakCheck(episode, assetsInfo, numbers, epDir, draft, fails) {
+  const seen = new Set();
+  const reportLeak = (field, rawText, sourceLabel) => {
+    const cmd = matchRawLatexLeakCmd(rawText);
+    if (!cmd) return;
+    const snip = String(rawText).replace(/\s+/g, ' ').trim().slice(0, 80);
+    const dedupKey = `${field}::${cmd}`;
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+    fails.push({
+      rule: 'raw-latex-leak',
+      field,
+      msg: `raw LaTeX command ${JSON.stringify(cmd)} leaks into non-math ${sourceLabel} ${JSON.stringify(snip)}`,
+      fix: `move ${JSON.stringify(snip)} to a math-rendered field (S.math / def.math / S.tag(..., { math: true }) / provenance.tex) or render plain prose without raw TeX`,
+    });
+  };
+
+  const checkStringField = (val, field, sourceLabel) => {
+    if (typeof val !== 'string' || !val.trim()) return;
+    const interp = isPlainObject(numbers) ? interpolateStageString(val, numbers) : val;
+    reportLeak(field, interp, sourceLabel);
+  };
+
+  // 1. assets.js static non-math fields and dynamic draw() calls across beat/clause progression
+  if (assetsInfo?.ok) {
+    const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+    const hasBackslashInNumbers = isPlainObject(numbers) && JSON.stringify(numbers).includes('\\');
+    const shouldSweepProbes = Boolean(
+      typeof assetsInfo.probePart === 'function'
+      && (hasBackslashInNumbers || (typeof assetsInfo.rawSrc === 'string' && (assetsInfo.rawSrc.includes('\\') || assetsInfo.rawSrc.includes('fromCharCode'))))
+    );
+
+    const checkChunkParts = (chunk, sceneProbePoints = null, sceneLabel = 'assets.parts') => {
+      for (const [pid, def] of Object.entries(chunk?.parts || {})) {
+        if (!isPlainObject(def)) continue;
+        const pPrefix = `${sceneLabel}.${pid}`;
+        for (const fk of ['text', 'title', 'subtitle', 'caption', 'rejectNote', 'rejectTag']) {
+          checkStringField(def[fk], `${pPrefix}.${fk}`, `part "${pid}".${fk}`);
+        }
+        for (const fk of ['label', 'note']) {
+          const v = def[fk];
+          if (typeof v === 'string') checkStringField(v, `${pPrefix}.${fk}`, `part "${pid}".${fk}`);
+          else if (isPlainObject(v)) checkStringField(v.text ?? v.str ?? v.value, `${pPrefix}.${fk}.text`, `part "${pid}".${fk}`);
+        }
+        if (def.tag != null) {
+          if (typeof def.tag === 'string') checkStringField(def.tag, `${pPrefix}.tag`, `part "${pid}".tag`);
+          else if (isPlainObject(def.tag) && def.tag.math !== true) {
+            checkStringField(def.tag.text ?? def.tag.str ?? def.tag.value, `${pPrefix}.tag.text`, `part "${pid}".tag`);
+          }
+        }
+
+        const inspectProbeCalls = (pInfo) => {
+          if (!pInfo || !Array.isArray(pInfo.textCalls)) return;
+          for (const call of pInfo.textCalls) {
+            const txt = call?.text || call?.rawText || '';
+            if (txt) reportLeak(`${pPrefix}.draw.${call.method || 'text'}`, txt, `S.${call.method || 'text'}()`);
+          }
+        };
+
+        inspectProbeCalls(chunk?.partProbes?.[pid]);
+
+        if (shouldSweepProbes && typeof def.draw === 'function') {
+          const pts = sceneProbePoints || [
+            { clauseIdx: 0, beatP: 0.1, speechP: 0.1, clauseP: 0.2, beatT: 0.3, clauseT: 0.2, beatId: 's01.a' },
+            { clauseIdx: 0, beatP: 0.5, speechP: 0.5, clauseP: 0.5, beatT: 1.5, clauseT: 0.8, beatId: 's01.a' },
+            { clauseIdx: 0, beatP: 0.9, speechP: 0.9, clauseP: 0.9, beatT: 3.2, clauseT: 1.5, beatId: 's01.a' },
+            { clauseIdx: 1, beatP: 0.5, speechP: 0.5, clauseP: 0.5, beatT: 2.0, clauseT: 0.8, beatId: 's01.a' },
+            { clauseIdx: 2, beatP: 0.85, speechP: 0.85, clauseP: 0.8, beatT: 3.5, clauseT: 1.4, beatId: 's01.a' },
+          ];
+          for (const pt of pts) {
+            const pInfo = assetsInfo.probePart(def, {
+              beat: { id: pt.beatId },
+              clauseIdx: pt.clauseIdx,
+              beatP: pt.beatP,
+              speechP: pt.speechP,
+              clauseP: pt.clauseP,
+              beatT: pt.beatT,
+              clauseT: pt.clauseT,
+              live: 1,
+            });
+            inspectProbeCalls(pInfo);
+          }
+        }
+      }
+    };
+
+    const defaultProbePts = [];
+    let globalMaxClauses = 3;
+    for (const sc of scenes) {
+      if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+      for (const b of sc.beats) {
+        if (!isPlainObject(b)) continue;
+        const { clauseCount } = getBeatSpeechAndPauseCounts(b);
+        if (clauseCount > globalMaxClauses) globalMaxClauses = clauseCount;
+      }
+    }
+    globalMaxClauses = Math.min(12, Math.max(3, globalMaxClauses));
+    for (const bpVal of [0.1, 0.5, 0.9]) {
+      defaultProbePts.push({ clauseIdx: 0, beatP: bpVal, speechP: bpVal, clauseP: bpVal, beatT: bpVal * 4, clauseT: bpVal * 2, beatId: 's01.a' });
+    }
+    for (let ci = 1; ci < globalMaxClauses; ci++) {
+      const bpVal = Math.min(0.95, Number(((ci + 0.5) / globalMaxClauses).toFixed(3)));
+      defaultProbePts.push({ clauseIdx: ci, beatP: bpVal, speechP: bpVal, clauseP: 0.5, beatT: bpVal * 4, clauseT: 0.8, beatId: 's01.a' });
+    }
+    checkChunkParts(assetsInfo.global, defaultProbePts, 'assets.parts');
+
+    for (const sc of scenes) {
+      if (!isPlainObject(sc) || !sc.id || !assetsInfo.byScene?.[sc.id]) continue;
+      if (!assetsInfo.explicitScenes?.has(sc.id)) continue;
+      checkChunkParts(assetsInfo.byScene[sc.id], defaultProbePts, `assets.${sc.id}.parts`);
+    }
+  }
+
+  // 2. episode.json non-math on-screen text fields
+  if (isPlainObject(episode.meta)) {
+    checkStringField(episode.meta.title, 'meta.title', 'episode title');
+  }
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc)) continue;
+    const sp = `scenes[${si}]`;
+    checkStringField(sc.title, `${sp}.title`, 'scene title');
+
+    const checkNonMathEventFields = (ev, evPath) => {
+      if (!isPlainObject(ev)) return;
+      for (const sk of ['think', 'predict', 'compute', 'stop']) {
+        const sv = ev[sk];
+        if (typeof sv === 'string') {
+          checkStringField(sv, `${evPath}.${sk}`, `${sk} prompt`);
+        } else if (isPlainObject(sv)) {
+          checkStringField(sv.prompt, `${evPath}.${sk}.prompt`, `${sk} prompt`);
+          checkStringField(sv.q, `${evPath}.${sk}.q`, `${sk} prompt`);
+        }
+      }
+      for (const rk of ['rejectNote', 'rejectTag']) {
+        checkStringField(ev[rk], `${evPath}.${rk}`, rk);
+      }
+      if (ev.rejected != null) {
+        const rList = Array.isArray(ev.rejected) ? ev.rejected : [ev.rejected];
+        rList.forEach((item, ri) => {
+          if (!isPlainObject(item)) return;
+          const rp = Array.isArray(ev.rejected) ? `${evPath}.rejected[${ri}]` : `${evPath}.rejected`;
+          for (const nk of ['note', 'rejectNote', 'tag']) {
+            checkStringField(item[nk], `${rp}.${nk}`, 'rejection note');
+          }
+        });
+      }
+      if (ev.provenance != null) {
+        const pList = Array.isArray(ev.provenance) ? ev.provenance : [ev.provenance];
+        pList.forEach((pr, pi) => {
+          if (!isPlainObject(pr)) return;
+          const pp = Array.isArray(ev.provenance) ? `${evPath}.provenance[${pi}]` : `${evPath}.provenance`;
+          if (typeof pr.label === 'string' && pr.tex == null && hasProseMixedWithLatex(isPlainObject(numbers) ? interpolateStageString(pr.label, numbers) : pr.label)) {
+            checkStringField(pr.label, `${pp}.label`, 'provenance label');
+          }
+          if (typeof pr.text === 'string' && pr.tex == null && hasProseMixedWithLatex(isPlainObject(numbers) ? interpolateStageString(pr.text, numbers) : pr.text)) {
+            checkStringField(pr.text, `${pp}.text`, 'provenance text');
+          }
+          if (typeof pr.from === 'string' && pr.from.trim() && typeof pr.symbol === 'string' && pr.tex == null) {
+            const symInterp = isPlainObject(numbers) ? interpolateStageString(pr.symbol, numbers) : pr.symbol;
+            if (hasProseMixedWithLatex(symInterp)) {
+              reportLeak(`${pp}.symbol`, symInterp, 'provenance symbol');
+            }
+          }
+        });
+      }
+      if (Array.isArray(ev.cues)) {
+        ev.cues.forEach((cueArr, ci) => {
+          if (!Array.isArray(cueArr) || cueArr.length < 2) return;
+          const verb = String(cueArr[0] || '').trim().toLowerCase();
+          if (verb === 'math' || verb === 'eq') return;
+          const cp = `${evPath}.cues[${ci}]`;
+          for (let ai = 1; ai < cueArr.length; ai++) {
+            const arg = cueArr[ai];
+            if (typeof arg === 'string' && ai >= 2) {
+              checkStringField(arg, `${cp}[${ai}]`, `cue ${verb} text`);
+            } else if (isPlainObject(arg)) {
+              for (const ck of ['text', 'label', 'note']) {
+                if (typeof arg[ck] === 'string' && !arg.math) {
+                  checkStringField(arg[ck], `${cp}[${ai}].${ck}`, `cue ${verb}.${ck}`);
+                }
+              }
+            }
+          }
+        });
+      }
+    };
+
+    const beats = Array.isArray(sc.beats) ? sc.beats : [];
+    for (let bi = 0; bi < beats.length; bi++) {
+      const beat = beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `${sp}.beats[${bi}]`;
+      for (const fk of ['title', 'subtitle', 'caption']) {
+        checkStringField(beat[fk], `${bp}.${fk}`, `beat ${fk}`);
+      }
+      checkNonMathEventFields(beat, bp);
+      if (Array.isArray(beat.subCues)) {
+        beat.subCues.forEach((sub, sci) => checkNonMathEventFields(sub, `${bp}.subCues[${sci}]`));
+      }
+    }
+  }
+
+  // 3. captions.vtt when !draft
+  if (!draft && epDir) {
+    const vttPath = [path.join(epDir, 'out', 'captions.vtt'), path.join(epDir, 'captions.vtt')].find((p) => fs.existsSync(p));
+    if (vttPath) {
+      const vttCues = parseVttCues(fs.readFileSync(vttPath, 'utf8'));
+      for (let ci = 0; ci < vttCues.length; ci++) {
+        if (vttCues[ci]?.text) {
+          reportLeak(`captions.vtt[${ci}]`, vttCues[ci].text, 'captions.vtt');
         }
       }
     }
@@ -9467,9 +10669,10 @@ export function lintVideoEpisode(epInput, opts = {}) {
     })
     : null;
 
-  // (10) W3 Camera, Attention, Custom-Asset & Pedagogy Lint Rules (D4/D5 + Sprint 6)
+  // (10) W3 Camera, Attention, Custom-Asset & Pedagogy Lint Rules (D4/D5 + Sprint 6 + Temporal)
   if (assetsInfo.ok && Array.isArray(episode.scenes)) {
-    runCameraNoopZoomCheck(episode, assetsInfo, fails);
+    runCameraNoopZoomCheck(episode, assetsInfo, fails, draft ? null : cues, pointPauseSec);
+    runCutContinuityCheck(episode, assetsInfo, draft ? null : cues, pointPauseSec, fails);
     runEquationFocusMissingTwinsCheck(episode, assetsInfo, draft ? null : cues, pointPauseSec, fails);
     runShownTargetUnfocusedCheck(episode, assetsInfo, draft ? null : cues, pointPauseSec, fails);
     runDuplicateThinkPromptPartCheck(episode, assetsInfo, numbers, fails, draft ? null : cues, pointPauseSec);
@@ -9481,6 +10684,13 @@ export function lintVideoEpisode(epInput, opts = {}) {
   if (Array.isArray(episode.scenes)) {
     runMultiLitSentenceCheck(episode, draft ? null : cues, pointPauseSec, fails);
     runThinkStopChecks(episode, numbers, fails, warns, draft ? null : cues, pointPauseSec);
+    runStackedPauseCapCheck(episode, draft ? null : cues, pointPauseSec, numbers, fails, {
+      draft,
+      profile: opts.profile,
+      preset: opts.preset,
+      targetWpm: opts.targetWpm,
+    });
+    runRawLatexLeakCheck(episode, assetsInfo, numbers, epDir, draft, fails);
     runBreathMidBeatCheck(episode, warns);
     runStaticLongBeatCheck(episode, draft ? null : cues, pointPauseSec, numbers, warns);
     runMultiIdeaBeatCheck(episode, warns);

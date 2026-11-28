@@ -1,0 +1,165 @@
+{
+  "meta": {
+    "id": "temporal-mutation-94a6302-reversion",
+    "title": "Temporal Lint Valid Cut Fixture",
+    "prereqKnows": 2,
+    "angles": {
+      "logical": [
+        "s01.a"
+      ],
+      "mathematical": [
+        "s01.b"
+      ],
+      "visual": [
+        "s01.a",
+        "s02.a"
+      ],
+      "geometrical": [
+        "s02.a"
+      ]
+    }
+  },
+  "audio": {
+    "preset": "calm-tutor",
+    "rate": 0.87
+  },
+  "scenes": [
+    {
+      "id": "s01",
+      "initialParts": [
+        "trayProp"
+      ],
+      "beats": [
+        {
+          "id": "s01.a",
+          "narration": "Look at the divided tray sitting steadily on our bench today [pause point] before pulling back smoothly across the table.",
+          "shows": [
+            {
+              "claim": "tray step compartment",
+              "target": "trayProp",
+              "at": "clause:0"
+            }
+          ],
+          "subCues": [
+            {
+              "at": "clause:0",
+              "shot": {
+                "verb": "lean",
+                "target": "trayProp:slot0",
+                "frame": "trayProp"
+              }
+            },
+            {
+              "at": "clause:1",
+              "shot": {
+                "verb": "back"
+              }
+            },
+            {
+              "at": "post",
+              "release": true
+            }
+          ],
+          "holds": {
+            "leadSec": 0.3,
+            "postSec": 1.5
+          }
+        },
+        {
+          "id": "s01.b",
+          "narration": "Now cut cleanly onto our equation card showing the output symbol [pause point] then lean smoothly onto the half factor [pause point] before pulling back wide.",
+          "shows": [
+            {
+              "claim": "output symbol",
+              "target": "eqHalf:a",
+              "at": "clause:0"
+            },
+            {
+              "claim": "half scaling factor",
+              "target": "eqHalf:half",
+              "at": "clause:1"
+            }
+          ],
+          "subCues": [
+            {
+              "at": "clause:0",
+              "shot": {
+                "verb": "cut",
+                "to": "eqHalf",
+                "focus": "eqHalf:a",
+                "twins": []
+              }
+            },
+            {
+              "at": "clause:1",
+              "shot": {
+                "verb": "lean",
+                "target": "eqHalf:half",
+                "frame": "eqHalf",
+                "twins": []
+              }
+            },
+            {
+              "at": "clause:2",
+              "shot": {
+                "verb": "back"
+              }
+            }
+          ],
+          "holds": {
+            "leadSec": 0.3,
+            "postSec": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "reset": true,
+      "initialParts": [
+        "cutawayWave"
+      ],
+      "beats": [
+        {
+          "id": "s02.a",
+          "narration": "Finally trace the smooth curve along our cutaway ramp mechanism [pause point] before pulling back wide across the scene.",
+          "shows": [
+            {
+              "claim": "ramp mechanism cutaway",
+              "target": "cutawayWave",
+              "kind": "cutaway",
+              "cutaway": true,
+              "at": "clause:0"
+            }
+          ],
+          "subCues": [
+            {
+              "at": "clause:0",
+              "shot": {
+                "verb": "lean",
+                "target": "cutawayWave:ramp",
+                "frame": "cutawayWave"
+              }
+            },
+            {
+              "at": "clause:1",
+              "shot": {
+                "verb": "back"
+              }
+            }
+          ],
+          "holds": {
+            "leadSec": 0.3,
+            "postSec": 1.5
+          }
+        }
+      ]
+    }
+  ],
+  "class": {
+    "cover": {},
+    "knobs": [],
+    "moves": [],
+    "l3": {}
+  }
+}

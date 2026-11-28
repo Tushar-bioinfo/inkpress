@@ -391,446 +391,24 @@ export function parseTriStateBoolFlag(rawVal, flagName = '--flag') {
   throw new Error(`Invalid ${flagName} ${JSON.stringify(rawVal)} (expected true|false|1|0)`);
 }
 
-function extractInitiallyVisibleByPart(assetsModule, sceneIds, numbers) {
-  var result = { default: {}, byScene: {} };
-  if (!assetsModule) return result;
-  var extractFromRaw = function (raw, sid) {
-    var map = {};
-    if (!raw) return map;
-    var obj = raw;
-    try {
-      var ctx = { numbers: numbers || {}, knobs: {}, t: 0, dark: false, pal: {}, sceneId: sid || null };
-      if (typeof obj === 'function') obj = obj(ctx);
-      else if (obj && typeof obj.build === 'function') obj = obj.build(ctx);
-      else if (obj && typeof obj.createAssets === 'function') obj = obj.createAssets(ctx);
-    } catch (_) {
-      obj = null;
-    }
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return map;
-    var parts = (obj.parts && typeof obj.parts === 'object' && !Array.isArray(obj.parts)) ? obj.parts : null;
-    if (!parts) return map;
-    var keys = Object.keys(parts);
-    for (var i = 0; i < keys.length; i++) {
-      var id = keys[i];
-      if (parts[id] && parts[id].initiallyVisible) map[id] = true;
-    }
-    return map;
-  };
-  var isObj = typeof assetsModule === 'object' && !Array.isArray(assetsModule);
-  var isFnOrBuilder = typeof assetsModule === 'function'
-    || (isObj && (typeof assetsModule.build === 'function' || typeof assetsModule.createAssets === 'function'));
-  var hasTopParts = Boolean(isObj && assetsModule.parts && typeof assetsModule.parts === 'object' && !Array.isArray(assetsModule.parts));
-  result.default = (isFnOrBuilder || hasTopParts) ? extractFromRaw(assetsModule, null) : {};
-  var sids = Array.isArray(sceneIds) ? sceneIds : [];
-  for (var si = 0; si < sids.length; si++) {
-    var sid = sids[si];
-    if (!sid) continue;
-    if (isObj && Object.prototype.hasOwnProperty.call(assetsModule, sid) && assetsModule[sid]) {
-      result.byScene[sid] = extractFromRaw(assetsModule[sid], sid);
-    } else if (isFnOrBuilder) {
-      result.byScene[sid] = extractFromRaw(assetsModule, sid);
-    } else {
-      result.byScene[sid] = Object.assign({}, result.default);
+function resolveCliSceneRange({ episode = null, fullEpisode = null, sceneId = null, sceneRange = null } = {}) {
+  const baseEpisode = fullEpisode || episode;
+  if (sceneRange != null && sceneRange !== false && sceneRange !== '') {
+    return { baseEpisode, sceneRange };
+  }
+  if (sceneId) {
+    return { baseEpisode, sceneRange: sceneId };
+  }
+  if (fullEpisode && episode && fullEpisode !== episode) {
+    const subScenes = Array.isArray(episode.scenes)
+      ? episode.scenes
+      : (Array.isArray(episode.beats) ? [{ id: episode.id || 's01' }] : []);
+    const subIds = subScenes.map((sc, idx) => String(sc?.id || `s${String(idx + 1).padStart(2, '0')}`));
+    if (subIds.length > 0) {
+      return { baseEpisode: fullEpisode, sceneRange: subIds };
     }
   }
-  return result;
-}
-
-function deriveSubsetPartOverridesFromTimelines(fullTl, subTl, subsetSceneIds, initiallyVisibleByPart) {
-  var empty = { partOps: {} };
-  var initVisMap = initiallyVisibleByPart || {};
-  if (!fullTl || !fullTl.partOps || !Array.isArray(fullTl.sceneRanges) || fullTl.sceneRanges.length === 0) {
-    return empty;
-  }
-  var fullRanges = fullTl.sceneRanges;
-  var fullById = {};
-  for (var fi = 0; fi < fullRanges.length; fi++) {
-    var fr = fullRanges[fi];
-    if (fr && fr.id && !fullById[fr.id]) {
-      fullById[fr.id] = {
-        id: fr.id,
-        fullIdx: fi,
-        fullStart: Number(fr.start) || 0,
-        fullEnd: Number(fr.end) || 0,
-      };
-    }
-  }
-
-  var segments = [];
-  var subRanges = (subTl && Array.isArray(subTl.sceneRanges) && subTl.sceneRanges.length > 0)
-    ? subTl.sceneRanges
-    : null;
-  if (subRanges) {
-    for (var si = 0; si < subRanges.length; si++) {
-      var sr = subRanges[si];
-      var meta = sr && sr.id ? fullById[sr.id] : null;
-      if (!meta) continue;
-      var prevSeg = segments.length > 0 ? segments[segments.length - 1] : null;
-      var isContig = Boolean(
-        prevSeg
-        && meta.fullIdx === prevSeg.fullIdx + 1
-        && Math.abs(meta.fullStart - prevSeg.fullEnd) <= 1e-4
-      );
-      segments.push({
-        id: meta.id,
-        fullIdx: meta.fullIdx,
-        fullStart: meta.fullStart,
-        fullEnd: meta.fullEnd,
-        localStart: Number(sr.start) || 0,
-        localEnd: Number(sr.end) || 0,
-        isLastFullScene: meta.fullIdx === fullRanges.length - 1,
-        isContiguousFromPrev: isContig,
-      });
-    }
-  } else {
-    var targetIds = Array.isArray(subsetSceneIds) ? subsetSceneIds.filter(Boolean) : [];
-    var cursor = 0;
-    for (var ti = 0; ti < targetIds.length; ti++) {
-      var meta2 = fullById[targetIds[ti]];
-      if (!meta2) continue;
-      var dur2 = Math.max(0, meta2.fullEnd - meta2.fullStart);
-      var prevSeg2 = segments.length > 0 ? segments[segments.length - 1] : null;
-      var isContig2 = Boolean(
-        prevSeg2
-        && meta2.fullIdx === prevSeg2.fullIdx + 1
-        && Math.abs(meta2.fullStart - prevSeg2.fullEnd) <= 1e-4
-      );
-      segments.push({
-        id: meta2.id,
-        fullIdx: meta2.fullIdx,
-        fullStart: meta2.fullStart,
-        fullEnd: meta2.fullEnd,
-        localStart: cursor,
-        localEnd: cursor + dur2,
-        isLastFullScene: meta2.fullIdx === fullRanges.length - 1,
-        isContiguousFromPrev: isContig2,
-      });
-      cursor += dur2;
-    }
-  }
-
-  if (segments.length === 0) return empty;
-  if (segments.length === fullRanges.length) {
-    var allMatch = true;
-    for (var ki = 0; ki < segments.length; ki++) {
-      if (segments[ki].fullIdx !== ki) {
-        allMatch = false;
-        break;
-      }
-    }
-    if (allMatch) return empty;
-  }
-
-  var eps = 1e-6;
-  var roundT = function (v) { return Number(Number(v || 0).toFixed(4)); };
-  function isInitVisForScene(initVisSpec, sceneId, partId) {
-    if (!initVisSpec || typeof initVisSpec !== 'object') return false;
-    if (initVisSpec.byScene && typeof initVisSpec.byScene === 'object' && sceneId
-      && Object.prototype.hasOwnProperty.call(initVisSpec.byScene, sceneId)) {
-      return Boolean(initVisSpec.byScene[sceneId] && initVisSpec.byScene[sceneId][partId]);
-    }
-    if (initVisSpec.default && typeof initVisSpec.default === 'object') {
-      return Boolean(initVisSpec.default[partId]);
-    }
-    return Boolean(initVisSpec[partId]);
-  }
-  function sliceChronologicalOpsForWindow(ops, f0) {
-    var activeStart = 0;
-    var activeEnd = ops.length;
-    for (var gi = 0; gi < ops.length; gi++) {
-      var gOp = ops[gi];
-      if (!gOp || gOp._subsetGate !== true) continue;
-      var gt0 = Number(gOp.t0) || 0;
-      if (gt0 <= f0 + 2e-6) {
-        activeStart = gi + 1;
-      } else {
-        activeEnd = gi;
-        break;
-      }
-    }
-    return ops.slice(activeStart, activeEnd);
-  }
-  function shiftOpTiming(op, delta) {
-    var origT0 = Number(op.t0) || 0;
-    var origT1 = op.t1 != null ? Number(op.t1) : origT0;
-    var origSpan = Math.max(0, origT1 - origT0);
-    var newT0 = roundT(origT0 + delta);
-    var newT1 = Math.max(newT0, roundT(origT1 + delta));
-    if (op.type !== 'retire' && origSpan > 1e-4) {
-      var newSpan = newT1 - newT0;
-      if (origSpan < 0.7 && newSpan >= 0.7) {
-        newT1 = newT0 + Math.min(origSpan, 0.7 - 1e-9);
-      } else if (origSpan >= 0.7 && newSpan < 0.7) {
-        newT1 = newT0 + Math.max(origSpan, 0.7 + 1e-9);
-      }
-    }
-    var copy = Object.assign({}, op, { t0: newT0, t1: newT1 });
-    delete copy._subsetGate;
-    return copy;
-  }
-
-  var subDur = (subTl && Number.isFinite(Number(subTl.dur)))
-    ? Number(subTl.dur)
-    : segments[segments.length - 1].localEnd;
-  var subPartOps = (subTl && subTl.partOps && typeof subTl.partOps === 'object') ? subTl.partOps : {};
-  var outPartOps = {};
-
-  var partIds = Object.keys(fullTl.partOps);
-  for (var pi = 0; pi < partIds.length; pi++) {
-    var partId = partIds[pi];
-    var fullOps = fullTl.partOps[partId];
-    if (!Array.isArray(fullOps) || fullOps.length === 0) continue;
-
-    var subOps = Array.isArray(subPartOps[partId]) ? subPartOps[partId] : [];
-    var projectedOps = [];
-    var lastEmittedFullIdx = -1;
-    var hasGate = false;
-    var prevSegInitVis = segments.length > 0 ? isInitVisForScene(initVisMap, segments[0].id, partId) : false;
-
-    for (var j = 0; j < segments.length; j++) {
-      var seg = segments[j];
-      var f0 = seg.fullStart;
-      var f1 = seg.fullEnd;
-      var l0 = seg.localStart;
-      var delta = l0 - f0;
-      var nextSeg = j + 1 < segments.length ? segments[j + 1] : null;
-      var nextIsContiguous = Boolean(nextSeg && nextSeg.isContiguousFromPrev);
-      var segFullOps = sliceChronologicalOpsForWindow(fullOps, f0);
-      var initShowT = roundT(delta);
-      if (segFullOps.length > 0 && segFullOps[0]) {
-        var firstShiftedT0 = roundT((Number(segFullOps[0].t0) || 0) + delta);
-        if (firstShiftedT0 < initShowT) initShowT = firstShiftedT0;
-      }
-
-      if (j === 0) {
-        for (var oi0 = 0; oi0 < segFullOps.length; oi0++) {
-          var cand0 = segFullOps[oi0];
-          if (!cand0 || cand0._subsetGate) continue;
-          var c0T0 = Number(cand0.t0) || 0;
-          if (c0T0 < f0 - eps) {
-            projectedOps.push(shiftOpTiming(cand0, delta));
-            lastEmittedFullIdx = oi0;
-          } else {
-            break;
-          }
-        }
-      } else {
-        var gInitVis = isInitVisForScene(initVisMap, seg.id, partId);
-        var needsGate = (!seg.isContiguousFromPrev) || (hasGate && gInitVis !== prevSegInitVis);
-        if (needsGate) {
-          // Gate retire at l0 + 1e-6: the engine processes an op only when op.t0 <= t + 1e-6,
-          // so this gate fires strictly for t >= l0 and resets the replayed state. Then replay the
-          // full prefix (full t0 < f0 - eps) shifted by delta, rounded like the rest of the splice.
-          var gPrevIdx = -1;
-          for (var goi = 0; goi < segFullOps.length; goi++) {
-            var gCand = segFullOps[goi];
-            if (!gCand || gCand._subsetGate) continue;
-            if ((Number(gCand.t0) || 0) < f0 - eps) gPrevIdx = goi; else break;
-          }
-          if (gPrevIdx >= 0 || projectedOps.length > 0) {
-            var gateT2 = l0 + 1e-6;
-            projectedOps.push({ type: 'retire', t0: gateT2, t1: gateT2, _subsetGate: true });
-            if (gInitVis) projectedOps.push({ type: 'show', t0: initShowT, t1: initShowT });
-            for (var gpi = 0; gpi <= gPrevIdx; gpi++) {
-              var gOp = segFullOps[gpi];
-              if (!gOp || gOp._subsetGate) continue;
-              projectedOps.push(shiftOpTiming(gOp, delta));
-            }
-            lastEmittedFullIdx = gPrevIdx;
-            hasGate = true;
-          }
-        }
-      }
-
-      var endBoundaryBudget = null;
-      if (!seg.isLastFullScene && !nextIsContiguous && j === segments.length - 1) {
-        endBoundaryBudget = {};
-        for (var si2 = 0; si2 < subOps.length; si2++) {
-          var sOp = subOps[si2];
-          if (!sOp) continue;
-          if (Math.abs((Number(sOp.t0) || 0) - seg.localEnd) <= eps) {
-            var stype = sOp.type || 'show';
-            endBoundaryBudget[stype] = (endBoundaryBudget[stype] || 0) + 1;
-          }
-        }
-      }
-
-      for (var wi = 0; wi < segFullOps.length; wi++) {
-        var op = segFullOps[wi];
-        if (!op || op._subsetGate) continue;
-        var opT0 = Number(op.t0) || 0;
-        if (opT0 < f0 - eps) continue;
-
-        var include = false;
-        if (nextIsContiguous) {
-          include = opT0 < f1 - eps;
-        } else if (seg.isLastFullScene) {
-          include = opT0 <= f1 + eps;
-        } else if (opT0 < f1 - eps) {
-          include = true;
-        } else if (endBoundaryBudget && Math.abs(opT0 - f1) <= eps) {
-          var otype = op.type || 'show';
-          if ((endBoundaryBudget[otype] || 0) > 0) {
-            endBoundaryBudget[otype] -= 1;
-            include = true;
-          }
-        }
-
-        if (!include) continue;
-        projectedOps.push(shiftOpTiming(op, delta));
-        lastEmittedFullIdx = wi;
-      }
-
-      prevSegInitVis = isInitVisForScene(initVisMap, seg.id, partId);
-    }
-
-    if (projectedOps.length === 0) {
-      var deferT = roundT(Math.max(0, subDur) + 1000);
-      projectedOps = [{ type: 'show', t0: deferT, t1: deferT }];
-    }
-
-    outPartOps[partId] = projectedOps;
-  }
-
-  return { partOps: outPartOps };
-}
-
-function applySubsetPartOverrides(timeline, overrides) {
-  if (!timeline || !overrides || !overrides.partOps || typeof overrides.partOps !== 'object') return;
-  if (!timeline.partOps || typeof timeline.partOps !== 'object') timeline.partOps = {};
-  var keys = Object.keys(overrides.partOps);
-  for (var i = 0; i < keys.length; i++) {
-    var pid = keys[i];
-    var ops = overrides.partOps[pid];
-    if (Array.isArray(ops)) {
-      timeline.partOps[pid] = ops.map(function (op) { return Object.assign({}, op); });
-    }
-  }
-}
-
-function resolveInitiallyVisibleFromAssetsSrc(assetsSrc, sceneIds, numbers) {
-  if (!assetsSrc || typeof assetsSrc !== 'string') return { default: {}, byScene: {} };
-  try {
-    const inkStub = {
-      videoAssets: null,
-      _parts: Object.create(null),
-      clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v),
-      mix: (a, b, t) => a + (b - a) * t,
-      part(name, draw) {
-        if (draw !== undefined) this._parts[name] = draw;
-        return this._parts[name];
-      },
-    };
-    const sandbox = {
-      Ink: inkStub,
-      console: { warn() {}, log() {}, error() {} },
-    };
-    sandbox.window = sandbox;
-    sandbox.globalThis = sandbox;
-    const vmCtx = vm.createContext(sandbox);
-    vm.runInContext(bundleAssetsForBrowser(assetsSrc), vmCtx, { filename: 'assets.js', timeout: 500 });
-    const assetsMod = vmCtx.__INK_VIDEO_ASSETS || inkStub.videoAssets || null;
-    return extractInitiallyVisibleByPart(assetsMod, sceneIds, numbers);
-  } catch {
-    return { default: {}, byScene: {} };
-  }
-}
-
-/**
- * Compile full vs subset timelines to prevent parts owned by omitted scenes from leaking early
- * and preserve carried-in / retired-before visibility across `--first N` / `--scene <id>` clips.
- */
-export function computeSubsetPartOverrides(fullEpisode, subsetEpisodeOrScenes, cues = null, opts = {}) {
-  const empty = { partOps: {} };
-  if (!fullEpisode || typeof fullEpisode !== 'object') return empty;
-
-  const fullScenes = Array.isArray(fullEpisode.scenes) && fullEpisode.scenes.length > 0
-    ? fullEpisode.scenes
-    : (Array.isArray(fullEpisode.beats) ? [{ id: fullEpisode.id || 's01', beats: fullEpisode.beats, initialParts: fullEpisode.initialParts }] : []);
-  if (fullScenes.length <= 1) return empty;
-
-  const normalizeSceneId = (sc, fallbackIdx) => String(sc?.id || `s${String(fallbackIdx + 1).padStart(2, '0')}`);
-  const fullIdByRef = new Map();
-  for (let i = 0; i < fullScenes.length; i++) {
-    if (fullScenes[i]) fullIdByRef.set(fullScenes[i], normalizeSceneId(fullScenes[i], i));
-  }
-
-  let subsetScenes = [];
-  let subsetEpisodeObj = null;
-  if (subsetEpisodeOrScenes == null) {
-    if (opts.sceneId) {
-      const hit = fullScenes.find((sc, idx) => sc && normalizeSceneId(sc, idx) === opts.sceneId);
-      if (hit) subsetScenes = [hit];
-    } else {
-      subsetScenes = fullScenes.slice();
-    }
-  } else if (typeof subsetEpisodeOrScenes === 'string') {
-    const hit = fullScenes.find((sc, idx) => sc && normalizeSceneId(sc, idx) === subsetEpisodeOrScenes);
-    if (hit) subsetScenes = [hit];
-  } else if (Array.isArray(subsetEpisodeOrScenes)) {
-    for (let i = 0; i < subsetEpisodeOrScenes.length; i++) {
-      const item = subsetEpisodeOrScenes[i];
-      if (!item) continue;
-      if (typeof item === 'string') {
-        const hit = fullScenes.find((sc, idx) => sc && normalizeSceneId(sc, idx) === item);
-        if (hit) subsetScenes.push(hit);
-      } else if (typeof item === 'object') {
-        subsetScenes.push(item);
-      }
-    }
-  } else if (typeof subsetEpisodeOrScenes === 'object') {
-    subsetEpisodeObj = subsetEpisodeOrScenes;
-    subsetScenes = Array.isArray(subsetEpisodeOrScenes.scenes) && subsetEpisodeOrScenes.scenes.length > 0
-      ? subsetEpisodeOrScenes.scenes.slice()
-      : (Array.isArray(subsetEpisodeOrScenes.beats)
-        ? [{ id: subsetEpisodeOrScenes.id || 's01', beats: subsetEpisodeOrScenes.beats, initialParts: subsetEpisodeOrScenes.initialParts }]
-        : []);
-  }
-
-  if (opts.sceneId && subsetScenes.length > 1) {
-    const hit = subsetScenes.find((sc, idx) => sc && normalizeSceneId(sc, idx) === opts.sceneId);
-    subsetScenes = hit ? [hit] : [];
-  }
-
-  if (subsetScenes.length === 0) return empty;
-  if (!opts.sceneId && subsetScenes.length === fullScenes.length) {
-    const allSameOrder = fullScenes.every((sc, idx) => {
-      const subSc = subsetScenes[idx];
-      const fullId = normalizeSceneId(sc, idx);
-      const subId = fullIdByRef.get(subSc) || normalizeSceneId(subSc, idx);
-      return Boolean(subSc && subId === fullId);
-    });
-    if (allSameOrder) return empty;
-  }
-
-  const ctx = loadVideoStageVm();
-  const compileOpts = {};
-  const rawPP = opts?.pointPauseSec ?? cues?.pointPauseSec;
-  if (rawPP !== null && rawPP !== undefined && rawPP !== '' && typeof rawPP !== 'boolean') {
-    const pp = Number(rawPP);
-    if (Number.isFinite(pp) && pp > 0) compileOpts.pointPauseSec = pp;
-  }
-
-  const fullTl = ctx.Ink.video.compileTimeline(fullEpisode, cues || null, compileOpts);
-  const subCompileOpts = { ...compileOpts };
-  let subInput = subsetEpisodeObj;
-  if (opts.sceneId) {
-    subCompileOpts.sceneId = opts.sceneId;
-    if (!subInput) subInput = fullEpisode;
-  } else if (!subInput || subsetScenes !== subInput.scenes) {
-    subInput = { ...fullEpisode, scenes: subsetScenes };
-  }
-  const subTl = ctx.Ink.video.compileTimeline(subInput, cues || null, subCompileOpts);
-  const subsetSceneIds = (subTl.sceneRanges || []).map((sr) => sr.id);
-  let initiallyVisibleByPart = opts && opts.initiallyVisibleByPart;
-  if (!initiallyVisibleByPart) {
-    if (opts && opts.assets) {
-      initiallyVisibleByPart = extractInitiallyVisibleByPart(opts.assets, subsetSceneIds, opts.numbers);
-    } else if (opts && opts.assetsSrc) {
-      initiallyVisibleByPart = resolveInitiallyVisibleFromAssetsSrc(opts.assetsSrc, subsetSceneIds, opts.numbers);
-    }
-  }
-  return deriveSubsetPartOverridesFromTimelines(fullTl, subTl, subsetSceneIds, initiallyVisibleByPart);
+  return { baseEpisode: episode, sceneRange: null };
 }
 
 /** Build a self-contained `video-stage.html` bundle for headless Chrome rendering (`stills`, `clip`, `video`). */
@@ -840,6 +418,7 @@ export function buildVideoStageHtml({
   cues = null,
   numbers = {},
   sceneId = null,
+  sceneRange = null,
   fullEpisode = null,
   look = 'plate',
   pal = 'rose',
@@ -860,25 +439,12 @@ export function buildVideoStageHtml({
     : undefined;
   const stagePointPauseSec = explicitPointPause !== undefined ? explicitPointPause : cuesPointPause;
 
-  const baseFullEpisode = fullEpisode || episode;
-  const fullSceneCount = Array.isArray(baseFullEpisode?.scenes)
-    ? baseFullEpisode.scenes.length
-    : (Array.isArray(baseFullEpisode?.beats) ? 1 : 0);
-  const epSceneCount = Array.isArray(episode?.scenes)
-    ? episode.scenes.length
-    : (Array.isArray(episode?.beats) ? 1 : 0);
-  const needsSubsetOverrides = Boolean(
-    (fullEpisode && fullEpisode !== episode && fullSceneCount > 1)
-    || (sceneId && fullSceneCount > 1)
-  );
-  const subsetPartOverrides = needsSubsetOverrides
-    ? computeSubsetPartOverrides(baseFullEpisode, episode, cues, {
-        sceneId: sceneId || null,
-        pointPauseSec: stagePointPauseSec,
-        assetsSrc,
-        numbers,
-      })
-    : null;
+  const { baseEpisode, sceneRange: resolvedSceneRange } = resolveCliSceneRange({
+    episode,
+    fullEpisode,
+    sceneId,
+    sceneRange,
+  });
 
   const { fontsCss, katexCss, typeCss } = buildSharedHead({
     looks: [look],
@@ -891,13 +457,12 @@ export function buildVideoStageHtml({
 
   const boot = `(function () {
   'use strict';
-  var EPISODE = ${escapeScriptBody(JSON.stringify(episode))};
+  var EPISODE = ${escapeScriptBody(JSON.stringify(baseEpisode))};
   var CUES = ${escapeScriptBody(JSON.stringify(cues || null))};
   var NUMBERS = ${escapeScriptBody(JSON.stringify(numbers || {}))};
   var LOOK = ${JSON.stringify(look)};
   var PAL = ${JSON.stringify(pal)};
-  var SCENE_ID = ${JSON.stringify(sceneId || null)};
-  var SUBSET_PART_OVERRIDES = ${escapeScriptBody(JSON.stringify(subsetPartOverrides || null))};
+  var SCENE_RANGE = ${escapeScriptBody(JSON.stringify(resolvedSceneRange))};
   var DEFAULT_FPS = ${defaultFps};
   var POINT_PAUSE_SEC = ${stagePointPauseSec !== undefined ? JSON.stringify(stagePointPauseSec) : 'undefined'};
   var ASSETS = window.__INK_VIDEO_ASSETS || {};
@@ -907,38 +472,25 @@ export function buildVideoStageHtml({
   var STAGE_FPS = Number.isFinite(qFps) && qFps > 0 ? qFps : DEFAULT_FPS;
   var DEDUP_DISABLED = q.get('dedup') === '0' || q.get('reuse') === '0';
   var Q_ONLY = q.get('only');
-  var EFF_SCENE_ID = Q_ONLY || SCENE_ID;
+  var Q_SCENES = q.get('scenes');
+  var EFF_SCENE_RANGE = Q_ONLY
+    ? Q_ONLY
+    : (Q_SCENES ? Q_SCENES.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : SCENE_RANGE);
 
   var computeStageDomFingerprint = ${computeStageDomFingerprint.toString()};
   var domFingerprintsEqual = ${domFingerprintsEqual.toString()};
-  var extractInitiallyVisibleByPart = ${extractInitiallyVisibleByPart.toString()};
-  var deriveSubsetPartOverridesFromTimelines = ${deriveSubsetPartOverridesFromTimelines.toString()};
-  var applySubsetPartOverrides = ${applySubsetPartOverrides.toString()};
   window.__inkDomFingerprint = computeStageDomFingerprint;
   window.__inkDomFingerprintsEqual = domFingerprintsEqual;
   window.__inkRenderPrevParts = null;
 
   var regOpts = {
     id: EPISODE.id || (EPISODE.meta && EPISODE.meta.id) || 'video-episode',
-    sceneId: EFF_SCENE_ID,
+    sceneRange: EFF_SCENE_RANGE,
     numbers: NUMBERS,
     clipToPlate: true,
   };
   if (POINT_PAUSE_SEC !== undefined) regOpts.pointPauseSec = POINT_PAUSE_SEC;
   var reg = Ink.video.register(EPISODE, ASSETS, CUES, regOpts);
-  if (Q_ONLY && Array.isArray(EPISODE.scenes) && EPISODE.scenes.length > 1 && (!SUBSET_PART_OVERRIDES || Q_ONLY !== SCENE_ID)) {
-    var fullCompileOpts = {};
-    if (POINT_PAUSE_SEC !== undefined) fullCompileOpts.pointPauseSec = POINT_PAUSE_SEC;
-    var fullTl = Ink.video.compileTimeline(EPISODE, CUES, fullCompileOpts);
-    if (SUBSET_PART_OVERRIDES && !SCENE_ID) {
-      applySubsetPartOverrides(fullTl, SUBSET_PART_OVERRIDES);
-    }
-    var initVisFromAssets = extractInitiallyVisibleByPart(ASSETS, [EFF_SCENE_ID], NUMBERS);
-    var runtimeOverrides = deriveSubsetPartOverridesFromTimelines(fullTl, reg.timeline, [EFF_SCENE_ID], initVisFromAssets);
-    applySubsetPartOverrides(reg.timeline, runtimeOverrides);
-  } else if (SUBSET_PART_OVERRIDES) {
-    applySubsetPartOverrides(reg.timeline, SUBSET_PART_OVERRIDES);
-  }
   var ctrl = Ink.mount(root, {
     scene: reg.id,
     look: LOOK,
@@ -1022,6 +574,128 @@ function resolveFfmpegOrThrow() {
     err.path = 'ffmpeg';
     throw err;
   }
+}
+
+/** Collect sorted, deduplicated cut timestamps (scene boundaries + `cut` shot verbs) with +/-100 ms sample points. */
+export function collectTimelineCuts(timeline) {
+  const dur = Math.max(0, Number(timeline?.dur) || 0);
+  const sceneRanges = Array.isArray(timeline?.sceneRanges) ? timeline.sceneRanges : [];
+  const shotOps = Array.isArray(timeline?.shotOps) ? timeline.shotOps : [];
+  const raw = [];
+  for (let i = 1; i < sceneRanges.length; i++) {
+    const prev = sceneRanges[i - 1];
+    const cur = sceneRanges[i];
+    if (!cur || !Number.isFinite(Number(cur.start))) continue;
+    raw.push({
+      t: Number(cur.start),
+      kind: 'scene-boundary',
+      fromScene: prev?.id || `s${i}`,
+      toScene: cur.id || `s${i + 1}`,
+      beatId: null,
+      target: null,
+    });
+  }
+  for (const op of shotOps) {
+    if (!op || op.verb !== 'cut' || !Number.isFinite(Number(op.t))) continue;
+    raw.push({
+      t: Number(op.t),
+      kind: 'shot-cut',
+      fromScene: null,
+      toScene: null,
+      beatId: op.beatId || null,
+      target: op.target || null,
+    });
+  }
+  if (raw.length === 0) return [];
+  raw.sort((a, b) => (a.t !== b.t ? a.t - b.t : (a.kind === 'scene-boundary' ? -1 : 1)));
+  const merged = [];
+  for (const item of raw) {
+    const prev = merged[merged.length - 1];
+    if (prev && Math.abs(item.t - prev.t) <= 0.001) {
+      if (prev.kind !== item.kind) prev.kind = 'scene-boundary+shot-cut';
+      if (!prev.fromScene && item.fromScene) prev.fromScene = item.fromScene;
+      if (!prev.toScene && item.toScene) prev.toScene = item.toScene;
+      if (!prev.beatId && item.beatId) prev.beatId = item.beatId;
+      if (!prev.target && item.target) prev.target = item.target;
+      continue;
+    }
+    merged.push({ ...item });
+  }
+  const clampT = (v) => Number(Math.max(0, Math.min(dur, v)).toFixed(3));
+  return merged.map((c, idx) => {
+    const index = idx + 1;
+    const cutT = clampT(c.t);
+    const beforeT = clampT(c.t - 0.1);
+    const afterT = clampT(c.t + 0.1);
+    const desc = (c.fromScene && c.toScene)
+      ? `${c.fromScene}→${c.toScene}`
+      : (c.beatId ? `cut(${c.beatId})` : 'cut');
+    return {
+      index,
+      kind: c.kind,
+      t: cutT,
+      beforeT,
+      afterT,
+      label: `Cut ${index} · ${desc} @ ${cutT.toFixed(3)}s`,
+      ...(c.fromScene ? { fromScene: c.fromScene } : {}),
+      ...(c.toScene ? { toScene: c.toScene } : {}),
+      ...(c.beatId ? { beatId: c.beatId } : {}),
+      ...(c.target != null ? { target: c.target } : {}),
+    };
+  });
+}
+
+function buildCutStripHtml(cutRows, palTokens) {
+  const tileW = 640;
+  const tileH = 360;
+  const hdrH = 34;
+  const capH = 28;
+  const pad = 16;
+  const rowGap = 14;
+  const rowH = hdrH + tileH + capH + 8;
+  const width = 2 * tileW + 3 * pad;
+  const height = pad * 2 + cutRows.length * rowH + Math.max(0, cutRows.length - 1) * rowGap;
+  const paper = (palTokens && palTokens.paper) || '#F4ECDD';
+  const ink = (palTokens && palTokens.ink) || '#2B1A4F';
+  const rowsHtml = cutRows.map((c) => {
+    const hdr = `${c.label}  |  -100ms: ${c.beforeT.toFixed(3)}s  |  +100ms: ${c.afterT.toFixed(3)}s`;
+    return `<div class="cut-row">
+  <div class="row-hdr">${escapeHtml(hdr)}</div>
+  <div class="pair">
+    <div class="tile"><img src="${escapeHtml(pathToFileURL(c.beforeFile).toString())}"><div class="cap">-100 ms (${c.beforeT.toFixed(3)}s)</div></div>
+    <div class="tile"><img src="${escapeHtml(pathToFileURL(c.afterFile).toString())}"><div class="cap">+100 ms (${c.afterT.toFixed(3)}s)</div></div>
+  </div>
+</div>`;
+  }).join('\n');
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; background: ${paper}; color: ${ink}; font-family: ui-monospace, Menlo, monospace; }
+  .strip { display: flex; flex-direction: column; gap: ${rowGap}px; padding: ${pad}px; box-sizing: border-box; width: ${width}px; }
+  .cut-row { display: flex; flex-direction: column; height: ${rowH}px; }
+  .row-hdr { height: ${hdrH}px; line-height: ${hdrH}px; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pair { display: grid; grid-template-columns: repeat(2, ${tileW}px); gap: ${pad}px; }
+  .tile { display: flex; flex-direction: column; width: ${tileW}px; }
+  .tile img { width: ${tileW}px; height: ${tileH}px; display: block; object-fit: contain; border: 2px solid ${ink}; box-sizing: border-box; }
+  .cap { height: ${capH}px; line-height: ${capH}px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div class="strip">${rowsHtml}</div>
+<script>
+window.__ink = {
+  ready: Promise.all(Array.from(document.images).map(function (img) {
+    return (img.complete ? Promise.resolve() : new Promise(function (r) { img.onload = r; img.onerror = r; }))
+      .then(function () { return img.decode ? img.decode().catch(function () {}) : undefined; });
+  })).then(function () { return true; })
+};
+</script>
+</body>
+</html>`;
+  return { html, width, height };
 }
 
 function buildContactSheetHtml(shots, palTokens) {
@@ -1703,6 +1377,7 @@ export async function buildVideoStills(epInput, opts = {}) {
       cues: opts.draft ? null : bundle.cues,
       numbers: bundle.numbers,
       sceneId: opts.scene || null,
+      sceneRange: opts.sceneRange ?? null,
       look,
       pal,
     });
@@ -1772,7 +1447,8 @@ export async function buildVideoStills(epInput, opts = {}) {
  * 1) Static lint (`--draft`, `--check-gate6`) failing fast without launching Chrome unless `--force-visual`.
  * 2) Compile `out/stage.html` once (skipping write if byte-identical).
  * 3) ONE Chrome session: Tab 1 runs `runLint(sample='keyframes', comp='motion')` and captures beat `mid`+`end`
- *    (or `end`-only with `--no-mid`) PNG stills into `out/stills/`; Tab 2 renders `contact-sheet.png`.
+ *    (or `end`-only with `--no-mid`) PNG stills into `out/stills/` (plus cut -100/+100 ms frames when `--strip`);
+ *    Tab 2 renders `contact-sheet.png` (and optional `cut-strip.png` on a sheet tab).
  */
 export async function verifyVideoEpisode(epInput, opts = {}) {
   const effEnv = opts.env || process.env;
@@ -1788,6 +1464,7 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
   const checkGate6 = Boolean(opts.checkGate6 ?? opts['check-gate6']);
   const forceVisual = Boolean(opts.forceVisual ?? opts['force-visual']);
   const includeMid = opts.mid === false || opts.noMid === true || opts['no-mid'] === true ? false : true;
+  const wantStrip = Boolean(opts.strip);
   const withBrowserFn = typeof opts.withBrowserFn === 'function' ? opts.withBrowserFn : withBrowser;
 
   const staticRes = lintVideoEpisode(epInput, { draft });
@@ -1802,6 +1479,7 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
   const stageHtmlPath = path.join(outDir, 'stage.html');
   const stillsDir = opts.out ? path.resolve(opts.out) : path.join(outDir, 'stills');
   const contactSheetPath = path.join(stillsDir, 'contact-sheet.png');
+  const cutStripPath = path.join(stillsDir, 'cut-strip.png');
 
   if (!staticRes.ok && !forceVisual) {
     return {
@@ -1810,6 +1488,10 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
       stageHtmlPath: fs.existsSync(stageHtmlPath) ? stageHtmlPath : null,
       stillsDir,
       contactSheetPath: null,
+      cutStripPath: null,
+      cutStrip: wantStrip
+        ? { enabled: true, path: null, cutCount: 0, frameCount: 0, cuts: [], skipped: true, message: 'Skipped cut-strip due to static lint failure.' }
+        : null,
       shots: [],
       static: staticRes,
       visual: null,
@@ -1825,6 +1507,7 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
     cues: draft ? null : bundle.cues,
     numbers: bundle.numbers,
     sceneId: opts.scene || null,
+    sceneRange: opts.sceneRange ?? null,
     look,
     pal,
   });
@@ -1835,6 +1518,7 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
   const tokens = loadTokensFast();
   const palTokens = tokens?.palettes?.[pal] || tokens?.palettes?.rose || {};
   const shots = [];
+  let cutRows = [];
   let visualRes = null;
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-verify-'));
@@ -1900,6 +1584,31 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
           });
         }
 
+        if (wantStrip) {
+          const cutTimeline = await page.eval(`(window.__inkVideo && window.__inkVideo.timeline)
+            ? {
+                dur: window.__inkVideo.timeline.dur,
+                sceneRanges: (window.__inkVideo.timeline.sceneRanges || []).map(function (s) {
+                  return { id: s.id, start: s.start, end: s.end };
+                }),
+                shotOps: (window.__inkVideo.timeline.shotOps || []).map(function (op) {
+                  return { t: op.t, verb: op.verb, beatId: op.beatId || null, target: op.target || null };
+                }),
+              }
+            : null`);
+          const cuts = collectTimelineCuts(cutTimeline);
+          for (let ci = 0; ci < cuts.length; ci++) {
+            const cut = cuts[ci];
+            const beforeFile = path.join(tmpDir, `cut_${cut.index}_before.png`);
+            const afterFile = path.join(tmpDir, `cut_${cut.index}_after.png`);
+            await page.seek(cut.beforeT);
+            fs.writeFileSync(beforeFile, await capturePngWithRetry(page, { skipRaf: true }));
+            await page.seek(cut.afterT);
+            fs.writeFileSync(afterFile, await capturePngWithRetry(page, { skipRaf: true }));
+            cutRows.push({ ...cut, beforeFile, afterFile });
+          }
+        }
+
         if (page.errors.length > 0) {
           throw new Error(`Console/page errors during verify: ${page.errors.join('; ')}`);
         }
@@ -1920,10 +1629,50 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
       } finally {
         await sheetPage.close();
       }
+
+      if (wantStrip && cutRows.length > 0) {
+        const stripSheet = buildCutStripHtml(cutRows, palTokens);
+        const stripHtmlPath = path.join(tmpDir, 'cut-strip.html');
+        fs.writeFileSync(stripHtmlPath, stripSheet.html, 'utf8');
+        const stripPage = await browser.page(pathToFileURL(stripHtmlPath), {
+          width: stripSheet.width,
+          height: stripSheet.height,
+          cdpTimeoutMs: effCdpTimeoutMs,
+        });
+        try {
+          fs.writeFileSync(cutStripPath, await capturePngWithRetry(stripPage));
+        } finally {
+          await stripPage.close();
+        }
+      }
     }, { ...opts, env: effEnv, cdpTimeoutMs: effCdpTimeoutMs });
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
   }
+
+  const cutStrip = wantStrip
+    ? {
+        enabled: true,
+        path: cutRows.length > 0 ? cutStripPath : null,
+        cutCount: cutRows.length,
+        frameCount: cutRows.length * 2,
+        cuts: cutRows.map(({ index, kind, t, beforeT, afterT, label, fromScene, toScene, beatId, target }) => ({
+          index,
+          kind,
+          t,
+          beforeT,
+          afterT,
+          label,
+          ...(fromScene ? { fromScene } : {}),
+          ...(toScene ? { toScene } : {}),
+          ...(beatId ? { beatId } : {}),
+          ...(target != null ? { target } : {}),
+        })),
+        message: cutRows.length === 0
+          ? 'No cuts found (0 scene boundaries, 0 cut shot verbs); cut-strip.png not written.'
+          : null,
+      }
+    : null;
 
   return {
     ok: Boolean(staticRes.ok && visualRes && visualRes.pass),
@@ -1931,6 +1680,8 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
     stageHtmlPath,
     stillsDir,
     contactSheetPath,
+    cutStripPath: cutStrip?.path ?? null,
+    cutStrip,
     shots,
     static: staticRes,
     visual: visualRes,
@@ -2605,6 +2356,7 @@ export async function renderFramesAndMux({
   cues,
   numbers,
   sceneId = null,
+  sceneRange = null,
   fullEpisode = null,
   look,
   pal,
@@ -2649,6 +2401,7 @@ export async function renderFramesAndMux({
       cues,
       numbers,
       sceneId,
+      sceneRange,
       fullEpisode,
       look,
       pal,
@@ -3222,10 +2975,13 @@ function loadVideoStageVm() {
   return ctx;
 }
 
-function computeEpisodeTimelineMeta(episode, cues = null, sceneId = null, opts = {}) {
+function computeEpisodeTimelineMeta(episode, cues = null, sceneRangeOrId = null, opts = {}) {
   try {
     const ctx = loadVideoStageVm();
-    const compileOpts = { sceneId: sceneId || null };
+    const compileOpts = {};
+    if (sceneRangeOrId != null && sceneRangeOrId !== false && sceneRangeOrId !== '') {
+      compileOpts.sceneRange = sceneRangeOrId;
+    }
     const rawPP = opts?.pointPauseSec ?? cues?.pointPauseSec;
     if (rawPP !== null && rawPP !== undefined && rawPP !== '' && typeof rawPP !== 'boolean') {
       const pp = Number(rawPP);
@@ -3241,7 +2997,22 @@ function computeEpisodeTimelineMeta(episode, cues = null, sceneId = null, opts =
     const allScenes = Array.isArray(episode?.scenes)
       ? episode.scenes
       : (Array.isArray(episode?.beats) ? [{ id: episode.id || 's01', beats: episode.beats }] : []);
-    const scenes = sceneId ? allScenes.filter((sc) => sc && sc.id === sceneId) : allScenes;
+    let scenes = allScenes;
+    if (typeof sceneRangeOrId === 'string' && sceneRangeOrId) {
+      scenes = allScenes.filter((sc) => sc && sc.id === sceneRangeOrId);
+    } else if (Array.isArray(sceneRangeOrId)) {
+      const byId = new Map(allScenes.filter((s) => s && s.id).map((s) => [s.id, s]));
+      scenes = sceneRangeOrId.map((x) => (typeof x === 'string' ? byId.get(x) : byId.get(x?.id))).filter(Boolean);
+    } else if (sceneRangeOrId && typeof sceneRangeOrId === 'object') {
+      if (sceneRangeOrId.sceneId) {
+        scenes = allScenes.filter((sc) => sc && sc.id === sceneRangeOrId.sceneId);
+      } else if (Array.isArray(sceneRangeOrId.sceneIds)) {
+        const byId = new Map(allScenes.filter((s) => s && s.id).map((s) => [s.id, s]));
+        scenes = sceneRangeOrId.sceneIds.map((id) => byId.get(id)).filter(Boolean);
+      } else if (sceneRangeOrId.first != null) {
+        scenes = allScenes.slice(0, Math.max(1, Number(sceneRangeOrId.first) || 1));
+      }
+    }
     let cursor = 0;
     const chapters = [];
     for (let si = 0; si < scenes.length; si++) {
@@ -3271,6 +3042,7 @@ export function stageCloudRenderDir({
   cues = null,
   numbers = {},
   sceneId = null,
+  sceneRange = null,
   fullEpisode = null,
   look = 'plate',
   pal = 'rose',
@@ -3287,20 +3059,25 @@ export function stageCloudRenderDir({
   };
 
   try {
+    const { baseEpisode, sceneRange: effSceneRange } = resolveCliSceneRange({
+      episode,
+      fullEpisode,
+      sceneId,
+      sceneRange,
+    });
     const stageHtmlPath = path.join(stageDir, 'stage.html');
     fs.writeFileSync(stageHtmlPath, buildVideoStageHtml({
-      episode,
+      episode: baseEpisode,
       assetsSrc,
       cues,
       numbers,
-      sceneId,
-      fullEpisode,
+      sceneRange: effSceneRange,
       look,
       pal,
       fps: effFps,
     }), 'utf8');
 
-    const { durSec, chapters } = computeEpisodeTimelineMeta(episode, cues, sceneId);
+    const { durSec, chapters } = computeEpisodeTimelineMeta(baseEpisode, cues, effSceneRange);
     const totalFrames = computeTotalFrames(durSec, effFps);
 
     let resolvedAudioPath = audioWavPath ? path.resolve(audioWavPath) : null;
@@ -3364,6 +3141,7 @@ export async function renderFramesViaCloud({
   cues = null,
   numbers = {},
   sceneId = null,
+  sceneRange = null,
   fullEpisode = null,
   look = 'plate',
   pal = 'rose',
@@ -3421,6 +3199,7 @@ export async function renderFramesViaCloud({
     cues,
     numbers,
     sceneId,
+    sceneRange,
     fullEpisode,
     look,
     pal,
@@ -3677,6 +3456,7 @@ export async function renderFramesViaCloud({
     cues,
     numbers,
     sceneId,
+    ...(sceneRange != null ? { sceneRange } : {}),
     ...(fullEpisode ? { fullEpisode } : {}),
     look,
     pal,
@@ -3764,7 +3544,7 @@ export async function dispatchRenderTarget(params, opts = {}) {
   });
 }
 
-/** Render Stop 2 first `--first N` scene(s) or `--scene <id>` preview clip into `out/clip.mp4`. */
+/** Render Stop 2 first `--first N` scene(s), `--scene <id>`, or `sceneRange` preview clip into `out/clip.mp4`. */
 export async function buildVideoClip(epInput, opts = {}) {
   const bundle = readEpisodeBundle(epInput);
   const profile = loadProfile();
@@ -3774,36 +3554,73 @@ export async function buildVideoClip(epInput, opts = {}) {
   if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
 
   const fps = Math.max(1, Number(opts.fps) || 30);
-  const firstN = Math.max(1, Number(opts.first) || 1);
   const scenes = Array.isArray(bundle.episode.scenes) ? bundle.episode.scenes : [];
   if (scenes.length === 0) throw new Error('Episode contains no scenes');
 
-  let subsetScenes;
-  if (opts.scene) {
+  let selectedIds;
+  let sceneRangeOpt = opts.sceneRange ?? opts['scene-range'] ?? null;
+  let resolvedRange = null;
+  if (sceneRangeOpt != null && sceneRangeOpt !== false && sceneRangeOpt !== '') {
+    const stageVm = loadVideoStageVm();
+    const fullTl = stageVm.Ink.video.compileTimeline(bundle.episode, opts.draft ? null : bundle.cues);
+    resolvedRange = stageVm.Ink.video.resolveSceneRange(fullTl, sceneRangeOpt);
+    selectedIds = resolvedRange.sceneIds.length ? resolvedRange.sceneIds : resolvedRange.segments.map((s) => s.id);
+  } else if (opts.scene) {
     const found = scenes.find((s) => s && s.id === opts.scene);
     if (!found) throw new Error(`Scene ${JSON.stringify(opts.scene)} not found in episode.json`);
-    subsetScenes = [found];
+    selectedIds = [found.id];
+    sceneRangeOpt = selectedIds;
   } else {
-    subsetScenes = scenes.slice(0, firstN);
+    const firstN = Math.max(1, Number(opts.first) || 1);
+    selectedIds = scenes.slice(0, firstN).map((s, idx) => String(s?.id || `s${String(idx + 1).padStart(2, '0')}`));
+    sceneRangeOpt = selectedIds;
   }
 
-  const subsetEpisode = { ...bundle.episode, scenes: subsetScenes };
   const outPath = opts.out ? path.resolve(opts.out) : path.join(bundle.epDir, 'out', 'clip.mp4');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-clip-wav-'));
   try {
     let audioWavPath = null;
     const epWav = path.join(bundle.epDir, 'narration', 'episode.wav');
-    if (!opts.draft && fs.existsSync(epWav) && bundle.cues && bundle.cues.scenes) {
-      const startSec = Number(bundle.cues.scenes[subsetScenes[0].id]?.startSec ?? 0);
-      const lastSceneId = subsetScenes[subsetScenes.length - 1].id;
-      const endSec = Number(bundle.cues.scenes[lastSceneId]?.endSec ?? bundle.cues.totalDurSec ?? 0);
-      if (endSec > startSec) {
-        const { samples, sampleRate } = readWav(epWav);
-        const s0 = Math.max(0, Math.min(samples.length, Math.round(startSec * sampleRate)));
-        const s1 = Math.max(s0 + 1, Math.min(samples.length, Math.round(endSec * sampleRate)));
+    if (!opts.draft && fs.existsSync(epWav) && bundle.cues && bundle.cues.scenes && selectedIds.length > 0) {
+      const { samples, sampleRate } = readWav(epWav);
+      const chunks = [];
+      let totalLen = 0;
+      const wavSceneIds = resolvedRange ? resolvedRange.sceneIds : selectedIds;
+      if (wavSceneIds.length > 0) {
+        for (const sid of wavSceneIds) {
+          const scCue = bundle.cues.scenes[sid];
+          if (!scCue) continue;
+          const startSec = Number(scCue.startSec ?? 0);
+          const endSec = Number(scCue.endSec ?? bundle.cues.totalDurSec ?? 0);
+          if (endSec > startSec) {
+            const s0 = Math.max(0, Math.min(samples.length, Math.round(startSec * sampleRate)));
+            const s1 = Math.max(s0 + 1, Math.min(samples.length, Math.round(endSec * sampleRate)));
+            const slice = samples.subarray(s0, s1);
+            chunks.push(slice);
+            totalLen += slice.length;
+          }
+        }
+      } else if (resolvedRange && Array.isArray(resolvedRange.segments)) {
+        for (const seg of resolvedRange.segments) {
+          if (seg.globalEnd > seg.globalStart) {
+            const s0 = Math.max(0, Math.min(samples.length, Math.round(seg.globalStart * sampleRate)));
+            const s1 = Math.max(s0 + 1, Math.min(samples.length, Math.round(seg.globalEnd * sampleRate)));
+            const slice = samples.subarray(s0, s1);
+            chunks.push(slice);
+            totalLen += slice.length;
+          }
+        }
+      }
+      if (chunks.length > 0 && totalLen > 0) {
+        const joined = new Int16Array(totalLen);
+        let offset = 0;
+        for (const c of chunks) {
+          joined.set(c, offset);
+          offset += c.length;
+        }
         audioWavPath = path.join(tmpDir, 'clip.wav');
-        fs.writeFileSync(audioWavPath, encodeWav(samples.subarray(s0, s1), sampleRate));
+        fs.writeFileSync(audioWavPath, encodeWav(joined, sampleRate));
       }
     } else if (!opts.draft && !fs.existsSync(epWav)) {
       throw new Error(`narration/episode.wav not found in ${bundle.epDir} | fix: run \`ink video narrate\` first or pass --draft`);
@@ -3815,12 +3632,12 @@ export async function buildVideoClip(epInput, opts = {}) {
       : { ...opts, cloudFormat: 'jpeg' };
 
     const res = await dispatchRenderTarget({
-      episode: subsetEpisode,
-      fullEpisode: bundle.episode,
+      episode: bundle.episode,
       assetsSrc: bundle.assetsSrc,
       cues: opts.draft ? null : bundle.cues,
       numbers: bundle.numbers,
       sceneId: null,
+      sceneRange: sceneRangeOpt,
       look,
       pal,
       fps,
@@ -4267,7 +4084,7 @@ function parseFlagsArray(argv) {
   const BOOL = new Set([
     'help', 'force', 'draft', 'adaptive-wpm', 'check-gate6', 'skip-audit',
     'json', 'compact', 'offline', 'visual', 'cloud', 'dry-run', 'no-dedup', 'no-direct-mux',
-    'mid', 'no-mid', 'force-visual', 'video-only',
+    'mid', 'no-mid', 'strip', 'force-visual', 'video-only',
   ]);
   const MULTI = new Set([]);
   const pos = [];
@@ -4299,7 +4116,7 @@ const VIDEO_USAGE = [
   'usage: ink video <init|lint|verify|narrate|build|audit> ...',
   '  ink video init <slug> [--part 1] [--shape build-by-hand|follow-the-data|ground-up] [--style side-by-side|trace-one|break-first|zoom|build-and-break] [--out DIR] [--force]',
   '  ink video lint <ep-dir> [--draft] [--visual] [--look plate|poster] [--pal rose|night] [--scene s01] [--cdp-timeout MS] [--json] [--compact] [--check-gate6]',
-  '  ink video verify <ep-dir> [--draft] [--look plate|poster] [--pal rose|night] [--scene s01] [--mid] [--no-mid] [--force-visual] [--check-gate6] [--cdp-timeout MS] [--json] [--compact]',
+  '  ink video verify <ep-dir> [--draft] [--look plate|poster] [--pal rose|night] [--scene s01] [--mid] [--no-mid] [--strip] [--force-visual] [--check-gate6] [--cdp-timeout MS] [--json] [--compact]',
   '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--point-pause SEC] [--adaptive-wpm[=true|false]] [--offline]',
   '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--workers N] [--cloud] [--render local|cloud|colab|auto] [--tasks N|auto] [--task-timeout DUR] [--cloud-format png|jpeg] [--cloud-workers N] [--dry-run] [--no-dedup] [--no-direct-mux] [--cdp-timeout MS] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
   '  ink video audit <ep-dir> [--check-gate6] [--json]',
@@ -4439,7 +4256,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         emitVideoError(
           flags,
           'missing <ep-dir> for ink video verify',
-          'usage: ink video verify <ep-dir> [--draft] [--look plate|poster] [--pal rose|night] [--scene s01] [--mid] [--no-mid] [--force-visual] [--check-gate6] [--cdp-timeout MS] [--json] [--compact]',
+          'usage: ink video verify <ep-dir> [--draft] [--look plate|poster] [--pal rose|night] [--scene s01] [--mid] [--no-mid] [--strip] [--force-visual] [--check-gate6] [--cdp-timeout MS] [--json] [--compact]',
         );
         return 1;
       }
@@ -4451,6 +4268,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         pal: flags.pal,
         scene: flags.scene,
         mid: midOpt,
+        strip: toBoolFlag(flags.strip),
         forceVisual: toBoolFlag(flags['force-visual'] || flags.forceVisual),
         checkGate6: Boolean(flags['check-gate6'] || flags.checkGate6),
         cdpTimeoutMs: flags['cdp-timeout'] ?? flags.cdpTimeoutMs,
@@ -4466,6 +4284,13 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         } else {
           for (const line of formatVisualLintLines(res.visual, stageLabel)) console.log(line);
           console.log(`OK   video stills ${relDisplay(res.stillsDir)} (${res.shots.length} shots + contact-sheet.png)`);
+          if (res.cutStrip) {
+            if (res.cutStrip.path) {
+              console.log(`OK   video cut-strip ${relDisplay(res.cutStrip.path)} (${res.cutStrip.cutCount} cuts, ${res.cutStrip.frameCount} frames)`);
+            } else {
+              console.log(`OK   video cut-strip skipped (${res.cutStrip.message || '0 cuts found; no cut-strip.png written'})`);
+            }
+          }
         }
       }
       return res.ok ? 0 : 1;

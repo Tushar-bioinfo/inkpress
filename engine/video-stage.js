@@ -526,20 +526,14 @@
   }
 
   // ---------- Normalize Episode & Compile Pure Timeline ----------
-  function extractScenes(episodeSpec, opts) {
-    const o = opts || {};
-    let scenes = [];
+  function extractScenes(episodeSpec) {
     if (Array.isArray(episodeSpec && episodeSpec.scenes) && episodeSpec.scenes.length) {
-      scenes = episodeSpec.scenes.slice();
-    } else if (Array.isArray(episodeSpec && episodeSpec.beats)) {
-      scenes = [{ id: episodeSpec.id || 's01', beats: episodeSpec.beats, initialParts: episodeSpec.initialParts, layout: episodeSpec.layout }];
+      return episodeSpec.scenes.slice();
     }
-    if (o.sceneId) {
-      const hit = scenes.find((sc) => sc && sc.id === o.sceneId);
-      if (!hit) throw new Error(`Ink.video: scene "${o.sceneId}" not found in episode`);
-      return [hit];
+    if (Array.isArray(episodeSpec && episodeSpec.beats)) {
+      return [{ id: episodeSpec.id || 's01', beats: episodeSpec.beats, initialParts: episodeSpec.initialParts, layout: episodeSpec.layout }];
     }
-    return scenes;
+    return [];
   }
 
   function toRectBox(box) {
@@ -635,8 +629,7 @@
   function compileTimeline(episodeSpec, cuesData, opts) {
     const o = opts || {};
     const pointPauseSec = resolveEpisodePointPauseSec(episodeSpec, o);
-    const scenes = extractScenes(episodeSpec, o);
-    const singleSceneMode = Boolean(o.sceneId);
+    const scenes = extractScenes(episodeSpec);
     const beats = [];
     const beatsById = {};
     const holds = [];
@@ -666,9 +659,7 @@
           leadSec = Number(cue.leadSec) || 0;
           holdSec = Number(cue.holdSec) || 0;
           const bStart = cursorSec;
-          const vStart = bStart + (singleSceneMode && cue.voiceSceneStartSec != null && cue.sceneBeatStartSec != null
-            ? (cue.voiceSceneStartSec - cue.sceneBeatStartSec)
-            : leadSec);
+          const vStart = bStart + leadSec;
           clauses = (cue.clauses || []).map((cl, idx) => ({
             index: cl.index != null ? cl.index : idx,
             text: cl.text || '',
@@ -815,14 +806,18 @@
       cleanKeyframes.push(kf);
     }
 
-    return {
+    const fullTimeline = {
       dur,
+      fullDur: dur,
       isDraft,
       pointPauseSec,
       autoLean: episodeAutoLean,
       beats,
       beatsById,
       sceneRanges,
+      fullSceneRanges: sceneRanges,
+      sceneRange: null,
+      fullTimeline: null,
       holds,
       keyframes: cleanKeyframes,
       partOps: compiledParts.partOps,
@@ -839,6 +834,375 @@
       landmarks: compiledParts.landmarks,
       cuePlans: compiledParts.cuePlans,
     };
+
+    const rawSelector = o.sceneRange != null ? o.sceneRange : (o.sceneId || null);
+    return rawSelector != null ? applySceneRange(fullTimeline, rawSelector) : fullTimeline;
+  }
+
+  function resolveSceneRange(timelineOrRanges, selector) {
+    if (selector == null || selector === false) return null;
+    const baseTl = (timelineOrRanges && !Array.isArray(timelineOrRanges))
+      ? (timelineOrRanges.fullTimeline || timelineOrRanges)
+      : null;
+    const fullSceneRanges = Array.isArray(timelineOrRanges)
+      ? timelineOrRanges
+      : (baseTl && Array.isArray(baseTl.fullSceneRanges) ? baseTl.fullSceneRanges : (baseTl && Array.isArray(baseTl.sceneRanges) ? baseTl.sceneRanges : []));
+    const computedEnd = fullSceneRanges.length ? Number(fullSceneRanges[fullSceneRanges.length - 1].end || 0) : 0;
+    const fullDur = baseTl && Number.isFinite(Number(baseTl.fullDur != null ? baseTl.fullDur : baseTl.dur))
+      ? Number(baseTl.fullDur != null ? baseTl.fullDur : baseTl.dur)
+      : computedEnd;
+
+    const indexById = new Map();
+    for (let i = 0; i < fullSceneRanges.length; i++) {
+      const sr = fullSceneRanges[i];
+      if (sr && sr.id && !indexById.has(sr.id)) indexById.set(sr.id, i);
+    }
+
+    let kind = 'scenes';
+    const rawItems = [];
+
+    const pushSceneId = (sid) => {
+      const key = String(sid || '').trim();
+      if (!key || !indexById.has(key)) {
+        throw new Error(`Ink.video: scene "${sid}" not found in episode`);
+      }
+      const sIdx = indexById.get(key);
+      const sr = fullSceneRanges[sIdx];
+      rawItems.push({
+        id: sr.id,
+        sceneIndex: sIdx,
+        globalStart: Number(sr.start) || 0,
+        globalEnd: Number(sr.end) || 0,
+      });
+    };
+
+    const pushWindow = (win, idx) => {
+      const rawStart = Number(win && win.start);
+      const rawEnd = Number(win && win.end);
+      if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) {
+        throw new Error('Ink.video: sceneRange window requires finite start and end');
+      }
+      const gStart = roundSec(clamp(rawStart, 0, fullDur));
+      const gEnd = roundSec(clamp(rawEnd, 0, fullDur));
+      if (!(gEnd > gStart)) {
+        throw new Error(`Ink.video: invalid sceneRange window [${rawStart}, ${rawEnd}]`);
+      }
+      rawItems.push({
+        id: (win && win.id) ? String(win.id) : `w${idx + 1}`,
+        sceneIndex: null,
+        globalStart: gStart,
+        globalEnd: gEnd,
+      });
+    };
+
+    if (typeof selector === 'string') {
+      pushSceneId(selector);
+    } else if (Array.isArray(selector)) {
+      if (selector.length === 0) throw new Error('Ink.video: sceneRange resolved to zero scenes/windows');
+      const allWindows = selector.every((x) => isPlainObj(x) && x.start != null && x.end != null);
+      if (allWindows) {
+        kind = 'windows';
+        selector.forEach((w, idx) => pushWindow(w, idx));
+      } else {
+        for (const item of selector) {
+          if (typeof item === 'string') pushSceneId(item);
+          else if (isPlainObj(item) && item.id) pushSceneId(item.id);
+          else throw new Error(`Ink.video: invalid sceneRange item ${String(item)}`);
+        }
+      }
+    } else if (isPlainObj(selector)) {
+      if (selector.sceneId != null && selector.sceneId !== '') {
+        pushSceneId(selector.sceneId);
+      } else if (Array.isArray(selector.sceneIds) || Array.isArray(selector.scenes)) {
+        const list = Array.isArray(selector.sceneIds) ? selector.sceneIds : selector.scenes;
+        for (const item of list) {
+          if (typeof item === 'string') pushSceneId(item);
+          else if (isPlainObj(item) && item.id) pushSceneId(item.id);
+          else throw new Error(`Ink.video: invalid sceneRange item ${String(item)}`);
+        }
+      } else if (selector.first != null) {
+        const n = Math.floor(Number(selector.first));
+        if (!Number.isFinite(n) || n < 1) {
+          throw new Error(`Ink.video: invalid sceneRange.first "${selector.first}"`);
+        }
+        const count = Math.min(n, fullSceneRanges.length);
+        for (let i = 0; i < count; i++) {
+          if (fullSceneRanges[i]) pushSceneId(fullSceneRanges[i].id);
+        }
+      } else if (selector.from != null || selector.to != null) {
+        const i0 = selector.from != null ? indexById.get(String(selector.from)) : 0;
+        const i1 = selector.to != null ? indexById.get(String(selector.to)) : (fullSceneRanges.length - 1);
+        if (i0 == null) throw new Error(`Ink.video: scene "${selector.from}" not found in episode`);
+        if (i1 == null) throw new Error(`Ink.video: scene "${selector.to}" not found in episode`);
+        if (i1 < i0) throw new Error(`Ink.video: invalid sceneRange from "${selector.from}" to "${selector.to}"`);
+        for (let i = i0; i <= i1; i++) {
+          if (fullSceneRanges[i]) pushSceneId(fullSceneRanges[i].id);
+        }
+      } else if (Array.isArray(selector.windows)) {
+        kind = 'windows';
+        selector.windows.forEach((w, idx) => pushWindow(w, idx));
+      } else if (selector.start != null && selector.end != null) {
+        kind = 'windows';
+        pushWindow(selector, 0);
+      } else {
+        throw new Error('Ink.video: unrecognized sceneRange selector');
+      }
+    } else {
+      throw new Error('Ink.video: sceneRange selector must be a string, array, or object');
+    }
+
+    if (rawItems.length === 0) {
+      throw new Error('Ink.video: sceneRange resolved to zero scenes/windows');
+    }
+
+    const segments = [];
+    let localCursor = 0;
+    for (let i = 0; i < rawItems.length; i++) {
+      const it = rawItems[i];
+      const segDur = roundSec(Math.max(0, it.globalEnd - it.globalStart));
+      const localStart = roundSec(localCursor);
+      const localEnd = roundSec(localStart + segDur);
+      segments.push({
+        index: i,
+        id: it.id,
+        sceneIndex: it.sceneIndex,
+        globalStart: roundSec(it.globalStart),
+        globalEnd: roundSec(it.globalEnd),
+        localStart,
+        localEnd,
+        dur: segDur,
+      });
+      localCursor = localEnd;
+    }
+
+    const active = !(
+      kind === 'scenes'
+      && segments.length === fullSceneRanges.length
+      && segments.every((seg, idx) => seg.sceneIndex === idx)
+    );
+
+    return {
+      active,
+      kind,
+      sceneIds: kind === 'scenes' ? segments.map((s) => s.id) : [],
+      segments,
+      dur: roundSec(Math.max(0.5, localCursor)),
+    };
+  }
+
+  function applySceneRange(fullTimeline, selector) {
+    if (!fullTimeline || typeof fullTimeline !== 'object') {
+      throw new Error('Ink.video.applySceneRange: timeline object required');
+    }
+    const baseTl = fullTimeline.fullTimeline || fullTimeline;
+    if (selector == null || selector === false) return baseTl;
+    const range = resolveSceneRange(baseTl, selector);
+    if (!range || !range.active) return baseTl;
+
+    const fullRanges = baseTl.fullSceneRanges || baseTl.sceneRanges || [];
+    const projectedRanges = [];
+    const projectedBeats = [];
+    const projectedBeatsById = {};
+    const projectedHolds = [];
+    const projectedKeyframes = [];
+    const projectedShotOps = [];
+
+    for (const seg of range.segments) {
+      const delta = seg.localStart - seg.globalStart;
+      const srcRange = seg.sceneIndex != null ? fullRanges[seg.sceneIndex] : null;
+      projectedRanges.push({
+        id: seg.id,
+        start: seg.localStart,
+        end: seg.localEnd,
+        globalStart: seg.globalStart,
+        globalEnd: seg.globalEnd,
+        sceneIndex: seg.sceneIndex,
+        initialParts: srcRange ? (srcRange.initialParts || []).slice() : [],
+        layout: srcRange ? srcRange.layout : null,
+        autoLean: srcRange ? srcRange.autoLean !== false : baseTl.autoLean !== false,
+      });
+
+      const segBeats = (baseTl.beats || []).filter((bt) => (
+        seg.sceneIndex != null
+          ? bt.sceneIndex === seg.sceneIndex
+          : (bt.end > seg.globalStart && bt.start < seg.globalEnd)
+      ));
+      const segBeatIds = new Set();
+      for (const bt of segBeats) {
+        segBeatIds.add(bt.id);
+        const shiftClamped = (tVal) => roundSec(clamp(Number(tVal) + delta, seg.localStart, seg.localEnd));
+        const bStart = seg.sceneIndex != null ? roundSec(bt.start + delta) : shiftClamped(bt.start);
+        const bEnd = seg.sceneIndex != null ? roundSec(bt.end + delta) : shiftClamped(bt.end);
+        const vStart = roundSec(clamp(bt.voiceStart + delta, bStart, bEnd));
+        const vEnd = roundSec(clamp(bt.voiceEnd + delta, vStart, bEnd));
+        const shiftedClauses = (bt.clauses || []).map((cl) => ({
+          ...cl,
+          start: roundSec(clamp(cl.start + delta, bStart, bEnd)),
+          end: roundSec(clamp(cl.end + delta, bStart, bEnd)),
+        }));
+        const shiftedPauses = (bt.pauses || []).map((p) => ({
+          ...p,
+          start: roundSec(clamp(p.start + delta, bStart, bEnd)),
+          end: roundSec(clamp(p.end + delta, bStart, bEnd)),
+        }));
+        const shiftedBeat = {
+          ...bt,
+          index: projectedBeats.length,
+          start: bStart,
+          end: bEnd,
+          dur: roundSec(Math.max(0, bEnd - bStart)),
+          voiceStart: vStart,
+          voiceEnd: vEnd,
+          globalStart: bt.start,
+          globalEnd: bt.end,
+          clauses: shiftedClauses,
+          pauses: shiftedPauses,
+        };
+        projectedBeats.push(shiftedBeat);
+        if (!projectedBeatsById[shiftedBeat.id]) projectedBeatsById[shiftedBeat.id] = shiftedBeat;
+      }
+
+      for (const h of baseTl.holds || []) {
+        if (seg.sceneIndex != null ? !segBeatIds.has(h.beatId) : (h.end <= seg.globalStart || h.start >= seg.globalEnd)) continue;
+        const hStart = roundSec(clamp(h.start + delta, seg.localStart, seg.localEnd));
+        const hEnd = roundSec(clamp(h.end + delta, seg.localStart, seg.localEnd));
+        if (hEnd > hStart) {
+          projectedHolds.push({ ...h, start: hStart, end: hEnd });
+        }
+      }
+
+      for (const kf of baseTl.keyframes || []) {
+        const match = seg.sceneIndex != null
+          ? segBeatIds.has(kf.beatId)
+          : (kf.t >= seg.globalStart && (kf.t < seg.globalEnd || (seg.globalEnd >= baseTl.dur && kf.t <= seg.globalEnd)));
+        if (!match) continue;
+        const shiftedKf = {
+          ...kf,
+          t: roundSec(clamp(kf.t + delta, seg.localStart, seg.localEnd)),
+        };
+        if (kf.t0 != null) shiftedKf.t0 = roundSec(clamp(kf.t0 + delta, seg.localStart, seg.localEnd));
+        if (kf.t1 != null) shiftedKf.t1 = roundSec(clamp(kf.t1 + delta, seg.localStart, seg.localEnd));
+        projectedKeyframes.push(shiftedKf);
+      }
+
+      for (const op of baseTl.shotOps || []) {
+        const match = seg.sceneIndex != null
+          ? (op.sceneIndex != null ? op.sceneIndex === seg.sceneIndex : segBeatIds.has(op.beatId))
+          : (op.t >= seg.globalStart && op.t < seg.globalEnd);
+        if (!match) continue;
+        projectedShotOps.push({
+          ...op,
+          t: roundSec(clamp(op.t + delta, seg.localStart, seg.localEnd)),
+          globalT: op.t,
+        });
+      }
+    }
+
+    projectedHolds.sort((a, b) => a.start - b.start);
+    projectedKeyframes.sort((a, b) => a.t - b.t);
+    projectedShotOps.sort((a, b) => a.t - b.t);
+
+    return {
+      dur: range.dur,
+      fullDur: baseTl.dur,
+      isDraft: baseTl.isDraft,
+      pointPauseSec: baseTl.pointPauseSec,
+      autoLean: baseTl.autoLean,
+      beats: projectedBeats,
+      beatsById: projectedBeatsById,
+      sceneRanges: projectedRanges,
+      fullSceneRanges: fullRanges,
+      sceneRange: range,
+      fullTimeline: baseTl,
+      holds: projectedHolds,
+      keyframes: projectedKeyframes,
+      partOps: baseTl.partOps,
+      focusOps: baseTl.focusOps,
+      focusRanksByScene: baseTl.focusRanksByScene,
+      stateOps: baseTl.stateOps,
+      cameraOps: baseTl.cameraOps,
+      shotOps: projectedShotOps,
+      provenanceOps: baseTl.provenanceOps,
+      thinkOps: baseTl.thinkOps,
+      cutawayOps: baseTl.cutawayOps,
+      contrastOps: baseTl.contrastOps,
+      splitOps: baseTl.splitOps,
+      landmarks: baseTl.landmarks,
+      cuePlans: baseTl.cuePlans,
+    };
+  }
+
+  function mapLocalToGlobalTime(timeline, localT) {
+    if (!timeline || !timeline.sceneRange || !timeline.sceneRange.active) {
+      const lt = clamp(Number(localT) || 0, 0, timeline ? timeline.dur : 0);
+      return {
+        localT: lt,
+        globalT: lt,
+        segment: null,
+        sceneIndex: null,
+        maxSceneIndex: null,
+        sceneId: null,
+      };
+    }
+    const baseTl = timeline.fullTimeline || timeline;
+    const range = timeline.sceneRange;
+    const segs = range.segments;
+    const lt = clamp(Number(localT) || 0, 0, timeline.dur);
+    let seg = segs[segs.length - 1];
+    for (let i = 0; i < segs.length - 1; i++) {
+      if (lt < segs[i].localEnd) {
+        seg = segs[i];
+        break;
+      }
+    }
+    const offset = clamp(lt - seg.localStart, 0, seg.dur);
+    const globalT = clamp(seg.globalStart + offset, seg.globalStart, seg.globalEnd);
+    let maxSceneIndex = seg.sceneIndex;
+    let sceneId = seg.sceneIndex != null ? seg.id : null;
+    if (maxSceneIndex == null) {
+      const fullRanges = baseTl.fullSceneRanges || baseTl.sceneRanges || [];
+      if (fullRanges.length) {
+        if (globalT < seg.globalEnd) {
+          let hit = fullRanges[fullRanges.length - 1];
+          for (let i = 0; i < fullRanges.length; i++) {
+            if (globalT < fullRanges[i].end) {
+              hit = fullRanges[i];
+              maxSceneIndex = i;
+              break;
+            }
+          }
+          if (maxSceneIndex == null) maxSceneIndex = fullRanges.length - 1;
+          sceneId = hit && hit.id ? hit.id : null;
+        } else {
+          let lastIdx = 0;
+          for (let i = 0; i < fullRanges.length; i++) {
+            if (fullRanges[i].start < seg.globalEnd) lastIdx = i;
+          }
+          maxSceneIndex = lastIdx;
+          sceneId = fullRanges[lastIdx] ? fullRanges[lastIdx].id : null;
+        }
+      }
+    }
+    return {
+      localT: lt,
+      globalT,
+      segment: seg,
+      sceneIndex: seg.sceneIndex,
+      maxSceneIndex,
+      sceneId,
+    };
+  }
+
+  function findBeatForMapped(fullBeats, globalT, mapped) {
+    if (!fullBeats || !fullBeats.length) return null;
+    if (mapped && mapped.sceneIndex != null) {
+      const segBeats = fullBeats.filter((bt) => bt && bt.sceneIndex === mapped.sceneIndex);
+      if (segBeats.length) return findBeatAt(segBeats, globalT);
+    } else if (mapped && mapped.maxSceneIndex != null) {
+      const allowedBeats = fullBeats.filter((bt) => bt && (bt.sceneIndex == null || bt.sceneIndex <= mapped.maxSceneIndex));
+      if (allowedBeats.length) return findBeatAt(allowedBeats, globalT);
+    }
+    return findBeatAt(fullBeats, globalT);
   }
 
   const SHOT_MERGE_FIELDS = [
@@ -1048,55 +1412,75 @@
     const docked = new Set();
     const centeredParts = new Set();
     let activeFocusTargets = [];
+    let curSceneIndex = 0;
+    let curSceneId = (sceneRanges.length && sceneRanges[0].id) || '_default';
 
     // Seed any scene 0 initialParts
     if (sceneRanges.length && sceneRanges[0].initialParts) {
       for (const id of sceneRanges[0].initialParts) {
         active.add(id);
-        ensurePart(id).push({ type: 'show', t0: 0, t1: 0 });
+        ensurePart(id).push({ type: 'show', t0: 0, t1: 0, sceneIndex: 0, sceneId: curSceneId });
       }
     }
 
-    const pushShow = (id, t0, enterDur, showOpts) => {
+    const pushShow = (id, t0, enterDur, showOpts, sceneMeta) => {
       active.add(id);
       docked.delete(id);
       const isCentered = Boolean(showOpts && showOpts.centered);
       if (isCentered) centeredParts.add(id);
       else centeredParts.delete(id);
-      const op = { type: 'show', t0, t1: roundSec(t0 + (enterDur || 0)) };
+      const sMeta = sceneMeta || {};
+      const op = {
+        type: 'show',
+        t0,
+        t1: roundSec(t0 + (enterDur || 0)),
+        sceneIndex: sMeta.sceneIndex != null ? sMeta.sceneIndex : curSceneIndex,
+        sceneId: sMeta.sceneId || curSceneId,
+      };
       if (isCentered) op.centered = true;
       if (showOpts && showOpts.layoutOnly) op.layoutOnly = true;
       ensurePart(id).push(op);
     };
 
-    const pushRetire = (id, t0, retireDur) => {
+    const pushRetire = (id, t0, retireDur, sceneMeta) => {
       active.delete(id);
       docked.delete(id);
       centeredParts.delete(id);
       const rDur = retireDur != null ? Number(retireDur) : DEFAULTS.retireDurSec;
-      ensurePart(id).push({ type: 'retire', t0, t1: roundSec(t0 + rDur), drift: DEFAULTS.retireDriftPx });
+      const sMeta = sceneMeta || {};
+      ensurePart(id).push({
+        type: 'retire',
+        t0,
+        t1: roundSec(t0 + rDur),
+        drift: DEFAULTS.retireDriftPx,
+        sceneIndex: sMeta.sceneIndex != null ? sMeta.sceneIndex : curSceneIndex,
+        sceneId: sMeta.sceneId || curSceneId,
+      });
     };
 
-    const pushDock = (id, t0, dockCfg) => {
+    const pushDock = (id, t0, dockCfg, sceneMeta) => {
       active.add(id);
       docked.add(id);
       centeredParts.delete(id);
+      const sMeta = sceneMeta || {};
       ensurePart(id).push({
         type: 'dock',
         t0,
         t1: roundSec(t0 + DEFAULTS.retireDurSec),
         dockCfg: isPlainObj(dockCfg) ? dockCfg : { id },
+        sceneIndex: sMeta.sceneIndex != null ? sMeta.sceneIndex : curSceneIndex,
+        sceneId: sMeta.sceneId || curSceneId,
       });
     };
 
-    const uncenterOtherParts = (keepSet, t0, durSec) => {
+    const uncenterOtherParts = (keepSet, t0, durSec, sceneMeta) => {
       for (const cid of Array.from(centeredParts)) {
         if (keepSet && keepSet.has(cid)) continue;
         if (!active.has(cid)) {
           centeredParts.delete(cid);
           continue;
         }
-        pushShow(cid, t0, durSec != null ? durSec : 0.45, { centered: false, layoutOnly: true });
+        pushShow(cid, t0, durSec != null ? durSec : 0.45, { centered: false, layoutOnly: true }, sceneMeta);
       }
     };
 
@@ -1106,7 +1490,8 @@
       const targets = isRel ? [] : dedupList(targetsList);
       const op = {
         t: roundSec(tAt),
-        sceneId: c.sceneId || '_default',
+        sceneIndex: c.sceneIndex != null ? c.sceneIndex : curSceneIndex,
+        sceneId: c.sceneId || curSceneId || '_default',
         targets,
         glowClass: isRel ? null : (c.glowClass || null),
         glowTok: c.glowTok || 'c3',
@@ -1143,17 +1528,20 @@
       else run(enterAt);
     };
 
-    const emitCameraWide = (tStart, durOverride, shotVerb, btEnd) => {
+    const emitCameraWide = (tStart, durOverride, shotVerb, btEnd, sceneMeta) => {
       if (!activeCamTarget) return null;
       const pullDur = durOverride != null
         ? Math.max(0, Number(durOverride))
         : Math.max(1.1, DEFAULTS.cameraDurSec);
+      const sMeta = sceneMeta || {};
       const op = {
         t0: roundSec(tStart),
         t1: roundSec(Math.min(btEnd, tStart + pullDur)),
         from: activeCamTarget,
         to: null,
         isWide: true,
+        sceneIndex: sMeta.sceneIndex != null ? sMeta.sceneIndex : curSceneIndex,
+        sceneId: sMeta.sceneId || curSceneId,
       };
       if (shotVerb) op.shotVerb = shotVerb;
       cameraOps.push(op);
@@ -1170,6 +1558,7 @@
       const cDur = cDurNum != null ? cDurNum : (isMacro ? DEFAULTS.macroDurSec : DEFAULTS.cameraDurSec);
       const cameraBeat = tStart > bt.end ? findBeatAt(beats, tStart) : bt;
       const cEnd = roundSec(Math.min(cameraBeat.end, tStart + Math.max(0.4, cDur)));
+      const pushSceneMeta = { sceneIndex: cameraBeat.sceneIndex, sceneId: cameraBeat.sceneId };
       const op = {
         t0: roundSec(tStart),
         t1: cEnd,
@@ -1177,6 +1566,8 @@
         to: cObj,
         isWide: false,
         brackets: Boolean(cObj.brackets || isMacro),
+        sceneIndex: pushSceneMeta.sceneIndex,
+        sceneId: pushSceneMeta.sceneId,
       };
       if (shotVerb) op.shotVerb = shotVerb;
       cameraOps.push(op);
@@ -1189,6 +1580,8 @@
         if (retT > tStart + 1e-6) {
           const retDurNum = parseFiniteNumber(cObj.returnDur);
           const pullDur = Math.max(1.1, retDurNum != null ? retDurNum : cDur);
+          const retSceneIndex = bt.sceneIndex;
+          const retSceneId = bt.sceneId;
           scheduleTransition(retT, (atT) => {
             if (activeCamTarget !== cObj) return;
             const retOp = {
@@ -1197,6 +1590,8 @@
               from: activeCamTarget,
               to: null,
               isWide: true,
+              sceneIndex: retSceneIndex,
+              sceneId: retSceneId,
             };
             if (shotVerb) retOp.shotVerb = shotVerb;
             cameraOps.push(retOp);
@@ -1212,6 +1607,7 @@
     for (let bi = 0; bi < beats.length; bi++) {
       const bt = beats[bi];
       const b = bt.beat || {};
+      const btMeta = { sceneIndex: bt.sceneIndex, sceneId: bt.sceneId };
       const isLastBeat = bi === beats.length - 1;
       const isSceneBoundary = bi > 0 && beats[bi - 1].sceneIndex !== bt.sceneIndex;
 
@@ -1220,6 +1616,8 @@
       }
 
       flushPendingTransitions(bt.start);
+      curSceneIndex = bt.sceneIndex;
+      curSceneId = bt.sceneId || '_default';
 
       const heldTarget = isSceneBoundary && activeCamTarget?.holdAcrossScenes === true
         ? activeCamTarget.target || activeCamTarget.to
@@ -1228,20 +1626,20 @@
       // Pull back to wide on scene boundaries (unless explicitly held across scenes),
       // or between beats when the prior camera did not opt into holdAcrossBeats.
       if (activeCamTarget && isSceneBoundary && activeCamTarget.holdAcrossScenes !== true) {
-        emitCameraWide(bt.start, 0, null, bt.end);
+        emitCameraWide(bt.start, 0, null, bt.end, btMeta);
       } else if (activeCamTarget && !isSceneBoundary && !activeCamHoldAcross && !(b.camera && b.camera === activeCamTarget)) {
-        emitCameraWide(bt.start, null, null, bt.end);
+        emitCameraWide(bt.start, null, null, bt.end, btMeta);
       }
 
       if (isSceneBoundary) {
         const heldPartId = typeof heldTarget === 'string' ? parseFocusTarget(heldTarget).partId : null;
-        uncenterOtherParts(heldPartId ? new Set([heldPartId]) : null, bt.start, 0);
+        uncenterOtherParts(heldPartId ? new Set([heldPartId]) : null, bt.start, 0, btMeta);
       }
 
       // Scene initialParts when entering a new scene
       if (bi === 0 || isSceneBoundary) {
         for (const id of bt.sceneInitialParts || []) {
-          if (!active.has(id)) pushShow(id, bt.start, 0);
+          if (!active.has(id)) pushShow(id, bt.start, 0, null, btMeta);
         }
       }
 
@@ -1341,6 +1739,8 @@
                   from: activeCamTarget,
                   to: popped.prevCam || null,
                   isWide: !popped.prevCam,
+                  sceneIndex: bt.sceneIndex,
+                  sceneId: bt.sceneId,
                 });
                 activeCamTarget = popped.prevCam || null;
                 activeCamHoldAcross = false;
@@ -1382,6 +1782,8 @@
                 to: cwCam,
                 isWide: false,
                 brackets: Boolean(cwCam.brackets || cwCam.preset === 'macro'),
+                sceneIndex: bt.sceneIndex,
+                sceneId: bt.sceneId,
               });
               activeCamTarget = cwCam;
               activeCamHoldAcross = Boolean(cwCam.holdAcrossBeats);
@@ -1389,6 +1791,7 @@
             }
             if (cw.focus) {
               emitFocus(enterAt, toList(cw.focus), {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 glowClass: cw.glowClass || null,
                 glowTok: cw.c || 'c3',
@@ -1401,6 +1804,8 @@
               t1: retT != null ? retT : bt.end,
               to: toIds.slice(),
               saved: outIds.slice(),
+              sceneIndex: bt.sceneIndex,
+              sceneId: bt.sceneId,
             });
             keyframes.push({ t: roundSec(Math.min(bt.end, enterAt + eDur + 0.05)), beatId: bt.id, kind: 'cutaway-peak', target: toIds[0] || null });
             if (retT != null && retT > enterAt) {
@@ -1415,6 +1820,8 @@
                   from: activeCamTarget,
                   to: prevCam || null,
                   isWide: !prevCam,
+                  sceneIndex: bt.sceneIndex,
+                  sceneId: bt.sceneId,
                 });
                 activeCamTarget = prevCam || null;
                 activeCamHoldAcross = false;
@@ -1455,9 +1862,12 @@
             parts: pairIds,
             left: pairIds[0] || null,
             right: pairIds[1] || null,
+            sceneIndex: bt.sceneIndex,
+            sceneId: bt.sceneId,
           });
           if (ct.focus) {
             emitFocus(t0, toList(ct.focus), {
+              sceneIndex: bt.sceneIndex,
               sceneId: bt.sceneId || '_default',
               glowClass: ct.glowClass || null,
               glowTok: ct.c || 'c3',
@@ -1510,6 +1920,8 @@
             ratio,
             gutter,
             slots,
+            sceneIndex: bt.sceneIndex,
+            sceneId: bt.sceneId,
           });
           keyframes.push({ t: roundSec(Math.min(bt.end, t0 + eDur + 0.05)), beatId: bt.id, kind: 'split' });
         }
@@ -1518,7 +1930,7 @@
         if (sc.unknown) {
           for (const id of toList(sc.unknown)) {
             if (!active.has(id)) pushShow(id, t0, DEFAULTS.revealDurSec);
-            stateOps.push({ t: t0, partId: id, state: 'unknown' });
+            stateOps.push({ t: t0, partId: id, state: 'unknown', sceneIndex: bt.sceneIndex, sceneId: bt.sceneId });
           }
         }
         if (sc.rejected) {
@@ -1530,17 +1942,17 @@
               ? (item.note != null ? item.note : (item.rejectNote != null ? item.rejectNote : item.tag))
               : null;
             const note = noteRaw != null ? String(noteRaw) : (sc.rejectNote != null ? String(sc.rejectNote) : (sc.rejectTag || null));
-            if (id) stateOps.push({ t: t0, partId: id, state: 'rejected', tag: note, note });
+            if (id) stateOps.push({ t: t0, partId: id, state: 'rejected', tag: note, note, sceneIndex: bt.sceneIndex, sceneId: bt.sceneId });
           }
         }
         if (sc.chosen) {
           for (const id of toList(sc.chosen)) {
-            stateOps.push({ t: t0, partId: id, state: 'chosen' });
+            stateOps.push({ t: t0, partId: id, state: 'chosen', sceneIndex: bt.sceneIndex, sceneId: bt.sceneId });
           }
         }
         if (sc.settled) {
           for (const id of toList(sc.settled)) {
-            stateOps.push({ t: t0, partId: id, state: 'settled' });
+            stateOps.push({ t: t0, partId: id, state: 'settled', sceneIndex: bt.sceneIndex, sceneId: bt.sceneId });
           }
         }
 
@@ -1637,7 +2049,7 @@
             if (hasExplicitShotCam) {
               const cObj = buildShotCameraSpec(shot, targetPartIds[0] || null, Boolean(shot.holdAcrossBeats));
               if (cObj === 'wide') {
-                emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'center', bt.end);
+                emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'center', bt.end, btMeta);
                 shotCamOut = 'wide';
               } else if (cObj && (cObj.target || cObj.box)) {
                 runAtEntry(t0, enterAt, (atT) => emitCameraPush(atT, cObj, ev.order > 0, 'center', bt));
@@ -1645,11 +2057,12 @@
               }
             } else if (!isCamDisabled) {
               if (activeCamTarget) shotCamOut = 'wide';
-              emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'center', bt.end);
+              emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'center', bt.end, btMeta);
             }
 
             if (wantsExplicitRelease) {
               emitFocus(t0, [], {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 release: true,
                 glowTok: effGlowTok,
@@ -1659,6 +2072,7 @@
               });
             } else if (focusTargets.length > 0) {
               runAtEntry(t0, enterAt, (atT) => emitFocus(atT, focusTargets, {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 twins: twinsOpt,
                 glowClass: effGlowClass,
@@ -1680,6 +2094,7 @@
               });
               if (hasStaleFocus) {
                 runAtEntry(t0, enterAt, (atT) => emitFocus(atT, [], {
+                  sceneIndex: bt.sceneIndex,
                   sceneId: bt.sceneId || '_default',
                   release: true,
                   staleClear: true,
@@ -1709,7 +2124,7 @@
             if (!isCamDisabled) {
               const cObj = buildShotCameraSpec(shot, camTarget, shot.holdAcrossBeats !== false);
               if (cObj === 'wide') {
-                emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'lean', bt.end);
+                emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'lean', bt.end, btMeta);
                 shotCamOut = 'wide';
               } else if (cObj && (cObj.target || cObj.box)) {
                 emitCameraPush(t0, cObj, ev.order > 0, 'lean', bt);
@@ -1718,6 +2133,7 @@
             }
             if (wantsExplicitRelease) {
               emitFocus(t0, [], {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 release: true,
                 glowTok: effGlowTok,
@@ -1727,6 +2143,7 @@
               });
             } else if (focusTargets.length > 0) {
               emitFocus(t0, focusTargets, {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 twins: twinsOpt,
                 glowClass: effGlowClass,
@@ -1746,6 +2163,7 @@
               : dedupList(declaredTwins);
             if (wantsExplicitRelease) {
               emitFocus(t0, [], {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 release: true,
                 glowTok: effGlowTok,
@@ -1755,6 +2173,7 @@
               });
             } else if (focusTargets.length > 0) {
               emitFocus(t0, focusTargets, {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 twins: twinsOpt,
                 glowClass: effGlowClass,
@@ -1769,7 +2188,7 @@
               const firstWalkPart = extractPartIds(focusTargets)[0] || null;
               const cObj = buildShotCameraSpec(shot, firstWalkPart, activeCamHoldAcross);
               if (cObj === 'wide') {
-                emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'walk', bt.end);
+                emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'walk', bt.end, btMeta);
                 shotCamOut = 'wide';
               } else if (cObj && (cObj.target || cObj.box)) {
                 emitCameraPush(t0, cObj, ev.order > 0, 'walk', bt);
@@ -1779,7 +2198,7 @@
             shotTargetOut = shot.target != null ? shot.target : (focusTargets.length === 1 ? focusTargets[0] : (focusTargets.length ? focusTargets.slice() : null));
           } else if (shot.verb === 'back') {
             if (!isCamDisabled) {
-              emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'back', bt.end);
+              emitCameraWide(t0, shotDur != null ? Math.max(0.4, shotDur) : null, 'back', bt.end, btMeta);
               shotCamOut = 'wide';
             }
             const hasNewFocus = shotFocusRaw != null
@@ -1794,6 +2213,7 @@
                 : []);
             if (wantsExplicitRelease) {
               emitFocus(t0, [], {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 release: true,
                 glowTok: effGlowTok,
@@ -1803,6 +2223,7 @@
               });
             } else if (nextBackFocus.length > 0) {
               emitFocus(t0, nextBackFocus, {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 twins: twinsOpt,
                 glowClass: effGlowClass,
@@ -1838,26 +2259,26 @@
                   outCentered.set(curId, centeredParts.has(curId));
                 }
               }
-              for (const id of outIds) pushRetire(id, t0, rDur);
+              for (const id of outIds) pushRetire(id, t0, rDur, btMeta);
             }
             const enterAt = roundSec(t0 + (outIds.length ? rDur + bDur : 0));
             if (inIds.length > 0) {
-              uncenterOtherParts(null, t0, cutDur != null ? cutDur : 0.30);
+              uncenterOtherParts(null, t0, cutDur != null ? cutDur : 0.30, btMeta);
             }
             const enteredCutIds = [];
             for (const id of inIds) {
               if (!active.has(id)) {
-                pushShow(id, enterAt, eDur, { centered: false });
+                pushShow(id, enterAt, eDur, { centered: false }, btMeta);
                 if (!landmarks.has(id) && !docked.has(id)) enteredCutIds.push(id);
               } else if (centeredParts.has(id)) {
-                pushShow(id, t0, cutDur != null ? cutDur : 0.30, { centered: false, layoutOnly: true });
+                pushShow(id, t0, cutDur != null ? cutDur : 0.30, { centered: false, layoutOnly: true }, btMeta);
               }
             }
             if (structuralRevealIds.length) {
               const revDurNum = parseFiniteNumber(sc.enterDur);
               const revDur = revDurNum != null ? Math.max(0, revDurNum) : DEFAULTS.revealDurSec;
               for (const id of structuralRevealIds) {
-                if (!active.has(id)) pushShow(id, enterAt, revDur);
+                if (!active.has(id)) pushShow(id, enterAt, revDur, null, btMeta);
               }
             }
 
@@ -1879,7 +2300,7 @@
             let cutChangedCam = false;
             if (hasExplicitShotCam) {
               if (cutCamSpec === 'wide') {
-                if (emitCameraWide(t0, cutDur != null ? cutDur : 0.5, 'cut', bt.end)) cutChangedCam = true;
+                if (emitCameraWide(t0, cutDur != null ? cutDur : 0.5, 'cut', bt.end, btMeta)) cutChangedCam = true;
                 shotCamOut = 'wide';
               } else if (cutCamSpec && (cutCamSpec.target || cutCamSpec.box)) {
                 const cObjForPush = Object.assign({}, cutCamSpec);
@@ -1893,7 +2314,7 @@
               }
             } else if (!isCamDisabled && inIds.length > 0) {
               if (activeCamTarget) shotCamOut = 'wide';
-              if (emitCameraWide(t0, cutDur != null ? cutDur : 0.5, 'cut', bt.end)) cutChangedCam = true;
+              if (emitCameraWide(t0, cutDur != null ? cutDur : 0.5, 'cut', bt.end, btMeta)) cutChangedCam = true;
             }
 
             const hasExplicitCutFocus = shotFocusRaw != null && shotFocusRaw !== false && !wantsExplicitRelease;
@@ -1902,6 +2323,7 @@
               : dedupList(declaredTwins);
             if (wantsExplicitRelease) {
               emitFocus(t0, [], {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 release: true,
                 glowTok: effGlowTok,
@@ -1911,6 +2333,7 @@
               });
             } else if (focusTargets.length > 0) {
               runAtEntry(t0, enterAt, (atT) => emitFocus(atT, focusTargets, {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 twins: twinsOpt,
                 glowClass: effGlowClass,
@@ -1922,6 +2345,7 @@
               shotFocusOut = focusTargets.slice();
             } else if (activeFocusTargets.length > 0 && inIds.length > 0) {
               runAtEntry(t0, enterAt, (atT) => emitFocus(atT, [], {
+                sceneIndex: bt.sceneIndex,
                 sceneId: bt.sceneId || '_default',
                 release: true,
                 staleClear: true,
@@ -1955,14 +2379,14 @@
                   // Keep the return inside the beat even when it starts at 'end'.
                   const available = Math.max(0, bt.end - atT - 0.0001);
                   const timeScale = returnSpan > available ? available / returnSpan : 1;
-                  for (const id of toRetire) pushRetire(id, atT, rDur * timeScale);
+                  for (const id of toRetire) pushRetire(id, atT, rDur * timeScale, btMeta);
                   const restoreAt = roundSec(atT + restoreDelay * timeScale);
                   for (const id of outIds) {
                     const wasCentered = Boolean(outCentered.get(id));
                     if (!active.has(id)) {
-                      pushShow(id, restoreAt, eDur * timeScale, { centered: wasCentered });
+                      pushShow(id, restoreAt, eDur * timeScale, { centered: wasCentered }, btMeta);
                     } else if (wasCentered !== centeredParts.has(id)) {
-                      pushShow(id, restoreAt, eDur * timeScale, { centered: wasCentered, layoutOnly: true });
+                      pushShow(id, restoreAt, eDur * timeScale, { centered: wasCentered, layoutOnly: true }, btMeta);
                     }
                   }
                   if (returnsCamera) {
@@ -1977,6 +2401,8 @@
                         isWide: !priorTarget,
                         brackets: prevIsMacro,
                         shotVerb: 'cut',
+                        sceneIndex: bt.sceneIndex,
+                        sceneId: bt.sceneId,
                       });
                     }
                     activeCamTarget = prevCam.target;
@@ -1985,6 +2411,7 @@
                   }
                   if (hasCutawayFocus) {
                     emitFocus(atT, [], {
+                      sceneIndex: bt.sceneIndex,
                       sceneId: bt.sceneId || '_default',
                       release: true,
                       staleClear: true,
@@ -2003,6 +2430,8 @@
           shotOps.push({
             t: roundSec(t0),
             beatId: bt.id,
+            sceneIndex: bt.sceneIndex,
+            sceneId: bt.sceneId,
             verb: shot.verb,
             target: shotTargetOut,
             focus: shotFocusOut,
@@ -2032,6 +2461,7 @@
           let resolvedFocusTargets = [];
           if (isRelease) {
             emitFocus(t0, [], {
+              sceneIndex: bt.sceneIndex,
               sceneId: bt.sceneId || '_default',
               release: true,
               glowTok: effGlowTok,
@@ -2043,6 +2473,7 @@
               ? dedupList(toList(rawFocusSpec).concat(declaredTwins))
               : declaredTwins.slice();
             emitFocus(t0, resolvedFocusTargets, {
+              sceneIndex: bt.sceneIndex,
               sceneId: bt.sceneId || '_default',
               twins: hasDeclaredTwins ? declaredTwins : undefined,
               glowClass: effGlowClass,
@@ -2081,7 +2512,7 @@
             if (camSpec === 'wide' || camSpec === '*' || (isPlainObj(camSpec) && camSpec.wide)) {
               const wideDurNum = isPlainObj(camSpec) ? parseFiniteNumber(camSpec.dur) : null;
               const wideDur = wideDurNum != null ? Math.max(1.1, wideDurNum) : null;
-              emitCameraWide(t0, wideDur, null, bt.end);
+              emitCameraWide(t0, wideDur, null, bt.end, btMeta);
             } else {
               const cObj = typeof camSpec === 'string'
                 ? { target: camSpec.trim() }
@@ -2136,6 +2567,8 @@
               size: sz,
               ...(arcLift != null ? { arcLift } : {}),
               beatId: bt.id,
+              sceneIndex: bt.sceneIndex,
+              sceneId: bt.sceneId,
             });
             keyframes.push({
               t: roundSec((tStart + tEnd) * 0.5),
@@ -2160,7 +2593,7 @@
             return base;
           });
           const plan = Ink.cue.compile(shifted, { unifiedDim: true, allowManyMoves: true, endHold: 0 });
-          cuePlans.push({ t0, t1: bt.end, plan, beatId: bt.id });
+          cuePlans.push({ t0, t1: bt.end, plan, beatId: bt.id, sceneIndex: bt.sceneIndex, sceneId: bt.sceneId });
         }
 
         // 6. Explicit think / predict / compute subCue
@@ -2182,6 +2615,8 @@
               box: th.box || null,
               dim: th.dim != null ? Number(th.dim) : DEFAULTS.ponderDim,
               badgeC: th.badgeC || 'c3',
+              sceneIndex: bt.sceneIndex,
+              sceneId: bt.sceneId,
             });
             keyframes.push({ t: roundSec((t0 + t1) * 0.5), beatId: bt.id, kind: 'think-mid' });
           }
@@ -2208,6 +2643,8 @@
             box: beatStop.box,
             dim: beatStop.dim,
             badgeC: beatStop.badgeC,
+            sceneIndex: bt.sceneIndex,
+            sceneId: bt.sceneId,
           });
           keyframes.push({ t: roundSec((t0 + t1) * 0.5), beatId: bt.id, kind: 'think-mid' });
         }
@@ -2223,15 +2660,17 @@
           from: activeCamTarget,
           to: null,
           isWide: true,
+          sceneIndex: bt.sceneIndex,
+          sceneId: bt.sceneId,
         });
         activeCamTarget = null;
       }
     }
 
     for (const pid of Object.keys(partOps)) {
-      partOps[pid].sort((a, b) => a.t0 - b.t0);
+      partOps[pid].sort((a, b) => (a.t0 !== b.t0 ? a.t0 - b.t0 : ((a.sceneIndex != null ? a.sceneIndex : 0) - (b.sceneIndex != null ? b.sceneIndex : 0))));
     }
-    focusOps.sort((a, b) => a.t - b.t);
+    focusOps.sort((a, b) => (a.t !== b.t ? a.t - b.t : ((a.sceneIndex != null ? a.sceneIndex : 0) - (b.sceneIndex != null ? b.sceneIndex : 0))));
 
     // W1 Section 2: drop release ops before a cut/retire or episode end, or < outSec + inSec before next focus
     const ftSpec = focusTiming();
@@ -2463,6 +2902,8 @@
             isWide: true,
             autoLean: true,
             pointPauseSec,
+            sceneIndex: si,
+            sceneId: sr.id,
             ...(ex.respectCooldown ? { respectCooldown: true } : {}),
             ...(ex.retirePartId ? { retirePartId: ex.retirePartId } : {}),
             ...(sceneEndWide ? { sceneEndWide: true } : {}),
@@ -2539,6 +2980,8 @@
               isWide: false,
               autoLean: true,
               pointPauseSec,
+              sceneIndex: si,
+              sceneId: sr.id,
             });
             activeAutoCandidates.add(targetPart);
             lastCandidatePart = targetPart;
@@ -2578,16 +3021,16 @@
       }
     }
 
-    stateOps.sort((a, b) => a.t - b.t);
-    cameraOps.sort((a, b) => a.t0 - b.t0);
-    shotOps.sort((a, b) => a.t - b.t);
+    stateOps.sort((a, b) => (a.t !== b.t ? a.t - b.t : ((a.sceneIndex != null ? a.sceneIndex : 0) - (b.sceneIndex != null ? b.sceneIndex : 0))));
+    cameraOps.sort((a, b) => (a.t0 !== b.t0 ? a.t0 - b.t0 : ((a.sceneIndex != null ? a.sceneIndex : 0) - (b.sceneIndex != null ? b.sceneIndex : 0))));
+    shotOps.sort((a, b) => (a.t !== b.t ? a.t - b.t : ((a.sceneIndex != null ? a.sceneIndex : 0) - (b.sceneIndex != null ? b.sceneIndex : 0))));
     provenanceOps.sort((a, b) => a.t0 - b.t0);
     thinkOps.sort((a, b) => a.t0 - b.t0);
     cutawayOps.sort((a, b) => a.t0 - b.t0);
     contrastOps.sort((a, b) => a.t0 - b.t0);
     splitOps.sort((a, b) => a.t0 - b.t0);
     for (const ops of Object.values(partOps)) {
-      ops.sort((a, b) => a.t0 - b.t0);
+      ops.sort((a, b) => (a.t0 !== b.t0 ? a.t0 - b.t0 : ((a.sceneIndex != null ? a.sceneIndex : 0) - (b.sceneIndex != null ? b.sceneIndex : 0))));
     }
 
     return { partOps, focusOps, focusRanksByScene, stateOps, cameraOps, shotOps, provenanceOps, thinkOps, cutawayOps, contrastOps, splitOps, landmarks, cuePlans };
@@ -2624,7 +3067,7 @@
     return { raw: obj, parts, anchors, order };
   }
 
-  function evalPartVisibility(partId, ops, t, anchors, initiallyVisible) {
+  function evalPartVisibility(partId, ops, t, anchors, initiallyVisible, maxSceneIndex) {
     let visible = Boolean(initiallyVisible);
     let a = visible ? 1 : 0;
     let dx = 0;
@@ -2640,7 +3083,11 @@
     let enteredAt = initiallyVisible ? 0 : null;
     let nextRetireAt = null;
 
-    if (ops && ops.length) {
+    const visOps = (maxSceneIndex != null && ops && ops.length)
+      ? ops.filter((op) => op && (op.sceneIndex == null || op.sceneIndex <= maxSceneIndex))
+      : ops;
+
+    if (visOps && visOps.length) {
       // Evaluate chronologically so back-and-forth show <-> retire switches stay continuous with zero flicker or snap.
       const dir = nearestPlateEdgeVector(anchors[partId]);
       const centerOffset = centerOffsetForBox(anchors[partId]);
@@ -2707,8 +3154,8 @@
         };
       };
 
-      for (let i = 0; i < ops.length; i++) {
-        const op = ops[i];
+      for (let i = 0; i < visOps.length; i++) {
+        const op = visOps[i];
         if (op.t0 > t + 1e-6) break;
         if (op.type === 'show' || op.type === 'enter' || op.type === 'reveal' || op.type === 'replace') {
           if (!(op.layoutOnly && enteredAt != null && curVis && !curRetired)) {
@@ -2719,7 +3166,7 @@
           enteredAt = op.t0;
           enteredOpIdx = i;
         }
-        const nextOp = ops[i + 1];
+        const nextOp = visOps[i + 1];
         const segEnd = (nextOp && nextOp.t0 <= t + 1e-6) ? nextOp.t0 : t;
         const st = evalOpAt(op, curVis, curA, curDx, curDy, curCenterDx, curCenterDy, curEnterP, segEnd);
         curVis = st.vis;
@@ -2741,8 +3188,9 @@
         }
       }
 
-      if (enteredAt != null) {
-        for (let j = enteredOpIdx + 1; j < ops.length; j++) {
+      if (enteredAt != null && ops && ops.length) {
+        const startSearch = enteredOpIdx >= 0 ? Math.max(0, ops.indexOf(visOps[enteredOpIdx]) + 1) : 0;
+        for (let j = startSearch; j < ops.length; j++) {
           if (ops[j].type === 'retire' && ops[j].t0 >= enteredAt - 1e-6) {
             nextRetireAt = ops[j].t0;
             break;
@@ -2762,6 +3210,13 @@
       retireP = curRetireP;
       enterP = curEnterP;
       centered = curCentered;
+    } else if (enteredAt != null && ops && ops.length) {
+      for (let j = 0; j < ops.length; j++) {
+        if (ops[j].type === 'retire' && ops[j].t0 >= enteredAt - 1e-6) {
+          nextRetireAt = ops[j].t0;
+          break;
+        }
+      }
     }
 
     return { visible, a, dx, dy, centerDx, centerDy, docked, dockCfg, retired, retireP, enterP, centered, enteredAt, nextRetireAt };
@@ -2802,7 +3257,7 @@
     return clamp(best, 0, 1);
   }
 
-  function evalAttentionAt(focusOps, t, dark) {
+  function evalAttentionAt(focusOps, t, dark, maxSceneIndex) {
     const empty = {
       liveByPart: null,
       subWeightsByPart: {},
@@ -2821,11 +3276,14 @@
       glowTok: 'c3',
       spotDim: null,
     };
-    if (!focusOps.length) return empty;
+    const ops = maxSceneIndex != null
+      ? focusOps.filter((op) => op && (op.sceneIndex == null || op.sceneIndex <= maxSceneIndex))
+      : focusOps;
+    if (!ops.length) return empty;
 
     let curIdx = -1;
-    for (let i = 0; i < focusOps.length; i++) {
-      if (focusOps[i].t <= t + 1e-6) curIdx = i;
+    for (let i = 0; i < ops.length; i++) {
+      if (ops[i].t <= t + 1e-6) curIdx = i;
       else break;
     }
     if (curIdx < 0) return empty;
@@ -2843,7 +3301,7 @@
     let dimEnv = { v0: 1, goal: 1, t0: 0, D: 0 };
 
     for (let i = 0; i <= curIdx; i++) {
-      const op = focusOps[i];
+      const op = ops[i];
       if (!op) continue;
       if (op.release) {
         for (const [k, e] of Array.from(envs.entries())) {
@@ -2891,7 +3349,7 @@
       }
     }
 
-    const cur = focusOps[curIdx];
+    const cur = ops[curIdx];
     const dimOthers = clamp(evalEnv(dimEnv, t), 0, 1);
     const liveMap = new Map();
     const subWeightsByPart = {};
@@ -3682,9 +4140,12 @@
     return { x: 0, y: 0, scale: 1, cx: STAGE_W * 0.5, cy: STAGE_H * 0.5, active: false, target: tId, box };
   }
 
-  function evalCameraAt(cameraOps, t, anchors, fromAnchors = anchors) {
+  function evalCameraAt(cameraOps, t, anchors, fromAnchors = anchors, maxSceneIndex = null) {
     const wide = { x: 0, y: 0, scale: 1, cx: STAGE_W * 0.5, cy: STAGE_H * 0.5, active: false, target: null };
-    if (!cameraOps.length) return { cam: wide, zoomCam: null, camP: 0, brackets: 0, target: null };
+    const ops = maxSceneIndex != null
+      ? cameraOps.filter((op) => op && (op.sceneIndex == null || op.sceneIndex <= maxSceneIndex))
+      : cameraOps;
+    if (!ops.length) return { cam: wide, zoomCam: null, camP: 0, brackets: 0, target: null };
 
     const lerpPose = (a, b, u, box) => {
       if (Ink.cue && typeof Ink.cue.lerpCamera === 'function') {
@@ -3709,8 +4170,8 @@
 
     let prevSeg = null;
     let lastAutoAcceptedT = -Infinity;
-    for (let i = 0; i < cameraOps.length; i++) {
-      const op = cameraOps[i];
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
       if (op.t0 > t + 1e-6) break;
       const poseAtStart = prevSeg ? evalSeg(prevSeg, op.t0, fromAnchors).pose : wide;
       const atWide = !poseAtStart.active && Math.abs((poseAtStart.scale || 1) - 1) <= 1e-4;
@@ -3770,17 +4231,18 @@
     return { cam: fin.pose, zoomCam, camP, brackets, target: activeTarget };
   }
 
-  function evalPartSemanticStates(stateOps, t) {
+  function evalPartSemanticStates(stateOps, t, maxSceneIndex) {
     const out = {};
     for (let i = 0; i < stateOps.length; i++) {
       const op = stateOps[i];
       if (op.t > t + 1e-6) break;
+      if (maxSceneIndex != null && op.sceneIndex != null && op.sceneIndex > maxSceneIndex) continue;
       out[op.partId] = { state: op.state, tag: op.tag || null, note: op.note || op.tag || null, t: op.t };
     }
     return out;
   }
 
-  function evalThinkAt(thinkOps, t) {
+  function evalThinkAt(thinkOps, t, maxSceneIndex) {
     const seg01 = (q, a, b) => clamp((q - a) / Math.max(1e-6, b - a), 0, 1);
     const easeBackQ = (p) => {
       const k = clamp(p, 0, 1);
@@ -3788,14 +4250,17 @@
       const c3 = c1 + 1;
       return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
     };
+    const ops = maxSceneIndex != null
+      ? thinkOps.filter((cand) => cand && (cand.sceneIndex == null || cand.sceneIndex <= maxSceneIndex))
+      : thinkOps;
     let th = null;
-    for (let i = 0; i < thinkOps.length; i++) {
-      const cand = thinkOps[i];
+    for (let i = 0; i < ops.length; i++) {
+      const cand = ops[i];
       if (t >= cand.t0 && t < cand.t1) { th = cand; break; }
     }
     if (!th) {
-      for (let i = 0; i < thinkOps.length; i++) {
-        const cand = thinkOps[i];
+      for (let i = 0; i < ops.length; i++) {
+        const cand = ops[i];
         if (t >= cand.t0 && t <= cand.t1) { th = cand; break; }
       }
     }
@@ -3931,26 +4396,29 @@
   }
 
   function evaluateFrame(timeline, t, assets, dark, numbers, evalOpts) {
-    const tt = clamp(Number(t) || 0, 0, timeline.dur);
-    const beat = findBeatAt(timeline.beats, tt);
-    const timing = evalBeatTiming(timeline, tt, beat);
-    const attNow = evalAttentionAt(timeline.focusOps, tt, dark);
+    const srcTl = timeline.fullTimeline || timeline;
+    const mapped = mapLocalToGlobalTime(timeline, t);
+    const tt = mapped.globalT;
+    const maxSceneIndex = mapped.maxSceneIndex;
+    const beat = findBeatForMapped(srcTl.beats, tt, mapped);
+    const timing = evalBeatTiming(srcTl, tt, beat);
+    const attNow = evalAttentionAt(srcTl.focusOps, tt, dark, maxSceneIndex);
     const attMemo = new Map();
     const cachedAttAt = (qT) => {
-      const cq = clamp(Number(qT) || 0, 0, timeline.dur);
+      const cq = clamp(Number(qT) || 0, 0, srcTl.dur);
       const k = Math.round(cq * 10000);
       if (attMemo.has(k)) return attMemo.get(k);
-      const val = evalAttentionAt(timeline.focusOps, cq, dark);
+      const val = evalAttentionAt(srcTl.focusOps, cq, dark, maxSceneIndex);
       attMemo.set(k, val);
       return val;
     };
-    const beatSceneId = (beat && beat.sceneId) || (timeline.sceneRanges && timeline.sceneRanges[0] && timeline.sceneRanges[0].id) || '_default';
-    const sceneRanks = (timeline.focusRanksByScene && timeline.focusRanksByScene[beatSceneId]) || {};
-    const semStates = evalPartSemanticStates(timeline.stateOps, tt);
-    const thinkInfo = evalThinkAt(timeline.thinkOps, tt);
+    const beatSceneId = mapped.sceneId || (beat && beat.sceneId) || (srcTl.sceneRanges && srcTl.sceneRanges[0] && srcTl.sceneRanges[0].id) || '_default';
+    const sceneRanks = (srcTl.focusRanksByScene && srcTl.focusRanksByScene[beatSceneId]) || {};
+    const semStates = evalPartSemanticStates(srcTl.stateOps, tt, maxSceneIndex);
+    const thinkInfo = evalThinkAt(srcTl.thinkOps, tt, maxSceneIndex);
 
     const partIds = assets.order.slice();
-    for (const id of Object.keys(timeline.partOps)) {
+    for (const id of Object.keys(srcTl.partOps)) {
       if (!partIds.includes(id)) partIds.push(id);
     }
 
@@ -3958,14 +4426,15 @@
     for (const id of partIds) {
       const def = assets.parts[id];
       const defObj = isPlainObj(def) ? def : {};
-      const ops = timeline.partOps[id] || [];
+      const ops = srcTl.partOps[id] || [];
       const initVis = Boolean(defObj.initiallyVisible) || (ops.length === 0 && Boolean(def));
-      visByPart[id] = evalPartVisibility(id, ops, tt, assets.anchors, initVis);
+      visByPart[id] = evalPartVisibility(id, ops, tt, assets.anchors, initVis, maxSceneIndex);
     }
 
     let outgoingPartId = null;
-    for (let i = timeline.cameraOps.length - 1; i >= 0; i--) {
-      const op = timeline.cameraOps[i];
+    for (let i = srcTl.cameraOps.length - 1; i >= 0; i--) {
+      const op = srcTl.cameraOps[i];
+      if (maxSceneIndex != null && op.sceneIndex != null && op.sceneIndex > maxSceneIndex) continue;
       if (op.t0 > tt + 1e-6) continue;
       if (tt < op.t1 && op.from) {
         outgoingPartId = parseFocusTarget(op.from.target || op.from.to).partId;
@@ -3992,12 +4461,14 @@
         neededScopedParts.add(k.slice(0, col));
       }
     };
-    for (const op of timeline.cameraOps || []) {
+    for (const op of srcTl.cameraOps || []) {
+      if (maxSceneIndex != null && op.sceneIndex != null && op.sceneIndex > maxSceneIndex) continue;
       if (op.t0 > tt + 1e-6) break;
       if (op.to) noteNeededKey(op.to.target || op.to.to);
       if (op.from) noteNeededKey(op.from.target || op.from.to);
     }
-    for (const op of timeline.provenanceOps || []) {
+    for (const op of srcTl.provenanceOps || []) {
+      if (maxSceneIndex != null && op.sceneIndex != null && op.sceneIndex > maxSceneIndex) continue;
       if (tt >= op.t0 - 1e-6 && tt <= op.t1 + 1e-6) {
         noteNeededKey(op.from);
         noteNeededKey(op.to);
@@ -4036,7 +4507,7 @@
         const ageP = entP != null ? Math.max(0, tt - entP) : 0;
         let progP = 0;
         if (entP != null) {
-          const wEnd = retP != null ? retP : (beat ? beat.voiceEnd : timeline.dur);
+          const wEnd = retP != null ? retP : (beat ? beat.voiceEnd : srcTl.dur);
           const spP = wEnd - entP;
           progP = spP > 1e-4 ? clamp((tt - entP) / spP, 0, 1) : timing.beatP;
         }
@@ -4094,7 +4565,7 @@
     }
 
     const fromAnchors = visByPart[outgoingPartId]?.retired ? { ...camAnchors, ...outgoingAnchors } : camAnchors;
-    const camInfo = evalCameraAt(timeline.cameraOps, tt, camAnchors, fromAnchors);
+    const camInfo = evalCameraAt(srcTl.cameraOps, tt, camAnchors, fromAnchors, maxSceneIndex);
     const camTargetPartId = camInfo.target ? parseFocusTarget(camInfo.target).partId : null;
     const camExemptTargets = [camInfo.target, camTargetPartId].filter(Boolean);
 
@@ -4112,7 +4583,7 @@
       let heldBeat = null;
       let partTiming = timing;
       if (nextRetireAt != null) {
-        const rBeat = findBeatAt(timeline.beats, nextRetireAt);
+        const rBeat = findBeatAt(srcTl.beats, nextRetireAt);
         const cl0 = (rBeat && Array.isArray(rBeat.clauses) && rBeat.clauses.length)
           ? rBeat.clauses[0].start
           : (rBeat ? rBeat.voiceStart : nextRetireAt);
@@ -4123,24 +4594,24 @@
           : nextRetireAt;
         if (tt >= candHoldT - 1e-6) {
           holdT = candHoldT;
-          heldBeat = findBeatAt(timeline.beats, holdT);
-          partTiming = evalBeatTiming(timeline, holdT, heldBeat);
+          heldBeat = findBeatAt(srcTl.beats, holdT);
+          partTiming = evalBeatTiming(srcTl, holdT, heldBeat);
           att = cachedAttAt(holdT);
         }
       }
       const partSceneId = (heldBeat && heldBeat.sceneId) || beatSceneId;
-      const partSceneRanks = (timeline.focusRanksByScene && timeline.focusRanksByScene[partSceneId]) || sceneRanks;
+      const partSceneRanks = (srcTl.focusRanksByScene && srcTl.focusRanksByScene[partSceneId]) || sceneRanks;
 
       const age = enteredAt != null ? Math.max(0, tt - enteredAt) : 0;
       let prog = 0;
       if (enteredAt != null) {
-        const winEnd = nextRetireAt != null ? nextRetireAt : (beat ? beat.voiceEnd : timeline.dur);
+        const winEnd = nextRetireAt != null ? nextRetireAt : (beat ? beat.voiceEnd : srcTl.dur);
         const span = winEnd - enteredAt;
         prog = span > 1e-4 ? clamp((tt - enteredAt) / span, 0, 1) : partTiming.beatP;
       }
       const sem = semStates[id] || null;
       const semState = sem ? sem.state : null;
-      const isLandmark = Boolean(defObj.landmark) || timeline.landmarks.has(id);
+      const isLandmark = Boolean(defObj.landmark) || srcTl.landmarks.has(id);
 
       let live = 0;
       let hasLiveChild = false;
@@ -4329,15 +4800,25 @@
 
     // Active Ink.cue overlay plans at time tt
     const activeCuePlans = [];
-    for (const cp of timeline.cuePlans) {
+    for (const cp of srcTl.cuePlans) {
+      if (maxSceneIndex != null && cp.sceneIndex != null && cp.sceneIndex > maxSceneIndex) continue;
       if (tt >= cp.t0 - 1e-4 && tt <= cp.t1 + 1e-4) {
         activeCuePlans.push({ plan: cp.plan, localT: tt - cp.t0 });
       }
     }
 
-    const activeCutaway = (timeline.cutawayOps || []).find((op) => tt >= op.t0 - 1e-4 && tt <= op.t1 + 1e-4) || null;
-    const activeContrast = (timeline.contrastOps || []).find((op) => tt >= op.t0 - 1e-4 && tt <= op.t1 + 1e-4) || null;
-    const activeSplit = (timeline.splitOps || []).find((op) => tt >= op.t0 - 1e-4 && tt <= op.t1 + 1e-4) || null;
+    const activeCutaway = (srcTl.cutawayOps || []).find((op) => (
+      (maxSceneIndex == null || op.sceneIndex == null || op.sceneIndex <= maxSceneIndex)
+      && tt >= op.t0 - 1e-4 && tt <= op.t1 + 1e-4
+    )) || null;
+    const activeContrast = (srcTl.contrastOps || []).find((op) => (
+      (maxSceneIndex == null || op.sceneIndex == null || op.sceneIndex <= maxSceneIndex)
+      && tt >= op.t0 - 1e-4 && tt <= op.t1 + 1e-4
+    )) || null;
+    const activeSplit = (srcTl.splitOps || []).find((op) => (
+      (maxSceneIndex == null || op.sceneIndex == null || op.sceneIndex <= maxSceneIndex)
+      && tt >= op.t0 - 1e-4 && tt <= op.t1 + 1e-4
+    )) || null;
 
     const lookupAnchorBox = (key, anchorMap) => {
       if (!key || !anchorMap) return null;
@@ -4351,7 +4832,8 @@
       return null;
     };
     const activeProvenance = [];
-    for (const op of timeline.provenanceOps || []) {
+    for (const op of srcTl.provenanceOps || []) {
+      if (maxSceneIndex != null && op.sceneIndex != null && op.sceneIndex > maxSceneIndex) continue;
       if (tt < op.t0 - 1e-6 || tt > op.t1 + 1e-6) continue;
       const fromBox = lookupAnchorBox(op.from, camAnchors);
       const toBox = lookupAnchorBox(op.to, camAnchors);
@@ -4398,6 +4880,9 @@
 
     return {
       t: tt,
+      globalT: tt,
+      localT: mapped.localT,
+      sceneRange: timeline.sceneRange || null,
       beat,
       beatT: timing.beatT,
       beatDur: timing.beatDur,
@@ -4492,10 +4977,13 @@
     const dark = Boolean(S && S.pal && S.pal.dark);
     const numbers = stateRef ? stateRef.numbers : o.numbers;
     const knobs = stateRef ? stateRef.knobs : o.knobs;
-    const tt = clamp(Number(t) || 0, 0, timeline.dur);
-    const curBeat = findBeatAt(timeline.beats, tt);
-    const preTiming = evalBeatTiming(timeline, tt, curBeat);
-    const sceneId = (curBeat && curBeat.sceneId) || o.sceneId || null;
+    const srcTl = timeline.fullTimeline || timeline;
+    const mapped = mapLocalToGlobalTime(timeline, t);
+    const tt = mapped.globalT;
+    const maxSceneIndex = mapped.maxSceneIndex;
+    const curBeat = findBeatForMapped(srcTl.beats, tt, mapped);
+    const preTiming = evalBeatTiming(srcTl, tt, curBeat);
+    const sceneId = mapped.sceneId || (curBeat && curBeat.sceneId) || o.sceneId || null;
 
     const assets = resolveAssets(assetsModule, sceneId, {
       S,
@@ -4520,7 +5008,7 @@
     });
 
     const localState = stateRef || { numbers, knobs };
-    const tKey = roundSec(tt);
+    const tKey = `${sceneId || ''}:${roundSec(tt)}`;
     const knobsSig = knobs ? JSON.stringify(knobs) : '';
     if (!(localState._rawMeasuredKeyBoxesByT instanceof Map)) localState._rawMeasuredKeyBoxesByT = new Map();
     if (localState._measuredNumsRef !== numbers || localState._measuredKnobsSig !== knobsSig) {
@@ -4995,7 +5483,7 @@
         && !defObj.landmark
       ));
       const beatFocusOpsCount = btCur
-        ? timeline.focusOps.filter((op) => op.t >= btCur.start - 1e-4 && op.t < btCur.end - 1e-4 && !op.release).length
+        ? srcTl.focusOps.filter((op) => (maxSceneIndex == null || op.sceneIndex == null || op.sceneIndex <= maxSceneIndex) && op.t >= btCur.start - 1e-4 && op.t < btCur.end - 1e-4 && !op.release).length
         : 0;
       S._videoAttention = {
         beatId: btCur ? btCur.id : null,
@@ -5027,29 +5515,29 @@
   }
 
   function evalFocusTimeline(timeline, dt, opts) {
-    if (!timeline || !Array.isArray(timeline.focusOps)) return [];
+    const srcTl = (timeline && timeline.fullTimeline) || timeline;
+    if (!srcTl || !Array.isArray(srcTl.focusOps)) return [];
     const stepRaw = dt != null ? Number(dt) : 0.04;
     const step = Number.isFinite(stepRaw) && stepRaw > 0 ? Math.max(0.005, stepRaw) : 0.04;
     const isDark = typeof opts === 'boolean' ? opts : Boolean(opts && opts.dark);
     const totalDur = Math.max(0, Number(timeline.dur) || 0);
-    const beats = Array.isArray(timeline.beats) ? timeline.beats : [];
     const out = [];
-    let beatIdx = 0;
     for (let idx = 0; ; idx++) {
       const rawT = idx * step;
-      const tt = rawT >= totalDur - 1e-6 ? totalDur : roundSec(rawT);
-      while (beatIdx + 1 < beats.length && tt >= beats[beatIdx].end - 1e-6) beatIdx++;
-      const bt = beats[beatIdx] || null;
-      const att = evalAttentionAt(timeline.focusOps, tt, isDark);
+      const localT = rawT >= totalDur - 1e-6 ? totalDur : roundSec(rawT);
+      const mapped = mapLocalToGlobalTime(timeline, localT);
+      const bt = findBeatForMapped(srcTl.beats || [], mapped.globalT, mapped);
+      const att = evalAttentionAt(srcTl.focusOps, mapped.globalT, isDark, mapped.maxSceneIndex);
       out.push({
-        t: tt,
-        sceneId: (bt && bt.sceneId) || att.sceneId || null,
+        t: localT,
+        globalT: mapped.globalT,
+        sceneId: mapped.sceneId || (bt && bt.sceneId) || att.sceneId || null,
         focusWeights: att.focusWeights,
         dimOthers: att.dimOthers,
         spotlightActive: Boolean(att.spotlightActive),
         releasing: Boolean(att.releasing),
       });
-      if (tt >= totalDur - 1e-6) break;
+      if (localT >= totalDur - 1e-6) break;
     }
     return out;
   }
@@ -5161,6 +5649,8 @@
       sceneId: bt.sceneId,
       start: bt.start,
       end: bt.end,
+      globalStart: bt.globalStart != null ? bt.globalStart : bt.start,
+      globalEnd: bt.globalEnd != null ? bt.globalEnd : bt.end,
       dur: bt.dur,
       voiceStart: bt.voiceStart,
       voiceEnd: bt.voiceEnd,
@@ -5527,6 +6017,9 @@
     interpolateString,
     interpolateValue,
     compileTimeline,
+    resolveSceneRange,
+    applySceneRange,
+    mapLocalToGlobalTime,
     evaluateFrame,
     evalFocusTimeline,
     register,

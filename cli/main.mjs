@@ -18,7 +18,7 @@ const BOOL_FLAGS = new Set([
   'write', 'why', 'help', 'force', 'tour', 'slot', 'close', 'compact', 'json',
   'strict-v8', 'all', 'audio', 'offline', 'dialogue', 'captions', 'caption', 'manifest',
   'draft', 'adaptive-wpm', 'check-gate6', 'skip-audit', 'no-python', 'visual',
-  'cloud', 'dry-run', 'no-dedup', 'mid', 'no-mid', 'force-visual', 'video-only', 'no-direct-mux',
+  'cloud', 'dry-run', 'no-dedup', 'mid', 'no-mid', 'force-visual', 'video-only', 'no-direct-mux', 'strip',
 ]);
 const MULTI_FLAGS = new Set([
   'set', 'block', 'confirm-knows', 'add-confusion', 'prereqs', 'new-idea', 'analogy', 'template',

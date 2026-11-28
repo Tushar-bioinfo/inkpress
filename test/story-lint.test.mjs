@@ -15,6 +15,7 @@ import {
 } from '../cli/audio.mjs';
 import { normalizeForSpeech, parsePauseSegments } from '../cli/audio-text.mjs';
 import { interpolateEpisodeWithNumbers } from '../cli/video.mjs';
+import { PACKED_DOC_BYTE_CEILINGS } from '../tools/pack.mjs';
 import {
   BEAT_PACING_BOUNDS,
   BUILTIN_PHONETIC_LEAKS,
@@ -5138,17 +5139,13 @@ test('31. T1-5 doc guard: enforces W3/W2/W1 byte budgets, restored examples, BAD
     assert.ok(frTwin.cam.scale <= 1.001, `camera must stay wide for twins at t=${evalT} (scale=${frTwin.cam.scale})`);
   }
 
-  // 1. Exact byte budgets & frontmatter description length
+  // 1. Per-file byte ceilings (single-source table in tools/pack.mjs) & frontmatter description length
   const skillBytes = Buffer.byteLength(skillText, 'utf8');
   const teachBytes = Buffer.byteLength(teachText, 'utf8');
-  assert.ok(skillBytes <= 4092, `plugin-video/SKILL.md must be <= 4092 B (Sprint 6 net <= 0 B), got ${skillBytes} B`);
-  assert.ok(teachBytes <= 24466, `plugin-video/TEACH-VIDEO.md must be <= 24466 B (Sprint 6 net <= 0 B), got ${teachBytes} B`);
-  assert.ok(skillBytes <= 4096, `plugin-video/SKILL.md must be <= 4096 B, got ${skillBytes} B`);
-  assert.ok(teachBytes <= 24576, `plugin-video/TEACH-VIDEO.md must be <= 24576 B, got ${teachBytes} B`);
-  assert.ok(
-    skillBytes + teachBytes <= 28672,
-    `SKILL.md + TEACH-VIDEO.md must be <= 28672 B, got ${skillBytes + teachBytes} B`,
-  );
+  const skillCeiling = PACKED_DOC_BYTE_CEILINGS['skills/ink-video/SKILL.md'];
+  const teachCeiling = PACKED_DOC_BYTE_CEILINGS['skills/ink-video/TEACH-VIDEO.md'];
+  assert.ok(skillBytes <= skillCeiling, `plugin-video/SKILL.md must be <= ${skillCeiling} B, got ${skillBytes} B`);
+  assert.ok(teachBytes <= teachCeiling, `plugin-video/TEACH-VIDEO.md must be <= ${teachCeiling} B, got ${teachBytes} B`);
 
   const fmMatch = skillText.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   assert.ok(fmMatch, 'plugin-video/SKILL.md must open with YAML frontmatter');

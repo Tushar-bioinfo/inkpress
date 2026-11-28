@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
+import { parseArgs } from '../cli/main.mjs';
 import { withBrowser } from '../tools/chrome.mjs';
 import {
   collectTimelineCuts,
@@ -191,5 +192,15 @@ describe('ink video verify --strip cut-boundary contact strip', () => {
     const verifyUsage = await captureRunVideo(['verify']);
     assert.equal(verifyUsage.code, 1);
     assert.match(verifyUsage.stdout, /--strip/);
+  });
+
+  test('cli/main.mjs parseArgs treats bare --strip as boolean flag without swallowing positional args', () => {
+    const afterPos = parseArgs(['verify', 'ep-dir', '--strip']);
+    assert.deepEqual(afterPos.pos, ['verify', 'ep-dir']);
+    assert.equal(afterPos.flags.strip, true);
+
+    const beforePos = parseArgs(['verify', '--strip', 'ep-dir']);
+    assert.deepEqual(beforePos.pos, ['verify', 'ep-dir']);
+    assert.equal(beforePos.flags.strip, true);
   });
 });

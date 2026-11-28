@@ -4609,7 +4609,12 @@ test('28. scene-without-lean-back (warn only): warns when scene lacks chronologi
     });
     try {
       const res = lintVideoEpisode(ep.dir, { draft: false });
-      assert.equal(res.ok, true, `${label}: scene-without-lean-back must NEVER error: ${JSON.stringify(res.fails)}`);
+      if (label === 'same-time lean and back' || label === 'reversed back before lean') {
+        assert.equal(res.ok, false, `${label}: no-op shot back must fail camera-noop-zoom`);
+        assert.ok(res.fails.length > 0 && res.fails.every((f) => f.rule === 'camera-noop-zoom'), `${label}: expected only camera-noop-zoom fails, got ${JSON.stringify(res.fails)}`);
+      } else {
+        assert.equal(res.ok, true, `${label}: scene-without-lean-back must NEVER error: ${JSON.stringify(res.fails)}`);
+      }
       const w = res.warns.find((x) => x.rule === 'scene-without-lean-back');
       assert.ok(w, `${label}: expected scene-without-lean-back warn, got ${JSON.stringify(res.warns)}`);
       assert.ok(w.fix.includes('lean') || w.fix.includes('back'), `${label}: fix should mention lean/back: ${w.fix}`);
@@ -5438,7 +5443,12 @@ test('33. breath-mid-beat (warn only): warns on mid-beat or duplicate [pause bre
   try {
     for (const [label, ep] of [['mid-beat', mid], ['duplicate', dup], ['trailing-pause', trailingPause]]) {
       const res = lintVideoEpisode(ep.dir, { draft: false });
-      assert.equal(res.ok, true, `${label}: warn-only rule must not fail: ${JSON.stringify(res.fails)}`);
+      if (label === 'duplicate') {
+        assert.equal(res.ok, false, `${label}: stacked trailing pauses > 2.00s must fail stacked-pause-cap`);
+        assert.ok(res.fails.length > 0 && res.fails.every((f) => f.rule === 'stacked-pause-cap'), `${label}: expected only stacked-pause-cap fails, got ${JSON.stringify(res.fails)}`);
+      } else {
+        assert.equal(res.ok, true, `${label}: warn-only rule must not fail: ${JSON.stringify(res.fails)}`);
+      }
       const w = res.warns.find((x) => x.rule === 'breath-mid-beat');
       assert.ok(w, `${label}: expected breath-mid-beat warn, got ${JSON.stringify(res.warns)}`);
       assert.ok(w.fix.includes('observed') && w.fix.includes('limit'), `${label}: self-contained fix expected: ${w.fix}`);

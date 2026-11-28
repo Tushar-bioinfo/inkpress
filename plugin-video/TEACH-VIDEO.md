@@ -120,6 +120,14 @@ function drawBand(S, pState, ctx) { // beads on rubber bands
 - `Ink.fx` (`"cues": [["fx", "travel", "<from>", { "to": "<to>" }]]`, `Ink.cue.compile`): `travel`, `trace`, `sweep`, `pulse`, `pop`, `morphShape`, `rollAlong`.
 - Spot: `ctx.spot(key, opts?)`, `ctx.live`, `isFocused`, `dim`, `focusKeys`, `hasSubFocus`; `\focus{key}{expr}` in `S.math`.
 
+## Runtime Signatures
+
+- `drawMarker(S, st)`: optional `opts.drawMarker` of `ctx.motion.drawStepPath(S, waypoints, p, opts)` or `ctx.motion.drawRollAlong(S, curveOrPts, p, opts)`. Replaces the default bead. `st` = head state: `x`, `y`; roll adds `dx`, `dy`, `angle`; step adds `scaleX`, `scaleY`, `stepIdx`. Return value ignored; both calls return `st`. Ex: `ctx.motion.drawRollAlong(S, pts, ctx.beatP, { drawMarker: (S, st) => S.dot(st.x, st.y, 12, { c: 'c2' }) });`
+- `strikeBox`: part field in `assets.js`, alias of `rejectBox`. `[x, y, w, h]` or `{ x, y, w, h }`: the box the engine brackets while the part is `rejected` (margin bracket, never a strike). Ex: `wrong: { kind, box, strikeBox: [600, 400, 320, 90], draw }`.
+- `autoGlow`: part field. `false` = no auto focus glow; `true` = glow even a large container part. Auto glow traces only `glowD` / `glowPts` (or `layers.glow`). Ex: `curve: { kind, box, glowPts: pts, autoGlow: true, draw }`.
+- `ctx.beat`: on the 3rd arg of `draw(S, pState, ctx)`. Current beat timing record: `id`, `index`, `sceneId`, `start`, `end`, `dur`; the `episode.json` beat itself is `ctx.beat.beat` (`kind`, `narration`). Read only. Ex: `if (ctx.beat.beat.kind === 'title') return;`
+- `ctx.t` (seconds) and `pState.prog` (0..1) are real fields.
+
 ## 8. Three Co-Written Examples (pattern, not template)
 
 Patterns in plain global English, D1 beat splits, and middle steps. Draw a native picture.

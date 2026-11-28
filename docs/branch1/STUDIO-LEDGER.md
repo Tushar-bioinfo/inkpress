@@ -1,93 +1,118 @@
-# Inkpress `/ink-video` Studio Context Ledger (Single Source of Truth)
+# Inkpress `/ink-video` Studio Ledger (Studio v4)
 
-> **Purpose:** Compact living ledger (`<= 120` lines) keeping all 5 Studio v2 threads aligned across `freshContext: true` rotations. State registry: `docs/branch1/STUDIO-STATE.json`.
-> **Repo:** `/home/tusharsingh/Work/Project/v2-fabel/inkpress` (branch `version-2`) · **Branch 2:** GATED until Branch 1 user sign-off.
+> **Purpose:** Compact living ledger (`<= 120` lines, `<= 20,000 B`). State lives in `.studio/manifest.json` (`studio.manifest/2`).
+> **Repo:** `inkpress`, branch `version-2`. **Branch 2: GATED** until Branch 1 user sign-off.
 
 ---
 
-## 1. Studio v2.5 Hybrid Framework (Permanent — All Sprints & Branches)
-| Role / Thread | Model / Target | Responsibility & Thread ID |
+## 1. Studio v4 Topology (Permanent)
+
+| Role | Count | Rule |
 |---|---|---|
-| **Delegator v2** (Pure Router) | `antigravity` / `gemini-4-neon` (`high`) | User ↔ Orchestrators only (`<=120`-word receipts). Zero shell/code/PNG/edits/`delegate_task`/workshops. `thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-delegator:0` |
-| **Team 1 Orchestrator** (Story/Docs/Lint) | `antigravity` / `gemini-4-neon` (`high`) | Owns `plugin/**`, `plugin-lesson/**`, `plugin-motion/**`, `plugin-video/**`, `lesson/README.md`, `cli/video-lint.mjs`, `test/*lint*.test.mjs`, workshops. **Delegate-first.** `thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:0` |
-| **Team 2 Orchestrator** (Visuals/Engine) | `antigravity` / `gemini-4-neon` (`high`) | Owns `engine/**`, `forms/**`, `patterns/**`, `tools/lint.mjs`, `DESIGN.md`, `ENGINE.md`, visual tests, workshops. **Delegate-first.** `thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:1` |
-| **Team 3 Orchestrator** (Audio/CLI) | `antigravity` / `gemini-4-neon` (`high`) | Owns `plugin-audio/**`, `cli/audio*.mjs`, `cli/kit.mjs`, `cli/video.mjs`, `test/audio*.test.mjs`, workshops. **Delegate-first.** `thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:2` |
-| **Integration & Pack** (Tests/Guard/Clip) | `antigravity` / `gemini-4-neon` (`high`) | Sole owner of `pack.mjs`, `dist/inkpress/**`, sweeps, cross-team tests (`profile-rw`, `video-cli`, `class-shell-l3`, `studio-guard`), Gate A/B, ledger, `.studio/**`. **Delegate-first (audited).** `thread:mcp:95d74835-308d-4fa6-b5d9-4448f2d43e2c:inkpress-studio-v2-orchestrators:3` |
-| **Hybrid Oversight** (`tools/studio-guard.mjs` + `.studio/`) | 0-token CLI + `claude-haiku-5-5` (`xhigh`) | Enforces `.studio/NORTH-STAR.md` SHA + append-only `DECISIONS.md`, `check-brief` (`<=8` files + leases), `check-scope`, `check-loop <=2`, `check-delegator`, universal `check-orchestrator`, SHA-bound `check-review`, `freshContext:true` rotation (`50/8` Del, `80/10` Orchs). |
+| Coordinator | 1 | The invoking session. Plans waves, writes briefs, runs `studio` checks, talks to the user. |
+| Workers | `<= 3` at once | Short-lived. Max **2 heavy** (Chromium / render). 2+ parallel writers each get an `isolation: "worktree"` checkout. |
+| Reviewer | 1 per wave | Fresh session, never the author. |
 
-- **Universal Delegate-First (ALL 4 Orchestrators incl. Integration):** Orchestrators NEVER edit source/docs/tests directly or run multi-step test/pack shell loops (ONLY allowed governance files in `STUDIO-STATE.json:selfEditAllowedByTeam`, `studio-guard.mjs`/`studio guard` checks, and read-only `git`). Every code edit, pack, and test sweep runs via bounded `delegate_task` workers.
-- **Intent Lock & Cache-Warm Briefs (`check-brief` + `check-north-star`):** `.studio/NORTH-STAR.md` (SHA-256 locked in `.studio/manifest.json`) + append-only `.studio/DECISIONS.md` govern all sprints. Every worker brief opens with `NORTH STAR sha256=<64-hex>`, stays `<=8` write files (`WRITES:`), includes explicit `DONE:` + `VERIFY:`, and acquires a non-overlapping file lease (`check-brief` / `release-lease`).
-- **4-Tier SHA-Bound Review Ladder (Mandatory — Never Ship Unreviewed or Bare-APPROVE Output):**
-  - **L0:** Automated tests / build / lint (`verifyCmd`). Always.
-  - **L1:** Fresh **`antigravity/gemini-pro-orchestrator-neon` (`high`)** independent code review (`reviewerThreadId != authorThreadId`, SHA-bound) before shipping code changes.
-  - **L2:** **`claudeAgent/claude-opus-5-5` (`high`) perceptual UX review** (`perceptualChecked: true` + rendered frame/clip artifact — mandatory for visual/video milestones) OR **`$committee eco`** via Review Orchestrator (`gemini-pro-orchestrator-neon` `high` with pre-fetched Review Packet).
-  - **L3:** **`$committee mid`** (3-lab board, pre-fetched Review Packet) for major/architectural changes or `4+` majors/critical (**hard cap `maxMidRounds: 2`**; escalate to `claude-fable-5-2` deadlock advisor or auditor/user after round 2).
-  - **Anti-Bypass (`check-review`):** Sprint 5+ `APPROVE` MUST bind `{gitHeadSha, reviewerThreadId, tier, evidencePath}` (fresh reviewer != author, `perceptualChecked: true` for visual teams `team2`/`integration`, clean tree at gate). Severity-scaled follow-ups: `0–1` major -> tests; `2–3` -> fresh L1/L2/`eco`; `4+`/critical -> fresh L3 `mid` (max 2).
-- **Worker Model Routing (Strict — NEVER Swap Models):**
-  - `claudeAgent/claude-opus-5-5` `xhigh` (Creative Head / hard visual or story styles / repeated rejections), `high`/`medium` (workshops, specimens, L2 perceptual UX)
-  - `antigravity/gemini-pro-orchestrator-neon` `high` (`medium` minor fixes) — bounded code/engine/CLI/audio/lint/doc workers, **Debugger** (tricky bugs / 2nd failed fix), **L1 Code Reviewer** (fresh `reviewerThreadId != authorThreadId`, SHA-bound) & Review Orchestrator
-  - `codex/gpt-6.2-sol` `high` — **reserved strictly for high-level reviews** (e.g. L3 `$committee mid`; always check Codex's **5-hour limit**, not weekly, for resets)
-  - `antigravity/gemini-4-neon` `high` (coordinators / research) · `claudeAgent/claude-fable-5-2` `high` (`on-deadlock` advisor only)
-  - `antigravity/gemini-4-hydrogen` `high` (Gate B cold test) · `claudeAgent/claude-haiku-5-5` `xhigh` (exception-only auditor) · `mid $committee` (L3 gates)
-- **Direct-to-User Delivery (Rule #3 — All 4 Orchestrators):** Teams 1–3 (`create_threads` for workshops/short probes) and Integration (`create_threads` for Gate A/B demos) open user-visible top-level threads directly passing **their OWN `threadId`** as return address (NEVER Delegator's). Delegator v2 gets ONLY a `<=120`-word summary receipt + link + artifact path.
-- **VM Parallel Compute Policy (`computeBudget`):** `6` vCPUs, `11 GiB` RAM; keep **`>= 2 GiB` RAM free** (`MemAvailable >= 2048 MB`). Pure-Node tests run `node --test --test-concurrency=6`; Chromium tests/renders override `tools/chrome.mjs` default (`1`) with `INKPRESS_MAX_BROWSERS=3` (burst `4` when `MemAvailable >= 4.5 GiB`) + `--test-concurrency=3` (`4` burst) and `3–4` parallel render workers.
-- **Standing Plugin Optimal-Writing Standard (ALL plugin files, old & new):** Every plugin skill, doc, spec, and prompt MUST be single-source, tight, and generalizing — always update by replacing/tightening in place (NEVER pile new instructions onto stale fluff or hardcode single-topic transcripts/engine internals) with **zero quality/signal loss**.
-- **Mandate:** Every fix MUST generalize to engine, asset library, `plugin-video/`, and linters. Never edit `dist/inkpress/` directly; never touch `viz-vid`, `viz-os`, or `~/.viz-os/learner.yaml`.
+- **Retired for good (no flag):** Delegator, Team 1–3 Orchestrator and Integration persistent threads; delegate-first rule; thread receipts.
+- **Rotation is advisory:** `studio status` warns at `250` items. No `contextPct` block.
+- **Retired state:** `docs/branch1/STUDIO-STATE.json` and `tools/studio-guard.mjs`.
+  Replaced by `studio verify | approve | correct | guard check-scope | gate --decision`.
+- **Intent lock:** `.studio/NORTH-STAR.md` (SHA-256 in `.studio/manifest.json`) + append-only `.studio/DECISIONS.md` govern all sprints.
+  Briefs stay `<= 8` write files (`limits.maxWriteFilesPerBrief`) and list `WRITES:`, `DONE:`, `VERIFY:`.
+- **Checks and decisions:** named in `.studio/manifest.json` `checks` (argv, no shell) and `decisions`
+  (`engine-merge` needs `unit`, `temporal-lint`, `pack`; `scene1-signoff` needs `scene1-probe`, `cut-strip`, `temporal-lint`, owner `user`).
 
----
+### Worker model routing (never swap a named model)
 
-## 2. Locked Baseline Decisions (NEVER Regress)
-- **Oil-Pastel & Nothing Behind Text (v3):** `paintPastelBg` (`engine/riso.js`) at `pi = 0.42`, NO calm band (`figs: []`), original plate frame redrawn in `pen: "crayon"`, invisible `S.plotBox` (real objects like `S.table`/cards/blocks/beam stay), Night large non-wash solid crayon fills `0.5×`/`0.72` op (`0.43` card/plate shadows).
-- **Math (`1B + C1-0` + `S1`):** `Shantell Sans 600` digits/operators/brackets/`\mathrm` + `KaTeX_Math 400` italic `.mathnormal` + `KaTeX_Math 700` italic `.boldsymbol` (`0.34em` comma spacing), warm ink (`#3A2766` rose / `#F5EAD3` night), `#crayon-c1-0` SVG wax-crayon filter (`#crayon-c1-sm` for small/faded text; `--ink-glow` in Night).
-- **Default Pen & Fill:** Soft 4B sketch/crayon pen (`exact: true` in `reg: true`, dashed sketch paths) + `fill: 'crayon'` (`mis: 0` in `reg: true`, Night `C1` velvet cross-grain) across engine & `forms/`/`patterns/`. Legacy felt (`pen: 'felt'`) opt-in only.
-- **Trap/Rejection (`4A`) & Camera (`5A+`):** Opposer-hue `c2` crayon strike above readable `70%` digits + bare `L3` `c2` tag (`zOcclusion: 0`); steady hand, deeper detail/tail pushes, optical centering, stationary plate frame (`A -> B -> A`).
-- **L3+ Class (`6A+`) & Composition:** Notebook texture, varied layouts, zero `16:9` stretching, mobile `Expand >= 820 px`; solo hero first-class, sequential `retire`/`replace`/`solo`, `wireframeTextBox: 0`.
+| Use | Model |
+|---|---|
+| Creative head, hard visual or story styles, repeated rejections | `claudeAgent/claude-opus-5-5` `xhigh` |
+| Workshops, specimens, L2 perceptual review | `claudeAgent/claude-opus-5-5` `high` / `medium` |
+| Bounded code / engine / CLI / audio / lint / doc workers, debugger, L1 reviewer | `antigravity/gemini-pro-orchestrator-neon` `high` (`medium` minor) |
+| High-level reviews only (L3); check Codex **5-hour** limit, not weekly | `codex/gpt-6.2-sol` `high` |
+| Research | `antigravity/gemini-4-neon` `high` |
+| Deadlock advisor only | `claudeAgent/claude-fable-5-2` `high` |
+| Gate B cold test | `antigravity/gemini-4-hydrogen` `high` |
+| Exception-only auditor | `claudeAgent/claude-haiku-5-5` `xhigh` |
 
----
+## 2. Review Cadence (target `<= 8` reviews/sprint; was `38+`)
 
-## 3. Sprint 1 User-Locked Workshop Specs (Input to Sprint 2 Implementation)
-1. **Team 1 — Story / Teaching / Logic (`docs/branch1/user-coauthored-scene-draft.md`):** Warm, slightly wordy friend-over-coffee rhythm keeping real technical terms unpacked generously; calm divided beats (`30–65` words, `1.50 s` inter-beat gaps, `[pause 0.7]`); **BINGO Rule** (zero unshown mental math — active back-and-forth proof); **Micro-Mechanism Cutaways** (`e^x` ramp standard); **Formula-First Provenance + 4-Angle Transfer**; mandatory 5-move beat structure + 3 golden specimens in `plugin-video/`; `static-table-causal-claim`, `mechanism-cutaway-present`, `formula-provenance-missing`, `four-angle-coverage`, Gate 6 `zeroImagination`.
-2. **Team 2 — Visuals / Design (`docs/branch1/user-visuals-locked.md`, Sprint 4 W1 locked 2026-11-27):** **Theme-Keyed Focus (`live: 1`, scale `1.0`)** — Rose always-on hue-preserving duotone (own hue over `mix(hue,#000,.35)` @ `0.50`; ink over `c3` @ `0.55`; focused cycles `P1 #FF5FA2/#6B0F2E`, `P2 #D9C2FF/#C2187E`, `P3 #C9A0FF/#3D1E7A`, `P4 #DF73FF/#4A1670` with `0.50..1.00` `2.2 s` breathing, siblings slow smoothstep to `0.20` over `2.1 s`, structure never fades, `0.75×` offsets, zero glow/blur); Night `N3b` + `G4`/`G2`/`G3` (siblings `0.42`) + ring kill (no `pState.box` autoGlow, rect radius `min(14,w/2,h/2)`, `8%` cap on `'glow'`); **`L3`** bare type + `S1` (`Space Mono 700` + KaTeX italic); lint (`textBackdrop`, `greekFallback`, `nightFillStrength`, `focusMaxScale: 1.0`, `focusNoBlur` Rose-only, `roseHueKept`, `roseNoFlip`, `focusPaletteOnlyLive`, `noContainerGlow`).
-3. **Team 3 — Audio Cadence (`docs/branch1/user-audio-locked.md`, Sprint 4 W5 update pending Re-Gate B sign-off):** `calm-tutor` Kokoro `af_heart`, `rate: 0.87` (was `0.92`), `[pause 0.7]` short + `[pause 1.5–2.0]` breath (`1.7 s`), `leadSec: 0.30`, `holdSec: 1.50` (`1.80 s` gap), `resultHoldSec: 1.70` (`2.00 s` gap), `predictHoldSec: 5.50`, `computeHoldSec: 6.50`, adaptive `[112, 155]` WPM (`target: 135`).
+| Tier | When | What |
+|---|---|---|
+| **L0** | `<= 3` files, stakes 0–1, non-visual, non-seam, read-only | Proof only: the check passes. |
+| **L1** | Once per wave | Fresh reviewer on `<waveBase>...HEAD`. |
+| **L2** | Before human sign-off | `claude-opus-5-5` `high` on the cut-boundary filmstrip (`ink video verify --strip` -> `out/stills/cut-strip.png`) AND a playable Scene-1 voiced clip. |
+| **L3** | Manual, or stakes 2 with no executable check | `<= 1` per sprint, economical board. |
 
----
+- Max **1 follow-up round**, then the human decides.
+- A **major** finding must cite `file:line` plus a failing command or a frame timestamp. Otherwise it is a non-blocking note.
 
-## 4. Re-Gate B REQUEST CHANGES -> Sprint 4 Strategic Plan (ACTIVE — Branch 2 GATED)
-1. **Verdict (`integ-regate-b-user-review-v1:0`, 2026-11-26):** All 4 cold clips (`hydrogen`/`opus` × GD Rose + Bayes Night) passed lint (`0/0`), `41/41` suites & `40/40` golden green, `-3,037 B` packed docs — **User verdict: REQUEST CHANGES** (Branch 1 NOT signed off; **Branch 2 stays GATED**; user had to pause ~50×).
-2. **Annotated User Screenshots (`/home/tusharsingh/.t3/userdata/attachments/thread-mcp-cc08a8c4-f9ec-4888-b0f7-4cbc911c6ff9-integ-regate-b-user-review-v1-0-*.png`):**
-   - `8e5bf6d7-3706-47f6-9a04-09249026d874.png` (GD Rose 0:14 post-flip), `6cef1580-a96c-4ec1-a752-17d58894f75d.png` (GD Rose 0:13 black layer flip bug), `92efaec0-a2bd-49cf-83ab-bcf12d01dace.png` (GD Rose 1:02 dark flip bug — *"work with a new opus worker again on this glow issue... For deciding on the color of this"*), `345daa3b-f9b2-4797-830e-17f5a5146d56.png` (GD Rose 0:13 unused space/small text), `71685a5e-f386-43ab-983d-68c898ae55b0.png` (Bayes Night 0:21 unused space/small text/dim label), `acc1b949-68d4-4410-b788-14ccc6fd561f.png` (Bayes Night 0:46 missed glow+fade linking `P(+|sick)P(sick)`, `9`s, and 9 dots), `55776907-c12f-4d64-9270-b8b843d5949c.png` (Bayes Night 0:16 giant pink stadium ring bug).
-3. **6 Strategic Sprint 4 Workstreams (Core User Directive — Generalize to Packed Plugin & Cold-Agent Transfer):**
-   - **Zero One-Off / Hard-Coded Fixes:** Never patch just the cited examples (`GD`/`Bayes`/`η`/`P(sick|+)`). Purge any hard-coded workarounds; every fix MUST translate cleanly into `engine/`, `cli/`, `tools/lint.mjs`, and packed `dist/inkpress/skills/` so **fresh cold agents** produce the upgraded behavior automatically on arbitrary unseen topics.
-   - **W1 — Glow/Multi-Color Duotone & Ring Bug (Team 2, Direct-to-User Rule #3):** Spin up a **new Opus 5.5 `xhigh` workshop thread** with summary/handoff from last Opus run (`/tmp/inkpress-sprint3-glow/glow-locked-spec.md`) + screenshots (`6cef1580`, `92efaec0`, `55776907`) to fix Rose black-layer flip, kill Night whole-box stadium ring (`autoGlow` on large containers), and unify **distinct notation colors** with duotone print.
-   - **W2 — Synchronized Attention Choreography (Team 2 + Team 1):** Make clause-synced **glow + dim-all-others + zoom** effortless & enforced across equations, numbers, plots, and visual twins (e.g. talking about `η=0.2` or `P(+|sick)P(sick)` glows term + matching dots while fading everything else).
-   - **W3 — Canvas Space & Larger Typography (Team 2 + Team 1):** Fix unused-space/small-text layouts (`345daa3b`, `71685a5e`) and low-contrast resting labels in engine defaults, `DESIGN.md`, and `tools/lint.mjs`.
-   - **W4 — Copywriter Audit + Learner Profile / Connection Map (Team 1):** Audit `user-coauthored-scene-draft.md` vs `plugin-video/` to restore any lost copywriter clarity/simplicity; wire `$class`-style **learner profile, prior-topic connection map & upfront calibration questions** so unassumed terms (e.g., *sensitivity/prevalence*) are visually grounded & explained simply; fix cold-test doc/lint friction (`skills/ink-motion/SKILL.md` path, `drawMarker` sig, `subCues.rejected` vs `S.strike`, `pronounce` leak false positive, text-mode visual lint `"undefined"`).
-   - **W5 — Slower Pacing & Reliable Fast Cloud Render (Team 3):** Slow `calm-tutor` rate **`0.92x -> 0.87x`** (`[pause 0.7]` short break, **`1.5–2.0 s`** breathing pauses); fix Cloud Run `--target-bytes 19800000 -> 19300000` + direct segment mux when `<19.8 MB` + local multi-worker CDP timeout so cloud renders succeed first try.
-   - **W6 — End-to-End Speed & Agent Efficiency Research (Integration + All Teams):** Cut ~1 hr/min creation time **with zero quality loss** via KV/prompt-cache-friendly layouts, batched tool execution, single-pass verify CLI, and eliminating avoidable lint/render loops; then re-pack, full sweep, and timed **Sprint 4 Re-Gate B**.
+## 3. Compute Budget (`computeBudget`)
 
----
+- VM: `6` vCPUs, `11 GiB` RAM. Keep `>= 2 GiB` free (`MemAvailable >= 2048 MB`). Max **2 heavy workers**.
+- Pure-Node tests: `node --test --test-concurrency=6`.
+- Chromium tests and renders: override the `tools/chrome.mjs` default (`1`) with `INKPRESS_MAX_BROWSERS=3`
+  (burst `4` when `MemAvailable >= 4.5 GiB`), `--test-concurrency=3` (`4` burst), `3–4` parallel render workers.
 
-## 5. Sprint 4 Re-Gate B REQUEST CHANGES -> Sprint 5 Interactive Opus Workshops (ACTIVE — Branch 2 GATED)
-1. **Verdict (`integ-s4-regate-b-user-review-v1:0`, 2026-11-27):** Sprint 4 packed (`94a6302`, `41/41` suites, `40/40` golden, `-1,413 B` docs) & 4 cold unseen-topic clips (`L2 Rose` + `Softmax Night`) passed `0/0` lint — **User verdict: REQUEST CHANGES** (Branch 1 NOT signed off; **Branch 2 stays GATED**). User explicitly requested **interactive chat sessions with different Opus 5.5 workers** to lock principled, generalized fixes before coding (zero one-offs, stop losing zoom/cuts/focus features).
-2. **7 Annotated Screenshots (`/home/tusharsingh/.t3/userdata/attachments/thread-mcp-7882bac9-dd55-441b-8676-c3fc97766341-integ-s4-regate-b-user-review-v1-*.png`):**
-   - `38b7999f` (`hydrogen-l2-rose` 1:01) & `ca5d0efb` (`hydrogen-softmax-night` 0:27): **between-cut color/state reversion bug** (pen colors wear off / scene snaps back to old partial state right before scene cuts — happens in every scene/video).
-   - `2b3acb69` (`hydrogen-l2-rose` 0:29): unwanted **dark purple** on Rose (`Cost = Error + λ w²`) not meant to be in the 4-color palette; lavender also needs rearrangement.
-   - `be66e65d` (`hydrogen-l2-rose` 0:20): **over-lit non-exclusive focus & lost camera choreography** (whole board bright during `λ w²`; zoom in/out, cuts, center-focus -> zoom-out -> move-to-next flow were lost).
-   - `a053cc54` (`λ = 50` strike): **remove/replace overused strikethrough** effect.
-   - `b6f81432` (`hydrogen-softmax-night` bars): **complete overhaul/redesign of filled-in/hatched space** style in engine.
-   - `5c6f4341` (`opus-softmax-night` `-0.25` bar): **remove `X` crosses from engine completely**.
-3. **Sprint 5 Interactive Opus Workshops & Core Fixes (Direct-to-User Rule #3, Generalized to Engine + Packed Plugin):**
-   - **Opus Workshop 1 (Team 2 — Rose Palette, Focus Easing & Cut-Reversion Fix):** Rearrange Rose 4-color palette (change lavender, eliminate dark purple); replace 50–100 dark underglow breathing with fixed-100 focus ramp (e.g. 85 -> slow dim/blur others -> 100) + **smooth gradual wear-off easing** (no abrupt snap back); fix **between-cut color/state reversion bug** across all scenes/videos.
-   - **Opus Workshop 2 (Team 2 — Night Overhaul, Filled-Space Redesign & Purge `X`/Strikethrough):** Redesign Night glow/colors/understrokes/underlines; completely overhaul engine filled-bar/filled-space look; purge `X` crosses from engine completely and replace overused strikethrough with a cleaner rejection cue.
-   - **Opus Workshop 3 (Team 1 + Team 2 — Story-First Philosophy, Custom Rich Assets & Camera Choreography):** Restore **zoom in/out, cuts, center-focus -> zoom-out -> move-to-next** exclusive attention flow; explain one component at a time (every equation part synced-glowed, axes explained, plugged-in numbers sourced); replace dull generic 2D plots/bars with custom intuitive assets/examples; cut `"right? right?"` narration repetition; make science & story the backbone before layout/engineering.
+## 4. Standing Rules (Never Regress)
 
+- **Optimal plugin writing:** every plugin skill, doc, spec and prompt is single-source, tight and generalizing.
+  Replace or tighten in place with zero quality or signal loss. Never pile new rules onto stale text. Never hardcode single-topic transcripts or engine internals.
+- **Generalize every fix** to engine, asset library, `plugin-video/` and linters. Zero one-off or hard-coded fixes for cited examples
+  (`GD`, `Bayes`, `η`, `P(sick|+)`): fresh cold agents must get the upgraded behavior on unseen topics from packed `dist/inkpress/skills/`.
+- Never edit `dist/inkpress/` directly. Never touch `viz-vid`, `viz-os` or `~/.viz-os/learner.yaml`.
 
----
+## 5. Locked Baseline Decisions (Never Regress)
 
-## 6. Sprint 5 Phase 2 / Re-Gate B REQUEST CHANGES -> Sprint 6 Story-First & Effects Polish (ACTIVE — Branch 2 GATED)
-1. **Verdict (`integ-s5-phase2-regate-b-user-review-v1:0`, 2026-11-28):** Sprint 5 (`0f8cafa`, `42/42` suites, `40/40` golden) + 5/5 cold unseen-topic runs (`Half-Life Rose`, `Bloom Night` 0 eq, `4.5m Simpson Rose`) passed `0/0` lint with `0` `X`/dark-flips/stadium rings — **User verdict: REQUEST CHANGES** (Branch 1 NOT signed off; **Branch 2 stays GATED**).
-2. **User Feedback & Sprint 6 Plan (Generalize to Engine + Packed Plugin, Zero One-Offs):**
-   - **Team 1 — Story-Writer Workshop FIRST, Then Text-Only Cold Script Runs (Rule #3):** (a) Interactive Opus 5.5 `xhigh` back-and-forth with user to deepen script thoroughness, explanation detail, and pace/tempo; (b) once locked, run **new cold agents outputting JUST story + narration script** (zero video render) so user can read & mark up before full renders; fix cut-off hook text & `class.html` `{ {x} }` TeX doc friction.
-   - **Team 2 — Question Cards, Focus/Glow Targeting & Gentler Non-Focus Blur (Rule #3):** (a) Overhaul question cards (look, display, effects, dwell — appeared & vanished in a rush in Run 5); (b) stop over-focusing/over-glowing while fixing **missed glow on spoken equation components & visual links** (e.g. `(1/2)^n` `1,2,3` across cups, `"multiply by half"` cup links, Run 5 hot-pink small % changes); (c) tone down Rose S2 `2.5 px` non-focus blur; (d) fix Phase 2 L2 defects (mid-beat raw `\tfrac{1}{2}` leak, stray blue line, inline `[` vs tall R3 bracket).
-   - **Team 3 — Phase 2 CLI Friction:** Fix `build --format clip --first 1` showing later-scene parts early, `--rate` override with `adaptiveWpm`, and `verify` Chrome-lock default.
-   - **Integration:** Stand by for Sprint 6 pack, full sweep, SHA-bound `check-review --sprint6 --clean-tree`, and Sprint 6 Re-Gate B.
+- **Oil-pastel, nothing behind text (v3):** `paintPastelBg` (`engine/riso.js`) at `pi = 0.42`, no calm band (`figs: []`), plate frame in `pen: "crayon"`.
+  Invisible `S.plotBox` (real `S.table` / cards / blocks / beam stay). Night large non-wash solid crayon fills `0.5×` / `0.72` op (`0.43` card/plate shadows).
+- **Math (`1B + C1-0` + `S1`):** `Shantell Sans 600` digits / operators / brackets / `\mathrm`; `KaTeX_Math 400` italic `.mathnormal`;
+  `KaTeX_Math 700` italic `.boldsymbol` (`0.34em` comma spacing). Warm ink `#3A2766` rose / `#F5EAD3` night.
+  `#crayon-c1-0` SVG wax-crayon filter (`#crayon-c1-sm` small/faded text; `--ink-glow` in Night).
+- **Default pen and fill:** soft 4B sketch/crayon pen (`exact: true` in `reg: true`, dashed sketch paths) + `fill: 'crayon'`
+  (`mis: 0` in `reg: true`, Night `C1` velvet cross-grain) across engine, `forms/`, `patterns/`. Felt (`pen: 'felt'`) opt-in only.
+- **Trap/rejection (`4A`) and camera (`5A+`):** opposer-hue `c2` crayon strike above readable `70%` digits + bare `L3` `c2` tag (`zOcclusion: 0`).
+  Steady hand, deeper detail/tail pushes, optical centering, stationary plate frame (`A -> B -> A`).
+  Sprint 4 gate asked to remove `X` and the overused strike; Sprint 5 packed docs use the margin bracket (`noCrossOrStrike`).
+- **L3+ class (`6A+`) and composition:** notebook texture, varied layouts, zero `16:9` stretching, mobile `Expand >= 820 px`.
+  Solo hero first-class; sequential `retire` / `replace` / `solo`; `wireframeTextBox: 0`.
+
+## 6. Approved Specs (`approvedSpecs`, user-locked)
+
+- `docs/branch1/user-coauthored-scene-draft.md` (story): warm friend-over-coffee rhythm, real terms unpacked generously.
+  Beats `30–65` words, `1.50 s` gaps, `[pause 0.7]`. BINGO rule (zero unshown mental math). Micro-mechanism cutaways (`e^x` ramp).
+  Formula-first provenance + 4-angle transfer. 5-move beat structure + 3 golden specimens.
+- `docs/branch1/user-visuals-locked.md` (visuals, Sprint 4 W1, 2026-11-27): theme-keyed focus (`live: 1`, scale `1.0`).
+  Rose hue-preserving duotone; Night `N3b` + `G4`/`G2`/`G3`; ring kill (no `pState.box` autoGlow); `L3` bare type + `S1`.
+- `docs/branch1/user-audio-locked.md` (audio): `calm-tutor` Kokoro `af_heart`, `rate: 0.87`, `leadSec: 0.30`, `holdSec: 1.50`,
+  `resultHoldSec: 1.70`, `predictHoldSec: 5.50`, `computeHoldSec: 6.50`, adaptive `[112, 155]` WPM (target `135`).
+
+- Story lints: `static-table-causal-claim`, `mechanism-cutaway-present`, `formula-provenance-missing`, `four-angle-coverage`, Gate 6 `zeroImagination`.
+- Visual lints: `textBackdrop`, `greekFallback`, `nightFillStrength`, `focusMaxScale: 1.0`, `focusNoBlur` (Rose only), `roseHueKept`,
+  `roseNoFlip`, `focusPaletteOnlyLive`, `noContainerGlow`.
+- Sprint 5 look (current packed docs): Rose = 4 duotone pens only (`rosePensOnly`); Night = N1 quiet halo (`nightNoShimmer`, `nightNoBreathe`);
+  wrong answers = `c2` margin bracket, max 1/scene (`noCrossOrStrike`).
+
+## 7. Sprint History (Branch 1 not signed off; Branch 2 GATED throughout)
+
+- **Sprint 1:** workshops locked the 3 approved specs above.
+- **Re-Gate B, 2026-11-26:** 4 cold clips (GD Rose, Bayes Night), `0/0` lint, `41/41` suites, `40/40` golden, `-3,037 B` docs.
+  REQUEST CHANGES; user paused ~50×. Rose black-layer / dark flip, Night stadium ring, unused space and small text, missed glow links.
+- **Sprint 4 plan (W1–W6):** W1 glow/duotone + ring; W2 clause-synced glow + dim + zoom; W3 canvas space + larger type;
+  W4 copywriter audit + learner profile; W5 rate `0.87`, Cloud Run `--target-bytes 19300000`; W6 speed research.
+- **Sprint 4 Re-Gate B, 2026-11-27:** `94a6302`, `41/41` suites, `40/40` golden, `-1,413 B` docs; 4 cold clips (L2 Rose, Softmax Night) `0/0` lint.
+  REQUEST CHANGES: between-cut color/state reversion; Rose dark purple; over-lit focus, lost camera flow; overused strike; filled-space redesign; remove `X`.
+- **Sprint 5, 2026-11-28:** `0f8cafa`, `42/42` suites, `40/40` golden; 5/5 cold runs (Half-Life Rose, Bloom Night, Simpson Rose) `0/0` lint, `0` `X` / dark flips / rings.
+  REQUEST CHANGES: deeper script and pacing (story-writer workshop, then text-only cold script runs); question cards rushed;
+  over-glow + missed glow on spoken parts and links; Rose `2.5 px` blur too harsh.
+- **Sprint 6 plan:** fix Sprint 5 L2 defects (mid-beat raw `\tfrac{1}{2}` leak, cut-off hook text, stray blue line, inline `[` vs tall R3 bracket)
+  and CLI friction (`--first 1`, `--rate` with `adaptiveWpm`, `verify` Chrome-lock default).
+- **Sprint 6:** `6f79f4c` (reviews bound in `7237ab3`). Commit subject: `42/42` suites, `389/389` tests, `40/40` golden. User verdict not recorded here.
+
+- Re-Gate B (2026-11-26) screenshots: `/home/tusharsingh/.t3/userdata/attachments/thread-mcp-cc08a8c4-f9ec-4888-b0f7-4cbc911c6ff9-integ-regate-b-user-review-v1-0-*.png`.
+- Sprint 4 Re-Gate B screenshots: `/home/tusharsingh/.t3/userdata/attachments/thread-mcp-7882bac9-dd55-441b-8676-c3fc97766341-integ-s4-regate-b-user-review-v1-*.png`.
+
+## 8. Current Work: Arch Re-Do (Studio v4)
+
+- Subset seam in engine + CLI; `ink video verify --strip` cut strip; temporal lints (`tools/lint-temporal.mjs`); `## Runtime Signatures` docs floor;
+  state consolidated into `studio.manifest/2`. Branch 2 stays **GATED**.

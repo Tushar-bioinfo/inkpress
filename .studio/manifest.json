@@ -1,22 +1,18 @@
 {
-  "schema": "studio.manifest/1",
+  "schema": "studio.manifest/2",
+  "pack": "creative",
   "project": "inkpress",
   "activeSprintId": "sprint5",
   "northStarPath": ".studio/NORTH-STAR.md",
   "decisionsPath": ".studio/DECISIONS.md",
   "northStarSha256": "deeddcb6c0195bb5aa1dd124f8db6bdf88dc9d55f7c5ff98cab6d2ea842fbbd7",
+  "decisionsBaselineBytes": 2556,
+  "decisionsPrefixSha256": "25197befdd4c702d4dc2f44d0a7d20d102e0870449efa5b2acc29e7d3dcd4f89",
+  "northStarLockedAt": "2026-11-27T12:48:57.604Z",
+  "baseRef": "main",
   "limits": {
-    "maxWriteFilesPerBrief": 8,
-    "maxContextPctWarning": 65,
-    "maxContextPctRotate": 80,
-    "maxTurnsBeforeRotate": 25
+    "maxWriteFilesPerBrief": 8
   },
-  "orchestratorAllowedWrites": [
-    ".studio/state/*.md",
-    ".studio/DECISIONS.md",
-    ".studio/backlog.md",
-    ".studio/threads.json"
-  ],
   "docs": {
     "ceilings": [
       {
@@ -53,8 +49,92 @@
     "**/*.png",
     "**/*.mp4"
   ],
-  "baseRef": "main",
-  "decisionsBaselineBytes": 2556,
-  "decisionsPrefixSha256": "25197befdd4c702d4dc2f44d0a7d20d102e0870449efa5b2acc29e7d3dcd4f89",
-  "northStarLockedAt": "2026-11-27T12:48:57.604Z"
+  "approvedSpecs": [
+    "docs/branch1/user-coauthored-scene-draft.md",
+    "docs/branch1/user-visuals-locked.md",
+    "docs/branch1/user-audio-locked.md"
+  ],
+  "computeBudget": {
+    "minFreeRamMb": 2048,
+    "maxHeavyWorkers": 2,
+    "forbidPathPrefixes": [],
+    "cpus": 6,
+    "maxBrowsers": 3,
+    "maxBrowsersBurst": 4,
+    "nodeTestConcurrency": 6,
+    "chromeTestConcurrency": 3,
+    "chromeTestConcurrencyBurst": 4,
+    "parallelRenderWorkers": 3
+  },
+  "checks": {
+    "unit": {
+      "argv": [
+        "node",
+        "--test",
+        "--test-concurrency=3",
+        "test/*.test.mjs"
+      ],
+      "timeoutSec": 1800
+    },
+    "temporal-lint": {
+      "argv": [
+        "node",
+        "tools/lint-temporal.mjs",
+        "test/fixtures/lint-temporal/valid-cut"
+      ],
+      "timeoutSec": 120,
+      "mutations": "test/fixtures/lint-temporal/mutations"
+    },
+    "scene1-probe": {
+      "argv": [
+        "node",
+        "bin/ink",
+        "video",
+        "build",
+        "episodes/scene1-probe",
+        "--format",
+        "clip",
+        "--first",
+        "1"
+      ],
+      "timeoutSec": 1800
+    },
+    "cut-strip": {
+      "argv": [
+        "node",
+        "bin/ink",
+        "video",
+        "verify",
+        "episodes/scene1-probe",
+        "--strip"
+      ],
+      "timeoutSec": 900
+    },
+    "pack": {
+      "argv": [
+        "node",
+        "tools/pack.mjs"
+      ],
+      "timeoutSec": 600
+    }
+  },
+  "decisions": {
+    "engine-merge": {
+      "requires": [
+        "unit",
+        "temporal-lint",
+        "pack"
+      ],
+      "owner": "review"
+    },
+    "scene1-signoff": {
+      "requires": [
+        "scene1-probe",
+        "cut-strip",
+        "temporal-lint"
+      ],
+      "owner": "user",
+      "artifact": "episodes/scene1-probe/out/clip.mp4"
+    }
+  }
 }

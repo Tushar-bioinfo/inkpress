@@ -59,3 +59,9 @@ Write one plan line and follow it:
 ## 6. Under another skill
 
 The host owns prose, titles, and layout; Inkpress owns every figure. See `HOSTS.md` once when embedding.
+
+## Runtime Signatures
+
+- `drawMarker(S, st)`: `opts.drawMarker` of `Ink.motion.drawStepPath(S, waypoints, p, opts)` / `Ink.motion.drawRollAlong(S, curveOrPts, p, opts)`; `p` = progress 0..1 (fixed in a still). Replaces the default bead. `st`: `x`, `y`; roll adds `dx`, `dy`, `angle`; step adds `scaleX`, `scaleY`. Return ignored; the call returns `st`. Ex: `Ink.motion.drawRollAlong(S, pts, 0.6, { drawMarker: (S, st) => S.dot(st.x, st.y, 12, { c: 'c2' }) });`
+- `strikeBox`, `autoGlow`: video `assets.js` part fields only; no effect in stills.
+- `ctx.beat`: video and lesson runtime only; stills have no beats.

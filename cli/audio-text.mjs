@@ -119,14 +119,25 @@ const GREEK_WORDS = {
   gamma: 'gamma',
   delta: 'delta',
   epsilon: 'epsilon',
+  zeta: 'zeta',
+  eta: 'eta',
   theta: 'theta',
+  iota: 'iota',
+  kappa: 'kappa',
   lambda: 'lambda',
   mu: 'mu',
+  nu: 'nu',
+  xi: 'xi',
+  omicron: 'omicron',
+  pi: 'pi',
+  rho: 'rho',
   sigma: 'sigma',
   tau: 'tau',
+  upsilon: 'upsilon',
   phi: 'phi',
+  chi: 'kai',
+  psi: 'psi',
   omega: 'omega',
-  pi: 'pi',
 };
 
 const UNICODE_GREEK_WORDS = {
@@ -135,17 +146,53 @@ const UNICODE_GREEK_WORDS = {
   'γ': 'gamma',
   'δ': 'delta',
   'ε': 'epsilon',
+  'ζ': 'zeta',
+  'η': 'eta',
   'θ': 'theta',
+  'ι': 'iota',
+  'κ': 'kappa',
   'λ': 'lambda',
   'μ': 'mu',
-  'σ': 'sigma',
-  'τ': 'tau',
-  'φ': 'phi',
-  'ω': 'omega',
+  'ν': 'nu',
+  'ξ': 'xi',
+  'ο': 'omicron',
   'π': 'pi',
+  'ρ': 'rho',
+  'σ': 'sigma',
+  'ς': 'sigma',
+  'τ': 'tau',
+  'υ': 'upsilon',
+  'φ': 'phi',
+  'χ': 'kai',
+  'ψ': 'psi',
+  'ω': 'omega',
+  'Α': 'alpha',
+  'Β': 'beta',
+  'Γ': 'gamma',
+  'Δ': 'delta',
+  'Ε': 'epsilon',
+  'Ζ': 'zeta',
+  'Η': 'eta',
+  'Θ': 'theta',
+  'Ι': 'iota',
+  'Κ': 'kappa',
+  'Λ': 'lambda',
+  'Μ': 'mu',
+  'Ν': 'nu',
+  'Ξ': 'xi',
+  'Ο': 'omicron',
+  'Π': 'pi',
+  'Ρ': 'rho',
+  'Σ': 'sigma',
+  'Τ': 'tau',
+  'Υ': 'upsilon',
+  'Φ': 'phi',
+  'Χ': 'kai',
+  'Ψ': 'psi',
+  'Ω': 'omega',
 };
 
-const UNICODE_GREEK_RE = /([αβγδεθλμστφωπ])/g;
+const UNICODE_GREEK_RE = new RegExp(`([${Object.keys(UNICODE_GREEK_WORDS).join('')}])`, 'g');
 
 /** Parse inline `[pause Xs]`, `[pause short]` (`0.7s`), `[pause point]`, and `[pause breath]` (`1.7s`) tags into ordered speech/pause segments. */
 export function parsePauseSegments(text, opts = {}) {
@@ -188,6 +235,20 @@ export function parsePauseSegments(text, opts = {}) {
   const tail = src.slice(last).replace(/\s+/g, ' ').trim();
   if (tail) segs.push({ kind: 'speech', text: tail });
   return segs;
+}
+
+/** Sum consecutive trailing inline pause durations after the final speech segment (0 if no speech segment). */
+export function trailingPauseSecFromSegments(segments = []) {
+  if (!Array.isArray(segments) || segments.length === 0) return 0;
+  if (!segments.some((seg) => seg?.kind === 'speech')) return 0;
+  let total = 0;
+  for (let i = segments.length - 1; i >= 0; i--) {
+    const seg = segments[i];
+    if (seg?.kind !== 'pause') break;
+    const sec = Number(seg.sec);
+    if (Number.isFinite(sec) && sec > 0) total += sec;
+  }
+  return Number(total.toFixed(6));
 }
 
 /** Remove `[pause ...]` tags and normalize whitespace for clean captions and transcripts (`sayPlain`). */
@@ -233,7 +294,7 @@ function expandLatex(s) {
   out = out.replace(/\\ge\b/g, ' at least ');
   out = out.replace(/\\ne\b/g, ' not equal to ');
   out = out.replace(/\\to\b/g, ' to ');
-  out = out.replace(/\\([a-zA-Z]+)\b/g, (_, name) => GREEK_WORDS[name] || name);
+  out = out.replace(/\\([a-zA-Z]+)\b/g, (_, name) => GREEK_WORDS[name] || GREEK_WORDS[name.toLowerCase()] || name);
   out = out.replace(/([A-Za-z0-9)])\^\{([^{}]+)\}/g, (_, base, exp) => (
     exp === '2' ? `${base} squared` : exp === '3' ? `${base} cubed` : `${base} to the ${exp}`
   ));
@@ -292,6 +353,8 @@ export function normalizeForSpeech(clauseText, pronounceMap = {}) {
     .replace(/√(\d+(?:\.\d+)?|[A-Za-z]+)/g, ' square root of $1 ')
     .replace(/√/g, ' square root of ')
     .replace(UNICODE_GREEK_RE, (_, ch) => ` ${UNICODE_GREEK_WORDS[ch] || ch} `)
+    .replace(/²/g, ' squared')
+    .replace(/³/g, ' cubed')
     .replace(/→|->|⇒/g, ' to ')
     .replace(/≤|<=/g, ' at most ')
     .replace(/≥|>=/g, ' at least ')
@@ -305,7 +368,7 @@ export function normalizeForSpeech(clauseText, pronounceMap = {}) {
     out = out.replace(pat, rep);
   }
 
-  out = out.replace(/\s+/g, ' ').trim();
+  out = out.replace(/\s+([,.;:!?])/g, '$1').replace(/\s+/g, ' ').trim();
   return out;
 }
 

@@ -31,6 +31,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const TOKENS = JSON.parse(read('engine/tokens.json'));
 
+function readRoseFocusBlurPx() {
+  const ctx = { Ink: {}, globalThis: null, window: null };
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  vm.runInNewContext(read('engine/riso.js'), ctx);
+  const blurPx = Number(ctx.Ink?.riso?.ROSE_FOCUS?.blurPx);
+  assert.ok(Number.isFinite(blurPx) && blurPx > 0, `expected finite ROSE_FOCUS.blurPx, got ${blurPx}`);
+  return blurPx;
+}
+const ROSE_S2_BLUR_PX = readRoseFocusBlurPx();
+
 function baseProbe(overrides = {}) {
   return {
     t: 0,
@@ -351,7 +362,7 @@ test('5. Exact CIEDE2000 & W1 rosePensOnly: locked Rose 4-pen & Night tokens pas
 });
 
 // ---------- 6. #crayon-c1-0 light-palette allowlist, W1 focusBlurOnlyDimmed (S2 blur), & Night N1 Quiet Halo ----------
-test('6. #crayon-c1-0, W1 focusBlurOnlyDimmed, & Night N1: dimmed Rose S2 2.5px blur & Night #ink-glow-b* pass while disallowed blur/drop-shadow fail', () => {
+test('6. #crayon-c1-0, W1 focusBlurOnlyDimmed, & Night N1: dimmed Rose S2 blur & Night #ink-glow-b* pass while disallowed blur/drop-shadow fail', () => {
   const allowedFilters = [
     { kind: 'svg-filter', id: 'crayon-c1-0', value: 'url(#crayon-c1-0)', hasBlur: false },
     { kind: 'css-filter', value: 'url(#crayon-c1-0)' },
@@ -426,7 +437,8 @@ test('6. #crayon-c1-0, W1 focusBlurOnlyDimmed, & Night N1: dimmed Rose S2 2.5px 
   assert.ok(roseGlowRes.fails.some((f) => f.check === 'focusBlurOnlyDimmed'));
   assert.ok(roseGlowRes.fails.some((f) => f.check === 'lightFilter'));
 
-  // W1 S2 blur: fixed stdDeviation=2.5 #ink-s2-blur-* arithmetic blur passes ONLY on dimmed Rose siblings
+  // W1 S2 blur: fixed ROSE_S2_BLUR_PX #ink-s2-blur-* arithmetic blur passes ONLY on dimmed Rose siblings
+  const s2FilterVal = `<feGaussianBlur stdDeviation="${ROSE_S2_BLUR_PX}"/><feComposite operator="arithmetic"/>`;
   const roseS2Dimmed = evaluate([{
     t: 0,
     probe: baseProbe({
@@ -434,14 +446,14 @@ test('6. #crayon-c1-0, W1 focusBlurOnlyDimmed, & Night N1: dimmed Rose S2 2.5px 
       filters: [{
         kind: 'svg-filter',
         id: 'ink-s2-blur-1',
-        value: '<feGaussianBlur stdDeviation="2.5"/><feComposite operator="arithmetic"/>',
+        value: s2FilterVal,
         hasBlur: true,
         s2Blur: true,
-        stdDeviation: 2.5,
+        stdDeviation: ROSE_S2_BLUR_PX,
       }],
       blurFilters: [{
         id: 'ink-s2-blur-1',
-        stdDeviation: 2.5,
+        stdDeviation: ROSE_S2_BLUR_PX,
         dimmed: true,
         onFocused: false,
         onStructure: false,
@@ -449,7 +461,7 @@ test('6. #crayon-c1-0, W1 focusBlurOnlyDimmed, & Night N1: dimmed Rose S2 2.5px 
       }],
     }),
   }], { comp: 'static' });
-  assert.equal(roseS2Dimmed.pass, true, `dimmed Rose S2 2.5px blur should pass: ${JSON.stringify(roseS2Dimmed.fails)}`);
+  assert.equal(roseS2Dimmed.pass, true, `dimmed Rose S2 ${ROSE_S2_BLUR_PX}px blur should pass: ${JSON.stringify(roseS2Dimmed.fails)}`);
   assert.equal(roseS2Dimmed.checks.lightFilter, 0);
   assert.equal(roseS2Dimmed.checks.focusBlurOnlyDimmed, 0);
 
@@ -460,18 +472,19 @@ test('6. #crayon-c1-0, W1 focusBlurOnlyDimmed, & Night N1: dimmed Rose S2 2.5px 
       filters: [{
         kind: 'svg-filter',
         id: 'ink-s2-blur-1',
-        value: '<feGaussianBlur stdDeviation="2.5"/><feComposite operator="arithmetic"/>',
+        value: s2FilterVal,
         hasBlur: true,
         s2Blur: true,
-        stdDeviation: 2.5,
+        stdDeviation: ROSE_S2_BLUR_PX,
       }],
-      blurFilters: [{ id: 'ink-s2-blur-1', stdDeviation: 2.5, dimmed: false, onFocused: true }],
+      blurFilters: [{ id: 'ink-s2-blur-1', stdDeviation: ROSE_S2_BLUR_PX, dimmed: false, onFocused: true }],
     }),
   }], { comp: 'static' });
   assert.equal(roseS2Focused.pass, false);
   assert.ok(roseS2Focused.fails.some((f) => f.check === 'focusBlurOnlyDimmed'));
   assert.ok(roseS2Focused.fails.some((f) => f.check === 'lightFilter'));
 
+  const wrongSigma = Number((ROSE_S2_BLUR_PX + 1.5).toFixed(1));
   const roseS2WrongSigma = evaluate([{
     t: 0,
     probe: baseProbe({
@@ -479,12 +492,12 @@ test('6. #crayon-c1-0, W1 focusBlurOnlyDimmed, & Night N1: dimmed Rose S2 2.5px 
       filters: [{
         kind: 'svg-filter',
         id: 'ink-s2-blur-2',
-        value: '<feGaussianBlur stdDeviation="4.0"/><feComposite operator="arithmetic"/>',
+        value: `<feGaussianBlur stdDeviation="${wrongSigma}"/><feComposite operator="arithmetic"/>`,
         hasBlur: true,
         s2Blur: true,
-        stdDeviation: 4.0,
+        stdDeviation: wrongSigma,
       }],
-      blurFilters: [{ id: 'ink-s2-blur-2', stdDeviation: 4.0, dimmed: true, onFocused: false, onStructure: false, onUnlitInFocusedEq: false }],
+      blurFilters: [{ id: 'ink-s2-blur-2', stdDeviation: wrongSigma, dimmed: true, onFocused: false, onStructure: false, onUnlitInFocusedEq: false }],
     }),
   }], { comp: 'static' });
   assert.equal(roseS2WrongSigma.pass, false);
@@ -498,12 +511,12 @@ test('6. #crayon-c1-0, W1 focusBlurOnlyDimmed, & Night N1: dimmed Rose S2 2.5px 
       filters: [{
         kind: 'svg-filter',
         id: 'ink-s2-blur-1',
-        value: '<feGaussianBlur stdDeviation="2.5"/><feComposite operator="arithmetic"/>',
+        value: s2FilterVal,
         hasBlur: true,
         s2Blur: true,
-        stdDeviation: 2.5,
+        stdDeviation: ROSE_S2_BLUR_PX,
       }],
-      blurFilters: [{ id: 'ink-s2-blur-1', stdDeviation: 2.5, dimmed: true, onFocused: false }],
+      blurFilters: [{ id: 'ink-s2-blur-1', stdDeviation: ROSE_S2_BLUR_PX, dimmed: true, onFocused: false }],
     }),
   }], { comp: 'static' });
   assert.equal(nightS2Blur.checks.lightFilter, 0);
@@ -1060,8 +1073,14 @@ test('10. Real mounted DOM Ink.probe() automatically populates graphicBoxes, kno
   assert.equal(pClean.rejectedItems[0].kind, 'math');
   assert.equal(pClean.rejectedItems[0].id, 'rej-math');
   assert.equal(pClean.rejectedItems[0].note, 'only 90%');
-  assert.equal(pClean.rejectedItems[0].placement, 'left');
-  assert.ok(Math.abs(pClean.rejectedItems[0].bracketBox.x - (pClean.rejectedItems[0].itemBox.x - 34)) < 1);
+  const rej0 = pClean.rejectedItems[0];
+  assert.ok(['below', 'above', 'left'].includes(rej0.placement), `expected valid rejectNote placement enum (below|above|left), got ${rej0.placement}`);
+  assert.ok(rej0.noteBox && rej0.itemBox && rej0.bracketBox, 'rejected item exposes measured noteBox, itemBox, and bracketBox');
+  const boxesOverlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  assert.equal(boxesOverlap(rej0.noteBox, rej0.itemBox), false, `rejectNote noteBox ${JSON.stringify(rej0.noteBox)} must not overlap itemBox ${JSON.stringify(rej0.itemBox)}`);
+  assert.equal(boxesOverlap(rej0.noteBox, rej0.bracketBox), false, `rejectNote noteBox ${JSON.stringify(rej0.noteBox)} must not overlap bracketBox ${JSON.stringify(rej0.bracketBox)}`);
+  assert.equal(boxesOverlap(rej0.noteBox, { x: 800, y: 620, w: 240, h: 90 }), false, `rejectNote noteBox ${JSON.stringify(rej0.noteBox)} must clear left rect`);
+  assert.ok(Math.abs(rej0.bracketBox.x - (rej0.itemBox.x - 34)) < 1);
   assert.equal(pClean.rejectBrackets.length, 1);
   assert.equal(pClean.rejectBrackets[0].strokeW, 5.5);
   assert.equal(pClean.rejectBrackets[0].note, 'only 90%');
@@ -1334,7 +1353,7 @@ test('12. W5 video-lint: calmPacing [112,155] (warn >158/<112, fail >168/<102, r
     leadSec: 0.3,
     holdSec: 1.5,
     resultHoldSec: 1.7,
-    predictHoldSec: 5.5,
+    predictHoldSec: 4.5,
     computeHoldSec: 6.5,
   });
   assert.equal(CALM_PACING_BOUNDS.passMin, CALM_TUTOR_WPM_BOUNDS.min);
@@ -1351,7 +1370,7 @@ test('12. W5 video-lint: calmPacing [112,155] (warn >158/<112, fail >168/<102, r
   assert.equal(CALM_PACING_BOUNDS.predictHoldSec, CALM_TUTOR_HOLDS.predictHoldSec);
   assert.equal(CALM_PACING_BOUNDS.computeHoldSec, CALM_TUTOR_HOLDS.computeHoldSec);
 
-  // estimateBeatMaxSec defaults: lead 0.30, standard hold 1.50, result post 1.70, predict post 5.50, compute post 6.50
+  // estimateBeatMaxSec defaults: lead 0.30, standard hold 1.50, result post 1.70, predict post 4.50, compute post 6.50
   const baseBeat = { narration: Array.from({ length: 28 }, () => 'word').join(' ') };
   const normalMax = estimateBeatMaxSec(baseBeat);
   const leadShiftMax = estimateBeatMaxSec({ ...baseBeat, holds: { leadSec: 0.35 } });
@@ -1364,8 +1383,8 @@ test('12. W5 video-lint: calmPacing [112,155] (warn >158/<112, fail >168/<102, r
   assert.equal(leadShiftMax, 27);
   // words/1.4 = 20, + 0.30 + 1.50 + 4 = 25.8 -> ceil = 26
   assert.equal(standardHoldMax, 26);
-  // words/1.4 = 20, + 0.30 + 5.50 + 4 = 29.8 -> ceil = 30
-  assert.equal(thinkMax, 30);
+  // words/1.4 = 20, + 0.30 + 4.50 + 4 = 28.8 -> ceil = 29
+  assert.equal(thinkMax, 29);
   // words/1.4 = 20, + 0.30 + 6.50 + 4 = 30.8 -> ceil = 31
   assert.equal(computeMax, 31);
 

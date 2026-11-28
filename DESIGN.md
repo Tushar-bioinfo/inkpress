@@ -1,11 +1,11 @@
 # Inkpress — design contract
 
-One riso-print visual and motion system for teaching visuals: animated scenes, static SVG, HTML lessons, and video.
-The picture explains; text only names things. Every clause below is a rule enforced by code and lint. API signatures live in `ENGINE.md`.
+Riso-print visual and motion system for animated scenes, static SVG, HTML lessons, and video.
+The picture explains; text only names things. Rules below are enforced by code and lint; API signatures live in `ENGINE.md`.
 
 ## 1. The five laws (plus Law 0)
 
-0. **Few words, many facts.** Minimal text never means minimal information. Every hero shows, inside the drawing itself, four things: **cause** (what moves or is changed), **mechanism** (the parts it acts on and how), **quantity** (how much, encoded in geometry a learner could measure), and **context** (the larger structure it sits in). The real object, its abstraction, and the link between them appear together. Detail uses registered, precise lines; print effects stay on the frame, open labels, and hero type.
+0. **Few words, many facts.** Every hero shows, inside the drawing, four things: **cause** (what changes), **mechanism** (parts acted on and how), **quantity** (encoded in measurable geometry), and **context** (surrounding structure). Real object, abstraction, and link appear together. Detail uses registered lines; print effects stay on frame, open labels, and hero type.
 1. **One driver, one response.** Every scene has ONE number that changes over time (angle, temperature, energy, row index). The picture reacts in the same frame, and every displayed number is computed from it. Nothing is tweened on its own or hard-coded.
 2. **The main event sits in the middle.** The hero occupies the centre of the stage and `>= 50%` of its width. Side elements exist only while showing what the hero cannot, entering when needed. Free scenes allow at most 3 groups on screen (standard forms allow up to 6 pictured parts); otherwise cut to a new scene.
 3. **Read less.** At most 12 content words on screen at once (numbers, math, and structural chips like `× SE` or `bpm` are free; qualified labels `qual: true`, max 7 words, count as 1 semantic unit). No sentences, subtitles, or separate legends—label objects directly. An optional title is `<= 4` words and uses an exclusive centered opening beat (`hold: 'solo'`) exiting completely before foreground drawing (`hold: 'stay'` on `static: true` stills only).
@@ -19,9 +19,9 @@ The picture explains; text only names things. Every clause below is a rule enfor
 - **Text backdrops (`textBackdrop`):** `heroPatch`, capsule `S.tag` (`labelContainer`), focus pills (`focusNoContainer`), calm bands, tape strips, full-height wax bands (`> 0.80·H` `waxBandHeight`, `>= 0.90·H` `boxedText`/`wireframeTextBox`).
 - **Boxes & collage:** Bordered text cards, stat tiles, wireframe rounded-rect text boxes (`wireframeTextBoxes`), `>= 3` panels (`antiCollage`), lingering dimmed panels, visible `S.plotBox`, repeated full-bleed boxes.
 - **Flat fills:** Solid `fill:'solid'` colored areas/bars/wedges (`flatAreas`; use `'crayon'`, `S.crayon`, `S.pip`, `S.bar`), flat small bodies (`flatBodies`), flat `PAL.paper` cards (`flatCards`).
-- **Filters & glyphs:** Rose non-S2 blur (`focusBlurOnlyDimmed`: fixed `2.5` `#ink-s2-blur-*` on dimmed siblings; `lightFilter` allows `#crayon-c1-0`/`-sm` + dimmed S2 blur); Night shimmer/breathe/drop-shadow (`ink-glow-b*` static N1 ok, `nightNoShimmer`, `nightNoBreathe`); non-KaTeX Greek, slashes, unpenciled Shantell, `X`/strike (`noCrossOrStrike`).
-- **Layout, scale & contrast slop:** `< 34 px`, small text in whitespace (`textScaleToSpace`), wasted bands (`canvasUtilization`, solo/zoom exempt), dim resting text (`restingContrast`), grey captions, sentences, footers, chrome, empty splits, `domTextCut`, `>1` lit group (`multiLitFrame`), clipped/crowded brackets (`rejectBracketClear`, `rejectOveruse`).
-- **Raw colors, RNG, register & motion:** Raw hex/rgb/hsl outside `S.data()`/`Ink.TRUE.*`, `> 4` hues, gradients, `Math.random`, retired Rose inks (`rosePensOnly`), breathe (`noBreathe`), focus jump `>0.06` (`focusNoJump`), dim dip (`focusNoDip`), split key (`spotOnePlace`), decorative glow, felt circle, `reg:true` wobble (`regViolation`), frozen spans/`>= 2 s` speech (`motion`/`motionLiveness`), no twin.
+- **Filters & glyphs:** Rose non-S2 blur (`focusBlurOnlyDimmed`: `ROSE_FOCUS.blurPx` `1.2` `#ink-s2-blur-*` on dimmed siblings; `lightFilter` allows `#crayon-c1-0`/`-sm` + dimmed S2); Night shimmer/breathe/drop-shadow (`ink-glow-b*` static N1 ok, `nightNoShimmer`, `nightNoBreathe`); non-KaTeX Greek, slashes, unpenciled Shantell, `X`/strike (`noCrossOrStrike`).
+- **Layout, scale & contrast slop:** `< 34 px`, small whitespace text (`textScaleToSpace`), wasted bands (`canvasUtilization`, solo/zoom exempt), dim resting text (`restingContrast`), grey captions, sentences, footers, chrome, empty splits, `domTextCut`, `>1` lit group (`multiLitFrame`), clipped/crowded brackets (`rejectBracketClear`, `rejectOveruse`).
+- **Colors, RNG, register & cues:** Raw hex/rgb/hsl outside `S.data()`/`Ink.TRUE.*`, `>4` hues, gradients, `Math.random`, retired Rose inks (`rosePensOnly`), bad `eqAccentTable`, breathe (`noBreathe`), focus jump `>0.06` (`focusNoJump`), dim dip (`focusNoDip`), split key (`spotOnePlace`), felt circle, `reg:true` wobble (`regViolation`), frozen spans/`>=2s` speech (`motion`/`motionLiveness`), missing eq `twins`, stop `<3.5s`/`>18w`/`110c`.
 
 ## 3. Palettes (tokens)
 
@@ -34,7 +34,7 @@ Semantic roles: `paper` background, `paper2` quiet stock, `ink` lines/text, `mat
 
 - **`cat1`–`cat4`:** Only for 3–4 items of one kind. Rose: 4 pens `c1`–`c4` (`#6A4BA8 #FF5FA2 #C9A0FF #D9C2FF`). Night: `c3, c1, c2, c4` (`#F8348D #6880F1 #4CC9F0 #B95AF7`); keep `c2` beside `c3`.
 - **Dark-object tokens:** `'deep'` (`#070512` dark, `ink` light), `'rubber'` (dark rubber in both; never `ink` for dark objects on Night).
-- **Rose 4-Pen (`rosePensOnly`):** P1 `#6A4BA8/#2B1A4F`, P2 `#FF5FA2/#6B0F2E`, P3 `#C9A0FF/#3D1E7A`, P4 `#D9C2FF/#C2187E` + `mute #7B6E88`, paper, or paper mixes. Under-print `0.85` rest->`1.0` live; dimmed siblings S2 blur `2.5` at `0.30`; lit item `1.0×` P1–P4 (no breathe). `ink` 62%, `mute` 55%, 7 px halftone `< 120 px` (14 px large).
+- **Rose 4-Pen (`rosePensOnly`):** P1 `#6A4BA8/#2B1A4F`, P2 `#FF5FA2/#6B0F2E`, P3 `#C9A0FF/#3D1E7A`, P4 `#D9C2FF/#C2187E` + `mute #7B6E88`, paper, or paper mixes. Under-print `0.85` rest->`1.0` live; dimmed siblings `ROSE_FOCUS` S2 `1.2` blur at `0.35`; lit `1.0×` P1–P4 (no breathe). Eq accents (`eqAccentTable`): `#6A4BA8` (`c1/c3/none`), `#C2187E` (`c2/c4`). `ink` 62%, `mute` 55%, 7 px halftone `<120px` (14 px large).
 - **Contrast & Night N1:** Non-spotlight text on `paper` (w/ Rose `0.85` under-print) `>= 3.5:1`/`>= 3.0:1` (`>= 36 px`) (`restingContrast`, lift `3.55`/`3.15`; `2.5 s` ramps ok). Night hues `>= 4.61:1`; static N1 glow (`G4` 1-layer `w:6 b:5 op:0.42`, `G2`/`G3` 2-layer, no shimmer/breathe), `<= 2` full hues, `mute` 50%, 1.5 px hairline, `#070512` shadow.
 - **Night large-fill rule (`crayonDark`):** Non-wash solid Night fills (`bars`/`blocks`/`slabs`) use **`0.5×` Rose strength @ `0.72` op** (`<= 0.55×`/`<= 0.78` `nightFillStrength`); card shadows **`0.43`** (`waxBand` and `tableRules` `noNightDim: true`).
 
@@ -62,7 +62,7 @@ All geometry is seeded (`Math.random` banned).
 - **Felt line (opt-out & `S.ring`):** Round caps/joins, print widths 3/6/9, smooth seeded normal wobble (1.4 px amp, ~90 px wavelength), 6–10 px overshoot on circles.
 - **Crayon & offset fills (`fill: 'crayon'`):** Default area/body fill in print (`mis: 3`, `1.5` wash) and `reg: true` (`mis: 0`), replacing `solid`/`shade`. Light: tint + `-24°` wax strokes + flecks; Night `C1`: hue tint + `-24°`/`+12°` cross-weave + `paper2` flecks + `litInk` sheen (no `DEEP` flecks; large solids `0.5× @ 0.72 op`); `wash: true` skips flecks. 12 px down-right plate shadow (`c4` 0.30 Rose; `#070512` 0.43 Night). Reserve `solid` for knockouts, tiny pixels, and `<= 0.14` tracks; `tone1..4` density only; `shade` legacy; `hatch` blocked/negative.
 - **Small bodies & layer-value contrast:** Cells, nuclei, pips, dots, and particles use `RisoPens.cell()` + `RisoPens.blobPts()` (`S.pip` with dark 4B rim: `ink`-mixed light / `DEEP` dark; below scale 1 use thinner pencil `~0.95` + stronger fill; `flatBodies: 0`). Behind foreground `S.pip`, ticks, or marks, dim colored washes with `{ wash: true }` (never heavy `fa >= 0.3 / op >= 0.4` behind marks).
-- **Focus, S2 blur & markers (no containers):** `live: 1` (`1.0×`), R3 Slow smootherstep (`1.8 s` in / `1.4 s` hand-off / `2.1 s` dim / `2.4 s` out, `<= 0.06`/frame, no dip, 1 place/key) dims siblings to **`0.30` (`rose`)** / **`0.42` (`night`)** (`spotlight` `0.45`; structure exempt). Rose: `0.85`->`1.0` P1–P4 (no breathe) + S2 `2.5` blur `#ink-s2-blur-*` on dimmed siblings ONLY (never lit items, structure, unlit eq symbols, or Night). Night: static N1 `glowD`/`glowPts` (`G4/G2/G3`, N3b navy band, no shimmer/breathe/rings).
+- **Focus, S2 blur & F-C (no containers):** `live: 1` (`1.0×`), R3 Slow smootherstep (`1.8/1.4/2.1/2.4 s`, `<=0.06`/frame, no dip, 1 place/key) dims siblings to **`0.35` (`rose`)** / **`0.42` (`night`)** (`spotlight` `0.45`; structure exempt). Rose (`ROSE_FOCUS`): `0.85`->`1.0` P1–P4 + S2 `1.2` blur `#ink-s2-blur-*` on dimmed siblings ONLY (no breathe/lit/structure/eq/Night). Night: static N1 `glowD`/`glowPts` (`G4/G2/G3`, N3b navy band). **F-C:** same-part unkeyed labels within `max(24,1.5×sz)` (`2.5×sz` aligned) adopt nearest lit non-spine keyed mark (no chaining; opt-out: key/`dimExempt`).
   - Hero numbers & open labels/tags (`L3`) sit directly on paper (`focusMark('container', { tag: true })` empty; `S.plotBox` draws nothing; geometric marks use `Ink.micro.marker`).
 
 ## 5. Backgrounds (seeded, never busy)
@@ -87,7 +87,7 @@ Scenes never branch on which look is active. Parked looks (`medallion`, `sheet`,
   - Greek & math symbols in labels (`μ, σ, x̄, s, t* …`, plus Greek in `S.note`) route via `Ink.splitSymbolIslands` into bold math-italic KaTeX islands (`KaTeX_Math-BoldItalic` `700 italic`, `k = 1.12`, `+0.027 em` stem, NBSP at prose run edges so SVG/HTML spaces never collapse). Never render Greek in fallback glyphs (`greekFallback: 0`).
 - **Math — `1B + C1-0` (`engine/type.css`, locked):**
   - Default `mathInk` (`#2B1A4F` rose / `#F5EAD3` night); a symbol keeps one token color everywhere (equation, arrow, bar, number).
-  - Metrics/tall ops stay KaTeX; `#crayon-c1-0` tooth; Rose dims siblings with S2 `2.5` blur only; Night uses static N1 `G4/G3` glow (no shimmer/drop-shadow).
+  - Metrics/tall ops stay KaTeX; `#crayon-c1-0` tooth; Rose dims siblings with S2 `1.2` blur only; **E-B2:** Rose lit `\lv.ink-lvw-1000` sets `--ink-eq-accent` from largest live non-text/math twin pen (`>=400px²`: `c1/c3/none #6A4BA8`, `c2/c4 #C2187E`, `>=3.0:1` paper / `>=2.0:1` `mathInk`); Night uses static N1 `G4/G3` glow.
   - Stacked fractions (`\frac` / `\dfrac`) only (`inlineSlashFraction: 0`).
 - **Qualified labels & tabular numerals — `2B`:** `labelVideo` keeps `s`/`S`, `n`/`N` case exact; structural chips stay CAPS; table/worked values use `JetBrains Mono 600` (`tabular-nums`). `qual: true` (max 7 words) counts as 1 semantic word unit.
 - **Hand notes:** `Shantell Sans 600` only (no 700 faux-bold), 36–38 px outside tables, 2–3 short stacked lines in `>= 160 px` gutter, converted via `RisoPens.pencilizeHandText` in `window.__ink.ready` (`unpenciledHand: 0`).
@@ -96,7 +96,7 @@ Scenes never branch on which look is active. Parked looks (`medallion`, `sheet`,
 
 - **Slots & utilization:** `solo` (x 330–1590, y 130–950; `form.soloW` widens `plot`/`bar` to 1400 px), `split`, `hero+read` (62%/38%); safe `[84..1836, 84..996]` (`1752×912`), margin 70 px (`plate` 110). Settled content `>= 42%` area (`55%` target), `>= 58%`W×`55%`H, no dead bands (`canvasUtilization`; centered `partCount <= 1` or `zoomActive`/`cam.scale > 1.05` exempt).
 - **Solo-hero & anti-collage:** One bold hero or single card is first-class; never show `>= 3` boxed cards at once or leave dimmed full-size panels lingering across beats.
-- **Optical placement & sub-windows:** Optically center columns between adjacent boundaries; clear 12 px shadows; bulge braces away from figures (`+48 px` label); stop arrows short of text; dodge live curves/dots; spread close ticks; auto-fit long hero numbers (`maxW`). Sub-windows compute metrics via `Ink.boxScale` / `Ink.boxMetrics` / `Ink.fitBox` / `Ink.layoutBoxes` / `spec.fit`.
+- **Optical placement & sub-windows:** Optically center columns; clear 12 px shadows; bulge braces outward (`+48 px` label); stop arrows short of text; dodge live curves/dots; spread close ticks; auto-fit hero numbers (`maxW`); sub-windows use `Ink.boxScale`/`boxMetrics`/`fitBox`/`layoutBoxes`/`spec.fit`.
 - **Locked W5 plot & comp proportions (sized by width; cards hug content):**
   - `blocks`: solo tile (1–2 cols) up to 460 px (else 330), fonts `<= 52 px`, 2-block link 150–200 px; RAW `bh = max(24, 0.11 T)`, card pad 24 px X / `max(14, 0.06 T)` Y; SHARE bar `max(64, 0.20 T)` wide, pad `max(18, 0.10 T)` X / `max(pad, 0.16 T)` Y, `Σ = 1.00` centered below card.
   - `whole` / `bar`: bar `<= min(130, 0.24 × free H)`; card hugs labels + leaders + bar with 46 px air above/below.
@@ -110,7 +110,7 @@ Scenes never branch on which look is active. Parked looks (`medallion`, `sheet`,
 
 - **Story-first beats (`STORY_PLAN` / `Ink.stage` + `Ink.cue`):** Declare beats before drawing—one focal question (`<= 8` words), <= 1 driver change or camera move per beat (never both), exact `A -> B -> A` framing parity.
 - **Exclusive opening title (`hold: 'solo'`):** `<= 4` words centered alone for `1.85 s` + `0.15 s` clean breath (`2.0 s`) before `t = 0`.
-- **Timings & progressive reveal:** Moves `0.6–0.9 s io`, entries `0.4 s out`, settle overshoot (`Ink.motion.E.spring`), lines draw on, fills +0.15 s, tags pop (`0.85 -> 1.03 -> 1`), opening hold `>= 2.0 s`, post-change hold `>= 1.2 s` (`>= 1.5 s` in `teach`), closing hold `>= 2.0 s`; numbers roll or jump. Multi-step paths, curves, and morphs MUST reveal progressively from `pState.prog`, `ctx.beatP`, or `ctx.sub` via `Ink.motion` (`drawStepPath`, `drawRollAlong`, `morphPts`, `tweenValue`, `subSpan`) or `Ink.fx` (`stepPath`, `rollAlong`, `bouncePath`, `morphShape`)—never dump trajectories statically at `p = 0`.
+- **Timings & progressive reveal:** Moves `0.6–0.9 s io`, entries `0.4 s out`, settle overshoot (`Ink.motion.E.spring`), lines draw on, fills +0.15 s, tags pop (`0.85 -> 1.03 -> 1`), opening hold `>= 2.0 s`, post-change hold `>= 1.2 s` (`>= 1.5 s` `teach`), closing hold `>= 2.0 s`; numbers roll/jump. Multi-step paths, curves, and morphs reveal progressively from `pState.prog`/`ctx.beatP`/`ctx.sub` via `Ink.motion` (`drawStepPath`, `drawRollAlong`, `morphPts`, `tweenValue`, `subSpan`) or `Ink.fx` (`stepPath`, `rollAlong`, `bouncePath`, `morphShape`)—never static at `p = 0`.
 - **Steady-hand camera (`5A+`) & shot verbs:** pushes (`1.18–1.45×`; `detail`/`tail` `1.35–1.65×` clamped to `sMaxFit`, `checkNoopZoom >= 1.08×`), <= 2 macro cuts (`1.6–2.2×`), verbs `center`/`lean`/`walk`/`back`/`cut` + `twins`, `1.3 s` point pause, centering `[68..1852, 68..1012]`, stationary `clipToPlate`, icons `>= 48 px`.
 - **Sequential & attention choreography (`Ink.video`):** `retire` (`0.6 s io` + `40 px`), `replace` (`0.6+0.3+0.9 s`), `solo`, `dockChip` (`<= 12%`), `cutaway`, `contrast`, `split`, `zoom` (lerp, `release:true` `A->B->A`), and clause `focus`/`spotlight` (`'part'`, `'part:key'`, `'@tag'` across eqs+visuals, one place/key); cuts use `Ink.lessonCutFrame`.
 - **In-situ mechanisms & `Ink.fx`:** Never fly `< 64 px` dots `> 300 px` across a crowded stage; keep mechanisms in place, `>= 44 px` value carries, anchor-bound `Ink.fx` (`trace`, `sweep`, `travel`, `pulse`, `pop`, `gridWarp`, `residualSquare`, `dualSync`/`link`, `pulseCascade`, `basisShear`, `condCrop`, `stepPath`, `rollAlong`, `bouncePath`, `morphShape`), and mandatory pre-`assets.js` Shot-Craft pass on `/ink-video`.
@@ -121,49 +121,49 @@ Scenes never branch on which look is active. Parked looks (`medallion`, `sheet`,
   - **At rest (`S.num`):** Plain two-pass print (`c3` offset on Rose dark ink) with NO `heroPatch`, dots, or box.
   - **When live (`live: 1`):** `1.0×` scale, 2nd pass + 4B pointer (`to: [x, y]`), partial `crayon` band (`<= 0.80·H`, `-0.07..+0.72·H`, `-1°`): Rose uses active P1–P4 (no breathe) + `c1` wax band (`0.55` multiply); Night navy `#303078` + `#5059C8` (`>= 3.0:1`) + static N1 `G4`. True minus (`U+2212`, `0.06 em` gap); auto-fits `maxW`.
 - **Open editorial labels → `L3` (v3 locked):** `S.tag` / `S.label` render bare `#crayon-c1-0` hue crayon type + at most one partial 4B underline (`~62%` width, `3.4 -> 1.5 px` taper, default on `S.tag` without leader) or 4B leader (`7/10 px` crayon dot), `28 px` clear zone; live vs rest shown solely by hue, opacity, and underline. Capsules and live-label focus pills are retired.
-- **Rejected / trap styling → `R3 Margin bracket` (replaces X/strike):** Set `rejected: 1` (+ optional `rejectNote`): `c2` 4B left bracket (`w:5.5 reg:true`, `34 px` left, `±8 px` span, `16 px` hooks, `data-role="reject-bracket"`) + item dimmed to `a * 0.5`, own hue, `live: 0`, `28 px` clear inside `[68..1852, 68..1012]`, `<= 1`/scene; `X`/strikes are banned.
+- **Rejected / trap styling → `R3 Margin bracket` (replaces X/strike):** `rejected: 1` (+ optional `rejectNote`): `c2` 4B left bracket (`w:5.5 reg:true`, `34 px` left, `±8 px` span, `16 px` hooks, `data-role="reject-bracket"`), item dimmed to `a * 0.5`, own hue, `live: 0`, `28 px` clear in `[68..1852, 68..1012]`, `<= 1`/scene; `X`/strikes banned.
 - **Invisible `S.plotBox` & real drawn objects:** `S.plotBox` emits zero edges, shadows, or stock fills (stays an invisible layout/lint region for `graphicFill`/`qualifyPlotBox`/`ungroundedPlots`). Real drawn objects stay: cards, tables and row/cell highlights (`DATA_OBJECT_CRAYON_ROLES`: `'data-cell' | 'cell-highlight' | 'row-highlight' | 'col-highlight' | 'swatch'`), blocks, rulers, beam, and thin accent bars (`h <= 30 px`).
-- **Live parameter & Equation spotlight:** `c4` dial/slider turns live; `\focus{key}{expr}` (`S.math`, compiles matched terms to `\lv{..}`) paired with `...ctx.spot('key')` / `@tag` highlights each narrated term and visual twins in P1–P4 while smooth-fading (`R3 Slow`) all other terms/elements to `0.30`/`0.42` (unlit symbols in focused equations never blur).
+- **Live parameter & Equation spotlight:** `c4` dial/slider turns live; `\focus{key}{expr}` (`S.math`, compiles to `\lv{..}`) + `ctx.spot('key')`/`shot.twins` (`twins:[]` opt-out) highlights narrated terms and visual twins (Rose E-B2 hue) while fading other terms/elements over R3 Slow to `0.35`/`0.42` (unlit eq symbols never blur).
 - **Table as chart & `Ink.micro.cell`:** Row height `>= 130` standalone / `>= 56 px` dense grids, rounded paper stock + crayon tint + corner polarity pip, row/col sweeps (`Ink.fx.sweep`).
-- **Question mark & think stops:** Every `?` is `Ink.fx.qMark` (cloud stamp); think stops use `fx.ponder` (0.86 veil) or `QDRAW.pause` (0.80 deep scrim, rest `0.30`).
+- **Question mark & Q-B index card:** Every `?` is `Ink.fx.qMark` (cloud stamp). Think/predict/compute stops use `fx.ponder` index card (`0.6s` in / `>=3.5s` hold [`4.5s` think, `6.5s` compute] / `0.5s` out; `0.30` dim): ragged 4B `paper`/`paper2` `-1°`, outside L-shadow, gutter `?`, balanced DP wrap (`<=4` lines, no truncation), 3-dot timer; `<3.5s`/`>18w`/`110c` fail, `>14w` warn (`QDRAW.pause`: `0.80` scrim, `0.30` rest).
 - **Medallion & Sticker:** 2-layer ink mask recoloured by palette (`flat` body, optional far-side shade).
 - **Composable forms & 10 flagship comps:** Public parts switchable via `parts` / `show*`; options control all labels/units/symbols (no topic text/hex inside forms, comps, micro, fx, or cues). `matrix` rows/cols carry `{role, names}`, heat requires opt-in `data.readout: 'det'`; `flow` arrows carry `steps[i].via`; `tile('table')` `hl: 'plate'|'band'|'ledger'`; `blocks`/`flow` stay L0 overviews. 10 comps (`attentionScores`, `attentionMap`, `attentionGeometry`, `convWindow`, `tissueSpecimen`, `phasePortrait`, `toggleSwitch`, `bayesPopulation`, `rocLinked`, `basisWarp`) each expose S/M/L LOD (S no text, M `<= 3` texts).
-- **Lesson chrome → `6A+`:** (1) `InkClassShell` (`engine/class-shell.*`): 9-section tactile cream/night Riso notebook, `layout` variants (`standard | compact | spacious | callout | comparison | solo-hero`), pinned left column (figure + boxless 3-col sliders + `Back/dots/Next`) beside 19 px reading column with 20 px 70/30 drag divider, active step driven by reading line, think stops mask `?`, `formulaStep`, "Keep this", strict `16:9` aspect preservation, per-move Kokoro Listen synced to `cues.json`, mobile `⤢ Expand figure` (`>= 820 CSS px`). (2) Step-player `lesson.html`: responsive scaling, `#say`/`#bar`, `t`/`h`/`n` toggles.
+- **Lesson chrome → `6A+`:** (1) `InkClassShell` (`engine/class-shell.*`): 9-section Riso notebook, `layout` (`standard|compact|spacious|callout|comparison|solo-hero`), pinned left figure + boxless 3-col sliders + `Back/dots/Next`, 19 px reading col + 20 px 70/30 drag divider, line-driven step, think-stop `?` mask, `formulaStep`, "Keep this", `16:9` lock, Kokoro Listen (`cues.json`), mobile `⤢ Expand figure` (`>= 820 px`). (2) `lesson.html`: responsive scale, `#say`/`#bar`, `t`/`h`/`n` toggles.
 
 ## 10. Review, checklist & linter gates
 
-One still or 6-frame filmstrip is the visual review. Fix lint findings; `standard` mode inspects once, fixes at most one thing, and rebuilds once (`eco` skips image inspection); finish with a 2x zoom eye check on smallest shapes.
+Visual review = 1 still or 6-frame strip. Fix lint; `standard` inspects, fixes `<=1` thing, and rebuilds once (`eco` skips inspection); end with 2x zoom eye-check on small shapes.
 
 ### Information-Density Checklist (16 items — every hero must pass)
 
 **Content (the four layers)**
-- [ ] **C1 Cause:** the driver is a visible object (dial, blade, slider, inducer molecule, moving pixel), placed next to what it acts on.
-- [ ] **C2 Mechanism:** the parts the cause acts on are drawn as parts (cells with nuclei, kernel cells with weights, promoter + operator + gene), not as one blob or one box.
-- [ ] **C3 Quantity:** at least two independent geometric encodings of data (position, length, area, angle, count, dot density), and the main readout can be **recomputed from the picture** (recompute test).
-- [ ] **C4 Context:** the subject sits inside its larger structure at the context plane (tissue around niche, full image around kernel, axis range around point).
-- [ ] **C5 Real + abstract + link:** if the topic has a real object (slide, image, cell, signal), it appears, linked to its abstraction by a leader, loupe, projection or travel.
+- [ ] **C1 Cause:** visible driver (dial, blade, slider, inducer, moving pixel) beside what it acts on.
+- [ ] **C2 Mechanism:** parts acted on drawn as sub-parts (nuclei, kernel weights, promoter+operator+gene), not one blob/box.
+- [ ] **C3 Quantity:** `>=2` independent geometric data encodings (position, length, area, angle, count, dots); main readout **recomputable from geometry**.
+- [ ] **C4 Context:** subject inside surrounding structure (tissue around niche, full image around kernel, axis around point).
+- [ ] **C5 Real + abstract + link:** real object (slide, image, cell, signal) linked to its abstraction via leader, loupe, projection, or travel.
 
 **Honesty**
-- [ ] **H1** Every on-screen number has a geometric twin (a bar, area, angle, count or position).
-- [ ] **H2** No number is shown twice unless the second copy is geometric. No invariant is repeated per panel.
-- [ ] **H3** No hidden steps: every operation between two shown values is shown (e.g. `÷√d` in attention).
-- [ ] **H4** Instrument-register marks have zero offset and no wobble beyond §4 (`0` on data/lines, `<= 0.25 px` organic anatomy).
+- [ ] **H1** Every number has a geometric twin (bar, area, angle, count, or position).
+- [ ] **H2** No number duplicated unless geometric; no invariant repeated per panel.
+- [ ] **H3** No hidden steps: show intermediate ops (e.g. `÷√d` in attention).
+- [ ] **H4** Instrument marks: zero offset, wobble `<= §4` (`0` data/lines, `<= 0.25 px` anatomy).
 
 **Design**
-- [ ] **D1** Three depth planes are separable at 25% size (squint test).
-- [ ] **D2** The hero's ink box spans >= 55% of the safe-area width and has no empty quadrant larger than 20% of its box.
-- [ ] **D3 Mute test:** hide all text. A learner can still say what changes, what it acts on, and roughly by how much.
+- [ ] **D1** Three depth planes separate at 25% squint test.
+- [ ] **D2** Hero ink box `>= 55%` safe width; no empty quadrant `> 20%` of box.
+- [ ] **D3 Mute test:** hide text—viewer sees what changes, target, and rough amount.
 - [ ] **D4** One element is live; `c3` marks one thing.
-- [ ] **D5** Small multiples only when the comparison is the lesson: shared axes, aligned baselines, and the change between panels marked (delta brace, ghost of previous state).
-- [ ] **D6** Not the same layout skeleton as the previous two scenes in the lesson.
+- [ ] **D5** Small multiples only for comparison: shared axes, aligned baselines, deltas marked (brace/ghost).
+- [ ] **D6** Distinct layout skeleton from the two prior scenes.
 
 ### Linter gates (`tools/lint.mjs`, `cli/video-lint.mjs`)
 - **Stage & core:** `minFont` (`>= 34`), `maxWords` (`<= 12`), `textOverlap` (`0`), `layout` (`0`), `textOnLine` (`0`), `labelFloat` (`0`), `nameGap` (`0`), `outOfSafe` (`0` in 1920x1080 stage space), `textCut` (`0`), `hero` (cx `0.40–0.60`, cy `0.36–0.64`, w `>= 0.50`), `motion` (`>= 0.70`, no static `>= 2 s`), `boxedText` (`0`), `rawColour` (`0`, checks inline HTML `<script>` + `fromCharCode(35)`), `consoleErrors` (`0`).
 - **V3/V4/V5 craft:** `toneBehindText`, `glowLeak` (`> 12` or `> 12%`), `titleExclusive`, `titleWords` (`<= 4`), `regViolation`, `domTextCut`, `flatBodies`, `flatAreas` (`flatArea` warning `>= 48x32`, area `>= 2400`, `fillOp >= 0.18`), `flatCards`, `unpenciledHand`, `ungroundedPlots`, `inlineSlashFraction`.
 - **P2 & W3 gates:** `graphicFill` (`32×18` `[84..1836,84..996]`: `<45%` fail/`<55%` warn, `qualifyPlotBox`), `canvasUtilization` (`>=42%`/`55%` warn, `>=58%W×55%H`, margins `0.22T/0.24B/0.22S`; solo/zoom exempt), `textScaleToSpace`, `restingContrast` (Rose `0.85` under-print `>=3.5`/`3.0`; `2.5s` ramps ok), `motionLiveness`, `quadrantWaste`, `ghostChips` (prop knockouts ok), `zOcclusion`, `paletteCollision` (`ΔE00>=18`), `lightFilter` (`#crayon-c1-0`/`-sm` + dimmed Rose S2), `antiCollage`, `wireframeTextBox`, `attentionChoreography`, `checkNoopZoom`, `--sample keyframes`, `shows[]`, `captions.vtt`, Gate 6.
-- **W1, W2, V6 & Focus gates:** `rosePensOnly`, `focusBlurOnlyDimmed` (S2 `2.5` dimmed Rose only), `noBreathe`, `focusNoJump` (`<=0.06`), `focusNoDip`, `spotOnePlace`, `nightNoShimmer`, `nightNoBreathe`, `noCrossOrStrike`, `rejectBracketClear` (`28 px` clear in `[68..1852,68..1012]`), `rejectOveruse` (`<=1`), `multiLitFrame` (`>1` warn; `twins`/`allKnown` ok), `textBackdrop`, `greekFallback`, `nightFillStrength`, `focusNoContainer`, `waxBandHeight`, `labelContainer`, `nightBandContrast`, `noContainerGlow`.
+- **W1, W2, V6 & Focus gates:** `rosePensOnly`, `focusBlurOnlyDimmed` (S2 `1.2` @ `0.35` dimmed Rose only), `eqAccentTable`, `noBreathe`, `focusNoJump` (`<=0.06`), `focusNoDip`, `spotOnePlace`, `nightNoShimmer`, `nightNoBreathe`, `noCrossOrStrike`, `rejectBracketClear` (`28 px` clear in `[68..1852,68..1012]`), `rejectOveruse` (`<=1`), `multiLitFrame` (`>1` warn; `twins`/`allKnown` ok), `textBackdrop`, `greekFallback`, `nightFillStrength`, `focusNoContainer`, `waxBandHeight`, `labelContainer`, `nightBandContrast`, `noContainerGlow`.
 
-## 11. Locked visual summary (v3 / W3 / W6 quick contract)
+## 11. Locked visual summary
 
 | Rule | Locked behavior | Section |
 |---|---|---|
@@ -171,6 +171,6 @@ One still or 6-frame filmstrip is the visual review. Fix lint findings; `standar
 | `plate` background | `paintPastelBg` `pi = 0.42`, `figs: []`; `pen: 'crayon'` frame | §5, §6 |
 | Invisible `S.plotBox` | Zero edges/shadows/fills; invisible layout/lint region only | §2, §9 |
 | Hero & `L3` labels | Rest: 2-pass; Live (`1.0×`): Rose P1–P4 (no breathe) + `c1` band, Night N3b `#303078` + static `G4` (`<= 0.80·H`). `L3`: bare hue + underline/leader | §9 |
-| Canvas, blur & reject | `48` label/tag, `38/44` axes; `rosePensOnly`; S2 `2.5` blur dimmed Rose only; `restingContrast` (`0.85`/`2.5s`); `R3 Margin bracket` (no `X`/strike) | §1.4, §3, §7, §10 |
+| Canvas, blur & reject | `48` label/tag, `38/44` axes; `rosePensOnly`; S2 `1.2` blur @ `0.35` dimmed Rose; E-B2 `#6A4BA8/#C2187E`; `restingContrast` (`0.85`/`2.5s`); `R3` bracket (no `X`/strike) | §1.4, §3, §7, §10 |
 | `S1` & `1B + C1-0` | `#crayon-c1-0`/`-sm` on SVG text; Greek -> `KaTeX_Math-BoldItalic` (`k=1.12`, `+0.027 em`, NBSP) | §6 |
 | Pens & Night fills | Default `pen: '4b'` + `fill: 'crayon'`; Night solids `0.5× @ 0.72` (`0.43` shadow) | §3, §4, §9 |

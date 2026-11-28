@@ -285,7 +285,8 @@ test('rotate-payload enforces <=60-line state file limit and injects delegate-fi
   assert.match(ok.json.prompt, /maxMidRounds: 2/);
   assert.match(ok.json.prompt, /antigravity\/gemini-pro-orchestrator-neon \(high\) as dedicated Debugger/);
   assert.doesNotMatch(ok.json.prompt, /codex\/gpt-6\.2-sol \(high\) as dedicated Debugger/);
-  assert.match(ok.json.prompt, /L1 fresh codex\/gpt-6\.2-sol \(high\) code review/);
+  assert.match(ok.json.prompt, /L1 fresh antigravity\/gemini-pro-orchestrator-neon \(high\) code review \(reviewerThreadId != authorThreadId\)/);
+  assert.doesNotMatch(ok.json.prompt, /L1 fresh codex\/gpt-6\.2-sol \(high\) code review/);
 
   const integFile = path.join(dir, 'docs/branch1/state/integration.md');
   fs.writeFileSync(integFile, '# Integration\n');
@@ -597,7 +598,7 @@ test('check-review enforces 4-tier ladder (L1/L2/L3), SHA-bound strict mode, per
   assert.equal(bareStrict.status, 1);
   assert.equal(bareStrict.json.code, 'HEAD_SHA_MISSING');
 
-  // Valid L1 Sol review with matching SHA, fresh reviewer != author, non-empty evidence
+  // Valid L1 Neon review with matching SHA, fresh reviewer != author, non-empty evidence
   const l1Ok = runGuard([
     'check-review', 'team1', '--tier', 'l1', '--verdict', 'APPROVE', '--strict',
     '--head-sha', 'abc1234', '--expected-sha', 'abc1234567890abcdef1234567890abcdef12345',

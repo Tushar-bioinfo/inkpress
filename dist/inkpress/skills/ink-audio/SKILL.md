@@ -29,20 +29,20 @@ Generate narration, summaries, 2-speaker dialogues, Riso audio cards, and beat-s
 
 ## 3. Pacing Presets, `[pause Xs]` & Spoken-Prose Rules
 
-- **`calm-tutor`** *(default for `/ink-video`)*: `kokoro` `af_heart @ 0.87`, adaptive **`112–155` spoken WPM** (target `135`), `lead 0.30s`, `hold 1.50s` (`1.80s` gap), `result 1.70s` (`2.00s` gap), `predict 5.50s`, `compute 6.50s`, earcons (`tick`, `ponder`, `chime`, `pop`) `<= 0.14` peak (`< -16 dBFS`).
-- **`standard-clip`** *(30 s `ink-motion` clips)*: `rate 1.0`, **155–175 WPM** (`45–55` words per 15–20 s cut; `lead 0.35s`, `hold 0.65s`).
-- **`[pause Xs]` & `cues.json`:** Use `[pause 0.7]`/`[pause short]` (`0.6–0.8s`) after quantities, `[pause point]` (1.3s engine default `pointPauseSec`; `--point-pause SEC` / `episode.audio.pointPauseSec`), and `[pause 1.5]`–`[pause 2.0]`/`[pause breath]` (`1.7s`) after reveals. Inserts zero-valued PCM silence into the audio and records clause and pause timestamps in `narration/cues.json` for `Ink.video` / `.mk`.
-- **Clean text & phonetic isolation:** Plain punctuated clauses (no markdown bullets/headers). LaTeX (`\frac`, `e^z`, `x_1`), arrows (`->`), and domain terms (`ReLU`, `softmax`, `PCA`, `scRNA-seq`, `H&E`) normalize ONLY on TTS input; `sayPlain` strips `[pause ...]` and omits `pronounce` maps so `captions.vtt` stays clean.
-- **Beat narration override:** Keep lesson `beats[*].say <= 14` words for captions; use `beats[*].narration` (`30–65` words in `ink-video`) for fuller spoken explanation.
+- **`calm-tutor`** *(`/ink-video` default)*: `kokoro` `af_heart @ 0.87`, adaptive **`112–155` spoken WPM** (target `135`; explicit `--rate` locks rate unless paired with `--adaptive-wpm` to scale bounds proportionally; `--adaptive-wpm=false` disables clamping), `lead 0.30s`, `hold 1.50s` (`1.80s` gap), `result 1.70s` (`2.00s` gap), `predict 4.50s (min 3.50s)`, `compute 6.50s`, earcons (`tick`, `ponder`, `chime`, `pop`) `<= 0.14` peak (`< -16 dBFS`).
+- **`standard-clip`** *(30 s `ink-motion` clips)*: `rate 1.0`, **155–175 WPM** (`45–55` words/15–20s cut; `lead 0.35s`, `hold 0.65s`).
+- **`[pause Xs]` & `cues.json`:** `[pause 0.7]`/`[pause short]` (`0.6-0.8s`), `[pause point]` (`1.3s`; `--point-pause SEC`/`episode.audio.pointPauseSec`), `[pause 1.5-2.0]`/`[pause breath]` (`1.7s`) after reveals; splices zero-PCM silence into `narration/cues.json`. Trailing `[pause ...]` absorbs into non-stop `hold` (no double-stacking).
+- **Clean text & phonetic isolation:** Plain punctuated clauses (no markdown). LaTeX (`\frac`, `e^z`, `x_1`), Greek/superscripts (`χ²`), arrows (`->`), and terms (`ReLU`, `softmax`, `PCA`, `scRNA-seq`, `H&E`) normalize ONLY on TTS input; `sayPlain` strips `[pause ...]` and skips `pronounce` so `captions.vtt` stays clean.
+- **Beat narration override:** Keep lesson `beats[*].say <= 14` words for captions; use `beats[*].narration` (one idea/beat in `ink-video`) for spoken explanation.
 
 ## 4. Engine Tiers (`--engine auto`)
 
-`auto` stays **local-only** (never sends text online or spends credits unasked): `kokoro` (local 82M ONNX, `$0`, `ink audio setup kokoro`) -> `say` (macOS) -> `piper` (local VITS ONNX) -> `espeak` (offline fallback + CI). Run `ink audio doctor` to inspect.
+`auto` stays **local-only** (never sends text online or spends credits): `kokoro` (local 82M ONNX, `$0`, `ink audio setup kokoro`) -> `say` (macOS) -> `piper` (local VITS ONNX) -> `espeak` (offline fallback/CI). Inspect via `ink audio doctor`.
 
 Opt-in online (`--engine edge`) and BYOK cloud engines (`gemini`, `openai`, `elevenlabs`) require explicit `--engine` or profile config — see [AUDIO-GUIDE.md](AUDIO-GUIDE.md).
 
 ## 5. Budget & Reference
 
-- **0 extra calls** to voice `ink-motion` / `ink-lesson` builds: add `--audio` (uses profile defaults).
-- **1–2 calls** for standalone summaries, dialogues, or muxing (`~/.inkpress/state/audio-cache/` SHA-256 cache).
-- Read [AUDIO-GUIDE.md](AUDIO-GUIDE.md) ONLY for structured `.json` scripts, custom `pronounce` maps, or BYOK/profile settings.
+- **0 extra calls** to voice `ink-motion`/`ink-lesson` builds: add `--audio` (uses profile defaults).
+- **1–2 calls** for summaries, dialogues, or muxing (`~/.inkpress/state/audio-cache/` SHA-256 cache).
+- Read [AUDIO-GUIDE.md](AUDIO-GUIDE.md) ONLY for `.json` scripts, custom `pronounce` maps, or BYOK/profile settings.

@@ -127,7 +127,7 @@
       if (d.groups) { pts('g0', (i) => d.groups[i] === 0, main); pts('g1', (i) => d.groups[i] === 1, main === 'c1' ? 'c2' : 'c1'); } else pts('points', () => true, main);
       on('trend', (p) => {
         const [x0, x1] = g.xr, f = (x) => g.fit[0] + g.fit[1] * x;
-        S.line(px(x0), py(f(x0)), px(x1), py(f(x1)), { c: 'c3', w: bm.w('hero'), draw: p });
+        S.line(px(x0), py(f(x0)), px(x1), py(f(x1)), { c: 'c3', w: bm.w('hero'), draw: p, role: 'curve' });
         const len = Math.hypot(px(x1) - px(x0), py(f(x1)) - py(f(x0))) || 1, tipD = Math.round(bm.lerp(40, 60));   // just past the trend's end
         mark('trend', px(x1) + (px(x1) - px(x0)) * tipD / len, py(f(x1)) + (py(f(x1)) - py(f(x0))) * tipD / len);
       });
@@ -151,7 +151,7 @@
         const s = d.series[e.i];
         on('s' + e.i, (p) => {
           const pts = g.x.map((xv, j) => [px(xv), py(s.y[j])]);
-          S.path(pts, { c: cols[e.i], w: bm.w('hero'), draw: p });
+          S.path(pts, { c: cols[e.i], w: bm.w('hero'), draw: p, role: 'curve' });
           const q = Math.max(0, p * 4 - 3);
           if (q > 0) {
             const [ex, ey] = pts[pts.length - 1];

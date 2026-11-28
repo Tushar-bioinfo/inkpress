@@ -678,6 +678,8 @@ ${['engine/tokens.js', 'engine/riso.js', 'engine/ink.js', 'engine/looks.js', 'en
 </script></body></html>`;
   const htmlPath = path.join(SHEET_DIR, 'parts-sheet.html');
   fs.writeFileSync(htmlPath, html, 'utf8');
+  const roseDim = loadEngine().riso.ROSE_FOCUS.dim;
+  assert.equal(roseDim, 0.35, 'locked B-1 ROSE_FOCUS.dim is 0.35');
   await withBrowser(async (browser) => {
     for (const pal of ['rose', 'night']) {
       const lit = {};
@@ -707,8 +709,8 @@ ${['engine/tokens.js', 'engine/riso.js', 'engine/ink.js', 'engine/looks.js', 'en
       assert.ok(lit.focus > 18 && lit.focus < lit.live, `${pal}: local focus lights some pieces (${lit.focus}) but fewer than live (${lit.live})`);
       assert.ok(lit.live > 250, `${pal}: whole-part live lights the parts (${lit.live})`);
       // Single dim on a real render: local focus 'needle' -> unfocused dial pieces at the theme dim
-      // (0.30 Rose / 0.42 Night), never the old double dim (0.25 x 0.30 = 0.075); explicit dim 0.5 -> 0.5.
-      const themeDim = pal === 'rose' ? 0.30 : 0.42;
+      // (0.35 Rose / 0.42 Night), never the old double dim (0.25 x 0.35 = 0.0875); explicit dim 0.5 -> 0.5.
+      const themeDim = pal === 'rose' ? roseDim : 0.42;
       for (const [dimQ, want] of [[null, themeDim], ['0.5', 0.5]]) {
         const url = pathToFileURL(htmlPath);
         url.searchParams.set('pal', pal);

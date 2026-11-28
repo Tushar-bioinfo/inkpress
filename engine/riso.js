@@ -918,14 +918,47 @@
     c3: 2, cat3: 2,
     c4: 3, cat4: 3,
   });
+  const ROSE_EQ_ACCENTS = Object.freeze({
+    c1: '#6A4BA8',
+    c2: '#C2187E',
+    c3: '#6A4BA8',
+    c4: '#C2187E',
+    none: '#6A4BA8',
+  });
+  function isRosePalette(pal) {
+    if (!pal || isDark(pal)) return false;
+    const id = pal.id != null ? String(pal.id).trim().toLowerCase() : '';
+    const name = pal.name != null ? String(pal.name).trim().toLowerCase() : '';
+    if (id === 'rose' || id.startsWith('rose') || name === 'rose' || name.startsWith('rose')) return true;
+    if (!id && !name) {
+      return String(pal.paper || '').toLowerCase() === '#f4ecdd'
+        && String(pal.c1 || '').toLowerCase() === '#6a4ba8'
+        && String(pal.ink || '').toLowerCase() === '#2b1a4f';
+    }
+    return false;
+  }
+  function eqAccentFor(pal, twinTok) {
+    if (!pal || isDark(pal)) return null;
+    const raw = twinTok != null ? String(twinTok).trim() : '';
+    const key = raw.startsWith('cat') ? ('c' + raw.slice(3)) : raw;
+    const table = (pal.eqAccents && typeof pal.eqAccents === 'object' && !Array.isArray(pal.eqAccents))
+      ? pal.eqAccents
+      : (isRosePalette(pal) ? ROSE_EQ_ACCENTS : null);
+    if (!table) return null;
+    if (key && Object.prototype.hasOwnProperty.call(table, key)) {
+      return table[key];
+    }
+    return Object.prototype.hasOwnProperty.call(table, 'none') ? table.none : null;
+  }
   const ROSE_FOCUS = Object.freeze({
     rest: Object.freeze({ op: 0.85, inkUnder: '#2B1A4F', inkOp: 0.85 }),
     focusUnderOp: 1.00,
     pens: ROSE_PENS,
     pals: ROSE_PENS,
     slotOf: ROSE_SLOT_OF,
-    dim: 0.30,
-    blurPx: 2.5,
+    eqAccents: ROSE_EQ_ACCENTS,
+    dim: 0.35,
+    blurPx: 1.2,
     inSec: 1.8,
     outSec: 2.4,
     handoffSec: 1.4,
@@ -1819,10 +1852,10 @@
   }
 
   const API = {
-    DEEP, CREAM, SH_OFF, VARIANTS, ROSE_FOCUS,
+    DEEP, CREAM, SH_OFF, VARIANTS, ROSE_FOCUS, ROSE_EQ_ACCENTS,
     rng, f, hex2rgb, mixHex, relLuminance, wcagContrast, bandContrast, smooth, hashStr, noiseFn, resample, arcLen, splitPolylineByDash, normals, displace, pathD, openLoop, extendEnds, ribbon, dashSeq, strands,
     draw, chalk, deepPaper, handPal, plateShadow, boxShadow, rrectD, plotFill, stockBase, stockTexture, stockPattern, stockRects, plotGround, edges,
-    blobPts, cell, pip, crayon, dotPatch, rrectPts, GLOW_RUNGS, GLOW_REACH, GLOW_HYBRID, GLOW_REACH_OF, GLOW_RECIPES, CLASS_SCALE, textGlowScale, textGlowOp, glowFilterId, glowFilterDef, shimmerSvg, rosePenFor, shadowPink, glowReach, glowRungs, litInk, glowLadder, focusMark, textBacking, tagBody, barBody, tableRules, waxBandPts, waxBand, taperLine, focusHeroTxt, heroTxt, fitHero, textWidth, pencilizeHandText, paintPastelBg, figWeight, spreadTicks, placeLabel,
+    blobPts, cell, pip, crayon, dotPatch, rrectPts, GLOW_RUNGS, GLOW_REACH, GLOW_HYBRID, GLOW_REACH_OF, GLOW_RECIPES, CLASS_SCALE, textGlowScale, textGlowOp, glowFilterId, glowFilterDef, shimmerSvg, rosePenFor, shadowPink, eqAccentFor, glowReach, glowRungs, litInk, glowLadder, focusMark, textBacking, tagBody, barBody, tableRules, waxBandPts, waxBand, taperLine, focusHeroTxt, heroTxt, fitHero, textWidth, pencilizeHandText, paintPastelBg, figWeight, spreadTicks, placeLabel,
     get canvas() { return Boolean(makeCanvas(4, 4)); },
   };
   // restroke (pilot-only re-stroking of a rendered frame) is kept for pages that call it.

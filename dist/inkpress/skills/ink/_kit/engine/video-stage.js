@@ -26,12 +26,15 @@
   const PAUSE_TAG_SOURCE = '\\[\\s*pause(?:\\s+(?:(breath|short|point)|([+-]?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:secs?|s)?))?\\s*\\]';
   const SHOT_VERBS = Object.freeze(['center', 'lean', 'walk', 'back', 'cut']);
   const NOOP_ZOOM_MIN_SCALE = (Ink.cue && Ink.cue.NOOP_ZOOM_MIN_SCALE != null) ? Ink.cue.NOOP_ZOOM_MIN_SCALE : 1.08;
+  const Q_ENTER_SEC = 0.6;
+  const Q_EXIT_SEC = 0.5;
+  const Q_HOLD_MIN_SEC = 3.5;
 
   const DEFAULTS = Object.freeze({
     leadSec: 0.6,
     holdSec: 2.4,
     resultHoldSec: 3.2,
-    predictHoldSec: 5.5,
+    predictHoldSec: 4.5,
     computeHoldSec: 6.5,
     attentionLeadSec: 0.12,
     glowRampSec: 0.4,
@@ -204,7 +207,7 @@
 
   function focusDimFor(dark) {
     if (Ink.cue && typeof Ink.cue.focusDimFor === 'function') return Ink.cue.focusDimFor(dark);
-    return dark ? 0.42 : ((Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.dim != null) ? Ink.riso.ROSE_FOCUS.dim : 0.30);
+    return dark ? 0.42 : ((Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.dim != null) ? Ink.riso.ROSE_FOCUS.dim : 0.35);
   }
   function focusFadeSec() {
     return (Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.fadeSec > 0) ? Ink.riso.ROSE_FOCUS.fadeSec : 2.1;
@@ -284,13 +287,44 @@
     return clean.split(/[\s\u2014\u2013]+/).filter((tok) => /[A-Za-z0-9]/.test(tok)).length;
   }
 
+  function resolveBeatStop(beat) {
+    if (!beat) return null;
+    const rawStop = typeof beat.stop === 'string' ? beat.stop.trim().toLowerCase() : '';
+    const hasStopFlag = Boolean(rawStop || isPlainObj(beat.stop) || beat.stop === true);
+    const hasStop = Boolean(beat.think || beat.predict || beat.compute || hasStopFlag);
+    if (!hasStop) return null;
+    const isCompute = Boolean(beat.compute || rawStop === 'compute');
+    const kind = isCompute ? 'compute' : ((beat.predict || rawStop === 'predict') ? 'predict' : 'think');
+    const cfg = isPlainObj(beat.think)
+      ? beat.think
+      : (isPlainObj(beat.predict)
+        ? beat.predict
+        : (isPlainObj(beat.compute)
+          ? beat.compute
+          : (isPlainObj(beat.stop) ? beat.stop : {})));
+    const strPrompt = [cfg.prompt, cfg.q, typeof beat.think === 'string' ? beat.think : '', typeof beat.predict === 'string' ? beat.predict : '', typeof beat.compute === 'string' ? beat.compute : '']
+      .map((s) => (typeof s === 'string' ? s.trim() : ''))
+      .find(Boolean);
+    return {
+      kind,
+      isCompute,
+      prompt: strPrompt || (isCompute ? 'Compute the answer.' : 'Predict what happens next.'),
+      target: cfg.target || null,
+      box: cfg.box || null,
+      dim: cfg.dim != null ? Number(cfg.dim) : DEFAULTS.ponderDim,
+      badgeC: cfg.badgeC || 'c3',
+    };
+  }
+
   function resolveBeatPostHoldSec(beat) {
     const h = beat && beat.holds;
-    if (h && Number.isFinite(Number(h.postSec))) return Math.max(0, Number(h.postSec));
-    if (beat && Number.isFinite(Number(beat.audioHold))) return Math.max(0, Number(beat.audioHold));
-    if (beat && Number.isFinite(Number(beat.holdSec))) return Math.max(0, Number(beat.holdSec));
-    if (beat && beat.stop === 'compute') return DEFAULTS.computeHoldSec;
-    if (beat && (beat.think || beat.predict || beat.stop)) return DEFAULTS.predictHoldSec;
+    const stop = resolveBeatStop(beat);
+    const floor = stop ? Q_HOLD_MIN_SEC : 0;
+    if (h && Number.isFinite(Number(h.postSec))) return Math.max(floor, Number(h.postSec));
+    if (beat && Number.isFinite(Number(beat.audioHold))) return Math.max(floor, Number(beat.audioHold));
+    if (beat && Number.isFinite(Number(beat.holdSec))) return Math.max(floor, Number(beat.holdSec));
+    if (stop && stop.isCompute) return Math.max(Q_HOLD_MIN_SEC, DEFAULTS.computeHoldSec);
+    if (stop) return Math.max(Q_HOLD_MIN_SEC, DEFAULTS.predictHoldSec);
     if (beat && beat.result) return DEFAULTS.resultHoldSec;
     return DEFAULTS.holdSec;
   }
@@ -307,7 +341,19 @@
     const leadSec = explicitLead != null && Number.isFinite(explicitLead)
       ? Math.max(0, explicitLead)
       : (hasAnySeg ? DEFAULTS.leadSec : 0);
-    const holdSec = resolveBeatPostHoldSec(beat);
+    let trailingPauseSec = 0;
+    if (hasSpeech) {
+      for (let i = segs.length - 1; i >= 0; i--) {
+        if (segs[i].kind !== 'pause') break;
+        trailingPauseSec += Number(segs[i].sec) || 0;
+      }
+      trailingPauseSec = roundSec(trailingPauseSec);
+    }
+    const rawHoldSec = resolveBeatPostHoldSec(beat);
+    const isStop = Boolean(resolveBeatStop(beat));
+    const holdSec = isStop
+      ? roundSec(rawHoldSec)
+      : roundSec(Math.max(0, rawHoldSec - trailingPauseSec));
 
     let cursor = 0;
     const clauses = [];
@@ -342,7 +388,7 @@
 
     const clipDurSec = roundSec(cursor);
     const explicitDur = beat && (beat.durSec != null ? Number(beat.durSec) : (beat.dur != null ? Number(beat.dur) : NaN));
-    const minDur = (hasSpeech || clipDurSec > 0) ? (leadSec + clipDurSec + holdSec) : Math.max(2.0, holdSec);
+    const minDur = roundSec((hasSpeech || clipDurSec > 0) ? (leadSec + clipDurSec + holdSec) : Math.max(2.0, holdSec));
     const durSec = roundSec(Number.isFinite(explicitDur) && explicitDur > minDur ? explicitDur : minDur);
 
     return {
@@ -711,7 +757,7 @@
         }
         if (beatEnd - voiceEnd > 0.08) {
           const isLastBeatOverall = (si === scenes.length - 1) && (bi === scBeats.length - 1);
-          const holdKind = (beat && (beat.think || beat.predict || beat.stop))
+          const holdKind = resolveBeatStop(beat)
             ? 'predict'
             : (beat && beat.result)
               ? 'result'
@@ -752,11 +798,20 @@
     holds.sort((a, b) => a.start - b.start);
     keyframes.sort((a, b) => a.t - b.t);
 
-    // Deduplicate identical keyframe timestamps while preserving distinct kinds if needed
+    // Deduplicate identical keyframe timestamps while preserving distinct kinds and distinct provenance flight intervals
     const cleanKeyframes = [];
+    const sameProvInterval = (a, b) => (
+      a.t0 != null && b.t0 != null && a.t1 != null && b.t1 != null
+      && Math.abs(a.t0 - b.t0) < 1e-6 && Math.abs(a.t1 - b.t1) < 1e-6
+    );
     for (const kf of keyframes) {
       const prev = cleanKeyframes[cleanKeyframes.length - 1];
-      if (prev && Math.abs(prev.t - kf.t) < 0.02 && prev.beatId === kf.beatId && prev.kind === kf.kind) continue;
+      if (prev && Math.abs(prev.t - kf.t) < 0.02 && prev.beatId === kf.beatId && prev.kind === kf.kind) {
+        if (kf.kind === 'provenance-mid' && !sameProvInterval(prev, kf)) {
+          cleanKeyframes.push(kf);
+        }
+        continue;
+      }
       cleanKeyframes.push(kf);
     }
 
@@ -2051,9 +2106,14 @@
               ? pr.to.trim()
               : ((typeof pr.target === 'string' && pr.target.trim()) ? pr.target.trim() : (eventFocusFallback || null));
             if (!fromKey || !toKey) continue;
-            const textRaw = pr.text != null
-              ? pr.text
-              : (pr.value != null ? pr.value : (pr.label != null ? pr.label : (pr.symbol != null ? pr.symbol : '')));
+            const textRaw = pr.tex != null
+              ? pr.tex
+              : (pr.text != null
+                ? pr.text
+                : (pr.value != null ? pr.value : (pr.label != null ? pr.label : (pr.symbol != null ? pr.symbol : ''))));
+            const textStr = String(textRaw);
+            const explicitTex = pr.tex != null;
+            const isMath = Boolean(explicitTex || (Ink.isWholeMathExpression && Ink.isWholeMathExpression(textStr)));
             const tStart = pr.at != null
               ? resolveSubCueTime(pr.at, bt, pr.leadAdvance != null ? pr.leadAdvance : 0)
               : t0;
@@ -2069,11 +2129,20 @@
               t1: tEnd,
               from: fromKey,
               to: toKey,
-              text: String(textRaw),
+              text: textStr,
+              explicitTex,
+              isMath,
               c: tok,
               size: sz,
               ...(arcLift != null ? { arcLift } : {}),
               beatId: bt.id,
+            });
+            keyframes.push({
+              t: roundSec((tStart + tEnd) * 0.5),
+              t0: roundSec(tStart),
+              t1: tEnd,
+              beatId: bt.id,
+              kind: 'provenance-mid',
             });
           }
         }
@@ -2094,40 +2163,53 @@
           cuePlans.push({ t0, t1: bt.end, plan, beatId: bt.id });
         }
 
-        // 6. Explicit think / predict subCue
-        if (sc.think) {
-          const th = isPlainObj(sc.think) ? sc.think : { prompt: String(sc.think) };
-          const tEnd = sc.until != null ? resolveSubCueTime(sc.until, bt, 0) : bt.end;
-          thinkOps.push({
-            t0,
-            t1: Math.max(t0 + 0.2, tEnd),
-            prompt: th.prompt || th.q || 'What happens next?',
-            target: th.target || null,
-            box: th.box || null,
-            dim: th.dim != null ? Number(th.dim) : DEFAULTS.ponderDim,
-            badgeC: th.badgeC || 'c3',
-          });
+        // 6. Explicit think / predict / compute subCue
+        const subStopRaw = sc.think || sc.predict || sc.compute;
+        if (subStopRaw) {
+          const th = isPlainObj(subStopRaw) ? subStopRaw : (typeof subStopRaw === 'string' ? { prompt: subStopRaw } : {});
+          const rawTEnd = sc.until != null ? resolveSubCueTime(sc.until, bt, 0) : bt.end;
+          const clampedEnd = Math.min(bt.end, rawTEnd);
+          const minT1 = Math.min(bt.end, t0 + Q_HOLD_MIN_SEC);
+          const t1 = Math.min(bt.end, Math.max(minT1, clampedEnd));
+          const subPrompt = [th.prompt, th.q].map((s) => (typeof s === 'string' ? s.trim() : '')).find(Boolean)
+            || (sc.compute ? 'Compute the answer.' : 'What happens next?');
+          if (t1 > t0 + 0.1) {
+            thinkOps.push({
+              t0,
+              t1,
+              prompt: subPrompt,
+              target: th.target || null,
+              box: th.box || null,
+              dim: th.dim != null ? Number(th.dim) : DEFAULTS.ponderDim,
+              badgeC: th.badgeC || 'c3',
+            });
+            keyframes.push({ t: roundSec((t0 + t1) * 0.5), beatId: bt.id, kind: 'think-mid' });
+          }
         }
       }
 
       flushPendingTransitions(bt.end);
 
-      // Beat-level think / predict stop (activates across post-voice hold when no explicit subCue.think already covers it)
-      if (b.think || b.predict || b.stop) {
-        const th = isPlainObj(b.think) ? b.think : (isPlainObj(b.predict) ? b.predict : {});
-        const t0 = bt.voiceEnd;
+      // Beat-level think / predict / compute stop (starts at end of last spoken clause so trailing [pause breath] never steals dwell; never bleeds past bt.end)
+      const beatStop = resolveBeatStop(b);
+      if (beatStop) {
+        const lastClause = Array.isArray(bt.clauses) && bt.clauses.length ? bt.clauses[bt.clauses.length - 1] : null;
+        const t0 = (lastClause && Number.isFinite(lastClause.end) && lastClause.end < bt.voiceEnd)
+          ? lastClause.end
+          : bt.voiceEnd;
         const t1 = bt.end;
         const already = thinkOps.some((x) => x.t0 <= t0 + 0.05 && x.t1 >= t1 - 0.05);
         if (!already && t1 > t0 + 0.1) {
           thinkOps.push({
             t0,
             t1,
-            prompt: th.prompt || th.q || (typeof b.think === 'string' ? b.think : 'Predict what happens next.'),
-            target: th.target || null,
-            box: th.box || null,
-            dim: th.dim != null ? Number(th.dim) : DEFAULTS.ponderDim,
-            badgeC: th.badgeC || 'c3',
+            prompt: beatStop.prompt,
+            target: beatStop.target,
+            box: beatStop.box,
+            dim: beatStop.dim,
+            badgeC: beatStop.badgeC,
           });
+          keyframes.push({ t: roundSec((t0 + t1) * 0.5), beatId: bt.id, kind: 'think-mid' });
         }
       }
 
@@ -3699,14 +3781,79 @@
   }
 
   function evalThinkAt(thinkOps, t) {
+    const seg01 = (q, a, b) => clamp((q - a) / Math.max(1e-6, b - a), 0, 1);
+    const easeBackQ = (p) => {
+      const k = clamp(p, 0, 1);
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
+    };
+    let th = null;
     for (let i = 0; i < thinkOps.length; i++) {
-      const th = thinkOps[i];
-      if (t >= th.t0 && t <= th.t1) {
-        const p = clamp((t - th.t0) / Math.min(0.9, Math.max(0.25, th.t1 - th.t0)), 0, 1);
-        return { active: true, p, op: th };
+      const cand = thinkOps[i];
+      if (t >= cand.t0 && t < cand.t1) { th = cand; break; }
+    }
+    if (!th) {
+      for (let i = 0; i < thinkOps.length; i++) {
+        const cand = thinkOps[i];
+        if (t >= cand.t0 && t <= cand.t1) { th = cand; break; }
       }
     }
-    return { active: false, p: 0, op: null };
+    if (th) {
+      const u = t - th.t0;
+      const hold = Math.max(0.1, th.t1 - th.t0);
+      const enterSec = Math.min(Q_ENTER_SEC, hold * 0.4);
+      const exitSec = Math.min(Q_EXIT_SEC, hold * 0.4);
+      const popScale = Math.min(1, enterSec / Q_ENTER_SEC);
+      const dwellStart = Math.min(0.7, enterSec + Math.min(0.1, Math.max(0, hold - enterSec - exitSec) * 0.2));
+      const dimInSec = Math.min(0.45, enterSec * 0.75);
+      const enter = easeOut(seg01(u, 0, enterSec));
+      const exit = easeIo(seg01(u, hold - exitSec, hold));
+      const A = enter * (1 - exit);
+      const dy = 18 * (1 - enter) - 10 * exit;
+      const pop = 0.88 + 0.12 * easeBackQ(seg01(u, 0.12 * popScale, 0.62 * popScale));
+      const dwell = seg01(u, dwellStart, hold - exitSec);
+      const dimK = easeOut(seg01(u, 0, dimInSec)) * (1 - exit);
+      const p = clamp(u / Math.max(1e-6, hold), 0, 1);
+      return {
+        active: true,
+        t0: th.t0,
+        t1: th.t1,
+        u,
+        hold,
+        p,
+        enter,
+        exit,
+        A,
+        dy,
+        pop,
+        dwell,
+        dimK,
+        target: th.target || null,
+        prompt: th.prompt,
+        badgeC: th.badgeC || 'c3',
+        op: th,
+      };
+    }
+    return {
+      active: false,
+      t0: 0,
+      t1: 0,
+      u: 0,
+      hold: 0,
+      p: 0,
+      enter: 0,
+      exit: 0,
+      A: 0,
+      dy: 0,
+      pop: 0.88,
+      dwell: 0,
+      dimK: 0,
+      target: null,
+      prompt: null,
+      badgeC: 'c3',
+      op: null,
+    };
   }
 
   function findBeatAt(beats, t) {
@@ -4057,7 +4204,7 @@
         }
       }
 
-      const thinkDim = thinkInfo.active ? thinkInfo.op.dim : 1;
+      const thinkDim = thinkInfo.active ? (1 - (1 - thinkInfo.op.dim) * thinkInfo.dimK) : 1;
       const isSemDim = semState === 'rejected' || semState === 'unknown';
       const baseA = vis.visible
         ? clamp(vis.a * (isSemDim ? stateAlpha : 1) * offAlpha * (live > 0 ? 1 : thinkDim), 0, 1)
@@ -4224,10 +4371,15 @@
       const fadeOut = rawP > 0.80 ? (1 - smootherstep01((rawP - 0.80) / 0.20)) : 1;
       const a = clamp(fadeIn * fadeOut, 0, 1);
       const text = interpolateString(op.text, numbers);
+      const isMath = Boolean(
+        op.explicitTex
+        || (Ink.isWholeMathExpression ? Ink.isWholeMathExpression(text) : (op.isMath || (Ink.looksLikeLatex && Ink.looksLikeLatex(text))))
+      );
       activeProvenance.push({
         from: op.from,
         to: op.to,
         text,
+        isMath,
         c: op.c || 'c3',
         size: op.size || 46,
         t0: op.t0,
@@ -4489,6 +4641,7 @@
             _partRejected: Boolean(pState.rejected),
             _focusGroup: useSubDim ? undefined : pState.id,
             _focusRank: helpers.focusRank,
+            _partTag: pState.id,
             a: pState.baseA,
             x: pState.dx || 0,
             y: pState.dy || 0,
@@ -4646,22 +4799,12 @@
         }, { captureKeys: true, _onBox: (box) => mergeRejectBox(pState.id, box) });
       }
 
-      // Layer 4: veil (optional spotDim paper veil + predict/ponder veil at 0.30)
+      // Layer 4: veil (optional spotDim paper veil)
       const overlayAnchors = frame.camAnchors || assets.anchors;
       for (const { pState, defObj } of visibleParts) {
         if (defObj.layers && typeof defObj.layers.veil === 'function') {
           withPartTransform(pState, (_partCtx, drawState) => defObj.layers.veil(S, drawState, ctx));
         }
-      }
-      if (frame.think.active && Ink.fx && typeof Ink.fx.run === 'function') {
-        const th = frame.think.op;
-        const thTargetRaw = th.target && (overlayAnchors[th.target] || assets.anchors[th.target]);
-        const thBox = toRectBox(th.box) || toRectBox(thTargetRaw) || { x: SAFE.x0, y: SAFE.y0, w: SAFE.x1 - SAFE.x0, h: SAFE.y1 - SAFE.y0 };
-        Ink.fx.run(S, 'ponder', { box: thBox, anchors: overlayAnchors }, frame.think.p, {
-          prompt: interpolateString(th.prompt, numbers),
-          dim: th.dim,
-          badgeC: th.badgeC,
-        });
       }
 
       // Layer 5: over (active focusMark container keylines on non-text panels, Ink.cue overlays & T2-7 provenance travel)
@@ -4690,9 +4833,10 @@
       for (const pv of frame.activeProvenance || []) {
         if (!(pv.a > 0.002)) continue;
         const drawProv = () => {
+          const useMath = Boolean(pv.isMath || (Ink.isWholeMathExpression && Ink.isWholeMathExpression(pv.text)));
           if (pv.p > 0.02 && typeof S.path === 'function') {
             const pts = [];
-            const steps = 12;
+            const steps = 16;
             for (let si = 0; si <= steps; si++) {
               const u = pv.p * (si / steps);
               pts.push([
@@ -4700,19 +4844,60 @@
                 mix(pv.fromPt[1], pv.toPt[1], u) - pv.arcLift * Math.sin(Math.PI * u),
               ]);
             }
-            S.path(pts, { c: pv.c, w: 3, pen: '4b', dash: '10 8', fill: null, a: pv.a * 0.55, dimExempt: true });
+            const trimDist = useMath ? 34 : 30;
+            let accLen = 0;
+            for (let si = 1; si < pts.length; si++) {
+              accLen += Math.hypot(pts[si][0] - pts[si - 1][0], pts[si][1] - pts[si - 1][1]);
+            }
+            if (accLen > trimDist + 8) {
+              const targetLen = accLen - trimDist;
+              const trimmed = [pts[0]];
+              let curLen = 0;
+              for (let si = 1; si < pts.length; si++) {
+                const segLen = Math.hypot(pts[si][0] - pts[si - 1][0], pts[si][1] - pts[si - 1][1]);
+                if (curLen + segLen >= targetLen) {
+                  const rem = segLen > 1e-6 ? clamp((targetLen - curLen) / segLen, 0, 1) : 0;
+                  trimmed.push([
+                    mix(pts[si - 1][0], pts[si][0], rem),
+                    mix(pts[si - 1][1], pts[si][1], rem),
+                  ]);
+                  break;
+                }
+                trimmed.push(pts[si]);
+                curLen += segLen;
+              }
+              if (trimmed.length >= 2) {
+                S.path(trimmed, { c: pv.c, w: 3, pen: '4b', dash: '10 8', fill: null, a: pv.a * 0.55, dimExempt: true });
+              }
+            }
           }
-          if (pv.text && typeof S.label === 'function') {
-            S.label(pv.x, pv.y, pv.text, {
-              c: pv.c,
-              size: pv.size || 46,
-              font: 'tabular',
-              preserveCase: true,
-              anchor: 'middle',
-              live: 1,
-              a: pv.a,
-              dimExempt: true,
-            });
+          if (pv.text) {
+            const effPvText = useMath && Ink.unwrapMathDelimiters ? Ink.unwrapMathDelimiters(pv.text) : pv.text;
+            const texPromoted = useMath
+              ? String(effPvText).replace(/\\tfrac\b/g, '\\dfrac')
+              : effPvText;
+            if (useMath && typeof S.math === 'function') {
+              S.math(pv.x, pv.y, texPromoted, {
+                c: pv.c,
+                size: Math.max(52, Math.round((pv.size || 46) * 1.25)),
+                anchor: 'middle',
+                live: 1,
+                a: pv.a,
+                dimExempt: true,
+                focus: false,
+              });
+            } else if (typeof S.label === 'function') {
+              S.label(pv.x, pv.y, effPvText, {
+                c: pv.c,
+                size: pv.size || 46,
+                font: 'tabular',
+                preserveCase: true,
+                anchor: 'middle',
+                live: 1,
+                a: pv.a,
+                dimExempt: true,
+              });
+            }
           }
         };
         if (typeof S.g === 'function') S.g({ dim: false }, drawProv);
@@ -4726,8 +4911,9 @@
         }
         if (pState.rejected && typeof S.rejectMark === 'function') {
           const explicitBox = toRectBox(defObj.rejectBox || defObj.strikeBox);
+          const declaredRejBox = explicitBox || toRectBox(pState.box);
           const renderedBox = !explicitBox ? capturedRejectBoxes[pState.id] : null;
-          const baseRejBox = explicitBox || (renderedBox ? null : toRectBox(pState.box));
+          const baseRejBox = explicitBox || (renderedBox ? null : declaredRejBox);
           const rejBox = renderedBox || (baseRejBox
             ? {
                 x: baseRejBox.x + (pState.dx || 0),
@@ -4745,10 +4931,25 @@
               rejectNote: pState.rejectNote || pState.rejectTag || null,
               noteAt: defObj.rejectNoteAt || null,
               noteSize: defObj.rejectNoteSize || 40,
+              minBracketH: Math.max(104, Math.min(140, declaredRejBox ? declaredRejBox.h : 104)),
               stageCoords: Boolean(renderedBox),
             });
           }
         }
+      }
+
+      // Layer 7: Q-B think/predict/compute card (renders strictly above Layers 1-6; dims & Rose-blurs everything behind it)
+      if (frame.think.active && Ink.fx && typeof Ink.fx.run === 'function') {
+        const th = frame.think.op;
+        const thTargetRaw = th.target && (overlayAnchors[th.target] || assets.anchors[th.target]);
+        const thBox = toRectBox(th.box) || toRectBox(thTargetRaw) || { x: SAFE.x0, y: SAFE.y0, w: SAFE.x1 - SAFE.x0, h: SAFE.y1 - SAFE.y0 };
+        Ink.fx.run(S, 'ponder', { box: thBox, anchors: overlayAnchors }, frame.think.p, {
+          u: frame.think.u,
+          hold: frame.think.hold,
+          prompt: interpolateString(th.prompt, numbers),
+          dim: th.dim,
+          badgeC: th.badgeC,
+        });
       }
     });
 
@@ -5027,7 +5228,7 @@
       const cl = bt.clauses[ci];
       if (cl) return roundSec(Math.min(cl.end, Math.max(cl.start, (cl.start + cl.end) * 0.5)));
     }
-    if (st.paused && (move && move.hold || bt.pauses.length || bt.beat.think || bt.beat.predict)) {
+    if (st.paused && (move && move.hold || bt.pauses.length || resolveBeatStop(bt.beat))) {
       if (bt.pauses.length) return bt.pauses[0].start;
       return roundSec(Math.min(bt.end - 0.05, bt.voiceEnd + 0.4));
     }
@@ -5315,6 +5516,9 @@
     pointPauseSec: POINT_PAUSE_SEC,
     SHOT_VERBS,
     NOOP_ZOOM_MIN_SCALE,
+    Q_ENTER_SEC,
+    Q_EXIT_SEC,
+    Q_HOLD_MIN_SEC,
     resolveZoomScale,
     checkNoopZoom,
     parsePauseSegments,

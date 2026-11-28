@@ -252,3 +252,9 @@
   color: var(--ink-dp) !important;
   opacity: 1 !important;
 }
+
+/* Sprint 6 §2.3 E-B2: Rose lit equation term takes twin's text-accent hue (scoped to Rose [data-eq-accent]; Night untouched) */
+.ink-math-item[data-eq-accent] .ink-math-lv.ink-lvw-1000,
+.ink-math-item[data-eq-accent] .ink-math-lv.ink-lvw-1000 * {
+  color: var(--ink-eq-accent) !important;
+}

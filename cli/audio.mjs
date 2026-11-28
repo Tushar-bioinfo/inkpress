@@ -14,6 +14,7 @@ import {
   parseScriptInput,
   resolvePointPauseSec,
   stripPauseTags,
+  trailingPauseSecFromSegments,
 } from './audio-text.mjs';
 import {
   SUBTLE_EARCON_MAX_PEAK,
@@ -45,11 +46,13 @@ export const CALM_TUTOR_WPM_BOUNDS = Object.freeze({
   failAbove: 168,
 });
 
+export const Q_HOLD_MIN_SEC = 3.5;
+
 export const CALM_TUTOR_HOLDS = Object.freeze({
   leadSec: 0.3,
   holdSec: 1.5,
   resultHoldSec: 1.7,
-  predictHoldSec: 5.5,
+  predictHoldSec: 4.5,
   computeHoldSec: 6.5,
 });
 
@@ -124,14 +127,138 @@ export function quantizeAdaptiveRate(currentRate, spokenWpm, cfg = {}) {
   return Number(clamped.toFixed(4));
 }
 
-function resolveAdaptiveConfig(optsAdaptive, presetAdaptive) {
-  if (optsAdaptive === false || optsAdaptive === null) return null;
-  const base = presetAdaptive || AUDIO_PRESETS['calm-tutor'].adaptiveWpm;
-  if (optsAdaptive === true) return { ...ADAPTIVE_WPM_RATE_CONFIG, ...base };
-  if (optsAdaptive && typeof optsAdaptive === 'object') {
-    return { ...ADAPTIVE_WPM_RATE_CONFIG, ...base, ...optsAdaptive };
+function clampScaledRate(val) {
+  return Number(Math.max(0.5, Math.min(1.8, Number(val))).toFixed(4));
+}
+
+function scaleAdaptiveConfig(cfg, baseRate, presetRate) {
+  const bRate = Number(baseRate);
+  const pRate = Number(presetRate);
+  if (!Number.isFinite(bRate) || bRate <= 0 || !Number.isFinite(pRate) || pRate <= 0 || Math.abs(bRate - pRate) <= 1e-4) {
+    return cfg;
   }
-  return presetAdaptive ? { ...ADAPTIVE_WPM_RATE_CONFIG, ...presetAdaptive } : null;
+  const scale = bRate / pRate;
+  const out = { ...cfg };
+  for (const key of ['min', 'max', 'target', 'warnAbove', 'failAbove']) {
+    if (out[key] != null && Number.isFinite(Number(out[key]))) {
+      out[key] = Number((Number(out[key]) * scale).toFixed(2));
+    }
+  }
+  const safeBase = clampScaledRate(bRate);
+  let minRate = out.minRate != null && Number.isFinite(Number(out.minRate))
+    ? clampScaledRate(Number(out.minRate) * scale)
+    : safeBase;
+  let maxRate = out.maxRate != null && Number.isFinite(Number(out.maxRate))
+    ? clampScaledRate(Number(out.maxRate) * scale)
+    : safeBase;
+  if (minRate > safeBase) minRate = safeBase;
+  if (maxRate < safeBase) maxRate = safeBase;
+  if (minRate > maxRate) minRate = maxRate;
+  out.minRate = minRate;
+  out.maxRate = maxRate;
+  return out;
+}
+
+const ADAPTIVE_WPM_ALLOWED_KEYS = new Set([
+  'min', 'max', 'target', 'warnAbove', 'failAbove', 'step', 'minRate', 'maxRate',
+]);
+
+function normalizeAdaptiveOption(rawVal, flagName = 'adaptiveWpm') {
+  if (rawVal === undefined) return undefined;
+  if (rawVal === null) return null;
+  if (rawVal === true || rawVal === 1) return true;
+  if (rawVal === false || rawVal === 0) return false;
+  if (typeof rawVal === 'string') {
+    const norm = rawVal.trim().toLowerCase();
+    if (norm === 'true' || norm === '1') return true;
+    if (norm === 'false' || norm === '0') return false;
+    throw new Error(`Invalid ${flagName} ${JSON.stringify(rawVal)} (expected true|false|1|0)`);
+  }
+  const isPlainObj = rawVal !== null
+    && typeof rawVal === 'object'
+    && !Array.isArray(rawVal)
+    && (Object.getPrototypeOf(rawVal) === Object.prototype || Object.getPrototypeOf(rawVal) === null);
+  if (isPlainObj) {
+    const cleaned = {};
+    for (const key of Object.keys(rawVal)) {
+      if (!ADAPTIVE_WPM_ALLOWED_KEYS.has(key)) {
+        throw new Error(`Invalid ${flagName} key ${JSON.stringify(key)} (allowed: ${[...ADAPTIVE_WPM_ALLOWED_KEYS].join(', ')})`);
+      }
+      const val = rawVal[key];
+      if (val === undefined) continue;
+      if ((typeof val !== 'number' && typeof val !== 'string') || (typeof val === 'string' && val.trim() === '')) {
+        throw new Error(`Invalid ${flagName}.${key} ${JSON.stringify(val)} (expected finite positive number)`);
+      }
+      const num = Number(val);
+      if (!Number.isFinite(num) || num <= 0) {
+        throw new Error(`Invalid ${flagName}.${key} ${JSON.stringify(val)} (expected finite positive number)`);
+      }
+      cleaned[key] = num;
+    }
+    if (cleaned.min !== undefined && cleaned.max !== undefined && cleaned.min > cleaned.max) {
+      throw new Error(`Invalid ${flagName} bounds: min (${cleaned.min}) > max (${cleaned.max})`);
+    }
+    if (cleaned.minRate !== undefined && cleaned.maxRate !== undefined && cleaned.minRate > cleaned.maxRate) {
+      throw new Error(`Invalid ${flagName} rate bounds: minRate (${cleaned.minRate}) > maxRate (${cleaned.maxRate})`);
+    }
+    if (cleaned.warnAbove !== undefined && cleaned.failAbove !== undefined && cleaned.warnAbove > cleaned.failAbove) {
+      throw new Error(`Invalid ${flagName} thresholds: warnAbove (${cleaned.warnAbove}) > failAbove (${cleaned.failAbove})`);
+    }
+    return cleaned;
+  }
+  throw new Error(`Invalid ${flagName} ${JSON.stringify(rawVal)} (expected true|false|1|0 or config object)`);
+}
+
+/** Resolve adaptive WPM configuration, disabling on false/null and scaling bounds proportionally for non-default rates. */
+export function resolveAdaptiveConfig(optsAdaptive, presetAdaptive, { baseRate, presetRate } = {}) {
+  const normalized = normalizeAdaptiveOption(optsAdaptive, 'adaptiveWpm');
+  if (normalized === false || normalized === null) return null;
+  const base = presetAdaptive || AUDIO_PRESETS['calm-tutor'].adaptiveWpm;
+  if (normalized === true) {
+    return scaleAdaptiveConfig({ ...ADAPTIVE_WPM_RATE_CONFIG, ...base }, baseRate, presetRate);
+  }
+  if (normalized && typeof normalized === 'object') {
+    const merged = { ...ADAPTIVE_WPM_RATE_CONFIG, ...base, ...normalized };
+    if (merged.min > merged.max) {
+      throw new Error(`Invalid adaptiveWpm bounds: min (${merged.min}) > max (${merged.max})`);
+    }
+    if (merged.minRate > merged.maxRate) {
+      throw new Error(`Invalid adaptiveWpm rate bounds: minRate (${merged.minRate}) > maxRate (${merged.maxRate})`);
+    }
+    if (normalized.target !== undefined) {
+      if (merged.target < merged.min || merged.target > merged.max) {
+        throw new Error(`Invalid adaptiveWpm target (${merged.target}) outside [${merged.min}, ${merged.max}]`);
+      }
+    } else if (normalized.min !== undefined || normalized.max !== undefined) {
+      merged.target = Math.min(merged.max, Math.max(merged.min, merged.target));
+    }
+    if (normalized.max !== undefined) {
+      if (normalized.failAbove === undefined) {
+        merged.failAbove = merged.max + 13;
+      }
+      if (merged.failAbove != null && merged.failAbove < merged.max) {
+        throw new Error(`Invalid adaptiveWpm thresholds: failAbove (${merged.failAbove}) < max (${merged.max})`);
+      }
+      if (normalized.warnAbove === undefined) {
+        merged.warnAbove = Math.min(merged.max + 3, merged.failAbove);
+      }
+    }
+    if (merged.warnAbove != null && merged.warnAbove < merged.max) {
+      throw new Error(`Invalid adaptiveWpm thresholds: warnAbove (${merged.warnAbove}) < max (${merged.max})`);
+    }
+    if (merged.failAbove != null && merged.failAbove < merged.max) {
+      throw new Error(`Invalid adaptiveWpm thresholds: failAbove (${merged.failAbove}) < max (${merged.max})`);
+    }
+    if (merged.warnAbove != null && merged.failAbove != null && merged.warnAbove > merged.failAbove) {
+      throw new Error(`Invalid adaptiveWpm thresholds: warnAbove (${merged.warnAbove}) > failAbove (${merged.failAbove})`);
+    }
+    const hasExplicitBound = ['min', 'max', 'target', 'warnAbove', 'failAbove', 'minRate', 'maxRate']
+      .some((k) => normalized[k] !== undefined);
+    return hasExplicitBound ? merged : scaleAdaptiveConfig(merged, baseRate, presetRate);
+  }
+  return presetAdaptive
+    ? scaleAdaptiveConfig({ ...ADAPTIVE_WPM_RATE_CONFIG, ...presetAdaptive }, baseRate, presetRate)
+    : null;
 }
 
 /** Splice synthesized speech clause PCM buffers with exact zero-sample PCM silence for inline pauses. */
@@ -224,7 +351,13 @@ export async function synthesizeNarrationWithPauses(narration, opts = {}) {
   const targetSampleRate = Number(opts.sampleRate) > 0 ? Number(opts.sampleRate) : AUDIO_SAMPLE_RATE;
   const synth = opts.synth || null;
   const batchFn = typeof opts.synthBatch === 'function' ? opts.synthBatch : synthesizeBatch;
-  const adaptiveCfg = resolveAdaptiveConfig(opts.adaptiveWpm, preset.adaptiveWpm);
+  const hasExplicitRate = opts.rate != null;
+  const parsedOptAdaptive = normalizeAdaptiveOption(opts.adaptiveWpm, 'adaptiveWpm');
+  const effectiveAdaptiveOpt = (hasExplicitRate && parsedOptAdaptive === undefined) ? false : parsedOptAdaptive;
+  const adaptiveCfg = resolveAdaptiveConfig(effectiveAdaptiveOpt, preset.adaptiveWpm, {
+    baseRate: rateUsed,
+    presetRate: preset.rate,
+  });
   const maxPasses = Math.max(1, Number(opts.maxAdaptivePasses) || 2);
 
   const rawText = String(narration ?? '');
@@ -361,13 +494,68 @@ function normalizeEpisodeScenes(episode) {
   return scenes;
 }
 
-function resolveBeatHoldSec(beat, preset) {
-  const explicit = beat?.holds?.postSec ?? beat?.audioHold;
-  if (Number.isFinite(Number(explicit))) return Math.max(0, Number(explicit));
-  if (beat?.stop === 'compute') return preset.computeHoldSec ?? preset.predictHoldSec ?? preset.holdSec;
-  if (beat?.stop || beat?.think) return preset.predictHoldSec ?? preset.holdSec;
-  if (beat?.result) return preset.resultHoldSec ?? preset.holdSec;
-  return preset.holdSec;
+function parseFiniteSec(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  if (typeof raw === 'string') {
+    if (raw.trim() === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function getBeatStopInfo(beat) {
+  if (!beat) return { isStop: false, isCompute: false };
+  const rawStop = typeof beat.stop === 'string' ? beat.stop.trim().toLowerCase() : '';
+  const hasStopFlag = Boolean(
+    rawStop
+    || (beat.stop && typeof beat.stop === 'object' && !Array.isArray(beat.stop))
+    || beat.stop === true,
+  );
+  const isStop = Boolean(beat.think || beat.predict || beat.compute || hasStopFlag);
+  const isCompute = Boolean(beat.compute || rawStop === 'compute');
+  return { isStop, isCompute };
+}
+
+function isQuestionStopBeat(beat) {
+  return getBeatStopInfo(beat).isStop;
+}
+
+/** Resolve post-beat hold duration, enforcing the Q-B minimum hold floor (`3.5s`) on question stops. */
+export function resolveBeatHoldSec(beat, preset = null, { minExplicitSec = 0 } = {}) {
+  const { isStop, isCompute } = getBeatStopInfo(beat);
+  const explicit = parseFiniteSec(beat?.holds?.postSec)
+    ?? parseFiniteSec(beat?.audioHold)
+    ?? parseFiniteSec(beat?.holdSec);
+  if (explicit !== null) {
+    return isStop
+      ? Math.max(Q_HOLD_MIN_SEC, explicit)
+      : Math.max(minExplicitSec, explicit);
+  }
+  if (isCompute) {
+    return Math.max(Q_HOLD_MIN_SEC, preset?.computeHoldSec ?? preset?.predictHoldSec ?? preset?.holdSec ?? 6.5);
+  }
+  if (isStop) {
+    return Math.max(Q_HOLD_MIN_SEC, preset?.predictHoldSec ?? preset?.holdSec ?? 4.5);
+  }
+  if (beat?.result) {
+    return preset?.resultHoldSec ?? preset?.holdSec ?? 0.65;
+  }
+  return preset?.holdSec ?? 0.65;
+}
+
+/** Resolve effective post-beat hold, absorbing trailing inline `[pause ...]` into non-stop holds while keeping question stops intact. */
+export function resolveEffectiveBeatHoldSec(beat, preset = null, segments = [], opts = {}) {
+  const rawHoldSec = resolveBeatHoldSec(beat, preset, opts);
+  const trailingPauseSec = trailingPauseSecFromSegments(segments);
+  if (isQuestionStopBeat(beat)) {
+    return { holdSec: rawHoldSec, rawHoldSec, trailingPauseSec };
+  }
+  return {
+    holdSec: roundSec(Math.max(0, rawHoldSec - trailingPauseSec)),
+    rawHoldSec,
+    trailingPauseSec,
+  };
 }
 
 /**
@@ -380,7 +568,10 @@ export async function buildEpisodeNarration(episode, opts = {}) {
   const preset = resolveAudioPreset(presetName);
   const reqEngine = opts.engine || episode?.audio?.engine || preset.engine || 'auto';
   const reqVoice = opts.voice || episode?.audio?.voice || preset.voice || 'tutor';
-  const baseRate = Number(opts.rate != null ? opts.rate : (episode?.audio?.rate != null ? episode.audio.rate : preset.rate)) || preset.rate;
+  const fallbackRate = episode?.audio?.rate != null
+    ? episode.audio.rate
+    : (profile?.audioRate != null ? profile.audioRate : preset.rate);
+  const baseRate = Number(opts.rate != null ? opts.rate : fallbackRate) || preset.rate;
   const sfxMode = String(opts.sfx || episode?.audio?.sfx || preset.sfx || 'subtle').toLowerCase();
   const pronounce = { ...(episode?.pronounce || {}), ...(opts.pronounce || {}) };
   const cacheDir = getAudioCacheDir(opts.cacheDir);
@@ -388,10 +579,15 @@ export async function buildEpisodeNarration(episode, opts = {}) {
   const targetSampleRate = Number(opts.sampleRate) > 0 ? Number(opts.sampleRate) : AUDIO_SAMPLE_RATE;
   const synth = opts.synth || null;
   const batchFn = typeof opts.synthBatch === 'function' ? opts.synthBatch : synthesizeBatch;
-  const adaptiveCfg = resolveAdaptiveConfig(
-    opts.adaptiveWpm !== undefined ? opts.adaptiveWpm : episode?.audio?.adaptiveWpm,
-    preset.adaptiveWpm,
-  );
+  const hasExplicitRate = opts.rate != null;
+  const parsedOptAdaptive = normalizeAdaptiveOption(opts.adaptiveWpm, 'adaptiveWpm');
+  const rawAdaptiveOpt = parsedOptAdaptive !== undefined
+    ? parsedOptAdaptive
+    : (hasExplicitRate ? false : episode?.audio?.adaptiveWpm);
+  const adaptiveCfg = resolveAdaptiveConfig(rawAdaptiveOpt, preset.adaptiveWpm, {
+    baseRate,
+    presetRate: preset.rate,
+  });
   const maxPasses = Math.max(1, Number(opts.maxAdaptivePasses) || 2);
   const pointPauseSec = resolvePointPauseSec({ pointPauseSec: opts.pointPauseSec, episode });
 
@@ -408,10 +604,9 @@ export async function buildEpisodeNarration(episode, opts = {}) {
       const segments = parsePauseSegments(rawText, { pointPauseSec });
       const sayPlain = stripPauseTags(rawText);
       const words = countSpokenWords(sayPlain);
-      const leadSec = Number.isFinite(Number(beat.holds?.leadSec ?? beat.audioLead))
-        ? Math.max(0, Number(beat.holds?.leadSec ?? beat.audioLead))
-        : preset.leadSec;
-      const holdSec = resolveBeatHoldSec(beat, preset);
+      const explicitLead = parseFiniteSec(beat.holds?.leadSec) ?? parseFiniteSec(beat.audioLead);
+      const leadSec = explicitLead !== null ? Math.max(0, explicitLead) : preset.leadSec;
+      const { holdSec, trailingPauseSec } = resolveEffectiveBeatHoldSec(beat, preset, segments);
       const beatVoice = beat.voice || reqVoice;
 
       const speechClauses = [];
@@ -434,6 +629,7 @@ export async function buildEpisodeNarration(episode, opts = {}) {
         speechClauses,
         leadSec,
         holdSec,
+        trailingPauseSec,
         rateUsed: baseRate,
         spliced: null,
         cachedFlags: [],
@@ -567,7 +763,7 @@ export async function buildEpisodeNarration(episode, opts = {}) {
       }
 
       if (sfxMode === 'subtle') {
-        if (ent.beat?.stop || ent.beat?.think) {
+        if (isQuestionStopBeat(ent.beat)) {
           const ponderAt = Math.min(Math.max(beatStartSec, beatEndSec - 0.3), voiceEndSec);
           sfxEvents.push({
             kind: 'ponder',
@@ -650,6 +846,7 @@ export async function buildEpisodeNarration(episode, opts = {}) {
         voiceSceneStartSec: roundSec(voiceSceneStartSec),
         leadSec: roundSec(hasSpeech || clipDurSec > 0 ? ent.leadSec : 0),
         holdSec: roundSec(ent.holdSec),
+        trailingPauseSec: roundSec(ent.trailingPauseSec),
         durSec: roundSec(durSec),
         clipDurSec: roundSec(clipDurSec),
         spokenSec: sp.spokenSec,
@@ -857,9 +1054,16 @@ export async function synthesizeLessonAudio(spec, flags = {}) {
   const sfxMode = String(flags.sfx || spec.audio?.sfx || profile.audioSfx || preset?.sfx || 'subtle').toLowerCase();
   const pronounce = spec.pronounce || {};
   const beats = Array.isArray(spec.beats) ? spec.beats : [];
+  const rawFlagAdaptive = flags.adaptiveWpm !== undefined ? flags.adaptiveWpm : flags['adaptive-wpm'];
+  const explicitAdaptive = normalizeAdaptiveOption(rawFlagAdaptive, '--adaptive-wpm');
+  const hasExplicitRate = flags.rate != null;
+  const effectiveAdaptiveOpt = explicitAdaptive !== undefined
+    ? explicitAdaptive
+    : (hasExplicitRate ? false : spec.audio?.adaptiveWpm);
   const adaptiveCfg = resolveAdaptiveConfig(
-    flags.adaptiveWpm !== undefined ? flags.adaptiveWpm : spec.audio?.adaptiveWpm,
+    effectiveAdaptiveOpt,
     preset?.adaptiveWpm || null,
+    { baseRate: rate, presetRate: preset?.rate },
   );
   const cacheDir = getAudioCacheDir(flags.cacheDir);
   const synth = flags.synth || null;
@@ -881,18 +1085,20 @@ export async function synthesizeLessonAudio(spec, flags = {}) {
     const hasInlinePauses = segments.some((s) => s.kind === 'pause');
     const speechSegs = segments.filter((s) => s.kind === 'speech');
     if (speechSegs.length === 0) {
-      beatMap.push({ k, hasAudio: false, rawText: '', sayPlain: '', spoken: '', segments, words: 0, lead: 0, hold: 0 });
+      const isStop = isQuestionStopBeat(b);
+      const explicitLead = parseFiniteSec(b?.holds?.leadSec) ?? parseFiniteSec(b?.audioLead);
+      const lead = isStop ? (explicitLead !== null ? Math.max(0, explicitLead) : (preset ? preset.leadSec : 0.35)) : 0;
+      const hold = isStop ? resolveBeatHoldSec(b, preset, { minExplicitSec: 0.15 }) : 0;
+      const pauseSp = isStop ? splicePauseSegments(segments, [], targetSampleRate) : null;
+      const pauseDur = pauseSp ? pauseSp.samples.length / pauseSp.sampleRate : 0;
+      beatMap.push({ k, hasAudio: false, rawText: '', sayPlain: '', spoken: '', segments, words: 0, lead, hold, pauseDur });
       continue;
     }
 
     const defaultLead = preset ? preset.leadSec : 0.35;
-    const defaultHold = preset ? resolveBeatHoldSec(b, preset) : 0.65;
-    const lead = Number.isFinite(Number(b.holds?.leadSec ?? b.audioLead))
-      ? Math.max(0, Number(b.holds?.leadSec ?? b.audioLead))
-      : defaultLead;
-    const hold = Number.isFinite(Number(b.holds?.postSec ?? b.audioHold))
-      ? Math.max(0.15, Number(b.holds?.postSec ?? b.audioHold))
-      : defaultHold;
+    const explicitLead = parseFiniteSec(b.holds?.leadSec) ?? parseFiniteSec(b.audioLead);
+    const lead = explicitLead !== null ? Math.max(0, explicitLead) : defaultLead;
+    const { holdSec: hold } = resolveEffectiveBeatHoldSec(b, preset, segments, { minExplicitSec: 0.15 });
 
     const startIdx = items.length;
     if (hasInlinePauses || adaptiveCfg || speechSegs.length > 1) {
@@ -980,8 +1186,25 @@ export async function synthesizeLessonAudio(spec, flags = {}) {
 
   for (const bm of beatMap) {
     if (!bm.hasAudio) {
-      timings.push({ k: bm.k, minDur: 0, audioDur: 0, lead: 0, hold: 0 });
-      beatClips.push({ k: bm.k, dur: 0, dataUri: null, text: '', sayPlain: '', spoken: '' });
+      const pauseDur = bm.pauseDur || 0;
+      const minDur = (bm.lead || 0) + pauseDur + (bm.hold || 0);
+      timings.push({
+        k: bm.k,
+        minDur: Number(minDur.toFixed(3)),
+        audioDur: Number(pauseDur.toFixed(3)),
+        lead: bm.lead || 0,
+        hold: bm.hold || 0,
+      });
+      beatClips.push({
+        k: bm.k,
+        lead: bm.lead || 0,
+        hold: bm.hold || 0,
+        dur: 0,
+        dataUri: null,
+        text: '',
+        sayPlain: '',
+        spoken: '',
+      });
       continue;
     }
     cachedCount += bm.cachedCount;
@@ -1370,7 +1593,8 @@ async function runAudioLesson(pos, flags) {
       });
       cursor = startSec + bc.dur + (bc.hold ?? 0.65);
     } else {
-      cursor += 1.5;
+      const timingMinDur = Number(lessonAudio.timings[k]?.minDur) || 0;
+      cursor += timingMinDur > 0 ? timingMinDur : 1.5;
     }
   }
   if (lessonAudio.sfxMode === 'subtle') {

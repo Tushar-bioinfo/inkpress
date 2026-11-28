@@ -1,32 +1,22 @@
-# Team 2 State — Visuals / Engine / Visual Lint (Sprint 5)
+# Team 2 State — Visuals / Engine / Visual Lint (Sprint 6)
 
-- **Status:** **SPRINT 5 + INTEGRATION 5-FIX DELTA APPROVED & HANDED OFF TO INTEGRATION** (2026-11-27)
-- **Branch / Base HEAD:** `version-2` (`a588d2eef27a90b2845d921bee210e290fb54059`, uncommitted working tree ready for Integration commit/pack)
+- **Status:** **SPRINT 6 + USER MARKUP `TWEAK` APPROVED & HANDED OFF TO INTEGRATION** (2026-11-28)
+- **Branch / Base HEAD:** `version-2` (`07450cede33ce0be8677ba3e5b2fcd7784b650f0`, ready for Integration commit/pack/golden re-bless)
 - **Active Leases:** None (`{}`)
+- **Modified Team 2 Files (18, `SCOPE_OK`):** `engine/{fx,ink,riso,video-stage}.js`, `engine/type.css`, `forms/{plot,scale}.js`, `tools/lint.mjs`, `DESIGN.md` (-345 B), `ENGINE.md` (-255 B), `test/{video-stage,tools,v3-engine-guardrails,v4-engine,v5-type,v6-visuals-locked,v8-focus-glow,v9-parts}.test.mjs`.
 
-## Locked User Workshops (3/3 Implemented)
-1. **W1 (Rose 4-Pen, R3 Slow, S2 Blur, Cut Hold, One-at-a-Time):** `sha256: 75932ae7...`
-   - 4 duotone Rose pens (`P1 #6A4BA8/#2B1A4F`, `P2 #FF5FA2/#6B0F2E`, `P3 #C9A0FF/#3D1E7A`, `P4 #D9C2FF/#C2187E`, `mute #7B6E88`), `kHue = 0`, under-op `0.85 + 0.15*w`, zero breathing (`noBreathe`).
-   - R3 Slow smootherstep (`1.8` in / `1.4` hand-off / `2.1` dim / `2.4` out), cut clock/attention hold (`holdT`), S2 `2.5 px` blur strictly on dimmed siblings (`isDimmedSibling`, never `\focus` equations), W1 §6 `floor(avail / 1.5 s)` 1-target slot cap, smooth C¹/C² `patterns/*.js`.
-2. **W2 (Night N1 Quiet Halo, Crayon Poly Fix, R3 Margin Bracket, Purge `X`/Strike):** `sha256: 5d92c2ed...`
-   - Night `N1 Quiet Halo` (`G4` single-layer `{w:6, blur:5, op:0.42, own hue, screen}`), `S.crayon` sharp polygon `pointsToSharpPolyPath`, `R3 Margin bracket` (obstacle-aware + asymmetric/inset horizontal-rule trimming + contiguous cut-row runs inside `tiles-core` left gutter), `class-shell` Rose WCAG AA (`4.80–10.74:1`), `type.css` `rgba(43, 26, 79, 0.14)`.
-3. **W3 (`T2-1..T2-9`, `pointPauseSec = 1.3 s` locked at Phase 0 gate):** `sha256: cabd04ac...`
-   - Shot verbs + `twins`, `resolveZoomScale`/`checkNoopZoom`, runtime `1.3 s` cooldown (including `zCheck.isNoop`), `engine/parts.js` (`v9-parts` 14/14).
+## Complete Delivered Scope (Zero One-Offs)
+1. **Track A (Phase 2 L2 Defects):** Mid-beat raw LaTeX leak (`looksLikeLatex`, `$...$`-first islands, KaTeX error/fallback detection, `provenance` `S.math` + `provenance-mid` + `rawLatexInText`); thin Rose `c3` stroke duotone restraint + clipped/`<use>`/`<symbol>` SVG color audit + Part 2b shape-strike parity (incl. mixed curved+straight SVG paths) + `plot.js`/`scale.js` tags; tall centered R3 margin brackets (`MIN=104`, obstacle-band clamping, non-inline shallow card/label notes, `checkRejectBracketClear`).
+2. **Track B (User-Locked Visuals Spec `514147de` + User Markup `TWEAK`):**
+   - `Q-B` index card (`0.6 s` / `>=3.5 s` min / `0.5 s`, default `4.5 s` think/predict, `6.5 s` compute, `resolveBeatStop` incl. `beat.compute`, short-stop clamping, balanced DP wrap + strict width/hyphen fallback, safe-plate clamping `[96..W-96]x[92..H-96]`, outside ragged L-shadow, `?` gutter, 3-dot timer, `transientFade` `restingContrast` exemption + `think-mid` keyframe, trailing-pause absorption 1:1 parity with `cli/audio.mjs`).
+   - **Q-B Exclusive Focus (User `TWEAK`):** Card renders on Layer 7 while ALL background elements (incl. previously `live: 1` parts, `dim: false`, Layer 5/6, KaTeX equations — excluding paper/plate frame) smoothly dim to `0.35` + `1.2 px` S2 blur (Rose) / `0.42` (Night), enforced by hard-fail `think-card-unfocused` (`thinkCardUnfocused: 0`) visual lint with clean cross-layer `isThinkCard` exemptions.
+   - `F-C` per-part orphan-label adoption (`_partTag`, two-pass `minGap+2 px`, spine exclusion, no chaining).
+   - `E-B2` Rose lit-eq `--ink-eq-accent` (`#6A4BA8`/`#C2187E`, Rose-only, un-capped twin vote, strict opaque hex `checkEqAccentTable`); Night glow unchanged.
+   - `B-1` Rose S2 blur `2.5 -> 1.2 px`, dim `0.30 -> 0.35` via single shared `ROSE_FOCUS` (`0` hardcoded `2.5` blur literals left in Team 2).
 
-## Integration 5-Fix Pre-Pack Closure (Generalized, Zero One-Offs)
-1. **`focusNoJump` (`ink video init` -> `verify`):** `video-stage.js` skips parent `_focusGroup` when `useSubDim`; `ink.js` skips synthetic parent weights when `videoAttn.focusWeights` tracks sub-keys; `fx.js` `ponder` `?` badge uses `{ live: false, dim: false }`.
-2. **`noCrossOrStrike` false positives:** `ink.js` propagates `isAxis`/`isPlotAxis`/`isGrid`/`isTableRule`/`isBeam`/`noCut`/`dash`/`role`/`a` into `drawnLines` & `graphicBoxes`; `tiles-bio.js` tags chromatids `noCut/bio-anatomy`; `forms/vectors.js` tags grid/axes; `forms/plot.js` tags PCA drops/axis; `tools/lint.mjs` keeps opaque `2.73:1` X detection.
-3. **`rejectBracketClear`:** `tiles-core.js` reserves internal left gutter + groups contiguous cut-row runs on one aligned spine (`>= 19 px` core-to-bracket air on `flow-snake`); `ink.js` clamps `[y0, y1]` inside `REJECT_SAFE`, applies full `28 px` `crowdsAnyText` to `defCand`, trims around horizontal rules, and maximizes clearance.
-4. **`spotOnePlace` (`codon-lookup`):** `forms/table.js` uses per-cell `_focusGroup: 'tbl#' + i + '_' + j`.
-5. **Night trail alpha (`scale.test.mjs`):** `forms/scale.js` resolves Rose APCA reference ink via locked W1 `ROSE_PENS` `.under` -> Night `0.90` (`0.80..0.92`), Rose `0.45`.
-
-## Verification & Final SHA-Bound Approvals
-- **L0:** `badges` 4/4, `cli` 14/14, `tour` 7/7, `scale` 2/2, `audio-video-render` 22/22, `video-cli:677` PASS, plus 16/16 Team 2 suites (`tools` 33/33, `v8-focus-glow` 15/15, `video-stage` 38/38, `forms1/2/3`, `patterns` 34/34, `v2..v9`, `story`) + `lint-semantic` 13/13 + `audio` 18/18 + `class-shell-l3` 3/3.
-- **Docs (`<= 0 B` vs `HEAD`):** `DESIGN.md` **-261 B**, `ENGINE.md` **-17 B**.
-- **Final L1 (`codex/gpt-6.2-sol` `high`, `team2-s5-integ5-review-l1-sol-r4`):** **`APPROVE`** (0B/0M/0m, `engine/ink.js` `950434407273`, `engine/tiles-core.js` `8be7156bba19`).
-- **Final L2 (`claude-opus-5-5` `high`, `team2-s5-integ5-review-l2-opus-r4`):** **`APPROVE`** (`perceptualChecked: true`, 0B/0M/0m, byte-identical `flow-snake.png`, aligned spine `x=802–821`, `~20 px` air).
-- **L3 R2 (`$committee mid` 2/2) + Audit R3 (`team2-s5-final-audit-r3-haiku`):** **`AUDIT: PASS`**.
-
-## Integration Handoff Notes (Outside Team 2 Scope)
-1. `test/tiles-core.test.mjs:380` (1 pre-W2 `strike:true` assertion) and `cli/video-lint.mjs:3957-3981` (`video-cli.test.mjs:710,897,912,968` Team 3 `camera-noop-zoom` on `tailPlot`).
-2. Run `node tools/golden.mjs record`, `tools/pack.mjs`, full 42-suite sweep, commit & Gate B.
+## SHA-Bound Approvals (`REVIEW_APPROVED`, `NORTH_STAR_OK`, `LEDGER_OK`)
+- **L0:** 15/15 Team 2 suites + `cli.test.mjs` `14/14` PASS (`video-stage` 44, `tools` 42, `v8-focus-glow` 25, `v6-visuals-locked` 9, `v3`/`v4`/`v5`/`v9` B-1 `0.35` sync 43/43 + `v2`/`v7` 15/15, `lint-semantic` 13, `tiles-core` 12, `forms1` 64, `forms2` 61, `forms3` 72, `patterns` 34, `story` 35); `golden.mjs check` `40/40` match; `git diff --check` clean; `DESIGN.md` -345 B, `ENGINE.md` -255 B.
+- **Perf & CDP Hardening (`4c1d9a53` / `f0750387`):** Linear `extractSvgPaintHexes` + live-DOM fast path + S6 `seek`/`probe` trim (`pca-axis` `avgSeek` `82.1 ms`, `avgProbe` `163.5 ms` — faster than `0f8cafa`, `0` pixel drift `40/40` golden); chunked `sampleInPageFocusMicro` (`12` samples/eval, max `2.67 s`) + `isFatalCdpError` propagation.
+- **L1 (`antigravity/gemini-pro-orchestrator-neon` `high`):** `APPROVE` — `team2-s6-final-l1-neon-r2.md`, `team2-s6-qb-fade-l1-neon.md`, `team2-s6-qb-clamp-l1-neon.md`, `team2-s6-trailing-pause-l1-neon.md`, `team2-s6-qb-focus-l1-neon-r2.md`, `team2-s6-v-tests-l1-neon.md`, `team2-s6-probe-perf-l1-neon.md`.
+- **L2 (`claudeAgent/claude-opus-5-5` `high`, `perceptualChecked: true`):** `APPROVE` — `team2-s6-final-l2-opus-r2.md` + `team2-s6-qb-focus-l2-opus.md` (thread `thread:delegated-task:command%3Amcp%3Ac3b87196-2837-46f7-a9c5-335e348e9bdd%3Adelegate-task%3Ateam2-s6-qb-focus-l2-opus-confirm`, 0B/0M/0 regressions; `40/40` golden match confirms zero visual change).
+- **Integration Handoff:** Re-pack `dist/` (`engine/ink.js`, `tools/lint.mjs`) & run final 42/42 sweep.

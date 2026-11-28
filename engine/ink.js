@@ -154,8 +154,8 @@
     pens: ROSE_PENS_FALLBACK,
     pals: ROSE_PENS_FALLBACK,
     slotOf: ROSE_SLOT_OF_FALLBACK,
-    dim: 0.30,
-    blurPx: 2.5,
+    dim: 0.35,
+    blurPx: 1.2,
     inSec: 1.8,
     outSec: 2.4,
     handoffSec: 1.4,
@@ -675,6 +675,237 @@
   const GREEK_CHAR_RE = /[\u00b5\u0370-\u03FF\u1F00-\u1FFF]/;
   const COMBINING_ACCENT_RE = /[A-Za-z\u00b5\u0370-\u03FF][\u0304\u0302\u0303]/;
   const ISLAND_TRIGGER_RE = /(?:\$[^$]+\$|[\u00b5\u0370-\u03FF\u1F00-\u1FFF]|[A-Za-z\u00b5\u0370-\u03FF][\u0304\u0302\u0303]|\b[stznpxy]\*(?!\w)|\b[stzn]\s*=\s*(?:[-+\u2212]?\d|\?))/;
+  const LATEX_CMD_RE = /\\(?:t?d?frac|sqrt|left|right|cdot|times|div|pm|approx|neq|leq|geq|sum|prod|int|text|mathrm|mathbf|bar|hat|tilde|vec|overline|underline|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|rho|sigma|tau|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|infty)\b/;
+  const LATEX_CMD_AT_RE = /^\\(?:t?d?frac|sqrt|left|right|cdot|times|div|pm|approx|neq|leq|geq|sum|prod|int|text|mathrm|mathbf|bar|hat|tilde|vec|overline|underline|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|rho|sigma|tau|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|infty)\b/;
+  const LATEX_BRACE_SCRIPT_RE = /[A-Za-z0-9)\]}][_^]\{[^}]+\}/;
+  const LATEX_STANDALONE_SCRIPT_RE = /^[A-Za-z](?:_[A-Za-z0-9]+|\^[A-Za-z0-9]+)$/;
+  const PROBE_RAW_LATEX_CMD_RE = /\\[A-Za-z]{2,}\b/;
+  const PROBE_RAW_LATEX_BRACE_RE = /[_^]\{[^}]+\}/;
+  const WINDOWS_PATH_RE = /(?:[A-Za-z]:\\[^\s"'<>|{}()]+|(?<=^|[\s"'(])\\\\[A-Za-z0-9._-]+(?:\\[^\s"'<>|{}()]+)+|\b[A-Za-z0-9_.-]+(?:\\[A-Za-z0-9_.-]+)+\.[A-Za-z0-9]{1,6}\b)/g;
+
+  function maskFilePaths(str) {
+    const raw = String(str || '');
+    if (raw.indexOf('\\') === -1) return raw;
+    return raw.replace(WINDOWS_PATH_RE, (m) => ' '.repeat(m.length));
+  }
+
+  function hasRawLatexText(str) {
+    const masked = maskFilePaths(str);
+    return PROBE_RAW_LATEX_CMD_RE.test(masked) || PROBE_RAW_LATEX_BRACE_RE.test(masked);
+  }
+
+  function splitDollarMathSegments(str) {
+    const raw = String(str || '');
+    if (raw.indexOf('$') === -1) return [{ kind: 'prose', text: raw }];
+    const segs = [];
+    let last = 0;
+    let i = 0;
+    while (i < raw.length) {
+      if (raw[i] === '\\') { i += 2; continue; }
+      if (raw[i] === '$') {
+        const isDouble = raw[i + 1] === '$';
+        const openLen = isDouble ? 2 : 1;
+        let j = i + openLen;
+        let found = -1;
+        while (j < raw.length) {
+          if (raw[j] === '\\') { j += 2; continue; }
+          if (raw[j] === '$' && (!isDouble || raw[j + 1] === '$')) { found = j; break; }
+          j += 1;
+        }
+        if (found !== -1) {
+          const inner = raw.slice(i + openLen, found).trim();
+          if (inner) {
+            if (i > last) segs.push({ kind: 'prose', text: raw.slice(last, i) });
+            segs.push({ kind: 'math', tex: inner, rawSpan: raw.slice(i, found + openLen) });
+            last = found + openLen;
+            i = found + openLen;
+            continue;
+          }
+        }
+      }
+      i += 1;
+    }
+    if (last < raw.length) segs.push({ kind: 'prose', text: raw.slice(last) });
+    return segs.length ? segs : [{ kind: 'prose', text: raw }];
+  }
+
+  function looksLikeBareLatex(str) {
+    const masked = maskFilePaths(str);
+    const trimmed = masked.trim();
+    if (!trimmed) return false;
+    return LATEX_CMD_RE.test(masked) || LATEX_BRACE_SCRIPT_RE.test(masked) || LATEX_STANDALONE_SCRIPT_RE.test(trimmed);
+  }
+
+  function looksLikeLatex(str) {
+    const raw = String(str || '').trim();
+    if (!raw) return false;
+    const dSegs = splitDollarMathSegments(raw);
+    for (const seg of dSegs) {
+      if (seg.kind === 'math') {
+        if (LATEX_CMD_RE.test(seg.tex) || LATEX_BRACE_SCRIPT_RE.test(seg.tex) || LATEX_STANDALONE_SCRIPT_RE.test(seg.tex.trim())) {
+          return true;
+        }
+      } else if (looksLikeBareLatex(seg.text)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function consumeBalancedGroup(str, idx) {
+    if (str[idx] !== '{') return idx;
+    let depth = 0;
+    let i = idx;
+    while (i < str.length) {
+      if (str[i] === '\\') { i += 2; continue; }
+      if (str[i] === '{') depth += 1;
+      else if (str[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return i + 1;
+      }
+      i += 1;
+    }
+    return str.length;
+  }
+
+  function consumeTexScripts(str, idx) {
+    let i = idx;
+    while (i < str.length && (str[i] === '_' || str[i] === '^')) {
+      i += 1;
+      if (str[i] === '{') i = consumeBalancedGroup(str, i);
+      else if (i < str.length && /[A-Za-z0-9]/.test(str[i])) i += 1;
+      else break;
+    }
+    return i;
+  }
+
+  function splitBareLatexSegments(str) {
+    const raw = String(str || '');
+    const trimmed = raw.trim();
+    if (!trimmed) return [{ kind: 'prose', text: raw }];
+    const masked = maskFilePaths(raw);
+    const hasMaskedPaths = masked !== raw;
+    if (!hasMaskedPaths && LATEX_STANDALONE_SCRIPT_RE.test(trimmed)) {
+      const lead = raw.slice(0, raw.indexOf(trimmed));
+      const trail = raw.slice(lead.length + trimmed.length);
+      const out = [];
+      if (lead) out.push({ kind: 'prose', text: lead });
+      out.push({ kind: 'math', tex: trimmed });
+      if (trail) out.push({ kind: 'prose', text: trail });
+      return out;
+    }
+    const spans = [];
+    let i = 0;
+    while (i < masked.length) {
+      if (masked[i] === '\\') {
+        const mCmd = LATEX_CMD_AT_RE.exec(masked.slice(i));
+        if (mCmd) {
+          let end = i + mCmd[0].length;
+          while (end < raw.length) {
+            let ws = end;
+            while (ws < raw.length && (raw[ws] === ' ' || raw[ws] === '\t')) ws += 1;
+            if (ws < raw.length && raw[ws] === '{') {
+              end = consumeBalancedGroup(raw, ws);
+              continue;
+            }
+            if (ws < raw.length && raw[ws] === '[') {
+              const closeB = raw.indexOf(']', ws + 1);
+              if (closeB !== -1) {
+                let ws2 = closeB + 1;
+                while (ws2 < raw.length && (raw[ws2] === ' ' || raw[ws2] === '\t')) ws2 += 1;
+                if (ws2 < raw.length && raw[ws2] === '{') {
+                  end = consumeBalancedGroup(raw, ws2);
+                  continue;
+                }
+              }
+            }
+            break;
+          }
+          end = consumeTexScripts(raw, end);
+          spans.push({ start: i, end });
+          i = end;
+          continue;
+        }
+      }
+      if (/[A-Za-z0-9)\]}]/.test(masked[i]) && (masked[i + 1] === '_' || masked[i + 1] === '^') && masked[i + 2] === '{') {
+        const end = consumeTexScripts(raw, i + 1);
+        if (end > i + 2) {
+          spans.push({ start: i, end });
+          i = end;
+          continue;
+        }
+      }
+      i += 1;
+    }
+    if (!spans.length) return [{ kind: 'prose', text: raw }];
+    let nonMathText = '';
+    let prev = 0;
+    for (const sp of spans) {
+      nonMathText += raw.slice(prev, sp.start);
+      prev = sp.end;
+    }
+    nonMathText += raw.slice(prev);
+    if (!hasMaskedPaths && !/[A-Za-z]{2,}/.test(nonMathText)) {
+      const lead = raw.slice(0, raw.indexOf(trimmed));
+      const trail = raw.slice(lead.length + trimmed.length);
+      const out = [];
+      if (lead) out.push({ kind: 'prose', text: lead });
+      out.push({ kind: 'math', tex: trimmed });
+      if (trail) out.push({ kind: 'prose', text: trail });
+      return out;
+    }
+    const segs = [];
+    let last = 0;
+    for (const sp of spans) {
+      if (sp.start > last) segs.push({ kind: 'prose', text: raw.slice(last, sp.start) });
+      segs.push({ kind: 'math', tex: raw.slice(sp.start, sp.end).trim(), rawSlice: raw.slice(sp.start, sp.end) });
+      last = sp.end;
+    }
+    if (last < raw.length) segs.push({ kind: 'prose', text: raw.slice(last) });
+    return segs;
+  }
+
+  function splitLatexSegments(str) {
+    const dSegs = splitDollarMathSegments(str);
+    const out = [];
+    for (const seg of dSegs) {
+      if (seg.kind === 'math') {
+        out.push({ kind: 'math', tex: seg.tex, delimited: true, rawSpan: seg.rawSpan });
+      } else if (looksLikeBareLatex(seg.text)) {
+        out.push(...splitBareLatexSegments(seg.text));
+      } else if (seg.text) {
+        out.push(seg);
+      }
+    }
+    return out.length ? out : [{ kind: 'prose', text: String(str || '') }];
+  }
+
+  function splitLatexAndSymbolIslands(str) {
+    const raw = String(str || '');
+    const dSegs = splitDollarMathSegments(raw);
+    const out = [];
+    for (const seg of dSegs) {
+      if (seg.kind === 'math') {
+        out.push({ kind: 'math', tex: seg.tex });
+      } else if (looksLikeBareLatex(seg.text)) {
+        const lSegs = splitBareLatexSegments(seg.text);
+        for (const lSeg of lSegs) {
+          if (lSeg.kind === 'math') {
+            out.push({ kind: 'math', tex: lSeg.tex });
+          } else if (hasSymbolIslands(lSeg.text)) {
+            out.push(...splitSymbolIslands(lSeg.text));
+          } else if (lSeg.text) {
+            out.push(lSeg);
+          }
+        }
+      } else if (hasSymbolIslands(seg.text)) {
+        out.push(...splitSymbolIslands(seg.text));
+      } else if (seg.text) {
+        out.push(seg);
+      }
+    }
+    return out.length ? out : [{ kind: 'prose', text: raw }];
+  }
 
   function symbolPieceToTex(piece) {
     let out = '';
@@ -734,15 +965,53 @@
     return segs;
   }
 
-  // Uppercase only plain Latin prose when capsLabel is active; preserve Greek, combining-accent variables, and $...$ islands.
-  function uppercaseProseOnly(str) {
-    const raw = String(str || '');
+  // Uppercase only plain Latin prose when capsLabel is active; preserve Greek, combining-accent variables, $...$ islands, and bare LaTeX.
+  function uppercaseProseRun(raw) {
     if (!hasSymbolIslands(raw)) return raw.toUpperCase();
     return raw.replace(/\$([^$]+)\$|([A-Za-z\u00b5\u0370-\u03FF][\u0304\u0302\u0303])|([\u00b5\u0370-\u03FF\u1F00-\u1FFF])|(\b[stznpxy]\*)|(\b[stzn](?=\s*=\s*(?:[-+\u2212]?\d|\?)))|([a-z]+)/g, (full, _mDol, _mAcc, _mGrk, _mStar, _mEq, mLat) => (
       mLat ? mLat.toUpperCase() : full
     ));
   }
 
+  function uppercaseProseOnly(str) {
+    const raw = String(str || '');
+    const dSegs = splitDollarMathSegments(raw);
+    return dSegs.map((seg) => {
+      if (seg.kind === 'math') return seg.rawSpan || `$${seg.tex}$`;
+      if (looksLikeBareLatex(seg.text)) {
+        const lSegs = splitBareLatexSegments(seg.text);
+        if (lSegs.length === 1 && lSegs[0].kind === 'math') return seg.text;
+        return lSegs.map((ls) => (ls.kind === 'math' ? (ls.rawSlice || ls.tex) : uppercaseProseRun(ls.text))).join('');
+      }
+      return uppercaseProseRun(seg.text);
+    }).join('');
+  }
+
+  function unwrapMathDelimiters(str) {
+    const trimmed = String(str || '').trim();
+    const dSegs = splitDollarMathSegments(trimmed);
+    if (dSegs.length === 1 && dSegs[0].kind === 'math' && dSegs[0].rawSpan === trimmed) {
+      return dSegs[0].tex;
+    }
+    return trimmed;
+  }
+
+  function isWholeMathExpression(str) {
+    const raw = String(str || '').trim();
+    if (!raw) return false;
+    if (raw.indexOf('$') !== -1) {
+      const dSegs = splitDollarMathSegments(raw);
+      return dSegs.length === 1 && dSegs[0].kind === 'math' && dSegs[0].rawSpan === raw;
+    }
+    if (!looksLikeBareLatex(raw)) return false;
+    if (maskFilePaths(raw) !== raw) return false;
+    const bSegs = splitBareLatexSegments(raw);
+    return bSegs.length === 1 && bSegs[0].kind === 'math';
+  }
+
+  Ink.looksLikeLatex = looksLikeLatex;
+  Ink.unwrapMathDelimiters = unwrapMathDelimiters;
+  Ink.isWholeMathExpression = isWholeMathExpression;
   Ink.hasSymbolIslands = hasSymbolIslands;
   Ink.splitSymbolIslands = splitSymbolIslands;
 
@@ -891,6 +1160,13 @@
     return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
   }
 
+  function hslLightness(hex) {
+    if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) return 0.5;
+    const n = parseInt(hex.slice(1), 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (Math.max(r, g, b) + Math.min(r, g, b)) / 510;
+  }
+
   function wcagContrastHex(hexA, hexB) {
     if (typeof hexA !== 'string' || typeof hexB !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hexA) || !/^#[0-9a-fA-F]{6}$/.test(hexB)) return 21;
     const la = relLuminance(hexA);
@@ -936,7 +1212,7 @@
     return cPaper >= cInk ? 'paper' : 'ink';
   }
 
-  // Focus Look (Sprint 5 W1): Rose 4-pen duotone (0.85 -> 1.00, kHue = 0, zero breathing, S2 0.30 dim + 2.5px blur);
+  // Focus Look (Sprint 5 W1): Rose 4-pen duotone (0.85 -> 1.00, kHue = 0, zero breathing, S2 0.35 dim + 1.2px blur);
   // Night glow recipes + ring-free stroke glow (N1 Quiet Halo). Scale 1.000 everywhere.
   const GLOW_REACH = 19;
   const FOCUS_DEFAULT = { style: 'neon', dim: 0.45 };
@@ -1111,6 +1387,74 @@
     const nb = parseInt(b.replace('#', ''), 16);
     const ch = (s) => Math.round(((na >> s) & 255) * (1 - p) + ((nb >> s) & 255) * p);
     return '#' + [16, 8, 0].map((s) => ch(s).toString(16).padStart(2, '0')).join('');
+  }
+
+  // Grain hexes of one (hues, palette, options) set never change: kept with a quick "any of them here?" test.
+  const waxGrainSets = new Map();
+  const WAX_GRAIN_TAG_RE = /<(path|rect|circle|ellipse|polygon|polyline|line|g)\b([^>]*)>/gi;
+  const WAX_GRAIN_SKIP_RE = /\bdata-(?:fleck|sheen)\s*=/i;
+  const WAX_GRAIN_EDGE_RE = /\bdata-riso\s*=\s*["']edge["']/i;
+  const WAX_GRAIN_PAINT_RE = /\b(?:stroke|fill)\s*=\s*["'](#[0-9a-f]{3}(?:[0-9a-f]{3})?)["']/gi;
+  function waxGrainSetOf(list, pal, o) {
+    const key = `${list.join(',')}|${pal.ink}|${pal.paper}|${pal.paper2 || ''}|${o.wash ? 1 : 0}|${o.autoPipRim ? 1 : 0}`;
+    let ent = waxGrainSets.get(key);
+    if (ent) return ent;
+    const baseSet = new Set();
+    const grainSet = new Set();
+    const fracs = o.autoPipRim ? [0.35, 0.4, 0.58] : [0.35, 0.4];
+    for (const rawH of list) {
+      const h = rawH.toLowerCase();
+      baseSet.add(h);
+      const washH = o.wash ? mixHex(h, pal.paper, 0.5).toLowerCase() : null;
+      if (washH) baseSet.add(washH);
+      for (const frac of fracs) {
+        grainSet.add(mixHex(h, pal.ink, frac).toLowerCase());
+        if (washH) grainSet.add(mixHex(washH, pal.ink, frac).toLowerCase());
+      }
+    }
+    for (const bh of baseSet) grainSet.delete(bh);
+    grainSet.delete(String(pal.ink).toLowerCase());
+    grainSet.delete(String(pal.paper).toLowerCase());
+    if (pal.paper2) grainSet.delete(String(pal.paper2).toLowerCase());
+    // A tag is tagged only when one of its stroke/fill hexes (6- or 3-digit spelling) is a grain hex.
+    const alts = [];
+    for (const g of grainSet) {
+      alts.push(g.slice(1));
+      if (g[1] === g[2] && g[3] === g[4] && g[5] === g[6]) alts.push(`${g[1]}${g[3]}${g[5]}`);
+    }
+    ent = { grainSet, anyRe: alts.length ? new RegExp(`#(?:${alts.join('|')})["']`, 'i') : null };
+    if (waxGrainSets.size >= 512) waxGrainSets.clear();
+    waxGrainSets.set(key, ent);
+    return ent;
+  }
+
+  function tagRisoWaxGrain(svgStr, baseHues, pal, opts) {
+    if (!svgStr || !pal || pal.dark || !pal.ink) return svgStr;
+    const o = opts || {};
+    const list = (Array.isArray(baseHues) ? baseHues : [baseHues]).filter((h) => typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h));
+    if (list.length === 0) return svgStr;
+    const { grainSet, anyRe } = waxGrainSetOf(list, pal, o);
+    if (grainSet.size === 0) return svgStr;
+    if (typeof svgStr === 'string' && anyRe && !anyRe.test(svgStr)) return svgStr;
+    WAX_GRAIN_TAG_RE.lastIndex = 0;
+    return svgStr.replace(WAX_GRAIN_TAG_RE, (full, tag, body) => {
+      // body = attrs + trailing (\s*\/?): the shortest attrs whose rest is blanks and an optional '/'.
+      let cut = body.length;
+      if (cut > 0 && body.charCodeAt(cut - 1) === 47) cut -= 1;
+      while (cut > 0 && /\s/.test(body[cut - 1])) cut -= 1;
+      const attrs = body.slice(0, cut);
+      if (WAX_GRAIN_SKIP_RE.test(attrs) || WAX_GRAIN_EDGE_RE.test(attrs)) return full;
+      let any = false;
+      let am;
+      WAX_GRAIN_PAINT_RE.lastIndex = 0;
+      while ((am = WAX_GRAIN_PAINT_RE.exec(attrs))) {
+        let hx = am[1].toLowerCase();
+        if (hx.length === 4) hx = `#${hx[1]}${hx[1]}${hx[2]}${hx[2]}${hx[3]}${hx[3]}`;
+        if (!grainSet.has(hx)) return full;
+        any = true;
+      }
+      return any ? `<${tag}${attrs} data-fleck="grain"${body.slice(cut)}>` : full;
+    });
   }
 
   // Vertical ink extents of a string relative to the SVG `central` baseline: top of the ink
@@ -1360,6 +1704,138 @@
   }
   Ink._svgPathBBox = svgPathBBox;
 
+  function parseStraightSvgSubpaths(dStr) {
+    if (typeof dStr !== 'string' || !dStr.trim()) return null;
+    const s = dStr.trim();
+    const len = s.length;
+    let pos = 0;
+    const skipSep = () => { while (pos < len && (s[pos] === ',' || /\s/.test(s[pos]))) pos += 1; };
+    const isCmd = (ch) => /[MmLlHhVvCcSsQqTtAaZz]/.test(ch);
+    const readNum = () => {
+      skipSep();
+      if (pos >= len) return null;
+      const m = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(s.slice(pos));
+      if (!m) return null;
+      pos += m[0].length;
+      const v = Number(m[0]);
+      return Number.isFinite(v) ? v : null;
+    };
+    const readFlag = () => {
+      skipSep();
+      if (pos >= len) return null;
+      if (s[pos] === '0' || s[pos] === '1') {
+        const v = Number(s[pos]);
+        pos += 1;
+        return v;
+      }
+      return null;
+    };
+    const hasMoreArgs = () => {
+      skipSep();
+      return pos < len && !isCmd(s[pos]);
+    };
+
+    const subpaths = [];
+    let cur = null;
+    let cx = 0, cy = 0, sx = 0, sy = 0;
+    let cmd = null;
+    while (pos < len) {
+      skipSep();
+      if (pos >= len) break;
+      if (isCmd(s[pos])) {
+        cmd = s[pos++];
+      } else if (!cmd) {
+        break;
+      }
+      const rel = cmd >= 'a' && cmd <= 'z';
+      const up = cmd.toUpperCase();
+      if (up === 'Z') {
+        if (Math.hypot(cx - sx, cy - sy) > 1e-6) {
+          if (!cur) { cur = [[cx, cy]]; subpaths.push(cur); }
+          cur.push([sx, sy]);
+        }
+        cx = sx;
+        cy = sy;
+        cur = null;
+        cmd = null;
+        continue;
+      }
+      if (!hasMoreArgs()) {
+        if (pos < len && isCmd(s[pos])) continue;
+        break;
+      }
+      while (hasMoreArgs()) {
+        if (up === 'M') {
+          const x = readNum(), y = readNum();
+          if (x == null || y == null) { pos = len; break; }
+          cx = rel ? cx + x : x;
+          cy = rel ? cy + y : y;
+          sx = cx;
+          sy = cy;
+          cur = [[cx, cy]];
+          subpaths.push(cur);
+          cmd = rel ? 'l' : 'L';
+          break;
+        } else if (up === 'L') {
+          const x = readNum(), y = readNum();
+          if (x == null || y == null) { pos = len; break; }
+          const px = cx, py = cy;
+          cx = rel ? cx + x : x;
+          cy = rel ? cy + y : y;
+          if (!cur) { cur = [[px, py]]; subpaths.push(cur); }
+          cur.push([cx, cy]);
+        } else if (up === 'H') {
+          const x = readNum();
+          if (x == null) { pos = len; break; }
+          const px = cx, py = cy;
+          cx = rel ? cx + x : x;
+          if (!cur) { cur = [[px, py]]; subpaths.push(cur); }
+          cur.push([cx, cy]);
+        } else if (up === 'V') {
+          const y = readNum();
+          if (y == null) { pos = len; break; }
+          const px = cx, py = cy;
+          cy = rel ? cy + y : y;
+          if (!cur) { cur = [[px, py]]; subpaths.push(cur); }
+          cur.push([cx, cy]);
+        } else if (up === 'C') {
+          const x1 = readNum(), y1 = readNum(), x2 = readNum(), y2 = readNum();
+          let x = readNum(), y = readNum();
+          if (x1 == null || y1 == null || x2 == null || y2 == null || x == null || y == null) { pos = len; break; }
+          if (rel) { x += cx; y += cy; }
+          cx = x; cy = y;
+          cur = null;
+        } else if (up === 'S' || up === 'Q') {
+          const x1 = readNum(), y1 = readNum();
+          let x = readNum(), y = readNum();
+          if (x1 == null || y1 == null || x == null || y == null) { pos = len; break; }
+          if (rel) { x += cx; y += cy; }
+          cx = x; cy = y;
+          cur = null;
+        } else if (up === 'T') {
+          let x = readNum(), y = readNum();
+          if (x == null || y == null) { pos = len; break; }
+          if (rel) { x += cx; y += cy; }
+          cx = x; cy = y;
+          cur = null;
+        } else if (up === 'A') {
+          const rx = readNum(), ry = readNum(), rot = readNum();
+          const f1 = readFlag(), f2 = readFlag();
+          let x = readNum(), y = readNum();
+          if (rx == null || ry == null || rot == null || f1 == null || f2 == null || x == null || y == null) { pos = len; break; }
+          if (rel) { x += cx; y += cy; }
+          cx = x; cy = y;
+          cur = null;
+        } else {
+          pos = len;
+          break;
+        }
+      }
+    }
+    const valid = subpaths.filter((sp) => sp.length >= 2);
+    return valid.length > 0 ? valid : null;
+  }
+
   function stripBreathingFromSvg(svgStr) {
     const s = String(svgStr || '');
     if (!s || s.indexOf('data-ink-breathe') === -1) {
@@ -1373,6 +1849,425 @@
       return t;
     });
   }
+
+  // ---------- probe().svgColors: hex stroke/fill paints a frame really draws ----------
+  // Skips non-visual defs (clip, mask, filter, pattern, gradients), unreferenced <symbol>s, hidden or
+  // riso-technical containers, and resolves <use href="#id"> (xlink too) up to depth 8 with a cycle guard.
+  // The string parser is the reference (VM / mock DOM); the live-DOM path below reads the same attributes
+  // off the element tree, so a probe never re-serializes the ~1 MB stage just to read its paints.
+  const SVG_NV_RE = /^(?:defs|clippath|mask|filter|pattern|lineargradient|radialgradient)$/i;
+  const SVG_CT_RE = /^(?:g|svg|symbol|a)$/i;
+  const SVG_EX_RE = /\bdata-riso\s*=\s*["'](?:shadow|plate|stock|edge)["']|\bdata-ink-unknown\s*=\s*["']1["']|\bdata-(?:fleck|sheen)\s*=|\bdisplay\s*=\s*["']none["']|\bvisibility\s*=\s*["'](?:hidden|collapse)["']|\bstyle\s*=\s*["'][^"']*(?:\bdisplay\s*:\s*none\b|\bvisibility\s*:\s*(?:hidden|collapse)\b)/i;
+  const SVG_ID_ATTR_RE = /\bid\s*=\s*["']([^"']+)["']/i;
+  const SVG_HREF_ATTR_RE = /\b(?:xlink:)?href\s*=\s*["']#([^"'\s]+)["']/i;
+  const SVG_STYLE_ATTR_RE = /\bstyle\s*=\s*["']([^"']*)["']/i;
+  const SVG_PAINT_ATTR_RE = /\b(?:stroke|fill)\s*=\s*["'](#[0-9a-f]{3}(?:[0-9a-f]{3})?)["']/gi;
+  const SVG_PAINT_STYLE_RE = /(?:^|;)\s*(?:stroke|fill)\s*:\s*(#[0-9a-f]{3}(?:[0-9a-f]{3})?)/gi;
+  const SVG_PAINT_TAG_SRC = '<(?:path|text|rect|circle|ellipse|polygon|polyline|line|g|symbol|svg|a|tspan|textPath|use_attrs)\\b([^>]*)>';
+  const SVG_PAINT_NAME_RE = /^(?:path|text|rect|circle|ellipse|polygon|polyline|line|g|symbol|svg|a|tspan|textPath)\b/i;
+  const SVG_OPEN_TAG_SRC = '<([A-Za-z][A-Za-z0-9:_-]*)\\b';
+  const svgBalCloseRe = new Map();
+
+  function svgReadTagEnd(src, start) {   // index of the '>' that closes the tag at start (quotes honoured), or -1
+    const n = src.length;
+    let i = start + 1;
+    while (i < n) {
+      const c = src.charCodeAt(i);
+      if (c === 62) return i;
+      if (c === 34 || c === 39) {
+        const j = src.indexOf(c === 34 ? '"' : "'", i + 1);
+        if (j < 0) return -1;
+        i = j + 1;
+        continue;
+      }
+      i += 1;
+    }
+    return -1;
+  }
+  function svgSelfClosed(src, lt, gt) {   // same as /\/\s*>$/ on src.slice(lt, gt + 1)
+    let k = gt - 1;
+    while (k > lt && /\s/.test(src[k])) k -= 1;
+    return k > lt && src[k] === '/';
+  }
+  function svgFindBalClose(src, tagName, afterOpen, state) {
+    const key = tagName.toLowerCase();
+    let re = svgBalCloseRe.get(key);
+    if (!re) { re = new RegExp(`<(\\/)?${key}(?=[\\s/>])`, 'gi'); svgBalCloseRe.set(key, re); }
+    re.lastIndex = afterOpen;
+    let depth = 1, mm;
+    while ((mm = re.exec(src))) {
+      const endIdx = svgReadTagEnd(src, mm.index);
+      if (endIdx < 0) break;
+      if (mm[1]) { depth -= 1; if (depth === 0) return endIdx + 1; }
+      else if (!svgSelfClosed(src, mm.index, endIdx)) depth += 1;
+      re.lastIndex = endIdx + 1;
+    }
+    if (state) state.cut = true;
+    return src.length;
+  }
+  function svgIndexIds(src, idMap = new Map(), state = null) {   // id -> outer markup, first wins
+    if (typeof src !== 'string' || !src) return idMap;
+    const tagY = new RegExp(SVG_OPEN_TAG_SRC, 'y');
+    let pos = 0;
+    while (pos < src.length) {
+      const lt = src.indexOf('<', pos);
+      if (lt < 0) break;
+      tagY.lastIndex = lt;
+      const tm = tagY.exec(src);
+      if (!tm) { pos = lt + 1; continue; }
+      const tagName = tm[1], gt = svgReadTagEnd(src, lt);
+      if (gt < 0) { if (state) state.cut = true; break; }
+      const self = svgSelfClosed(src, lt, gt);
+      const lower = tagName.toLowerCase();
+      if (lower !== 'defs' && SVG_NV_RE.test(lower)) {
+        pos = self ? gt + 1 : svgFindBalClose(src, tagName, gt + 1, state);
+        continue;
+      }
+      const im = SVG_ID_ATTR_RE.exec(src.slice(lt + 1 + tagName.length, self ? gt - 1 : gt));
+      if (im && im[1] && !idMap.has(im[1])) {
+        idMap.set(im[1], src.slice(lt, self ? gt + 1 : svgFindBalClose(src, tagName, gt + 1, state)));
+      }
+      pos = gt + 1;
+    }
+    return idMap;
+  }
+  function svgStripNonVisual(src, keepRootSymbol = false) {
+    if (typeof src !== 'string' || !src) return '';
+    const parts = [];
+    const tagY = new RegExp(SVG_OPEN_TAG_SRC, 'y');
+    let pos = 0;
+    let atRoot = keepRootSymbol;
+    while (pos < src.length) {
+      const lt = src.indexOf('<', pos);
+      if (lt < 0) { parts.push(src.slice(pos)); break; }
+      if (lt > pos) parts.push(src.slice(pos, lt));
+      const c1 = src[lt + 1];
+      if (c1 === '/' || c1 === '!' || c1 === '?') {
+        const gt = svgReadTagEnd(src, lt);
+        if (gt < 0) { parts.push(src.slice(lt)); break; }
+        parts.push(src.slice(lt, gt + 1)); pos = gt + 1; continue;
+      }
+      tagY.lastIndex = lt;
+      const tm = tagY.exec(src);
+      if (!tm) { parts.push('<'); pos = lt + 1; continue; }
+      const tagName = tm[1], gt = svgReadTagEnd(src, lt);
+      if (gt < 0) { parts.push(src.slice(lt)); break; }
+      const self = svgSelfClosed(src, lt, gt);
+      const attrs = src.slice(lt + 1 + tagName.length, self ? gt - 1 : gt);
+      const lower = tagName.toLowerCase();
+      const allowThisRootSymbol = atRoot && pos === 0 && lower === 'symbol' && !SVG_EX_RE.test(attrs);
+      atRoot = false;
+      if (!allowThisRootSymbol && (SVG_NV_RE.test(lower) || (lower === 'symbol') || (SVG_CT_RE.test(lower) && SVG_EX_RE.test(attrs)))) {
+        pos = self ? gt + 1 : svgFindBalClose(src, tagName, gt + 1);
+        continue;
+      }
+      parts.push(src.slice(lt, gt + 1));
+      pos = gt + 1;
+    }
+    return parts.join('');
+  }
+  // refs: { size, has(id), get(id) -> outer markup string } (a Map of id -> markup qualifies).
+  function svgExpandUses(markup, refs, depth = 0, visiting = new Set()) {
+    if (!markup || depth > 8 || refs.size === 0 || markup.indexOf('<use') === -1) return markup;
+    const parts = [];
+    const useRe = /<use\b/gi;
+    let pos = 0;
+    while (pos < markup.length) {
+      useRe.lastIndex = pos;
+      const m = useRe.exec(markup);
+      if (!m) { parts.push(markup.slice(pos)); break; }
+      parts.push(markup.slice(pos, m.index));
+      const gt = svgReadTagEnd(markup, m.index);
+      if (gt < 0) { parts.push(markup.slice(m.index)); break; }
+      const self = svgSelfClosed(markup, m.index, gt);
+      pos = self ? gt + 1 : svgFindBalClose(markup, 'use', gt + 1);
+      const attrs = markup.slice(m.index + 4, self ? gt - 1 : gt);
+      if (SVG_EX_RE.test(attrs)) continue;
+      const hm = SVG_HREF_ATTR_RE.exec(attrs);
+      parts.push(`<use_attrs${attrs}/>`);
+      if (hm && hm[1] && !visiting.has(hm[1]) && refs.has(hm[1])) {
+        const nxt = new Set(visiting); nxt.add(hm[1]);
+        parts.push(svgExpandUses(svgStripNonVisual(refs.get(hm[1]), true), refs, depth + 1, nxt));
+      }
+    }
+    return parts.join('');
+  }
+  const svgPaintAttrRe = new RegExp(SVG_PAINT_ATTR_RE.source, 'gi');   // reused below: the loops never nest
+  const svgPaintStyleRe = new RegExp(SVG_PAINT_STYLE_RE.source, 'gi');
+  function svgAddHex(raw, colors) {
+    let hx = raw.toLowerCase();
+    if (hx.length === 4) hx = `#${hx[1]}${hx[1]}${hx[2]}${hx[2]}${hx[3]}${hx[3]}`;
+    colors.add(hx);
+  }
+  function svgAddPaintHexes(attrs, colors) {   // stroke/fill attributes + inline style of one tag
+    if (attrs.indexOf('#') === -1) return;
+    let am;
+    svgPaintAttrRe.lastIndex = 0;
+    while ((am = svgPaintAttrRe.exec(attrs))) svgAddHex(am[1], colors);
+    const sm = SVG_STYLE_ATTR_RE.exec(attrs);
+    if (sm && sm[1]) {
+      svgPaintStyleRe.lastIndex = 0;
+      while ((am = svgPaintStyleRe.exec(sm[1]))) svgAddHex(am[1], colors);
+    }
+  }
+  function svgCollectPaintTags(markup, colors) {
+    const tagRe = new RegExp(SVG_PAINT_TAG_SRC, 'gi');
+    let tgm;
+    while ((tgm = tagRe.exec(markup))) {
+      const attrs = tgm[1] || '';
+      if (SVG_EX_RE.test(attrs)) continue;
+      svgAddPaintHexes(attrs, colors);
+    }
+    return colors;
+  }
+  // Reference parser: rawSvg = the fg group's markup, externalDefsHtml = defs markup indexed first.
+  function extractSvgPaintHexes(rawSvg, externalDefsHtml = '') {
+    if (typeof rawSvg !== 'string' || !rawSvg) return [];
+    const idMap = svgIndexIds(externalDefsHtml);
+    svgIndexIds(rawSvg, idMap);
+    const out = svgExpandUses(svgStripNonVisual(rawSvg, false), idMap, 0, new Set());
+    return Array.from(svgCollectPaintTags(out, new Set()));
+  }
+
+  // Live-DOM path. Each element is read as the serializer would write it: its name, and only the
+  // attributes the regexes above can match (a keyword-ending name, or a value holding '='), escaped
+  // as innerHTML escapes them. Anything the string parser would read differently (comments, raw-text
+  // HTML, odd tag names, unbalanced tracked defs) returns null so the caller takes the string path.
+  const SVG_NS_URI = 'http://www.w3.org/2000/svg';
+  const XHTML_NS_URI = 'http://www.w3.org/1999/xhtml';
+  const MATHML_NS_URI = 'http://www.w3.org/1998/Math/MathML';
+  const SVG_REL_ATTR_NAME_RE = /(?:^|[^A-Za-z0-9_])(?:id|href|data-riso|data-ink-unknown|data-fleck|data-sheen|display|visibility|style|stroke|fill)$/i;
+  const SVG_SAFE_TAG_RE = /^[A-Za-z](?:[A-Za-z0-9:_-]*[A-Za-z0-9_])?$/;
+  const HTML_RAW_TEXT_RE = /^(?:style|script|xmp|iframe|noembed|noframes|plaintext|noscript|textarea|title)$/i;
+  function svgEscapeAttr(v) {
+    return /[&"<> ]/.test(v)
+      ? v.replace(/[&"<> ]/g, (c) => (c === '&' ? '&amp;' : c === '"' ? '&quot;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&nbsp;'))
+      : v;
+  }
+  function svgDomTagName(el) {
+    const ns = el.namespaceURI;
+    const name = (ns === SVG_NS_URI || ns === XHTML_NS_URI || ns === MATHML_NS_URI) ? el.localName : el.tagName;
+    if (typeof name !== 'string' || !SVG_SAFE_TAG_RE.test(name)) return null;
+    if ((ns === XHTML_NS_URI && HTML_RAW_TEXT_RE.test(name)) || /^(?:style|script)$/i.test(name)) return null;
+    return name;
+  }
+  // Elements under root holding some attribute value with '=' in it, found by the native selector engine so
+  // the long path data never has to be copied into JS. null = no selector support: read every value.
+  function svgEqAttrEls(root) {
+    if (typeof CSS === 'undefined' || typeof CSS.escape !== 'function' || typeof root.getElementsByTagName !== 'function') return null;
+    const names = new Set();
+    const all = root.getElementsByTagName('*');
+    for (let i = 0; i < all.length; i++) {
+      const nms = all[i].getAttributeNames();
+      for (let j = 0; j < nms.length; j++) {
+        const nm = nms[j];
+        names.add(nm);
+        const ci = nm.indexOf(':');
+        if (ci !== -1) names.add(nm.slice(ci + 1));
+      }
+    }
+    if (!names.size) return new Set();
+    try {
+      return new Set(root.querySelectorAll(Array.from(names, (nm) => `[*|${CSS.escape(nm)}*="="]`).join(',')));
+    } catch {
+      return null;
+    }
+  }
+  // Attribute names by kind: 1 = a regex keyword ends it, 0 = other, -1 = a name the string parser would split.
+  const svgAttrNameKinds = new Map();
+  function svgAttrNameKind(nm) {
+    let k = svgAttrNameKinds.get(nm);
+    if (k === undefined) {
+      k = /["'<>=/\s]/.test(nm) ? -1 : (SVG_REL_ATTR_NAME_RE.test(nm) ? 1 : 0);
+      if (svgAttrNameKinds.size < 4096) svgAttrNameKinds.set(nm, k);
+    }
+    return k;
+  }
+  // One element's attributes as the serializer writes them, keeping only those the regexes can match:
+  // a keyword-ending name, or (eqEls null / holding el) a value with '='. Attribute order is kept.
+  // null = an attribute name the string parser would read differently (caller bails).
+  function svgDomAttrs(el, eqEls = null) {
+    const names = el.getAttributeNames();
+    if (!names.length) return '';
+    const readAll = eqEls === null || eqEls.has(el);
+    let s = '';
+    for (let i = 0; i < names.length; i++) {
+      const nm = names[i];
+      const kind = svgAttrNameKind(nm);
+      if (kind < 0) return null;
+      for (let j = 0; j < i; j++) {
+        if (names[j] === nm) {   // two attributes share a qualified name (namespaces): read the Attr list
+          s = '';
+          const at = el.attributes;
+          for (let k = 0; k < at.length; k++) {
+            const v = String(at[k].value);
+            if (svgAttrNameKind(at[k].name) > 0 || v.indexOf('=') !== -1) s += ` ${at[k].name}="${svgEscapeAttr(v)}"`;
+          }
+          return s;
+        }
+      }
+      if (kind === 0 && !readAll) continue;
+      const v = String(el.getAttribute(nm));
+      if (kind > 0 || v.indexOf('=') !== -1) s += ` ${nm}="${svgEscapeAttr(v)}"`;
+    }
+    return s;
+  }
+  function isLiveSvgElement(el) {
+    return Boolean(el && typeof Element !== 'undefined' && el instanceof Element && typeof el.firstChild !== 'undefined'
+      && typeof el.getAttributeNames === 'function');
+  }
+  // True when the string parser reads root's markup as the same element tree: no comment, PI or CDATA node,
+  // no raw-text HTML element, every tag name a plain [A-Za-z][A-Za-z0-9:_-]* word. Hidden subtrees count
+  // too, since the string parser skips them by balancing their tags. markup: root's innerHTML if known.
+  const SVG_UNSAFE_MARKUP_RE = /<(?:!|\?|[^A-Za-z/!?]|(?:style|script|xmp|iframe|noembed|noframes|plaintext|noscript|textarea|title)(?=[\s>])|[A-Za-z][A-Za-z0-9:_-]*(?:[-:](?=[\s>])|[^A-Za-z0-9:_\-\s>]))/i;
+  function svgDomSafeTree(root, markup = null) {
+    if (typeof markup === 'string') return !SVG_UNSAFE_MARKUP_RE.test(markup);
+    if (typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') return false;
+    if (document.createTreeWalker(root, 0x80 | 0x40 | 0x08).nextNode()) return false;   // comment, PI, CDATA
+    const all = root.getElementsByTagName('*');
+    for (let i = 0; i < all.length; i++) if (!svgDomTagName(all[i])) return false;
+    return true;
+  }
+  function svgDomIndexIds(root, idMap, attrsOf) {   // same walk as svgIndexIds over root's children; false = bail
+    for (let ch = root.firstChild; ch; ch = ch.nextSibling) {
+      const nt = ch.nodeType;
+      if (nt === 3) continue;
+      if (nt !== 1) return false;
+      const name = svgDomTagName(ch);
+      if (!name) return false;
+      const lower = name.toLowerCase();
+      if (lower !== 'defs' && SVG_NV_RE.test(lower)) continue;
+      const attrs = attrsOf(ch);
+      if (attrs === null) return false;
+      const im = SVG_ID_ATTR_RE.exec(attrs);
+      if (im && im[1] && !idMap.has(im[1])) idMap.set(im[1], ch);
+      if (!svgDomIndexIds(ch, idMap, attrsOf)) return false;
+    }
+    return true;
+  }
+  // Tracked defs markup never changes once inserted, so each string's id index is kept (bounded) across
+  // probes. Indexing the strings one by one equals indexing their concatenation unless one is cut short
+  // (a tag or a skipped element running past its end): then null, and the caller re-reads the whole.
+  const svgTrackedIdx = new Map();
+  function svgIndexTracked(list, idMap) {
+    for (const html of list) {
+      if (typeof html !== 'string' || !html) continue;
+      let ent = svgTrackedIdx.get(html);
+      if (!ent) {
+        const state = { cut: false };
+        ent = { ids: svgIndexIds(html, new Map(), state), cut: state.cut };
+        if (svgTrackedIdx.size >= 2048) svgTrackedIdx.clear();
+        svgTrackedIdx.set(html, ent);
+      }
+      if (ent.cut) return null;
+      for (const [id, mk] of ent.ids) if (!idMap.has(id)) idMap.set(id, mk);
+    }
+    return idMap;
+  }
+  // fgGroup / defsEl: live elements; trackedDefsHtml: markup string, array of strings (joined order), or a
+  // function returning either; indexed before defsEl.
+  // fgHtml (optional, string or () => string): fgGroup's markup when the caller already has it. Escaped
+  // values never hold '"', so no match of /="[^"]*=/ proves no attribute value under fgGroup holds '='.
+  // Returns null whenever the string parser could read the tree differently; the caller then uses it.
+  function extractSvgPaintHexesDom(fgGroup, defsEl, trackedDefsHtml = '', fgHtml = null) {
+    if (!isLiveSvgElement(fgGroup) || (defsEl && !isLiveSvgElement(defsEl))) return null;
+    const fgMarkup = typeof fgHtml === 'function' ? fgHtml() : fgHtml;
+    if (!svgDomSafeTree(fgGroup, typeof fgMarkup === 'string' ? fgMarkup : null)) return null;
+    const fgEq = typeof fgMarkup === 'string'
+      ? (/="[^"]*=/.test(fgMarkup) ? null : new Set())
+      : svgEqAttrEls(fgGroup);
+    const colors = new Set();
+    const attrMemo = new Map();
+    const attrsOf = (el) => {
+      let v = attrMemo.get(el);
+      if (v === undefined) { v = svgDomAttrs(el, fgEq); attrMemo.set(el, v); }
+      return v;
+    };
+    const BAIL = {};
+    // ids: tracked defs markup, then defsEl, then fgGroup, first wins. Each later level is indexed only
+    // when an id misses the earlier ones (or they hold no id at all), as it can never shadow them.
+    const levels = [
+      () => {
+        const tracked = typeof trackedDefsHtml === 'function' ? trackedDefsHtml() : trackedDefsHtml;
+        const m = svgIndexTracked(Array.isArray(tracked) ? tracked : [tracked], new Map());
+        if (!m) throw BAIL;
+        return m;
+      },
+      () => {
+        const m = new Map();
+        if (!defsEl) return m;
+        if (!svgDomSafeTree(defsEl, null)) throw BAIL;
+        const defsEq = svgEqAttrEls(defsEl);
+        if (!svgDomIndexIds(defsEl, m, (el) => svgDomAttrs(el, defsEq))) throw BAIL;
+        return m;
+      },
+      () => {
+        const m = new Map();
+        if (!svgDomIndexIds(fgGroup, m, attrsOf)) throw BAIL;
+        return m;
+      },
+    ];
+    const built = [];
+    const level = (i) => {
+      if (built[i] === undefined) built[i] = levels[i]();
+      return built[i];
+    };
+    const find = (id) => {
+      for (let i = 0; i < levels.length; i++) if (level(i).has(id)) return level(i).get(id);
+      return undefined;
+    };
+    const outer = new Map();
+    const refs = {
+      get size() {
+        for (let i = 0; i < levels.length; i++) if (level(i).size > 0) return 1;
+        return 0;
+      },
+      has: (id) => find(id) !== undefined,
+      get(id) {
+        const v = find(id);
+        if (typeof v === 'string') return v;
+        if (!outer.has(id)) outer.set(id, v.outerHTML);
+        return outer.get(id);
+      },
+    };
+    const walk = (parent) => {
+      for (let ch = parent.firstChild; ch; ch = ch.nextSibling) {
+        const nt = ch.nodeType;
+        if (nt === 3) continue;
+        if (nt !== 1) return false;
+        const name = svgDomTagName(ch);
+        if (!name) return false;
+        const lower = name.toLowerCase();
+        const attrs = attrsOf(ch);
+        if (attrs === null) return false;
+        if (SVG_NV_RE.test(lower) || lower === 'symbol' || (SVG_CT_RE.test(lower) && SVG_EX_RE.test(attrs))) continue;
+        if (/^use\b/i.test(name)) {
+          if (lower !== 'use') return false;
+          if (refs.size > 0) {   // converted at depth 0: own paints + referenced content, children never read
+            if (SVG_EX_RE.test(attrs)) continue;
+            svgAddPaintHexes(`${attrs}/`, colors);
+            const hm = SVG_HREF_ATTR_RE.exec(attrs);
+            if (hm && hm[1] && refs.has(hm[1])) {
+              svgCollectPaintTags(svgExpandUses(svgStripNonVisual(refs.get(hm[1]), true), refs, 1, new Set([hm[1]])), colors);
+            }
+            continue;
+          }
+        } else if (SVG_PAINT_NAME_RE.test(name) && !SVG_EX_RE.test(attrs)) {
+          svgAddPaintHexes(attrs, colors);
+        }
+        if (!walk(ch)) return false;
+      }
+      return true;
+    };
+    try {
+      if (!walk(fgGroup)) return null;
+    } catch (err) {
+      if (err === BAIL) return null;
+      throw err;
+    }
+    return Array.from(colors);
+  }
+  Ink._svgPaintHexes = { fromString: extractSvgPaintHexes, fromDom: extractSvgPaintHexesDom };
 
   // ---------- Shade (DESIGN.md law 5: shade = form) ----------
   // Dot radii of the three stepped bands (stage px at pitch 14): tiny -> medium -> full.
@@ -1459,7 +2354,7 @@
         line-height: 1.05 !important;
       }
       .ink-math-item.ink-has-lv .ink-math-dimq {
-        opacity: 0.30;
+        opacity: var(--ink-dimq-op, ${roseFocusSpec().dim});
       }
       .ink-math-item.ink-dark.ink-has-lv .ink-math-dimq {
         opacity: 0.42;
@@ -1615,6 +2510,10 @@
       .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-3,
       .ink-math-item.ink-duotone-lv .ink-math-lv.ink-rank-3 * {
         color: var(--ink-dp-3, var(--ink-dp)) !important;
+      }
+      .ink-math-item[data-eq-accent] .ink-math-lv.ink-lvw-1000,
+      .ink-math-item[data-eq-accent] .ink-math-lv.ink-lvw-1000 * {
+        color: var(--ink-eq-accent) !important;
       }
       .ink-math-item .katex .boldsymbol {
         font-family: KaTeX_Math, serif;
@@ -1964,6 +2863,7 @@
         padY: o.padY != null ? Number(o.padY) : 8,
         hook: o.hook != null ? Number(o.hook) : 16,
         strokeW: o.w != null ? Number(o.w) : 5.5,
+        minBracketH: (o.minBracketH != null && Number.isFinite(Number(o.minBracketH))) ? Number(o.minBracketH) : null,
       });
     }
 
@@ -2233,12 +3133,12 @@
               return risoUse('cf', cfKey, (gid) => {
                 const cr = buildCrayon(gid + '-c');
                 crMeta = { nightFillScale: cr.nightFillScale, nightFillOp: cr.nightFillOp, effFillAlpha: cr.effFillAlpha };
-                return { def: cr.def, body: cr.body };
+                return { def: cr.def, body: tagRisoWaxGrain(cr.body, [colHex], pal, { wash: crWash }) };
               });
             }
             const cr = buildCrayon(`${stagePrefix}-cf${++risoSeq}`);
             crMeta = { nightFillScale: cr.nightFillScale, nightFillOp: cr.nightFillOp, effFillAlpha: cr.effFillAlpha };
-            return (cr.def ? `<defs>${cr.def}</defs>` : '') + cr.body;
+            return (cr.def ? `<defs>${cr.def}</defs>` : '') + tagRisoWaxGrain(cr.body, [colHex], pal, { wash: crWash });
           };
           const svg = scanOnly ? '' : renderCrayonForColor(hex);
           const nightApply = Boolean(pal.dark && !crWash && !s.rawA && !s.noNightDim);
@@ -2363,13 +3263,13 @@
     }
 
     function mathHtml(latex) {
-      const cacheKey = `${pal.id}\0${latex}`;
+      const hasKatex = Boolean(global.katex && typeof global.katex.renderToString === 'function');
+      const cacheKey = `${pal.id}\0${hasKatex ? 'k1' : 'k0'}\0${latex}`;
       let html = lruGet(mathHtmlCache, cacheKey);
       if (html !== undefined) return html;
-      if (global.katex && typeof global.katex.renderToString === 'function') {
+      if (hasKatex) {
         const tex = String(latex).replace(/\\mu(?=\{)/g, '\\inkmute');
-        html = global.katex.renderToString(tex, {
-          throwOnError: false,
+        const kOpts = {
           displayMode: false,
           strict: false,
           trust: (ctx) => ctx.command === '\\htmlClass',
@@ -2385,9 +3285,22 @@
             '\\lvrb': '\\htmlClass{ink-math-lv ink-rank-2}{#1}',
             '\\lvrc': '\\htmlClass{ink-math-lv ink-rank-3}{#1}',
           },
-        });
+        };
+        try {
+          html = global.katex.renderToString(tex, { ...kOpts, throwOnError: true });
+        } catch (_err) {
+          let inner = '';
+          try {
+            inner = global.katex.renderToString(tex, { ...kOpts, throwOnError: false });
+          } catch (_err2) {
+            inner = `<span class="katex-error">${escapeXml(latex)}</span>`;
+          }
+          html = `<span class="ink-katex-error" data-ink-katex-error="1">${inner}</span>`;
+        }
       } else {
-        html = `<span>${escapeXml(latex)}</span>`;
+        html = (hasRawLatexText(latex) || looksLikeLatex(latex))
+          ? `<span data-ink-katex-fallback="1">${escapeXml(latex)}</span>`
+          : `<span>${escapeXml(latex)}</span>`;
       }
       lruSet(mathHtmlCache, cacheKey, html, MAX_MATH_CACHE);
       return html;
@@ -2426,7 +3339,7 @@
       const svg = risoUse('tg', [f1(outer.x), f1(outer.y), f1(outer.w), f1(outer.h), col, seed, f1(rr), opt.edge === false ? 0 : 1,
         f1(padX), f1(padY), opt.swoosh === false ? 0 : 1].join('|'), (gid) => {
         const tb = R.tagBody(box, col, pal, { padX, padY, r: rr, shOff: (R.SH_OFF || 12) / 2 * sc, seed, id: gid, edge: opt.edge, swoosh: opt.swoosh });
-        return { def: tb.def, body: tb.body };
+        return { def: tb.def, body: tagRisoWaxGrain(tb.body, [col], pal) };
       });
       items.push({ type: 'riso', kind: 'tag', a, dimExempt, live, focusColor: cTok, box: outer, glowR: Math.min(rr, outer.h / 2, outer.w / 2), rotTr: tr, isTitle: Boolean(opt.isTitle), isKnockout: Boolean(opt.isKnockout),
         svg: tr ? `<g transform="${tr}">${svg}</g>` : svg, glowD, cover: true });
@@ -2693,7 +3606,9 @@
           }
           if (o._partDimFloor != null) markItems(gi0, '_partDimFloor', clamp(Number(o._partDimFloor), 0, 1));
           if (o._partSpotActive != null) markItems(gi0, '_partSpotActive', Boolean(o._partSpotActive));
+          if (o._partTag != null) markItems(gi0, '_partTag', o._partTag);
           if (o._partReleasing != null) markItems(gi0, '_partReleasing', Boolean(o._partReleasing));
+          if (o.isThinkCard) markItems(gi0, 'isThinkCard', true);
           if (typeof o._onBox === 'function') {
             let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
             for (let k = gi0; k < items.length; k++) {
@@ -2847,6 +3762,18 @@
           const stagePathBox = rawPathBox
             ? bboxOf(transformPts([[rawPathBox.x, rawPathBox.y], [rawPathBox.x + rawPathBox.w, rawPathBox.y], [rawPathBox.x + rawPathBox.w, rawPathBox.y + rawPathBox.h], [rawPathBox.x, rawPathBox.y + rawPathBox.h]]))
             : null;
+          const rawSubpaths = sw > 0 ? parseStraightSvgSubpaths(pointsOrD) : null;
+          const stageSubpaths = rawSubpaths ? rawSubpaths.map((sp) => transformPts(sp)) : null;
+          const scale = matScale(M);
+          let effDash = null;
+          if (s.dash === true) {
+            effDash = [12 * scale, 10 * scale].map(f1).join(' ');
+          } else if (typeof s.dash === 'string') {
+            effDash = s.dash;
+          } else if (Array.isArray(s.dash)) {
+            const scaled = s.dash.map((v) => Number(v) * scale).filter((v) => Number.isFinite(v) && v > 0);
+            if (scaled.length) effDash = scaled.map(f1).join(' ');
+          }
           pushShape({
             id: s.id || null,
             dimExempt: s.dim === false ? true : (s.dim === true ? false : (s.dimExempt != null ? Boolean(s.dimExempt) : dimExempt)),
@@ -2867,13 +3794,16 @@
             focusColor: s.c && s.c !== 'ink' ? s.c : (s.fc || 'c3'),
             duotone: s.duotone,
             box: stagePathBox || rawPathBox || undefined,
+            lineSubpaths: stageSubpaths,
+            linePts: stageSubpaths && stageSubpaths.length === 1 ? stageSubpaths[0] : null,
+            linePtsInStageCoords: Boolean(stageSubpaths && stageSubpaths.length > 0),
             isAxis: Boolean(s.axis || s.isAxis),
             isPlotAxis: Boolean(s.axis),
             isGrid: Boolean(s.grid || s.isGrid),
             isTableRule: Boolean(s.isTableRule),
             isBeam: Boolean(s.isBeam),
             noCut: Boolean(s.noCut),
-            dash: s.dash || null,
+            dash: effDash,
             role: s.role || null,
             isTitle: Boolean(s._isTitleDecor || s.isTitle),
             isKnockout: Boolean(s.isKnockout),
@@ -3015,7 +3945,7 @@
             seed, clipId: `${stagePrefix}-rpc${++risoSeq}`, maxFlecks: 300, n: o.n,
           });
           crMeta = cr;
-          return `<defs>${cr.def}</defs>${cr.body}`;
+          return `<defs>${cr.def}</defs>${tagRisoWaxGrain(cr.body, [colHex], pal, { wash: crWash })}`;
         };
         const svg = scanOnly ? '' : renderDirectCrayon(Ink.resolveColor(pal, o.c || 'c1'));
         const crBox = bboxOf(tp);
@@ -3067,7 +3997,7 @@
         const lcHex = o.lc ? Ink.resolveColor(pal, o.lc) : undefined;
         const buildPip = (colHex) => {
           const pc = R.pip(sx, sy, sr, colHex, pal, { filled, lc: lcHex, seed: o.seed, clipId: `${stagePrefix}-rpp${++risoSeq}` });
-          return (pc.def ? `<defs>${pc.def}</defs>` : '') + pc.body;
+          return (pc.def ? `<defs>${pc.def}</defs>` : '') + tagRisoWaxGrain(pc.body, [colHex], pal, { autoPipRim: filled && !o.lc });
         };
         const gd = `M${f1(sx - sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx + sr)},${f1(sy)}A${f1(sr)},${f1(sr)},0,1,0,${f1(sx - sr)},${f1(sy)}Z`;
         const pipBox = { x: sx - sr, y: sy - sr, w: 2 * sr, h: 2 * sr };
@@ -3114,7 +4044,7 @@
             clipId: `${stagePrefix}-rpcl${++risoSeq}`,
             n: o.n || 'cell',
           });
-          return (cl.def ? `<defs>${cl.def}</defs>` : '') + cl.body;
+          return (cl.def ? `<defs>${cl.def}</defs>` : '') + tagRisoWaxGrain(cl.body, [colHex], pal);
         };
         const isKnockout = Boolean(o.hollow && o.n !== 'pip' && (o.fillAlpha == null || o.fillAlpha >= 0.85));
         const cellBox = bboxOf(tp);
@@ -3318,9 +4248,10 @@
         // V6 S1: Automatically route Greek / macron / math symbol islands through bold math-italic KaTeX islands.
         // Hand notes containing actual Greek Unicode also route through KaTeX islands (never fallback Greek glyphs).
         // Preserve leading/trailing spaces on prose runs using NBSP so SVG/HTML inline boundaries never collapse spaces.
-        const useIslands = o.islands !== false && (fontKey === 'hand' ? GREEK_CHAR_RE.test(textStr) : hasSymbolIslands(textStr));
+        const rawHasLatex = looksLikeLatex(textStr);
+        const useIslands = o.islands !== false && (rawHasLatex || (fontKey === 'hand' ? GREEK_CHAR_RE.test(textStr) : hasSymbolIslands(textStr)));
         if (useIslands && baseA > 0.002) {
-          const segs = splitSymbolIslands(textStr);
+          const segs = splitLatexAndSymbolIslands(textStr);
           const html = scanOnly ? '' : segs.map((seg) => (
             seg.kind === 'math'
               ? `<span class="ink-katex-island">${mathHtml(seg.tex)}</span>`
@@ -3358,6 +4289,7 @@
             _focusRank: lblRank,
             spotDimmed: itemSpotDimmed,
             explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
+            transientFade: Boolean(o.transientFade),
             rejected: isRej,
             unknown: Boolean(o.unknown),
             live: lblLive,
@@ -3398,6 +4330,7 @@
             _focusRank: lblRank,
             spotDimmed: itemSpotDimmed,
             explicitSpotDimmed: Boolean(o._spotDimmed || o.spotDimmed),
+            transientFade: Boolean(o.transientFade),
             rejected: isRej,
             unknown: Boolean(o.unknown),
             live: lblLive,
@@ -3567,7 +4500,7 @@
               uncapped: o.uncappedBand,
               autoContrast: o.autoContrast,
             });
-            waxBandSvg = (wb.def ? `<defs>${wb.def}</defs>` : '') + wb.body;
+            waxBandSvg = (wb.def ? `<defs>${wb.def}</defs>` : '') + tagRisoWaxGrain(wb.body, [col, wb.bandHex].filter(Boolean), pal, { wash: true });
             waxBandMeta = {
               heightFrac: wb.heightFrac,
               aboveBaselineH: wb.aboveBaselineH,
@@ -3786,7 +4719,7 @@
                 return (dotObj.def ? `<defs>${dotObj.def}</defs>` : '')
                   + `<g data-riso="l3-leader" filter="url(#${ldFilt})">`
                   + Ink.riso.draw('sketch', 'soft', [[lx0, ly0], [tx, ty]], { paper: pal.paper, c: colHex, w: 3 * sc, op: 0.8, exact: true, seed: 73 })
-                  + dotObj.body + '</g>';
+                  + tagRisoWaxGrain(dotObj.body, [colHex], pal, { autoPipRim: true }) + '</g>';
               };
               items.push({
                 type: 'riso',
@@ -4179,7 +5112,11 @@
         const ticks = s.ticks === false ? false : (Array.isArray(s.ticks) ? s.ticks : [0, 0.5, 1]);
         const key = [f1(box.x), f1(box.y), f1(box.w), f1(box.h), segs.map((q) => q.f.toFixed(3) + (q.hex || '-')).join(','), ticks ? ticks.join(',') : 'x'].join('|');
         const seed = (s.id ? hashStr(s.id) : hashStr(key)) % 9973 + 1;
-        const svg = scanOnly ? '' : risoUse('br', key + '|' + seed, (gid) => R.barBody(box.x, box.y, box.w, box.h, segs, pal, { ticks, seed, id: gid }));
+        const barBaseHues = [pal.mute, ...segs.filter((q) => q && q.hex).map((q) => q.hex)];
+        const svg = scanOnly ? '' : risoUse('br', key + '|' + seed, (gid) => {
+          const br = R.barBody(box.x, box.y, box.w, box.h, segs, pal, { ticks, seed, id: gid });
+          return { def: br.def, body: tagRisoWaxGrain(br.body, barBaseHues, pal) };
+        });
         const glowD = !isRej && live > 0 && liveX1 > liveX0 && R.rrectD
           ? R.rrectD(box.x + box.w * liveX0, box.y, box.w * (liveX1 - liveX0), box.h, Math.min(6, box.h / 2)) : null;
         const firstTok = (segsIn.find((q) => q && q.c) || {}).c || s.fc || s.c || 'c1';
@@ -4246,7 +5183,11 @@
           const rowHex = Array.from({ length: rows }, (_, r) => { const t = tokOf(r); return t ? Ink.resolveColor(pal, t) : null; });
           const T = { x: sx, y: sy, colW: colW.map((q) => q * sc), rowH: rowH * sc, rows, header };
           const key = [f1(sx), f1(sy), T.colW.map(f1).join(','), f1(T.rowH), rows, header ? 1 : 0, rowHex.join(',')].join('|');
-          const svg = scanOnly ? '' : risoUse('tb', key, (gid) => R.tableRules({ ...T, rowHex }, pal, { seed: o.seed || 450, id: gid }));
+          const tableBaseHues = [pal.mute, ...rowHex.filter(Boolean)];
+          const svg = scanOnly ? '' : risoUse('tb', key, (gid) => {
+            const tb = R.tableRules({ ...T, rowHex }, pal, { seed: o.seed || 450, id: gid });
+            return { def: tb.def, body: tagRisoWaxGrain(tb.body, tableBaseHues, pal) };
+          });
           // The 4B header rule + mute row rules (stage coords, as R.tableRules draws them) so the probe's labelFloat
           // sees the ledger rules a header or cell sits on (they render as riso <use> sprites, not S.line shapes).
           const W2 = W * sc, R2 = rowH * sc, rules = [];
@@ -4625,7 +5566,35 @@
       const focusCfg = { ...focusDefault(pal), ...(sceneFocus || {}), ...(frameFocus || {}) };
       const dimAlpha = dimAlphaOverride != null ? dimAlphaOverride : clamp(Number(focusCfg.dim != null ? focusCfg.dim : focusDefault(pal).dim), 0, 1);
       const glowOn = focusCfg.style !== 'none' && focusCfg.style !== false;
-      const spotLevel = Math.max(maxLive, (focusCfg.spotActive || focusCfg.spotAny) ? 1 : 0);
+      let spotLevel = Math.max(maxLive, (focusCfg.spotActive || focusCfg.spotAny) ? 1 : 0);
+      const thinkFocusActive = Boolean(focusCfg.thinkFocus && Number(focusCfg.thinkDimK) > 0.01);
+      const thinkK = thinkFocusActive ? clamp(Number(focusCfg.thinkDimK), 0, 1) : 0;
+      const thinkTargetDim = pal.dark
+        ? 0.42
+        : Number(roseFocusSpec().dim != null ? roseFocusSpec().dim : ROSE_FOCUS_FALLBACK.dim);
+      const thinkBgDim = thinkFocusActive ? (1 - (1 - thinkTargetDim) * thinkK) : 1;
+      const thinkCardMeta = focusCfg.thinkFocus
+        ? {
+            active: true,
+            A: Number(clamp(Number(focusCfg.thinkCardA != null ? focusCfg.thinkCardA : 0), 0, 1).toFixed(4)),
+            dimK: Number(clamp(Number(focusCfg.thinkDimK != null ? focusCfg.thinkDimK : 0), 0, 1).toFixed(4)),
+            box: focusCfg.thinkCardBox
+              ? {
+                  x: Number(focusCfg.thinkCardBox.x),
+                  y: Number(focusCfg.thinkCardBox.y),
+                  w: Number(focusCfg.thinkCardBox.w),
+                  h: Number(focusCfg.thinkCardBox.h),
+                }
+              : null,
+          }
+        : null;
+      const isThinkPlateOrPaper = (it) => Boolean(
+        !it
+        || it.isThinkCard
+        || it.kind === 'plotBox'
+        || (it.frameRect && it.box && it.box.w >= 1700 && it.box.h >= 900)
+        || (it.type === 'shape' && it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2') && !(it.strokeD && it.sw > 0) && it.box && it.box.w >= 1700 && it.box.h >= 900)
+      );
       const effectiveDuotoneOpt = frameFocus && frameFocus.duotone !== undefined
         ? frameFocus.duotone
         : (mountDuotone !== undefined ? mountDuotone : (scene && scene.duotone !== undefined ? scene.duotone : (sceneFocus && sceneFocus.duotone !== undefined ? sceneFocus.duotone : 'auto')));
@@ -4702,7 +5671,7 @@
       };
       const inlineGlowDefsSeen = new Set();
       let inlineGlowDefs = '';
-      const S2_BLUR_SIGMA = Number(roseFocusSpec().blurPx || 2.5);
+      const S2_BLUR_SIGMA = Number(roseFocusSpec().blurPx);
       const inlineBlurDefsSeen = new Set();
       let inlineBlurDefs = '';
       const s2BlurUsages = [];
@@ -4751,6 +5720,8 @@
       const svgParts = [];
       const mathItems = [];
       const probeTexts = [];
+      const thinkSvgParts = [];
+      const thinkProbeTexts = [];
       const frameRects = [];
       const lines = [];   // visible strokes of this frame: the probe tests every text box against them
       const covers = [];  // opaque solid fills (a badge, a chip): a line under one is hidden from text drawn on it
@@ -4816,60 +5787,220 @@
           svgParts.push(pre + `<g${it.clip ? ` clip-path="url(#${it.clip})"` : ''}${it.hero ? ' data-ink-hero="1"' : ''}>${body}</g>`);
         }
       };
+      const finishItem = (it, p0, pt0, s2BlurId) => {
+        wrapStory(it, p0, s2BlurId);
+        if (it.isThinkCard) {
+          if (svgParts.length > p0) thinkSvgParts.push(...svgParts.splice(p0));
+          if (probeTexts.length > pt0) thinkProbeTexts.push(...probeTexts.splice(pt0));
+        }
+      };
 
       const duoBreatheAttr = () => '';
+
+      // Sprint 6 §2.1 F-C (per-part orphan-label adoption) & §2.3 E-B2 (Rose twin pen area precompute)
+      const fcAdopted = [];
+      const fcMarks = [];
+      const twinTokArea = Object.create(null);
+      const fcBoxGap = (a, b) => Math.hypot(
+        Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w)),
+        Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h))
+      );
+      for (let mi = 0; mi < items.length; mi++) {
+        const k = items[mi];
+        if (!k || !k.box || !(k.box.w > 0 || k.box.h > 0)) continue;
+        if (k.type === 'text' || k.type === 'num' || k.type === 'math' || k.type === 'glow') continue;
+        if (k.frameRect || k.wash || k.isAxis || k.isAxisTick || k.kind === 'plotBox' || k.isShadow || k.isTitle || k.dimExempt) continue;
+        const ar = Math.max(0, k.box.w) * Math.max(0, k.box.h);
+        if ((k.live || 0) > 0.05) {
+          const rawTk = HUE_TOKENS.has(k.fc) ? k.fc : (HUE_TOKENS.has(k.c) ? k.c : null);
+          if (rawTk) {
+            const normTk = rawTk.startsWith('cat') ? ('c' + rawTk.slice(3)) : rawTk;
+            twinTokArea[normTk] = (twinTokArea[normTk] || 0) + Math.max(ar, 400);
+          }
+        }
+        if (ar > MAX_GLOW_BOX_AREA) continue;
+        fcMarks.push(k);
+      }
+      const isFcOrphan = (k) => Boolean(
+        k && k.box && (k.type === 'text' || (k.type === 'math' && k.isLab))
+        && !k.dimExempt && !k.explicitSpotDimmed && !k.rejected && !k.isTitle && !k.isAxis
+        && !((k.live || 0) > 0.05)
+        && (!k._focusGroup || String(k._focusGroup).startsWith('id:'))
+      );
+      if (fcMarks.some((m) => (m.live || 0) > 0.05)) {
+        for (let oi = 0; oi < items.length; oi++) {
+          const k = items[oi];
+          if (!isFcOrphan(k)) continue;
+          const sz = k.size || 40;
+          const reach = Math.max(24, 1.5 * sz);
+          const extReach = 2.5 * sz;
+          const kSpan = Math.max(k.box.w, k.box.h, 60);
+          const kcx = k.box.x + k.box.w * 0.5;
+          const kcy = k.box.y + k.box.h * 0.5;
+          const fcCands = [];
+          let minGap = Infinity;
+          for (let si = 0; si < fcMarks.length; si++) {
+            const s = fcMarks[si];
+            if (s._partTag !== k._partTag || !s._focusGroup || String(s._focusGroup).startsWith('id:')) continue;
+            if (Math.min(s.box.w, s.box.h) <= 14 && Math.max(s.box.w, s.box.h) >= 3 * kSpan) continue;
+            const dd = fcBoxGap(s.box, k.box);
+            const aa = Math.max(0, s.box.w) * Math.max(0, s.box.h);
+            const aligned = (kcx >= s.box.x && kcx <= s.box.x + s.box.w && k.box.w <= s.box.w)
+              || (kcy >= s.box.y && kcy <= s.box.y + s.box.h && k.box.h <= s.box.h);
+            if (dd > reach && !(aligned && dd <= extReach)) continue;
+            fcCands.push({ s, dd, aa });
+            if (dd < minGap) minGap = dd;
+          }
+          let best = null;
+          let bestD = Infinity;
+          let bestA = Infinity;
+          for (let ci = 0; ci < fcCands.length; ci++) {
+            const c = fcCands[ci];
+            if (c.dd > minGap + 2 + 1e-9) continue;
+            if (!best || c.aa < bestA - 1e-9 || (Math.abs(c.aa - bestA) <= 1e-9 && c.dd < bestD)) {
+              best = c.s;
+              bestD = c.dd;
+              bestA = c.aa;
+            }
+          }
+          if (best && (best.live || 0) > 0.05) {
+            k.live = best.live;
+            k._focusGroup = best._focusGroup;
+            k._focusRank = best._focusRank;
+            k.spotDimmed = false;
+            k._fcAdopted = true;
+            fcAdopted.push({
+              str: String(k.rawStr || '').slice(0, 40),
+              group: best._focusGroup,
+              part: k._partTag != null ? k._partTag : null,
+              dist: Math.round(bestD),
+            });
+          }
+        }
+      }
+      if (thinkFocusActive) {
+        maxLive = 0;
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (!it) continue;
+          if (it.isThinkCard) {
+            it.live = 0;
+            continue;
+          }
+          if (isThinkPlateOrPaper(it)) continue;
+          it.live = (it.live || 0) * (1 - thinkK);
+          if (it.live <= 0.05) it._fcAdopted = false;
+          if (!pal.dark && it.type === 'glow') continue;
+          if (it.live > maxLive) maxLive = it.live;
+        }
+        spotLevel = Math.max(maxLive, (focusCfg.spotActive || focusCfg.spotAny) ? (1 - thinkK) : 0);
+        if (thinkK >= 0.95) fcAdopted.length = 0;
+      }
+      let twinTok = 'none';
+      let twinAreaMax = 0;
+      for (const tk in twinTokArea) {
+        if (twinTokArea[tk] > twinAreaMax) {
+          twinAreaMax = twinTokArea[tk];
+          twinTok = tk;
+        }
+      }
+      const isRosePalForEq = (p) => {
+        if (!p || p.dark) return false;
+        const pid = p.id != null ? String(p.id).trim().toLowerCase() : '';
+        const pname = p.name != null ? String(p.name).trim().toLowerCase() : '';
+        if (pid === 'rose' || pid.startsWith('rose') || pname === 'rose' || pname.startsWith('rose')) return true;
+        if (!pid && !pname) {
+          return String(p.paper || '').toLowerCase() === '#f4ecdd'
+            && String(p.c1 || '').toLowerCase() === '#6a4ba8'
+            && String(p.ink || '').toLowerCase() === '#2b1a4f';
+        }
+        return false;
+      };
+      let eqAccentHex = null;
+      if (!pal.dark) {
+        if (Ink.riso && typeof Ink.riso.eqAccentFor === 'function') {
+          eqAccentHex = Ink.riso.eqAccentFor(pal, twinTok);
+        } else if (pal.eqAccents && typeof pal.eqAccents === 'object' && !Array.isArray(pal.eqAccents)) {
+          eqAccentHex = Object.prototype.hasOwnProperty.call(pal.eqAccents, twinTok)
+            ? pal.eqAccents[twinTok]
+            : (Object.prototype.hasOwnProperty.call(pal.eqAccents, 'none') ? pal.eqAccents.none : null);
+        } else if (isRosePalForEq(pal)) {
+          eqAccentHex = (twinTok === 'c2' || twinTok === 'c4') ? '#C2187E' : '#6A4BA8';
+        }
+      }
 
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         const itemGroupKey = computeItemGroupKey(it, allKindCounts);
-        const live = it.live || 0;
+        const isThinkCardItem = Boolean(it.isThinkCard);
+        const isThinkExempt = Boolean(thinkFocusActive && isThinkPlateOrPaper(it));
+        const isThinkBg = Boolean(thinkFocusActive && !isThinkPlateOrPaper(it));
+        const live = isThinkCardItem ? 0 : (it.live || 0);
         const itDimExempt = isStructureItem(it);
-        const focusDim = computeFocusDim(it, live);
-        const effA = clamp(it.a * focusDim, 0, 1);
-        const itemSpotDimmed = Boolean(live <= 0.05 && (it.explicitSpotDimmed || (!itDimExempt && (it.spotDimmed || focusDim < 0.99))));
+        const focusDim = (isThinkCardItem || isThinkExempt) ? 1 : computeFocusDim(it, live);
+        const curEffA = clamp(it.a * focusDim, 0, 1);
+        const effA = isThinkBg ? Math.min(curEffA, clamp(it.a * thinkBgDim, 0, 1)) : curEffA;
+        const baseSpotDimmed = Boolean(live <= 0.05 && (it.explicitSpotDimmed || (!itDimExempt && (it.spotDimmed || focusDim < 0.99))));
+        const itemSpotDimmed = (isThinkCardItem || isThinkExempt) ? false : Boolean(baseSpotDimmed || (isThinkBg && thinkK > 0.05));
         if (effA <= 0.002) continue;
         const itemRank = (duotoneCfg || effRanks) ? resolveItemRank(it, live, itemGroupKey) : 0;
         const isFocusedEq = Boolean(it.type === 'math' && it.hasLv && live > 0.002);
-        const isDimmedSibling = Boolean(itemSpotDimmed || focusDim < 0.99);
+        const isDimmedSibling = Boolean(baseSpotDimmed || focusDim < 0.99);
         let s2BlurMix = 0;
         let s2BlurId = null;
-        if (!pal.dark && !ornamentOnly && !itDimExempt && !it.rejected && !isFocusedEq && it.type !== 'glow') {
-          const effReleasing = it._partReleasing != null ? it._partReleasing : Boolean(focusCfg.releasing);
-          if (isDimmedSibling && !(effReleasing && live > 0.002) && !(live >= 0.99)) {
-            const roseDimFloor = Number(roseFocusSpec().dim != null ? roseFocusSpec().dim : 0.30);
-            const denom = Math.max(0.05, 1 - roseDimFloor);
-            let amt = 0;
-            if (it.partDimMul != null) {
-              amt = clamp((1 - focusDim) / denom, 0, 1);
-            } else {
-              const effSpotLevel = it._partSpotActive != null ? (it._partSpotActive ? 1 : maxLive) : spotLevel;
-              const effDimAlpha = it._partDimFloor != null ? it._partDimFloor : dimAlpha;
-              const curDim = effSpotLevel > 0 ? mix(1, effDimAlpha, effSpotLevel) : 1;
-              const dimRamp = clamp((1 - curDim) / denom, 0, 1);
-              amt = dimRamp * (1 - clamp(live, 0, 1));
-            }
-            const q = Math.round(clamp(amt, 0, 1) * 50) / 50;
-            if (q > 0.01) {
-              s2BlurMix = q;
-              s2BlurId = ensureS2BlurDef(s2BlurMix);
-              if (s2BlurId) {
-                s2BlurUsages.push({
-                  id: s2BlurId,
-                  value: `url(#${s2BlurId})`,
-                  stdDeviation: S2_BLUR_SIGMA,
-                  mix: Number(s2BlurMix.toFixed(3)),
-                  dimmed: isDimmedSibling,
-                  onFocused: Boolean(live >= 0.99 || isFocusedEq),
-                  inFocusedEquation: isFocusedEq,
-                  onStructure: Boolean(itDimExempt),
-                  itemId: it.id || null,
-                  kind: it.kind || it.primKind || it.type || 'item',
-                });
+        if (!isThinkCardItem && !isThinkExempt && !pal.dark && !ornamentOnly && it.type !== 'glow') {
+          let rawBlurMix = 0;
+          if (!itDimExempt && !it.rejected && !isFocusedEq) {
+            const effReleasing = it._partReleasing != null ? it._partReleasing : Boolean(focusCfg.releasing);
+            if (isDimmedSibling && !(effReleasing && live > 0.002) && !(live >= 0.99)) {
+              const roseDimFloor = Number(roseFocusSpec().dim != null ? roseFocusSpec().dim : ROSE_FOCUS_FALLBACK.dim);
+              const denom = Math.max(0.05, 1 - roseDimFloor);
+              if (it.partDimMul != null) {
+                rawBlurMix = clamp((1 - focusDim) / denom, 0, 1);
+              } else {
+                const effSpotLevel = it._partSpotActive != null ? (it._partSpotActive ? 1 : maxLive) : spotLevel;
+                const effDimAlpha = it._partDimFloor != null ? it._partDimFloor : dimAlpha;
+                const curDim = effSpotLevel > 0 ? mix(1, effDimAlpha, effSpotLevel) : 1;
+                const dimRamp = clamp((1 - curDim) / denom, 0, 1);
+                rawBlurMix = dimRamp * (1 - clamp(live, 0, 1));
               }
+            }
+          }
+          if (isThinkBg) rawBlurMix = Math.max(rawBlurMix, thinkK);
+          const q = Math.round(clamp(rawBlurMix, 0, 1) * 50) / 50;
+          if (q > 0.01) {
+            s2BlurMix = q;
+            s2BlurId = ensureS2BlurDef(s2BlurMix);
+            if (s2BlurId) {
+              s2BlurUsages.push(isThinkBg ? {
+                id: s2BlurId,
+                value: `url(#${s2BlurId})`,
+                stdDeviation: S2_BLUR_SIGMA,
+                mix: Number(s2BlurMix.toFixed(3)),
+                dimmed: true,
+                onFocused: false,
+                inFocusedEquation: false,
+                onStructure: false,
+                thinkBg: true,
+                itemId: it.id || null,
+                kind: it.kind || it.primKind || it.type || 'item',
+              } : {
+                id: s2BlurId,
+                value: `url(#${s2BlurId})`,
+                stdDeviation: S2_BLUR_SIGMA,
+                mix: Number(s2BlurMix.toFixed(3)),
+                dimmed: isDimmedSibling,
+                onFocused: Boolean(live >= 0.99 || isFocusedEq),
+                inFocusedEquation: isFocusedEq,
+                onStructure: Boolean(itDimExempt),
+                itemId: it.id || null,
+                kind: it.kind || it.primKind || it.type || 'item',
+              });
             }
           }
         }
         const p0 = svgParts.length;
+        const pt0 = probeTexts.length;
         if (it.frameRect && it.box) frameRects.push(it.box);
         if (!ornamentOnly && it.regViolation) regViolations.push(it.regViolation);
         if (!ornamentOnly && effA > 0.02) {
@@ -4903,7 +6034,7 @@
                 }
                 if (effA >= 0.7) frameCoverRects.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i, layer: 'svg' });
               } else if (!it.hollow && effA > 0.05) {
-                graphicPrimitives.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'cell', ord: i });
+                graphicPrimitives.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'cell', ord: i, ...(isThinkCardItem ? { isThinkCard: true } : {}) });
                 if (Math.max(cb.w, cb.h) <= 90) contentGlyphBoxes.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
               }
             } else if ((it.kind === 'pip' || it.kind === 'bar' || it.kind === 'crayon' || it.kind === 'table') && effA > 0.05) {
@@ -4938,6 +6069,7 @@
                 kind: it.kind,
                 ord: i,
                 markWeight: it.kind === 'table' ? Math.max(2, (it.rules || []).length) : 1,
+                ...(isThinkCardItem ? { isThinkCard: true } : {}),
               });
               if (it.kind === 'pip') contentGlyphBoxes.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
             } else if (it.isKnockout) {
@@ -4956,6 +6088,7 @@
                 clip: it.clip ? clipBoxes[it.clip] : null,
                 isTableRule: true,
                 a: Number(effA.toFixed(3)),
+                ...(isThinkCardItem ? { isThinkCard: true } : {}),
               });
             }
           }
@@ -4985,7 +6118,11 @@
                 hex: q.hex ? duotoneColors(duotoneCfg, q.live, itemRestColors(duotoneCfg, q.tok || it.c, q.hex), itemRank, effFrameT).primary : null,
               }));
               const key = [f1(b.x), f1(b.y), f1(b.w), f1(b.h), duSegs.map((q) => q.f.toFixed(3) + (q.hex || '-')).join(','), b.ticks ? b.ticks.join(',') : 'x', 'du'].join('|');
-              const primBar = risoUse('br', key + '|' + b.seed, (gid) => Ink.riso.barBody(b.x, b.y, b.w, b.h, duSegs, pal, { ticks: b.ticks, seed: b.seed, id: gid }));
+              const primBar = risoUse('br', key + '|' + b.seed, (gid) => {
+                const br = Ink.riso.barBody(b.x, b.y, b.w, b.h, duSegs, pal, { ticks: b.ticks, seed: b.seed, id: gid });
+                const duBaseHues = [pal.mute, ...duSegs.filter((q) => q && q.hex).map((q) => q.hex)];
+                return { def: br.def, body: tagRisoWaxGrain(br.body, duBaseHues, pal) };
+              });
               const rr = Math.min(6, b.h / 2);
               let underRects = '';
               let acc = 0;
@@ -5030,10 +6167,12 @@
                 effA: Number(effA.toFixed(3)),
                 spotDimmed: itemSpotDimmed,
                 rejected: Boolean(it.rejected),
+                s2Blurred: Boolean(s2BlurId),
+                ...(isThinkCardItem ? { isThinkCard: true } : {}),
                 box: cb || it.box,
               });
             }
-            wrapStory(it, p0, s2BlurId);
+            finishItem(it, p0, pt0, s2BlurId);
             continue;
           }
 
@@ -5109,10 +6248,12 @@
               effA: Number(effA.toFixed(3)),
               spotDimmed: itemSpotDimmed,
               rejected: Boolean(it.rejected),
+              s2Blurred: Boolean(s2BlurId),
+              ...(isThinkCardItem ? { isThinkCard: true } : {}),
               box: cb || it.box,
             });
           }
-          wrapStory(it, p0, s2BlurId);
+          finishItem(it, p0, pt0, s2BlurId);
           continue;
         }
         if (!ornamentOnly && it.type === 'shape' && effA > 0.02) {
@@ -5246,6 +6387,8 @@
           const isEmptyBorderRect = (it.primKind === 'rect' || it.frameRect) && (!hasFill || isPaperSolid);
           const isPaperOnly = isPaperSolid && !(it.strokeD && it.sw > 0);
           let needDomGraphic = false;
+          const hasStageLineSubpaths = Boolean(it.linePtsInStageCoords && Array.isArray(it.lineSubpaths) && it.lineSubpaths.length > 0);
+          const canCheckShape = Boolean(cbShape && (!it.transform || (!hasFill && hasStageLineSubpaths)));
           if (!ornamentOnly && !it.isHeroPatch && !it.isTitle) {
             if (cbShape) {
               const isFullWipe = cbShape.w >= 1700 && cbShape.h >= 900;
@@ -5266,7 +6409,7 @@
               if (
                 effA > 0.05 && hasStroke && !it.isOpen
                 && (it.primKind === 'rect' || it.primKind === 'poly')
-                && !it.isKnockout && !it.isTagBody && !it.isArrow && !it.hasCrayonFill
+                && !it.isKnockout && !it.isTagBody && !it.isArrow && !it.hasCrayonFill && !it.isThinkCard
                 && !it.transform && cbShape.w >= 160 && cbShape.h >= 72 && isWireframeFill
               ) {
                 wireframeCandidates.push({
@@ -5281,8 +6424,41 @@
               }
             }
             if (!it.isKnockout && !it.isTagBody && !isEmptyBorderRect && !isPaperOnly && effA > 0.05) {
-              if (cbShape && !it.transform) {
-                if (!hasFill && it.linePts && it.linePts.length >= 2) {
+              if (canCheckShape) {
+                if (!hasFill && hasStageLineSubpaths) {
+                  for (const sp of it.lineSubpaths) {
+                    if (!Array.isArray(sp) || sp.length < 2) continue;
+                    const spRaw = bboxOf(sp);
+                    const spPad = spRaw ? {
+                      x: spRaw.x - (spRaw.w < 1 ? 0.5 : 0),
+                      y: spRaw.y - (spRaw.h < 1 ? 0.5 : 0),
+                      w: Math.max(1, spRaw.w),
+                      h: Math.max(1, spRaw.h),
+                    } : null;
+                    const spBox = clipBoxOf(spPad, cBox);
+                    if (!spBox) continue;
+                    graphicPrimitives.push({
+                      x: spBox.x,
+                      y: spBox.y,
+                      w: Math.max(spRaw ? spRaw.w : spBox.w, it.sw || 2),
+                      h: Math.max(spRaw ? spRaw.h : spBox.h, it.sw || 2),
+                      kind: it.isAxis ? 'axis' : (it.primKind || 'path'),
+                      ord: i,
+                      pts: sp,
+                      sw: it.sw || 2,
+                      a: Number(effA.toFixed(3)),
+                      ...(it.isAxis ? { isAxis: true } : {}),
+                      ...(it.isPlotAxis ? { isPlotAxis: true } : {}),
+                      ...(it.isGrid ? { isGrid: true } : {}),
+                      ...(it.isTableRule ? { isTableRule: true } : {}),
+                      ...(it.isBeam ? { isBeam: true } : {}),
+                      ...(it.noCut ? { noCut: true } : {}),
+                      ...(it.dash ? { dash: it.dash } : {}),
+                      ...(it.role ? { role: it.role } : {}),
+                      ...(isThinkCardItem ? { isThinkCard: true } : {}),
+                    });
+                  }
+                } else if (!hasFill && it.linePts && it.linePts.length >= 2) {
                   graphicPrimitives.push({
                     x: cbShape.x,
                     y: cbShape.y,
@@ -5301,6 +6477,7 @@
                     ...(it.noCut ? { noCut: true } : {}),
                     ...(it.dash ? { dash: it.dash } : {}),
                     ...(it.role ? { role: it.role } : {}),
+                    ...(isThinkCardItem ? { isThinkCard: true } : {}),
                   });
                 } else if (cbShape.w > 0 || cbShape.h > 0) {
                   graphicPrimitives.push({
@@ -5320,6 +6497,7 @@
                     ...(it.noCut ? { noCut: true } : {}),
                     ...(it.dash ? { dash: it.dash } : {}),
                     ...(it.role ? { role: it.role } : {}),
+                    ...(isThinkCardItem ? { isThinkCard: true } : {}),
                   });
                 }
                 if (hasFill && !isPaperSolid && !it.isHeroPatch && (
@@ -5328,7 +6506,7 @@
                 )) {
                   contentGlyphBoxes.push({ x: cbShape.x, y: cbShape.y, w: cbShape.w, h: cbShape.h, ord: i });
                 }
-              } else if (!cbShape || it.transform) {
+              } else {
                 needDomGraphic = true;
               }
             }
@@ -5341,35 +6519,48 @@
             if (it.fillD && it.fillAttr && it.fillAttr !== 'none' && it.fillOp > 0.002) {
               if (it.box && !it.transform) {
                 const cb = clipBoxOf(it.box, cBox);
-                if (cb) { drawnBoxes.push(cb); if (isObjShape) { objectBoxes.push(cb); pushedObj = true; } }
+                if (cb) {
+                  const db = isThinkCardItem ? { ...cb, isThinkCard: true } : cb;
+                  drawnBoxes.push(db);
+                  if (isObjShape) { objectBoxes.push(db); pushedObj = true; }
+                }
               } else {
                 needDomShape = true;
                 if (isObjShape) needDomObj = true;
               }
             }
             if (it.strokeD && it.sw > 0) {
-              if (it.linePts && !it.transform) {
-                drawnLines.push({
-                  pts: it.linePts,
-                  sw: it.sw,
-                  clip: cBox,
-                  a: Number(effA.toFixed(3)),
-                  ...(it.isAxis ? { isAxis: true } : {}),
-                  ...(it.isPlotAxis ? { isPlotAxis: true } : {}),
-                  ...(it.isGrid ? { isGrid: true } : {}),
-                  ...(it.isTableRule ? { isTableRule: true } : {}),
-                  ...(it.isBeam ? { isBeam: true } : {}),
-                  ...(it.noCut ? { noCut: true } : {}),
-                  ...(it.dash ? { dash: it.dash } : {}),
-                  ...(it.role ? { role: it.role } : {}),
-                });
+              if (hasStageLineSubpaths || (it.linePts && !it.transform)) {
+                const subList = hasStageLineSubpaths ? it.lineSubpaths : [it.linePts];
+                for (const sp of subList) {
+                  if (!Array.isArray(sp) || sp.length < 2) continue;
+                  drawnLines.push({
+                    pts: sp,
+                    sw: it.sw,
+                    clip: cBox,
+                    a: Number(effA.toFixed(3)),
+                    ...(it.isAxis ? { isAxis: true } : {}),
+                    ...(it.isPlotAxis ? { isPlotAxis: true } : {}),
+                    ...(it.isGrid ? { isGrid: true } : {}),
+                    ...(it.isTableRule ? { isTableRule: true } : {}),
+                    ...(it.isBeam ? { isBeam: true } : {}),
+                    ...(it.noCut ? { noCut: true } : {}),
+                    ...(it.dash ? { dash: it.dash } : {}),
+                    ...(it.role ? { role: it.role } : {}),
+                    ...(isThinkCardItem ? { isThinkCard: true } : {}),
+                  });
+                }
                 if (isObjShape && !pushedObj && it.box) {
                   const cb = clipBoxOf(it.box, cBox);
-                  if (cb) { objectBoxes.push(cb); pushedObj = true; }
+                  if (cb) { objectBoxes.push(isThinkCardItem ? { ...cb, isThinkCard: true } : cb); pushedObj = true; }
                 }
               } else if (it.box && !it.transform) {
                 const cb = clipBoxOf(it.box, cBox);
-                if (cb) { drawnBoxes.push(cb); if (isObjShape && !pushedObj) { objectBoxes.push(cb); pushedObj = true; } }
+                if (cb) {
+                  const db = isThinkCardItem ? { ...cb, isThinkCard: true } : cb;
+                  drawnBoxes.push(db);
+                  if (isObjShape && !pushedObj) { objectBoxes.push(db); pushedObj = true; }
+                }
               } else {
                 needDomShape = true;
                 if (isObjShape) needDomObj = true;
@@ -5426,11 +6617,24 @@
           }
           const koAttr = it.isKnockout ? ' data-riso="knockout"' : '';
           const roundAttr = it.isRound ? ' data-ink-round="1"' : '';
-          const checkedAttr = (cbShape && !it.transform) ? ' data-ink-checked="1"' : '';
+          const checkedAttr = canCheckShape ? ' data-ink-checked="1"' : '';
           const graphicAttr = needDomGraphic ? ' data-ink-graphic="1"' : '';
-          let grp = `<g${needDomShape ? ' data-ink-shape="1"' : ''}${needDomObj ? ' data-ink-obj="1"' : ''}${graphicAttr}${koAttr}${roundAttr}${checkedAttr}${opAttr}${trAttr}>`;
+          const unkAttr = it.unknown ? ' data-ink-unknown="1"' : '';
+          const thinkCardAttr = isThinkCardItem ? ' data-ink-think-card="1"' : '';
+          let grp = `<g${needDomShape ? ' data-ink-shape="1"' : ''}${needDomObj ? ' data-ink-obj="1"' : ''}${graphicAttr}${koAttr}${roundAttr}${checkedAttr}${unkAttr}${thinkCardAttr}${opAttr}${trAttr}>`;
+          const isThinOpenStroke = Boolean(!it.fillD && !it.hasCrayonFill && it.sw > 0 && it.sw <= 8 && !it.frameRect && it.primKind !== 'rect');
+          let shapeUnderOp = primaryDc ? primaryDc.underOp : null;
           if (primaryDc) {
-            const off = duotoneOffset(duotoneCfg, (it.hasCrayonFill || it.frameRect || it.primKind === 'rect') ? 'card' : 'shape', null, it.box);
+            let off = duotoneOffset(duotoneCfg, (it.hasCrayonFill || it.frameRect || it.primKind === 'rect') ? 'card' : 'shape', null, it.box);
+            if (isThinOpenStroke) {
+              off = {
+                dx: Math.min(off.dx, Math.max(1.0, it.sw * 0.25)),
+                dy: Math.min(off.dy, Math.max(0.8, it.sw * 0.20)),
+              };
+              if (strokeDc && hslLightness(primaryDc.primary) > 0.75) {
+                shapeUnderOp = Math.min(shapeUnderOp, mix(0.42, 0.50, clamp(live, 0, 1)));
+              }
+            }
             let underInner = '';
             if (!it.hasCrayonFill && fillDc && it.fillD && !isPatOrPaper) {
               underInner += `<path d="${it.fillD}" fill="${fillDc.under}" stroke="none"/>`;
@@ -5445,7 +6649,7 @@
               }
             }
             if (underInner) {
-              grp += `<g data-riso="duotone"${duoBreatheAttr(primaryDc)} opacity="${primaryDc.underOp.toFixed(3)}" style="mix-blend-mode:${primaryDc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">${underInner}</g>`;
+              grp += `<g data-riso="duotone"${duoBreatheAttr(primaryDc)} opacity="${shapeUnderOp.toFixed(3)}" style="mix-blend-mode:${primaryDc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">${underInner}</g>`;
             }
           }
           const nightLitShape = Boolean(useGlow && pal.dark && (gCls === 'wire' || gCls === 'outline' || gCls === 'disc'));
@@ -5463,7 +6667,7 @@
             if (!it.isHeroPatch && it.box && !it.transform) {
               const covBox = clipBoxOf(it.box, cBox);
               if (covBox && covBox.w > 0 && covBox.h > 0) {
-                if (it.fillAttr[0] === '#' && it.fillOp >= 0.9 && effA >= 0.9) covers.push({ box: it.box, ord: i });
+                if (it.fillAttr[0] === '#' && it.fillOp >= 0.9 && effA >= 0.9) covers.push({ box: it.box, ord: i, ...(isThinkCardItem ? { isThinkCard: true } : {}) });
                 if (it.fillKind === 'solid' && (it.fc === 'paper' || it.fc === 'paper2') && it.fillOp >= 0.85 && effA >= 0.85) {
                   paperCovers.push({ box: covBox, ord: i });
                 } else if (it.fillKind && (/^(tone|dots)[1-4]$/.test(it.fillKind) || it.fillKind === 'hatch') && it.fillOp > 0.002) {
@@ -5476,7 +6680,12 @@
             grp += `<path d="${it.fillD}" fill="${effFillAttr}"${fo} stroke="none"/>`;
           }
           if (it.strokeD && it.sw > 0) {
-            if (it.linePts && !it.transform && effA >= 0.4) lines.push({ pts: it.linePts, sw: it.sw, ord: i, clip: cBox, noCut: Boolean(it.noCut) });
+            if ((hasStageLineSubpaths || (it.linePts && !it.transform)) && effA >= 0.4) {
+              const subList = hasStageLineSubpaths ? it.lineSubpaths : [it.linePts];
+              for (const sp of subList) {
+                if (Array.isArray(sp) && sp.length >= 2) lines.push({ pts: sp, sw: it.sw, ord: i, clip: cBox, noCut: Boolean(it.noCut), ...(isThinkCardItem ? { isThinkCard: true } : {}) });
+              }
+            }
             const effStrokeCol = strokeDc ? strokeDc.primary : (nightCoreCol || it.strokeColor);
             if (it.penBuild) {
               grp += `<g data-riso="pen" stroke="${effStrokeCol}">${it.penBuild(effStrokeCol)}</g>`;
@@ -5500,18 +6709,20 @@
               id: it.id || null,
               c: primaryTok || null,
               fc: it.fc || null,
-              strokeC: it.c || null,
+              strokeC: (it.strokeD && it.sw > 0) ? (it.c || null) : null,
               color: primaryTok === it.fc && pFillCol ? pFillCol : (pStrokeCol || pFillCol),
               fillColor: pFillCol,
               strokeColor: pStrokeCol,
               underColor: (fillDc && fillDc.under) || (strokeDc && strokeDc.under) || null,
-              underOp: primaryDc ? Number(primaryDc.underOp.toFixed(3)) : null,
+              underOp: shapeUnderOp != null ? Number(shapeUnderOp.toFixed(3)) : null,
               rank: (live > 0.05 && primaryDc) ? primaryDc.rank : null,
               duotone: Boolean(primaryDc),
               live,
               effA: Number(effA.toFixed(3)),
               spotDimmed: itemSpotDimmed,
               rejected: Boolean(it.rejected),
+              s2Blurred: Boolean(s2BlurId),
+              ...(isThinkCardItem ? { isThinkCard: true } : {}),
               box: cbShape || it.box || null,
             });
           }
@@ -5519,10 +6730,11 @@
         } else if (it.type === 'sticker') {
           const cb = clipBoxOf(it.box, it.clip ? clipBoxes[it.clip] : null);
           if (cb) {
-            drawnBoxes.push(cb);
-            objectBoxes.push(cb);
+            const db = isThinkCardItem ? { ...cb, isThinkCard: true } : cb;
+            drawnBoxes.push(db);
+            objectBoxes.push(db);
             if (!ornamentOnly && effA > 0.05) {
-              graphicPrimitives.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'sticker', ord: i });
+              graphicPrimitives.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'sticker', ord: i, ...(isThinkCardItem ? { isThinkCard: true } : {}) });
               contentGlyphBoxes.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, ord: i });
             }
           }
@@ -5604,6 +6816,8 @@
               effA: Number(effA.toFixed(3)),
               spotDimmed: itemSpotDimmed,
               rejected: Boolean(it.rejected),
+              s2Blurred: Boolean(s2BlurId),
+              ...(isThinkCardItem ? { isThinkCard: true } : {}),
               box: cb || it.box,
             });
           }
@@ -5642,12 +6856,14 @@
           }
           if (textDc) {
             const off = duotoneOffset(duotoneCfg, it.kind === 'cell' ? 'cell' : it.kind === 'tag' ? 'tag' : 'text', it.effSize);
+            const unkAttr = it.unknown ? ' data-ink-unknown="1"' : '';
             const underTxt = `<g data-riso="duotone"${duoBreatheAttr(textDc)} opacity="${textDc.underOp.toFixed(3)}" style="mix-blend-mode:${textDc.blend}" transform="translate(${f2(off.dx)} ${f2(off.dy)})">`
               + `<text x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${textDc.under}" style="${styleAttr}"${ls}${tr}${filtAttr}>${esc}</text></g>`;
-            const primTxt = `<text data-ink-text="1" data-kind="${it.kind}"${it.fontKey === 'hand' ? ' data-font="hand"' : ''}${it.qual ? ' data-qual="1"' : ''} data-size="${it.size}" x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${textDc.primary}" style="${styleAttr}"${ls}${tr}${filtAttr}>${esc}</text>`;
+            const primTxt = `<text data-ink-text="1" data-kind="${it.kind}"${it.fontKey === 'hand' ? ' data-font="hand"' : ''}${it.qual ? ' data-qual="1"' : ''}${unkAttr} data-size="${it.size}" x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${textDc.primary}" style="${styleAttr}"${ls}${tr}${filtAttr}>${esc}</text>`;
             const macrons = svgMacronLines(it, textAnchor, textDc.primary, '', tr);
-            svgParts.push(`<g${op}>${underTxt}${primTxt}${macrons || ''}</g>`);
+            svgParts.push(`<g${op}${unkAttr}>${underTxt}${primTxt}${macrons || ''}</g>`);
           } else {
+            const unkAttr = it.unknown ? ' data-ink-unknown="1"' : '';
             if (nightTextGlow) svgParts.push(`<g${op}>${nightTextGlow}</g>`);
             if (it.shadowColor) {
               const so = it.shadowOff;
@@ -5655,7 +6871,7 @@
               svgParts.push(`<text x="${f1(it.sx + so)}" y="${f1(it.sy + so)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${it.shadowColor}" style="${styleAttr}"${ls}${op}${trS}${filtAttr}>${esc}</text>`);
             }
             svgParts.push(
-              `<text data-ink-text="1" data-kind="${it.kind}"${it.fontKey === 'hand' ? ' data-font="hand"' : ''}${it.qual ? ' data-qual="1"' : ''} data-size="${it.size}" x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${nightTextCol}" style="${styleAttr}"${ls}${op}${tr}${filtAttr}>${esc}</text>`
+              `<text data-ink-text="1" data-kind="${it.kind}"${it.fontKey === 'hand' ? ' data-font="hand"' : ''}${it.qual ? ' data-qual="1"' : ''}${unkAttr} data-size="${it.size}" x="${f1(it.sx)}" y="${f1(it.sy)}" text-anchor="${textAnchor}" dominant-baseline="central" fill="${nightTextCol}" style="${styleAttr}"${ls}${op}${tr}${filtAttr}>${esc}</text>`
             );
             const macrons = svgMacronLines(it, textAnchor, nightTextCol, op, tr);
             if (macrons) svgParts.push(macrons);
@@ -5678,6 +6894,7 @@
             a: Number((it.a != null ? it.a : 1).toFixed(3)),
             effA: Number(effA.toFixed(3)),
             spotDimmed: itemSpotDimmed,
+            transientFade: Boolean(it.transientFade),
             live,
             isAxis: Boolean(it.isAxis),
             isCell: Boolean(it.isCell || it.kind === 'cell'),
@@ -5686,8 +6903,11 @@
             fontKey: it.fontKey || null,
             rejected: Boolean(it.rejected),
             unknown: Boolean(it.unknown),
+            fcAdopted: Boolean(it._fcAdopted),
+            s2Blurred: Boolean(s2BlurId),
+            ...(isThinkCardItem ? { isThinkCard: true } : {}),
           });
-          if (!ornamentOnly && effA > 0.05 && it.box && it.box.w > 0 && it.box.h > 0 && String(it.rawStr || '').trim().length > 0) {
+          if (!ornamentOnly && effA > 0.05 && !isThinkCardItem && it.box && it.box.w > 0 && it.box.h > 0 && String(it.rawStr || '').trim().length > 0) {
             frameTextCenters.push({ cx: it.box.x + it.box.w * 0.5, cy: it.box.y + it.box.h * 0.5, kind: it.kind || 'label', ord: i });
           }
         } else if (it.type === 'num') {
@@ -5782,10 +7002,13 @@
             a: Number((it.a != null ? it.a : 1).toFixed(3)),
             effA: Number(effA.toFixed(3)),
             spotDimmed: itemSpotDimmed,
+            transientFade: Boolean(it.transientFade),
             live,
             isTitle: false,
             rejected: Boolean(it.rejected),
             unknown: Boolean(it.unknown),
+            s2Blurred: Boolean(s2BlurId),
+            ...(isThinkCardItem ? { isThinkCard: true } : {}),
           });
           if (!ornamentOnly && effA > 0.05) {
             const cBoxNum = it.clip ? clipBoxes[it.clip] : null;
@@ -5802,12 +7025,13 @@
               }
             }
             if (hb && hb.w > 0 && hb.h > 0) {
-              graphicPrimitives.push({ x: hb.x, y: hb.y, w: hb.w, h: hb.h, kind: 'heroNum', ord: i });
+              graphicPrimitives.push({ x: hb.x, y: hb.y, w: hb.w, h: hb.h, kind: 'heroNum', ord: i, ...(isThinkCardItem ? { isThinkCard: true } : {}) });
             }
           }
         } else if (it.type === 'math') {
           mathItems.push({
             ...it,
+            live,
             effA,
             spotDimmed: itemSpotDimmed,
             useGlow,
@@ -5816,19 +7040,26 @@
             dimAlpha: it._partDimFloor != null ? it._partDimFloor : dimAlpha,
             s2BlurId,
             s2BlurMix,
+            s2Blurred: Boolean(s2BlurId),
+            isThinkCard: isThinkCardItem,
+            thinkDimmed: isThinkBg,
+            thinkBgDim: isThinkBg ? thinkBgDim : 1,
+            thinkTargetDim: isThinkBg ? thinkTargetDim : null,
             focusRank: itemRank,
             frameT: effFrameT,
             duotoneCfg: itemUsesDuotone(it) ? duotoneCfg : null,
             clipBox: it.clip ? clipBoxes[it.clip] : null,
+            fcAdopted: Boolean(it._fcAdopted),
+            eqAccentHex: (!pal.dark && !it.isLab && it.hasLv && live > 0.002) ? eqAccentHex : null,
           });
-          if (!ornamentOnly && effA > 0.05 && String(it.latex || '').trim().length > 0) {
+          if (!ornamentOnly && effA > 0.05 && !isThinkCardItem && String(it.latex || '').trim().length > 0) {
             const estSz = Number(it.effSize || it.size || 44);
             const estW = Math.max(estSz, String(it.latex || '').length * estSz * 0.45);
             const mCx = it.anchor === 'start' ? it.sx + estW * 0.5 : it.anchor === 'end' ? it.sx - estW * 0.5 : it.sx;
             frameTextCenters.push({ cx: mCx, cy: it.sy, kind: 'math', ord: i });
           }
         }
-        wrapStory(it, p0, s2BlurId);
+        finishItem(it, p0, pt0, s2BlurId);
       }
 
 
@@ -5897,6 +7128,7 @@
           if (g.noCut) gb.noCut = true;
           if (g.dash) gb.dash = g.dash;
           if (g.role) gb.role = g.role;
+          if (g.isThinkCard) gb.isThinkCard = true;
           graphicBoxes.push(gb);
         }
         const STRONG_DATA_KINDS = new Set([
@@ -6212,20 +7444,21 @@
         const rejectGraphicEntries = [];
         for (let di = 0; di < drawnBoxes.length; di++) {
           const b = drawnBoxes[di];
-          if (!b || !(b.w > 0 && b.h > 0)) continue;
+          if (!b || b.isThinkCard || !(b.w > 0 && b.h > 0)) continue;
           if (b.w >= 1700 && b.h >= 900) continue;
           existingInkBoxes.push(b);
           rejectGraphicEntries.push(b);
         }
         for (let gi = 0; gi < graphicBoxes.length; gi++) {
           const g = graphicBoxes[gi];
-          if (!g || g.kind === 'plotBox' || !(g.w > 0 && g.h > 0)) continue;
+          if (!g || g.isThinkCard || g.kind === 'plotBox' || !(g.w > 0 && g.h > 0)) continue;
           if (g.w >= 1700 && g.h >= 900) continue;
           rejectGraphicEntries.push(g);
         }
         const rejectTextEntries = [];
         for (let ii = 0; ii < items.length; ii++) {
           const it = items[ii];
+          if (it && it.isThinkCard) continue;
           const itA = it && (it.a != null ? it.a : 1);
           if (!it || itA <= 0.02) continue;
           let tBox = null;
@@ -6248,7 +7481,7 @@
             if (itA > 0.05) rejectTextEntries.push({ id: it.id || null, box: tBox });
           }
         }
-        const existingInkLines = drawnLines;
+        const existingInkLines = drawnLines.filter((ln) => !(ln && ln.isThinkCard));
         const placedRejectBoxes = [];
         const REJECT_SAFE = { x0: 68, y0: 68, x1: STAGE_W - 68, y1: STAGE_H - 68 };
         const CLEAR = 28;
@@ -6296,7 +7529,7 @@
           );
         };
         const hitsInk = (b, extGraphicsForNote) => {
-          const pad = 26;
+          const pad = CLEAR - 1;
           const pb = { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad };
           for (let ei = 0; ei < existingInkBoxes.length; ei++) {
             if (boxesOverlap(pb, existingInkBoxes[ei])) return true;
@@ -6325,8 +7558,10 @@
         try {
           for (let ri = 0; ri < pendingRejects.length; ri++) {
             const rj = pendingRejects[ri];
-            const effRejA = clamp(rj.a, 0, 1);
+            const effRejA = clamp(rj.a * (thinkFocusActive ? thinkBgDim : 1), 0, 1);
             const effP = clamp(rj.p, 0, 1);
+            const rjBlurQ = (thinkFocusActive && !pal.dark && !ornamentOnly) ? Math.round(clamp(thinkK, 0, 1) * 50) / 50 : 0;
+            const rjBlurId = rjBlurQ > 0.01 ? ensureS2BlurDef(rjBlurQ) : null;
             if (effRejA * effP <= 0.002) continue;
             const ib = rj.itemBox;
             const hook = rj.hook;
@@ -6353,13 +7588,54 @@
               }
               return true;
             });
+            const MIN_MARGIN_BRACKET_H = 104;
+            const HARD_MIN_BRACKET_H = 88;
+            const isDot = rj.kind === 'dot';
+            const checkRuleAtY = (targetY, tol) => existingInkLines.some((ln) => {
+              if (!ln || !Array.isArray(ln.pts) || ln.pts.length < 2) return false;
+              let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+              for (let k = 0; k < ln.pts.length; k++) {
+                const px = ln.pts[k][0], py = ln.pts[k][1];
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+              }
+              return (maxY - minY) <= 4 && Math.abs((minY + maxY) * 0.5 - targetY) <= tol
+                && Math.min(maxX, ib.x + ib.w + 4) - Math.max(minX, ib.x - 4) >= ib.w * 0.7;
+            });
+            const hasTopRule = !isDot && rj.minBracketH == null && checkRuleAtY(ib.y, 10);
+            const hasBotRule = !isDot && rj.minBracketH == null && checkRuleAtY(ib.y + ib.h, 8);
+            const hasExplicitTableRule = !isDot && rj.minBracketH == null && existingInkLines.some((ln) => (
+              ln && ln.isTableRule && Array.isArray(ln.pts) && ln.pts.length >= 2
+              && Math.min(ln.pts[0][0], ln.pts[ln.pts.length - 1][0]) <= ib.x + ib.w + 4
+              && Math.max(ln.pts[0][0], ln.pts[ln.pts.length - 1][0]) >= ib.x - 4
+              && (Math.abs(ln.pts[0][1] - ib.y) <= 10 || Math.abs(ln.pts[0][1] - (ib.y + ib.h)) <= 8)
+            ));
+            const hasAdjRowText = !isDot && rj.minBracketH == null && extTexts.some((t) => {
+              const tb = t.box;
+              if (!(tb.x < ib.x + ib.w + 4 && tb.x + tb.w > ib.x - 4)) return false;
+              const gapAbove = ib.y - (tb.y + tb.h);
+              const gapBelow = tb.y - (ib.y + ib.h);
+              return (gapAbove >= -2 && gapAbove <= 36) || (gapBelow >= -2 && gapBelow <= 36);
+            });
+            const isTableRow = Boolean(!isDot && rj.minBracketH == null && ((hasTopRule && hasBotRule) || (hasAdjRowText && hasExplicitTableRule)));
+            const wantsTall = !isDot && !isTableRow;
+            const targetMinH = wantsTall
+              ? (rj.minBracketH != null ? Math.max(HARD_MIN_BRACKET_H, rj.minBracketH) : MIN_MARGIN_BRACKET_H)
+              : 0;
+            const effPadY = (wantsTall && (ib.h + 2 * rj.padY) < targetMinH)
+              ? Math.ceil((targetMinH - ib.h) * 0.5)
+              : rj.padY;
             const minBracketH = Math.min(18, ib.h * 0.45);
-            const mkBracketCand = (side, off, candHook = hook, padTop = rj.padY, padBot = padTop) => {
-              const hW = Math.max(4, Math.min(hook, candHook));
+            const mkBracketCand = (side, off, candHook = hook, padTop = effPadY, padBot = padTop) => {
               const cy0 = clamp(ib.y - padTop, REJECT_SAFE.y0, REJECT_SAFE.y1 - 1);
               const cy1 = clamp(ib.y + ib.h + padBot, REJECT_SAFE.y0, REJECT_SAFE.y1);
               const cbh = cy1 - cy0;
               if (cbh < minBracketH || cy1 <= cy0) return null;
+              const hW = (wantsTall && candHook > 10)
+                ? Math.max(10, Math.min(hook, candHook, Math.round(cbh / 6.5)))
+                : Math.max(4, Math.min(hook, candHook));
               if (side === 'right') {
                 const cx = ib.x + ib.w + off;
                 return {
@@ -6477,50 +7753,262 @@
               }
               return best;
             };
-            const rawDefY0 = clamp(ib.y - rj.padY, REJECT_SAFE.y0, REJECT_SAFE.y1 - 1);
-            const rawDefY1 = clamp(ib.y + ib.h + rj.padY, rawDefY0 + 1, REJECT_SAFE.y1);
+            const rawDefY0 = clamp(ib.y - effPadY, REJECT_SAFE.y0, REJECT_SAFE.y1 - 1);
+            const rawDefY1 = clamp(ib.y + ib.h + effPadY, rawDefY0 + 1, REJECT_SAFE.y1);
+            const defHook = (wantsTall && hook > 10)
+              ? Math.max(10, Math.min(hook, Math.round(Math.max(1, rawDefY1 - rawDefY0) / 6.5)))
+              : hook;
             const fallbackDefCand = {
               side: 'left',
               bx: ib.x - rj.offset,
-              hook,
-              padY: rj.padY,
-              padTop: rj.padY,
-              padBot: rj.padY,
+              hook: defHook,
+              padY: effPadY,
+              padTop: effPadY,
+              padBot: effPadY,
               y0: rawDefY0,
               y1: rawDefY1,
-              box: { x: ib.x - rj.offset, y: rawDefY0, w: hook, h: Math.max(1, rawDefY1 - rawDefY0) },
-              pts: [[ib.x - rj.offset + hook, rawDefY0], [ib.x - rj.offset, rawDefY0], [ib.x - rj.offset, rawDefY1], [ib.x - rj.offset + hook, rawDefY1]],
+              box: { x: ib.x - rj.offset, y: rawDefY0, w: defHook, h: Math.max(1, rawDefY1 - rawDefY0) },
+              pts: [[ib.x - rj.offset + defHook, rawDefY0], [ib.x - rj.offset, rawDefY0], [ib.x - rj.offset, rawDefY1], [ib.x - rj.offset + defHook, rawDefY1]],
             };
-            const defCand = mkBracketCand('left', rj.offset, hook, rj.padY);
+            const maxBandReach = Math.max(116, rj.offset) + hook + strokePad + 24;
+            const bandLimitsForSide = (side) => {
+              let topLim = REJECT_SAFE.y0;
+              let botLim = REJECT_SAFE.y1;
+              if (!wantsTall) return { topLim, botLim };
+              const bx0 = side === 'right' ? ib.x : (ib.x - maxBandReach);
+              const bx1 = side === 'right' ? (ib.x + ib.w + maxBandReach) : (ib.x + ib.w);
+              const tx0 = side === 'right' ? ib.x : (ib.x - rj.offset - CLEAR);
+              const tx1 = side === 'right' ? (ib.x + ib.w + rj.offset + CLEAR) : (ib.x + ib.w);
+              const midY = ib.y + ib.h * 0.5;
+              const recSpan = (oX0, oX1, oTop, oBot, oClr, spanX0 = bx0, spanX1 = bx1) => {
+                if (oX0 > spanX1 || oX1 < spanX0) return;
+                if (!(Number.isFinite(oTop) && Number.isFinite(oBot))) return;
+                if (oBot <= midY && oTop < ib.y + 4) {
+                  topLim = Math.max(topLim, Math.ceil(oBot) + oClr);
+                } else if (oTop >= midY && oBot > ib.y + ib.h - 4) {
+                  botLim = Math.min(botLim, Math.floor(oTop) - oClr);
+                }
+              };
+              for (let gi = 0; gi < extGraphics.length; gi++) {
+                const g = extGraphics[gi];
+                const gClr = Math.max(12, 5 + strokePad + (g.sw ? Math.ceil(Number(g.sw) * 0.5) : 0) + 1);
+                recSpan(g.x, g.x + g.w, g.y, g.y + g.h, gClr);
+              }
+              for (let pi = 0; pi < placedRejectBoxes.length; pi++) {
+                const pb = placedRejectBoxes[pi];
+                recSpan(pb.x, pb.x + pb.w, pb.y, pb.y + pb.h, 5 + strokePad);
+              }
+              for (let ti = 0; ti < extTexts.length; ti++) {
+                const tb = extTexts[ti].box;
+                recSpan(tb.x, tb.x + tb.w, tb.y, tb.y + tb.h, CLEAR + 5, tx0, tx1);
+              }
+              for (let li = 0; li < extLines.length; li++) {
+                const ln = extLines[li];
+                const halfSw = (Number(ln.sw) || 2) * 0.5;
+                let lx0 = Infinity, lx1 = -Infinity, ly0 = Infinity, ly1 = -Infinity;
+                for (let k = 0; k < ln.pts.length; k++) {
+                  const px = ln.pts[k][0], py = ln.pts[k][1];
+                  if (px < lx0) lx0 = px;
+                  if (px > lx1) lx1 = px;
+                  if (py < ly0) ly0 = py;
+                  if (py > ly1) ly1 = py;
+                }
+                if (lx0 <= lx1 && ly0 <= ly1) recSpan(lx0 - halfSw, lx1 + halfSw, ly0 - halfSw, ly1 + halfSw, Math.max(12, 5 + strokePad + Math.ceil(halfSw)));
+              }
+              return { topLim, botLim };
+            };
+            const leftBandLim = bandLimitsForSide('left');
+            const rightBandLim = bandLimitsForSide('right');
+            const entersObstacleBand = (cand) => {
+              if (!wantsTall || !cand) return false;
+              const lim = cand.side === 'right' ? rightBandLim : leftBandLim;
+              return cand.y0 < lim.topLim - 0.5 || cand.y1 > lim.botLim + 0.5;
+            };
+            const computeBandPads = (side, wantH) => {
+              if (!wantsTall) return { padTop: effPadY, padBot: effPadY };
+              const lim = side === 'right' ? rightBandLim : leftBandLim;
+              const effTopLim = clamp(lim.topLim, REJECT_SAFE.y0, ib.y + ib.h * 0.35);
+              const effBotLim = clamp(lim.botLim, ib.y + ib.h * 0.65, REJECT_SAFE.y1);
+              if (effBotLim - effTopLim < 20) return { padTop: effPadY, padBot: effPadY };
+              const maxAvail = Math.max(1, effBotLim - effTopLim);
+              const goalH = Math.min(Math.max(wantH, HARD_MIN_BRACKET_H), maxAvail);
+              const midY = ib.y + ib.h * 0.5;
+              const minSymH = Math.max(goalH, ib.h + 2 * rj.padY);
+              let y0 = midY - minSymH * 0.5;
+              let y1 = midY + minSymH * 0.5;
+              if (y1 > effBotLim) {
+                const shiftUp = y1 - effBotLim;
+                y1 = effBotLim;
+                y0 -= shiftUp;
+              }
+              if (y0 < effTopLim) {
+                const shiftDown = effTopLim - y0;
+                y0 = effTopLim;
+                y1 = Math.min(effBotLim, y1 + shiftDown);
+              }
+              y0 = clamp(y0, effTopLim, effBotLim - 1);
+              y1 = clamp(y1, y0 + 1, effBotLim);
+              return {
+                padTop: Number((ib.y - y0).toFixed(2)),
+                padBot: Number((y1 - (ib.y + ib.h)).toFixed(2)),
+              };
+            };
+            const defPads = computeBandPads('left', targetMinH);
+            const defCand = mkBracketCand('left', rj.offset, hook, defPads.padTop, defPads.padBot);
             let chosenBr = null;
-            if (defCand && !hitsBracketHard(defCand) && !crowdsAnyText(defCand)) {
+            if (defCand && !hitsBracketHard(defCand) && !crowdsAnyText(defCand) && !entersObstacleBand(defCand) && (!wantsTall || defCand.box.h >= targetMinH - 0.5)) {
               chosenBr = defCand;
             } else {
               const stdCands = [];
-              const seenStd = new Set([`left:${rj.offset}`]);
-              const pushStd = (side, off) => {
-                const ck = `${side}:${off}`;
+              const seenStd = new Set();
+              const pushStd = (side, off, pTop = effPadY, pBot = effPadY) => {
+                const ck = `${side}:${off}:${pTop}:${pBot}`;
                 if (seenStd.has(ck)) return;
                 seenStd.add(ck);
-                const cand = mkBracketCand(side, off, hook, rj.padY);
+                if (side === 'left' && off === rj.offset && pTop === defPads.padTop && pBot === defPads.padBot) return;
+                const cand = mkBracketCand(side, off, hook, pTop, pBot);
                 if (cand) stdCands.push(cand);
               };
-              for (const off of [24, 22, 18, 12, 44, 54, 64, 78, 96, 116]) pushStd('left', off);
-              for (const off of [rj.offset, 24, 44, 54, 64, 78, 96, 116]) pushStd('right', off);
+              const bandHeights = wantsTall
+                ? Array.from(new Set([targetMinH, MIN_MARGIN_BRACKET_H, HARD_MIN_BRACKET_H].filter((h) => h >= HARD_MIN_BRACKET_H))).sort((a, b) => b - a)
+                : [];
+              for (const bh of bandHeights) {
+                const lp = computeBandPads('left', bh);
+                for (const off of [rj.offset, 24, 22, 18, 12, 44, 54, 64, 78, 96, 116]) pushStd('left', off, lp.padTop, lp.padBot);
+                const rp = computeBandPads('right', bh);
+                for (const off of [rj.offset, 24, 44, 54, 64, 78, 96, 116]) pushStd('right', off, rp.padTop, rp.padBot);
+              }
+              const symPads = [effPadY];
+              if (wantsTall && targetMinH > MIN_MARGIN_BRACKET_H) {
+                const pad104 = Math.max(rj.padY, Math.ceil((MIN_MARGIN_BRACKET_H - ib.h) * 0.5));
+                if (pad104 !== effPadY) symPads.push(pad104);
+              }
+              for (const symP of symPads) {
+                for (const off of [rj.offset, 24, 22, 18, 12, 44, 54, 64, 78, 96, 116]) pushStd('left', off, symP, symP);
+                for (const off of [rj.offset, 24, 44, 54, 64, 78, 96, 116]) pushStd('right', off, symP, symP);
+              }
+
+              const maxCandOff = Math.max(116, rj.offset) + hook + strokePad + 8;
+              const candX0 = ib.x - maxCandOff;
+              const candX1 = ib.x + ib.w + maxCandOff;
+              const topZoneY0 = ib.y - Math.max(rj.padY, effPadY) - 16;
+              const topZoneY1 = ib.y + 18;
+              const botZoneY0 = ib.y + ib.h - 18;
+              const botZoneY1 = ib.y + ib.h + Math.max(rj.padY, effPadY) + 16;
+              const asymPadTops = new Set();
+              const asymPadBots = new Set();
+              const tallTrimTops = new Set();
+              const tallTrimBots = new Set();
+              const recordObsYRange = (obsTop, obsBottom, clearGap) => {
+                if (!(Number.isFinite(obsTop) && Number.isFinite(obsBottom))) return;
+                if (obsTop <= topZoneY1 && obsBottom >= topZoneY0) {
+                  const trimPadTop = ib.y - (Math.ceil(obsBottom) + 2);
+                  if (trimPadTop < rj.padY) asymPadTops.add(trimPadTop);
+                  if (wantsTall) {
+                    const clearTop = ib.y - (Math.ceil(obsBottom) + clearGap);
+                    if (clearTop < effPadY && (ib.y - clearTop) <= (ib.y + ib.h * 0.5)) tallTrimTops.add(clearTop);
+                    if (trimPadTop < effPadY && (ib.y - trimPadTop) <= (ib.y + ib.h * 0.5)) tallTrimTops.add(trimPadTop);
+                  }
+                }
+                if (obsTop <= botZoneY1 && obsBottom >= botZoneY0) {
+                  const trimPadBot = (Math.floor(obsTop) - 2) - (ib.y + ib.h);
+                  if (trimPadBot < rj.padY) asymPadBots.add(trimPadBot);
+                  if (wantsTall) {
+                    const clearBot = (Math.floor(obsTop) - clearGap) - (ib.y + ib.h);
+                    if (clearBot < effPadY && (ib.y + ib.h + clearBot) >= (ib.y + ib.h * 0.5)) tallTrimBots.add(clearBot);
+                    if (trimPadBot < effPadY && (ib.y + ib.h + trimPadBot) >= (ib.y + ib.h * 0.5)) tallTrimBots.add(trimPadBot);
+                  }
+                }
+              };
+              for (let gi = 0; gi < extGraphics.length; gi++) {
+                const g = extGraphics[gi];
+                if (g.x > candX1 || (g.x + g.w) < candX0) continue;
+                const gClear = 5 + strokePad + (g.sw ? Math.ceil(Number(g.sw) * 0.5) : 0) + 1;
+                recordObsYRange(g.y, g.y + g.h, gClear);
+              }
+              for (let li = 0; li < extLines.length; li++) {
+                const ln = extLines[li];
+                const halfSw = (Number(ln.sw) || 2) * 0.5;
+                let lnMinY = Infinity;
+                let lnMaxY = -Infinity;
+                for (let k = 1; k < ln.pts.length; k++) {
+                  const x0 = ln.pts[k - 1][0], y0 = ln.pts[k - 1][1];
+                  const x1 = ln.pts[k][0], y1 = ln.pts[k][1];
+                  if (Math.min(x0, x1) - halfSw > candX1 || Math.max(x0, x1) + halfSw < candX0) continue;
+                  if (y0 < lnMinY) lnMinY = y0;
+                  if (y1 < lnMinY) lnMinY = y1;
+                  if (y0 > lnMaxY) lnMaxY = y0;
+                  if (y1 > lnMaxY) lnMaxY = y1;
+                }
+                if (lnMinY <= lnMaxY) recordObsYRange(lnMinY - halfSw, lnMaxY + halfSw, 5 + strokePad + 1);
+              }
+              if (wantsTall) {
+                for (let ti = 0; ti < extTexts.length; ti++) {
+                  const tb = extTexts[ti].box;
+                  if (tb.x > candX1 || (tb.x + tb.w) < candX0) continue;
+                  recordObsYRange(tb.y, tb.y + tb.h, CLEAR + 1);
+                }
+                if (ib.y - effPadY < REJECT_SAFE.y0) tallTrimTops.add(ib.y - REJECT_SAFE.y0);
+                if (ib.y + ib.h + effPadY > REJECT_SAFE.y1) tallTrimBots.add(REJECT_SAFE.y1 - (ib.y + ib.h));
+              }
+
+              const tallAsymCands = [];
+              const seenTallAsym = new Set();
+              const pushTallAsym = (side, off, hW, pTop, pBot) => {
+                const ck = `${side}:${off}:${hW}:${pTop}:${pBot}`;
+                if (seenTallAsym.has(ck)) return;
+                seenTallAsym.add(ck);
+                const cand = mkBracketCand(side, off, hW, pTop, pBot);
+                if (cand && cand.box.h >= HARD_MIN_BRACKET_H) tallAsymCands.push(cand);
+              };
+              const tallAsymPairs = [];
+              if (wantsTall) {
+                const wantHeights = Array.from(new Set([targetMinH, MIN_MARGIN_BRACKET_H, HARD_MIN_BRACKET_H].filter((h) => h >= HARD_MIN_BRACKET_H))).sort((a, b) => b - a);
+                const sortedTallBots = Array.from(tallTrimBots).sort((a, b) => b - a);
+                const sortedTallTops = Array.from(tallTrimTops).sort((a, b) => b - a);
+                for (const wantH of wantHeights) {
+                  for (const pBot of sortedTallBots) {
+                    const pTop = Math.max(effPadY, Math.ceil(wantH - ib.h - pBot));
+                    tallAsymPairs.push([pTop, pBot]);
+                    for (const off of [rj.offset, 24, 22, 18, 12, 44, 54, 64, 78, 96, 116]) pushTallAsym('left', off, hook, pTop, pBot);
+                    for (const off of [rj.offset, 24, 44, 54, 64, 78, 96, 116]) pushTallAsym('right', off, hook, pTop, pBot);
+                  }
+                  for (const pTop of sortedTallTops) {
+                    const pBot = Math.max(effPadY, Math.ceil(wantH - ib.h - pTop));
+                    tallAsymPairs.push([pTop, pBot]);
+                    for (const off of [rj.offset, 24, 22, 18, 12, 44, 54, 64, 78, 96, 116]) pushTallAsym('left', off, hook, pTop, pBot);
+                    for (const off of [rj.offset, 24, 44, 54, 64, 78, 96, 116]) pushTallAsym('right', off, hook, pTop, pBot);
+                  }
+                }
+              }
 
               const hSmall = Math.min(hook, 6);
               const hMed = Math.min(hook, 7);
               const compactCands = [];
               const seenComp = new Set();
-              const pushComp = (side, off, hW) => {
-                const ck = `${side}:${off}:${hW}`;
+              const pushComp = (side, off, hW, pTop = effPadY, pBot = pTop) => {
+                const ck = `${side}:${off}:${hW}:${pTop}:${pBot}`;
                 if (seenComp.has(ck)) return;
                 seenComp.add(ck);
-                const cand = mkBracketCand(side, off, hW, rj.padY);
+                const cand = mkBracketCand(side, off, hW, pTop, pBot);
                 if (cand) compactCands.push(cand);
               };
-              for (const [off, hW] of [[15, hSmall], [16, hMed], [16, hSmall], [14, hSmall], [14, hMed], [13, hSmall], [12, hSmall]]) pushComp('left', off, hW);
-              for (const [off, hW] of [[15, hSmall], [16, hMed], [16, hSmall], [14, hSmall], [14, hMed], [13, hSmall], [12, hSmall]]) pushComp('right', off, hW);
+              const bandPairsL = wantsTall ? bandHeights.map((bh) => computeBandPads('left', bh)) : [];
+              const bandPairsR = wantsTall ? bandHeights.map((bh) => computeBandPads('right', bh)) : [];
+              for (const bp of bandPairsL) {
+                for (const [off, hW] of [[15, hSmall], [16, hMed], [16, hSmall], [14, hSmall], [14, hMed], [13, hSmall], [12, hSmall]]) pushComp('left', off, hW, bp.padTop, bp.padBot);
+              }
+              for (const bp of bandPairsR) {
+                for (const [off, hW] of [[15, hSmall], [16, hMed], [16, hSmall], [14, hSmall], [14, hMed], [13, hSmall], [12, hSmall]]) pushComp('right', off, hW, bp.padTop, bp.padBot);
+              }
+              for (const symP of symPads) {
+                for (const [off, hW] of [[15, hSmall], [16, hMed], [16, hSmall], [14, hSmall], [14, hMed], [13, hSmall], [12, hSmall]]) pushComp('left', off, hW, symP, symP);
+                for (const [off, hW] of [[15, hSmall], [16, hMed], [16, hSmall], [14, hSmall], [14, hMed], [13, hSmall], [12, hSmall]]) pushComp('right', off, hW, symP, symP);
+              }
+              for (const [pTop, pBot] of tallAsymPairs) {
+                for (const [off, hW] of [[15, hSmall], [16, hMed], [12, hSmall]]) pushComp('left', off, hW, pTop, pBot);
+                for (const [off, hW] of [[15, hSmall], [16, hMed], [12, hSmall]]) pushComp('right', off, hW, pTop, pBot);
+              }
 
               const reducedPadCands = [];
               const seenRed = new Set();
@@ -6541,47 +8029,6 @@
                 if (candPadY >= rj.padY) continue;
                 pushRedPadPair(candPadY, candPadY);
               }
-              const maxCandOff = Math.max(116, rj.offset) + hook + strokePad + 8;
-              const candX0 = ib.x - maxCandOff;
-              const candX1 = ib.x + ib.w + maxCandOff;
-              const topZoneY0 = ib.y - rj.padY - 4;
-              const topZoneY1 = ib.y + 18;
-              const botZoneY0 = ib.y + ib.h - 18;
-              const botZoneY1 = ib.y + ib.h + rj.padY + 4;
-              const asymPadTops = new Set();
-              const asymPadBots = new Set();
-              const recordObsYRange = (obsTop, obsBottom) => {
-                if (!(Number.isFinite(obsTop) && Number.isFinite(obsBottom))) return;
-                if (obsTop <= topZoneY1 && obsBottom >= topZoneY0) {
-                  const trimPadTop = ib.y - (Math.ceil(obsBottom) + 2);
-                  if (trimPadTop < rj.padY) asymPadTops.add(trimPadTop);
-                }
-                if (obsTop <= botZoneY1 && obsBottom >= botZoneY0) {
-                  const trimPadBot = (Math.floor(obsTop) - 2) - (ib.y + ib.h);
-                  if (trimPadBot < rj.padY) asymPadBots.add(trimPadBot);
-                }
-              };
-              for (let gi = 0; gi < extGraphics.length; gi++) {
-                const g = extGraphics[gi];
-                if (g.x > candX1 || (g.x + g.w) < candX0) continue;
-                recordObsYRange(g.y, g.y + g.h);
-              }
-              for (let li = 0; li < extLines.length; li++) {
-                const ln = extLines[li];
-                const halfSw = (Number(ln.sw) || 2) * 0.5;
-                let lnMinY = Infinity;
-                let lnMaxY = -Infinity;
-                for (let k = 1; k < ln.pts.length; k++) {
-                  const x0 = ln.pts[k - 1][0], y0 = ln.pts[k - 1][1];
-                  const x1 = ln.pts[k][0], y1 = ln.pts[k][1];
-                  if (Math.min(x0, x1) - halfSw > candX1 || Math.max(x0, x1) + halfSw < candX0) continue;
-                  if (y0 < lnMinY) lnMinY = y0;
-                  if (y1 < lnMinY) lnMinY = y1;
-                  if (y0 > lnMaxY) lnMaxY = y0;
-                  if (y1 > lnMaxY) lnMaxY = y1;
-                }
-                if (lnMinY <= lnMaxY) recordObsYRange(lnMinY - halfSw, lnMaxY + halfSw);
-              }
               const sortedTops = Array.from(asymPadTops).sort((a, b) => b - a);
               const sortedBots = Array.from(asymPadBots).sort((a, b) => b - a);
               for (let ti = 0; ti < sortedTops.length; ti++) pushRedPadPair(sortedTops[ti], rj.padY);
@@ -6595,24 +8042,56 @@
               }
 
               const strictRuleGap = hasAttachedRules ? 8 : 5;
-              const allCands = [...(defCand ? [defCand] : []), ...stdCands, ...compactCands, ...reducedPadCands];
-              const pickFirst = (list, fn) => {
-                for (let ci = 0; ci < list.length; ci++) {
-                  if (fn(list[ci])) return list[ci];
+              const tallCands = [...stdCands, ...tallAsymCands];
+              const tallOrAllCands = [...(defCand ? [defCand] : []), ...tallCands, ...compactCands];
+              const allCands = [...tallOrAllCands, ...reducedPadCands];
+              const candTierScore = (c) => {
+                if (!wantsTall) return [1, 0, 0, 0];
+                const h = c.box.h;
+                const noBand = !entersObstacleBand(c);
+                let tier = 0;
+                if (h >= targetMinH - 0.5 && noBand) tier = 4;
+                else if (h >= HARD_MIN_BRACKET_H - 0.5 && noBand) tier = 3;
+                else if (h >= targetMinH - 0.5) tier = 2;
+                else if (h >= HARD_MIN_BRACKET_H - 0.5) tier = 1;
+                const cappedH = Math.min(targetMinH, Math.round(h));
+                const sidePref = c.side === 'left' ? 1 : 0;
+                const candOff = c.side === 'right' ? (c.bx - (ib.x + ib.w)) : (ib.x - c.bx);
+                const offPen = Math.abs(candOff - rj.offset);
+                const centerDrift = Math.round(Math.abs((c.y0 + c.y1) * 0.5 - (ib.y + ib.h * 0.5)));
+                return [tier, cappedH, sidePref, -offPen, -centerDrift];
+              };
+              const isBetterCand = (a, b) => {
+                const sa = candTierScore(a), sb = candTierScore(b);
+                for (let k = 0; k < sa.length; k++) {
+                  if (sa[k] !== sb[k]) return sa[k] > sb[k];
                 }
-                return null;
+                return false;
+              };
+              const pickFirst = (list, fn) => {
+                let best = null;
+                for (let ci = 0; ci < list.length; ci++) {
+                  const c = list[ci];
+                  if (!fn(c)) continue;
+                  if (!best || (wantsTall && isBetterCand(c, best))) best = c;
+                }
+                return best;
               };
 
-              chosenBr = pickFirst(stdCands, (c) => !hitsBracketHard(c) && !crowdsAnyText(c))
+              chosenBr = pickFirst(tallCands, (c) => !hitsBracketHard(c) && !crowdsAnyText(c))
                 || pickFirst(compactCands, (c) => !hitsBracketHard(c, { minGap: 5, minIbGap: strictRuleGap }) && !crowdsAnyText(c))
+                || pickFirst(tallOrAllCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 5 }) && !crowdsAnyText(c))
+                || pickFirst(tallOrAllCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 1 }) && !crowdsAnyText(c))
                 || pickFirst(reducedPadCands, (c) => !hitsBracketHard(c) && !crowdsAnyText(c))
                 || pickFirst(allCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 5 }) && !crowdsAnyText(c))
                 || pickFirst(allCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 1 }) && !crowdsAnyText(c))
+                || pickMaxClearance(tallOrAllCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 1, useStrokePad: false }) && !crowdsAnyText(c))
                 || pickMaxClearance(allCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 1, useStrokePad: false }) && !crowdsAnyText(c))
                 || pickMaxClearance(allCands, (c) => !hasLintOverlap(c) && !crowdsAnyText(c))
-                || pickFirst(stdCands, (c) => !hitsBracketHard(c))
+                || pickFirst([...(defCand ? [defCand] : []), ...tallCands], (c) => !hitsBracketHard(c))
                 || pickFirst(compactCands, (c) => !hitsBracketHard(c, { minGap: 5, minIbGap: strictRuleGap }))
                 || pickFirst(compactCands, (c) => !hitsBracketHard(c, { minGap: 5, minIbGap: 5 }))
+                || pickFirst(tallOrAllCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 1 }))
                 || pickFirst(reducedPadCands, (c) => !hitsBracketHard(c))
                 || pickFirst(allCands, (c) => !hitsBracketHard(c, { minGap: 1, minIbGap: 1 }))
                 || pickMaxClearance(allCands, (c) => !hasLintOverlap(c))
@@ -6661,9 +8140,25 @@
               const opAttr = effRejA < 0.999 ? ` opacity="${effRejA.toFixed(3)}"` : '';
               const idAttr = rj.id ? ` data-reject-id="${escapeXml(String(rj.id))}"` : '';
               const boxAttr = `${f1(bracketBox.x)},${f1(bracketBox.y)},${f1(bracketBox.w)},${f1(bracketBox.h)}`;
-              svgParts.push(
-                `<g data-role="reject-bracket"${idAttr} data-reject-p="${effP.toFixed(3)}" data-stroke-width="${sw.toFixed(2)}" data-ink-box="${boxAttr}"${opAttr}>${brInner}</g>`
-              );
+              const brSvg = `<g data-role="reject-bracket"${idAttr} data-reject-p="${effP.toFixed(3)}" data-stroke-width="${sw.toFixed(2)}" data-ink-box="${boxAttr}"${opAttr}>${brInner}</g>`;
+              if (rjBlurId) {
+                s2BlurUsages.push({
+                  id: rjBlurId,
+                  value: `url(#${rjBlurId})`,
+                  stdDeviation: S2_BLUR_SIGMA,
+                  mix: Number(rjBlurQ.toFixed(3)),
+                  dimmed: true,
+                  onFocused: false,
+                  inFocusedEquation: false,
+                  onStructure: false,
+                  thinkBg: true,
+                  itemId: rj.id || null,
+                  kind: 'reject-bracket',
+                });
+                svgParts.push(`<g data-ink-s2-blurred="1" filter="url(#${rjBlurId})">${brSvg}</g>`);
+              } else {
+                svgParts.push(brSvg);
+              }
               if (!ornamentOnly) {
                 existingInkBoxes.push(bracketBox);
                 placedRejectBoxes.push(bracketBox);
@@ -6674,51 +8169,108 @@
               let placement = null;
               const noteEffA = effRejA * effP;
               if (rj.note && noteEffA > 0.002) {
-                const nsz = Math.max(34, rj.noteSize || 40);
+                const baseNsz = Math.max(34, rj.noteSize || 40);
                 const noteDu = !pal.dark ? duotoneCfg : null;
                 const noteDc = noteDu ? duotoneColors(noteDu, 0, itemRestColors(noteDu, 'c2', c2Hex), 1, effFrameT) : null;
-                const c2TextHex = noteDc ? noteDc.primary : (pal.dark ? c2Hex : ensureLightTextContrast(c2Hex, pal, nsz));
-                const c2ContrastLifted = noteDc ? false : (String(c2TextHex || '').toLowerCase() !== String(c2Hex || '').toLowerCase());
-                const nMeas = measureLabelBox(0, 0, rj.note, { font: 'labelVideo', size: nsz, preserveCase: true, anchor: 'start' });
-                const nw = Math.max(20, nMeas.w);
-                const nh = Math.max(nsz * 0.92, nMeas.h);
-                const mkLeft = () => {
-                  const sx = (bracketSide === 'left' ? bx : ib.x) - CLEAR;
-                  const sy = (brY0 + brY1) * 0.5;
-                  return { placement: 'left', sx, sy, anchor: 'end', box: { x: sx - nw, y: sy - nh * 0.5, w: nw, h: nh } };
+                const buildNoteCandsForSize = (trySize) => {
+                  const nMeas = measureLabelBox(0, 0, rj.note, { font: 'labelVideo', size: trySize, preserveCase: true, anchor: 'start' });
+                  const nw = Math.max(20, nMeas.w);
+                  const nh = Math.max(trySize * 0.92, nMeas.h);
+                  const horizVertCenterX = () => {
+                    let sx = clamp(ib.x + ib.w * 0.5, REJECT_SAFE.x0 + nw * 0.5, REJECT_SAFE.x1 - nw * 0.5);
+                    if (bracketSide === 'left') {
+                      const minLeft = bracketBox.x + bracketBox.w + CLEAR;
+                      if (sx - nw * 0.5 < minLeft && minLeft + nw <= REJECT_SAFE.x1) {
+                        sx = minLeft + nw * 0.5;
+                      }
+                    } else if (bracketSide === 'right') {
+                      const maxRight = bracketBox.x - CLEAR;
+                      if (sx + nw * 0.5 > maxRight && maxRight - nw >= REJECT_SAFE.x0) {
+                        sx = maxRight - nw * 0.5;
+                      }
+                    }
+                    return sx;
+                  };
+                  const mkLeft = () => {
+                    const sx = (bracketSide === 'left' ? bx : ib.x) - CLEAR;
+                    const sy = (brY0 + brY1) * 0.5;
+                    return { placement: 'left', sx, sy, anchor: 'end', box: { x: sx - nw, y: sy - nh * 0.5, w: nw, h: nh }, size: trySize, meas: nMeas };
+                  };
+                  const mkBelow = () => {
+                    const sx = horizVertCenterX();
+                    const hGapBr = Math.max(bracketBox.x - (sx + nw * 0.5), (sx - nw * 0.5) - (bracketBox.x + bracketBox.w));
+                    const anchorY = hGapBr >= CLEAR ? (ib.y + ib.h) : Math.max(ib.y + ib.h, brY1);
+                    const sy = anchorY + CLEAR + nh * 0.5;
+                    return { placement: 'below', sx, sy, anchor: 'middle', box: { x: sx - nw * 0.5, y: sy - nh * 0.5, w: nw, h: nh }, size: trySize, meas: nMeas };
+                  };
+                  const mkRight = () => {
+                    const sx = (bracketSide === 'right' ? bx : ib.x + ib.w) + CLEAR;
+                    const sy = (brY0 + brY1) * 0.5;
+                    return { placement: 'right', sx, sy, anchor: 'start', box: { x: sx, y: sy - nh * 0.5, w: nw, h: nh }, size: trySize, meas: nMeas };
+                  };
+                  const mkAbove = () => {
+                    const sx = horizVertCenterX();
+                    const hGapBr = Math.max(bracketBox.x - (sx + nw * 0.5), (sx - nw * 0.5) - (bracketBox.x + bracketBox.w));
+                    const anchorY = hGapBr >= CLEAR ? ib.y : Math.min(ib.y, brY0);
+                    const sy = anchorY - CLEAR - nh * 0.5;
+                    return { placement: 'above', sx, sy, anchor: 'middle', box: { x: sx - nw * 0.5, y: sy - nh * 0.5, w: nw, h: nh }, size: trySize, meas: nMeas };
+                  };
+                  return { builders: { left: mkLeft, below: mkBelow, right: mkRight, above: mkAbove }, nw, nh, nMeas };
                 };
-                const mkBelow = () => {
-                  const sx = clamp(ib.x + ib.w * 0.5, REJECT_SAFE.x0 + nw * 0.5, REJECT_SAFE.x1 - nw * 0.5);
-                  const sy = Math.max(ib.y + ib.h, brY1) + CLEAR + nh * 0.5;
-                  return { placement: 'below', sx, sy, anchor: 'middle', box: { x: sx - nw * 0.5, y: sy - nh * 0.5, w: nw, h: nh } };
-                };
-                const mkRight = () => {
-                  const sx = (bracketSide === 'right' ? bx : ib.x + ib.w) + CLEAR;
-                  const sy = (brY0 + brY1) * 0.5;
-                  return { placement: 'right', sx, sy, anchor: 'start', box: { x: sx, y: sy - nh * 0.5, w: nw, h: nh } };
-                };
-                const mkAbove = () => {
-                  const sx = clamp(ib.x + ib.w * 0.5, REJECT_SAFE.x0 + nw * 0.5, REJECT_SAFE.x1 - nw * 0.5);
-                  const sy = Math.min(ib.y, brY0) - CLEAR - nh * 0.5;
-                  return { placement: 'above', sx, sy, anchor: 'middle', box: { x: sx - nw * 0.5, y: sy - nh * 0.5, w: nw, h: nh } };
-                };
-                const builders = { left: mkLeft, below: mkBelow, right: mkRight, above: mkAbove };
-                const baseOrder = bracketSide === 'right' ? ['right', 'below', 'left', 'above'] : ['left', 'below', 'right', 'above'];
-                const order = (rj.noteAt && builders[rj.noteAt])
+
+                const primarySet = buildNoteCandsForSize(baseNsz);
+                const isShallowNonDot = !isDot && !isTableRow && rj.kind !== 'math' && ib.h < 90;
+                const limForChosen = chosenBr.side === 'right' ? rightBandLim : leftBandLim;
+                const preferAboveShallow = (chosenBr.padTop > chosenBr.padBot + 8)
+                  || (wantsTall && limForChosen.botLim < ib.y + ib.h + CLEAR + primarySet.nh);
+                const baseOrder = isShallowNonDot
+                  ? (preferAboveShallow ? ['above', 'below', 'left', 'right'] : ['below', 'above', 'left', 'right'])
+                  : (bracketSide === 'right' ? ['right', 'below', 'left', 'above'] : ['left', 'below', 'right', 'above']);
+                const order = (rj.noteAt && primarySet.builders[rj.noteAt])
                   ? [rj.noteAt, ...baseOrder.filter((k) => k !== rj.noteAt)]
                   : baseOrder;
-                const candidates = order.map((k) => builders[k]());
-                for (let ci = 0; ci < candidates.length; ci++) {
-                  const cand = candidates[ci];
-                  if (insideSafe(cand.box) && !hitsInk(cand.box, extGraphics)) { chosen = cand; break; }
+
+                if (isShallowNonDot && !rj.noteAt) {
+                  const vertDirs = order.filter((k) => k === 'below' || k === 'above');
+                  const horizDirs = order.filter((k) => k !== 'below' && k !== 'above');
+                  for (const dir of vertDirs) {
+                    const cand = primarySet.builders[dir]();
+                    if (insideSafe(cand.box) && !hitsInk(cand.box, extGraphics)) { chosen = cand; break; }
+                  }
+                  if (!chosen && baseNsz > 34) {
+                    for (const trySz of [36, 34]) {
+                      if (trySz >= baseNsz) continue;
+                      const altSet = buildNoteCandsForSize(trySz);
+                      for (const dir of vertDirs) {
+                        const cand = altSet.builders[dir]();
+                        if (insideSafe(cand.box) && !hitsInk(cand.box, extGraphics)) { chosen = cand; break; }
+                      }
+                      if (chosen) break;
+                    }
+                  }
+                  if (!chosen) {
+                    for (const dir of horizDirs) {
+                      const cand = primarySet.builders[dir]();
+                      if (insideSafe(cand.box) && !hitsInk(cand.box, extGraphics)) { chosen = cand; break; }
+                    }
+                  }
+                } else {
+                  const candidates = order.map((k) => primarySet.builders[k]());
+                  for (let ci = 0; ci < candidates.length; ci++) {
+                    const cand = candidates[ci];
+                    if (insideSafe(cand.box) && !hitsInk(cand.box, extGraphics)) { chosen = cand; break; }
+                  }
                 }
                 if (!chosen) {
+                  const candidates = order.map((k) => primarySet.builders[k]());
                   for (let ci = 0; ci < candidates.length; ci++) {
                     if (insideSafe(candidates[ci].box)) { chosen = candidates[ci]; break; }
                   }
                 }
                 if (!chosen) {
-                  const fb = mkBelow();
+                  const fb = primarySet.builders.below();
+                  const nw = primarySet.nw;
+                  const nh = primarySet.nh;
                   const cxClamped = clamp(fb.sx, REJECT_SAFE.x0 + nw * 0.5, Math.max(REJECT_SAFE.x0 + nw * 0.5, REJECT_SAFE.x1 - nw * 0.5));
                   const cyClamped = clamp(fb.sy, REJECT_SAFE.y0 + nh * 0.5, Math.max(REJECT_SAFE.y0 + nh * 0.5, REJECT_SAFE.y1 - nh * 0.5));
                   chosen = {
@@ -6727,16 +8279,23 @@
                     sy: cyClamped,
                     anchor: 'middle',
                     box: { x: cxClamped - nw * 0.5, y: cyClamped - nh * 0.5, w: nw, h: nh },
+                    size: baseNsz,
+                    meas: primarySet.nMeas,
                   };
                 }
+                const nsz = chosen.size || baseNsz;
+                const nMeas = chosen.meas || primarySet.nMeas;
+                const c2TextHex = noteDc ? noteDc.primary : (pal.dark ? c2Hex : ensureLightTextContrast(c2Hex, pal, nsz));
+                const c2ContrastLifted = noteDc ? false : (String(c2TextHex || '').toLowerCase() !== String(c2Hex || '').toLowerCase());
                 noteBox = chosen.box;
                 placement = chosen.placement;
                 if (!ornamentOnly) {
                   existingInkBoxes.push(noteBox);
                   placedRejectBoxes.push(noteBox);
                 }
-                if (hasSymbolIslands(rj.note)) {
-                  const segs = splitSymbolIslands(rj.note);
+                const noteHasLatex = looksLikeLatex(rj.note);
+                if (noteHasLatex || hasSymbolIslands(rj.note)) {
+                  const segs = splitLatexAndSymbolIslands(rj.note);
                   const html = scanOnly ? '' : segs.map((seg) => (
                     seg.kind === 'math'
                       ? `<span class="ink-katex-island">${mathHtml(seg.tex)}</span>`
@@ -6773,7 +8332,7 @@
                     dimExempt: true,
                     _focusGroup: null,
                     _focusRank: null,
-                    spotDimmed: false,
+                    spotDimmed: Boolean(thinkFocusActive && thinkK > 0.05),
                     explicitSpotDimmed: false,
                     rejected: true,
                     unknown: false,
@@ -6786,6 +8345,10 @@
                     glowHex: c2Hex,
                     maxLive,
                     dimAlpha,
+                    s2BlurId: rjBlurId,
+                    s2BlurMix: rjBlurQ,
+                    s2Blurred: Boolean(rjBlurId),
+                    thinkDimmed: Boolean(thinkFocusActive),
                     focusRank: 0,
                     frameT: effFrameT,
                     duotoneCfg: noteDu,
@@ -6798,16 +8361,33 @@
                   const nOp = noteEffA < 0.999 ? ` opacity="${noteEffA.toFixed(3)}"` : '';
                   const nStyle = `font-family:${nMeas.family};font-weight:${nMeas.weight};font-size:${nsz.toFixed(1)}px;`;
                   const nLs = nMeas.tracking && nMeas.tracking !== '0em' ? ` letter-spacing="${nMeas.tracking}"` : '';
+                  let noteSvg = '';
                   if (noteDc) {
                     const nOff = duotoneOffset(noteDu, 'label', nsz, noteBox);
                     const underNote = `<g data-riso="duotone" opacity="${noteDc.underOp.toFixed(3)}" style="mix-blend-mode:${noteDc.blend}" transform="translate(${f2(nOff.dx)} ${f2(nOff.dy)})">`
                       + `<text x="${f1(chosen.sx)}" y="${f1(chosen.sy)}" text-anchor="${chosen.anchor}" dominant-baseline="central" fill="${noteDc.under}" style="${nStyle}"${nLs}${nFiltAttr}>${nEsc}</text></g>`;
                     const primNote = `<text data-ink-text="1" data-kind="reject-note" data-size="${nsz}" x="${f1(chosen.sx)}" y="${f1(chosen.sy)}" text-anchor="${chosen.anchor}" dominant-baseline="central" fill="${noteDc.primary}" style="${nStyle}"${nLs}${nFiltAttr}>${nEsc}</text>`;
-                    svgParts.push(`<g${nOp}>${underNote}${primNote}</g>`);
+                    noteSvg = `<g${nOp}>${underNote}${primNote}</g>`;
                   } else {
-                    svgParts.push(
-                      `<text data-ink-text="1" data-kind="reject-note" data-size="${nsz}" x="${f1(chosen.sx)}" y="${f1(chosen.sy)}" text-anchor="${chosen.anchor}" dominant-baseline="central" fill="${c2TextHex}" style="${nStyle}"${nLs}${nOp}${nFiltAttr}>${nEsc}</text>`
-                    );
+                    noteSvg = `<text data-ink-text="1" data-kind="reject-note" data-size="${nsz}" x="${f1(chosen.sx)}" y="${f1(chosen.sy)}" text-anchor="${chosen.anchor}" dominant-baseline="central" fill="${c2TextHex}" style="${nStyle}"${nLs}${nOp}${nFiltAttr}>${nEsc}</text>`;
+                  }
+                  if (rjBlurId) {
+                    s2BlurUsages.push({
+                      id: rjBlurId,
+                      value: `url(#${rjBlurId})`,
+                      stdDeviation: S2_BLUR_SIGMA,
+                      mix: Number(rjBlurQ.toFixed(3)),
+                      dimmed: true,
+                      onFocused: false,
+                      inFocusedEquation: false,
+                      onStructure: false,
+                      thinkBg: true,
+                      itemId: rj.id ? `${rj.id}:reject-note` : null,
+                      kind: 'reject-note',
+                    });
+                    svgParts.push(`<g data-ink-s2-blurred="1" filter="url(#${rjBlurId})">${noteSvg}</g>`);
+                  } else {
+                    svgParts.push(noteSvg);
                   }
                   probeTexts.push({
                     kind: 'reject-note',
@@ -6825,7 +8405,7 @@
                     contrastLifted: c2ContrastLifted,
                     a: Number(noteEffA.toFixed(3)),
                     effA: Number(noteEffA.toFixed(3)),
-                    spotDimmed: false,
+                    spotDimmed: Boolean(thinkFocusActive && thinkK > 0.05),
                     live: 0,
                     isAxis: false,
                     isCell: false,
@@ -6834,13 +8414,14 @@
                     fontKey: 'labelVideo',
                     rejected: true,
                     unknown: false,
+                    s2Blurred: Boolean(rjBlurId),
                     box: noteBox,
                   });
                 }
               }
               frameRejectedItems.push({
                 id: rj.id || null,
-                kind: rj.kind || 'item',
+                kind: isTableRow ? 'table-row' : (rj.kind || 'item'),
                 p: Number(effP.toFixed(3)),
                 itemBox: { x: ib.x, y: ib.y, w: ib.w, h: ib.h },
                 bracketBox,
@@ -6854,6 +8435,9 @@
           M = savedM;
         }
       }
+
+      if (thinkSvgParts.length > 0) svgParts.push(...thinkSvgParts);
+      if (thinkProbeTexts.length > 0) probeTexts.push(...thinkProbeTexts);
 
       const allInlineDefs = inlineGlowDefs + inlineBlurDefs;
       return {
@@ -6911,6 +8495,10 @@
         objectContainerBoxes,
         outlinedRectBoxes,
         attention,
+        twinTok,
+        eqAccentHex,
+        fcAdopted,
+        thinkCard: thinkCardMeta,
         itemCount: items.length,
         frameDefsUsed: new Set(frameDefsUsed),
       };
@@ -7143,7 +8731,8 @@
         dataKeys: new Set(),
         stickerKeys: new Set(),
         shadeDefsSeen: new Set(),
-        lastFrameData: { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], rejectedItems: [], nightGlowOps: [], sawStrikeOpt: false, coverRects: [], boxedCards: [], flatAreas: [], itemCount: 0 },
+        defsHtmlById: new Map(),
+        lastFrameData: { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], rejectedItems: [], nightGlowOps: [], sawStrikeOpt: false, coverRects: [], boxedCards: [], flatAreas: [], twinTok: 'none', eqAccentHex: null, fcAdopted: [], thinkCard: null, itemCount: 0 },
         cacheKey: null,
       };
     }
@@ -7298,6 +8887,7 @@
         if (p.shadeDefsSeen.size <= MAX_SHADE_DEFS) break;
         if (usedSet && usedSet.has(id)) continue;
         p.shadeDefsSeen.delete(id);
+        if (p.defsHtmlById) p.defsHtmlById.delete(id);
         if (defsEl) {
           defsEl.querySelectorAll(`[data-ink-def="${id}"]`).forEach((n) => {
             if (n.parentNode) n.parentNode.removeChild(n);
@@ -7313,6 +8903,7 @@
       p.dataKeys.clear();
       p.stickerKeys.clear();
       p.shadeDefsSeen.clear();
+      if (p.defsHtmlById) p.defsHtmlById.clear();
       p.mathLayer.innerHTML = '';
       p.mathFxLayer = null;
       p.mathNodes.clear();
@@ -7341,7 +8932,8 @@
           if (defsEl) defsEl.insertAdjacentHTML('beforeend', stickerMasksHtml(p.prefix, name, stk));
         },
         defsSeen: p.shadeDefsSeen,
-        insertDefs(html) {
+        insertDefs(html, id) {
+          if (id && p.defsHtmlById) p.defsHtmlById.set(id, html);
           const defsEl = p.fgSvg.querySelector('defs');
           if (defsEl) defsEl.insertAdjacentHTML('beforeend', html);
         },
@@ -7453,10 +9045,11 @@
       underPane.dataKeys.clear();
       underPane.stickerKeys.clear();
       underPane.shadeDefsSeen.clear();
+      if (underPane.defsHtmlById) underPane.defsHtmlById.clear();
       underPane.mathLayer.innerHTML = '';
       underPane.mathFxLayer = null;
       underPane.mathNodes.clear();
-      underPane.lastFrameData = { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], rejectedItems: [], nightGlowOps: [], sawStrikeOpt: false, coverRects: [], boxedCards: [], itemCount: 0 };
+      underPane.lastFrameData = { svgHtml: '', mathItems: [], probeTexts: [], paintedItems: [], glowLayers: [], graphicBoxes: [], unqualifiedPlotBoxes: [], wireframeTextBoxes: [], wireframePendingCandidates: [], knockoutCandidates: [], contentGlyphBoxes: [], strikes: [], rejectedItems: [], nightGlowOps: [], sawStrikeOpt: false, coverRects: [], boxedCards: [], twinTok: 'none', eqAccentHex: null, fcAdopted: [], thinkCard: null, itemCount: 0 };
       underPane.cacheKey = null;
       underPane.paneEl.style.display = 'none';
       overPane.paneEl.style.display = '';
@@ -7474,7 +9067,7 @@
       paintBackground();
     }
 
-    function createMathClone(node, m, extraClasses) {
+    function createMathClone(node, m, extraClasses, thinkCardActive) {
       const cl = document.createElement('div');
       const rawHtml = String(node.innerHTML || '');
       cl.innerHTML = rawHtml;
@@ -7515,6 +9108,7 @@
         const crFilt = m.isLab ? crayonFilterId(m.effSize, m.effA) : null;
         cl.style.filter = crFilt ? `url(#${crFilt}) url(#${m.s2BlurId})` : `url(#${m.s2BlurId})`;
       }
+      if (thinkCardActive) cl.style.zIndex = m && m.isThinkCard ? '3' : '1';
       return cl;
     }
 
@@ -7535,11 +9129,18 @@
       return fx;
     }
 
-    function syncMathNodes(p, mathItems) {
+    function syncMathNodes(p, mathItems, frameEqAccentHex, thinkCardActive) {
       const activeKeys = new Set();
       const activeOrder = [];
       const clipped = [];
       if (p.mathFxLayer) p.mathFxLayer.innerHTML = '';
+      if (p.mathLayer && p.mathLayer.style) {
+        if (!palObj.dark && frameEqAccentHex && typeof p.mathLayer.style.setProperty === 'function') {
+          p.mathLayer.style.setProperty('--ink-eq-accent', frameEqAccentHex);
+        } else if (typeof p.mathLayer.style.removeProperty === 'function') {
+          p.mathLayer.style.removeProperty('--ink-eq-accent');
+        }
+      }
       const hexToRgbaCss = (hx, al) => {
         const clean = String(hx || '#2B1A4F').replace('#', '');
         const n = parseInt(clean, 16);
@@ -7582,11 +9183,27 @@
         node.dataset.effA = String(m.effA != null ? Number(m.effA.toFixed(3)) : 1);
         node.dataset.live = String(m.live || 0);
         node.dataset.spotDimmed = m.spotDimmed ? '1' : '';
+        node.dataset.transientFade = m.transientFade ? '1' : '';
         node.dataset.isAxis = m.isAxis ? '1' : '';
         node.dataset.isCell = m.isCell ? '1' : '';
         node.dataset.inTag = m.inTag ? '1' : '';
         node.dataset.rejected = m.rejected ? '1' : '';
         node.dataset.unknown = m.unknown ? '1' : '';
+        node.dataset.fcAdopted = m.fcAdopted ? '1' : '';
+        node.dataset.isThinkCard = m.isThinkCard ? '1' : '';
+        node.dataset.s2Blurred = m.s2BlurId ? '1' : '';
+        const itemEqAccent = (!palObj.dark && !m.isLab && m.hasLv && (m.live || 0) > 0.002)
+          ? (m.eqAccentHex || frameEqAccentHex || null)
+          : null;
+        if (itemEqAccent) {
+          node.dataset.eqAccent = itemEqAccent;
+          if (typeof node.setAttribute === 'function') node.setAttribute('data-eq-accent', itemEqAccent);
+          if (node.style && typeof node.style.setProperty === 'function') node.style.setProperty('--ink-eq-accent', itemEqAccent);
+        } else {
+          delete node.dataset.eqAccent;
+          if (typeof node.removeAttribute === 'function') node.removeAttribute('data-eq-accent');
+          if (node.style && typeof node.style.removeProperty === 'function') node.style.removeProperty('--ink-eq-accent');
+        }
         if (m.isLab) {
           node.dataset.kind = m.kind || 'label';
           node.dataset.rawStr = m.rawStr || m.latex;
@@ -7604,17 +9221,24 @@
           if (typeof node.removeAttribute === 'function') node.removeAttribute('data-qual');
         }
         const isSmallTooth = crayonFilterId(m.effSize, m.effA) === 'crayon-c1-sm';
+        const suppressLvDim = Boolean(m.thinkDimmed && (m.live || 0) <= 0.002);
+        const baseThinkDim = palObj.dark
+          ? 0.42
+          : Number(roseFocusSpec().dim != null ? roseFocusSpec().dim : ROSE_FOCUS_FALLBACK.dim);
+        const rawDimAlpha = m.dimAlpha != null ? clamp(Number(m.dimAlpha), 0, 1) : baseThinkDim;
+        const effLvDimOp = m.thinkDimmed
+          ? clamp(Math.min(rawDimAlpha, m.thinkTargetDim != null ? Number(m.thinkTargetDim) : baseThinkDim) / Math.max(0.05, Number(m.thinkBgDim || m.effA || 1)), 0, 1)
+          : rawDimAlpha;
         node.classList.toggle('ink-lab-item', Boolean(m.isLab));
         node.classList.toggle('lab', Boolean(m.isLab));
         node.classList.toggle('ink-crayon-sm', Boolean(isSmallTooth));
-        node.classList.toggle('ink-has-lv', Boolean(m.hasLv));
+        node.classList.toggle('ink-has-lv', Boolean(m.hasLv && !suppressLvDim));
         node.classList.toggle('ink-dark', Boolean(palObj.dark));
         node.classList.toggle('ink-light', !palObj.dark);
-        node.classList.toggle('ink-has-dimq', Boolean(palObj.dark && m.hasLv));
+        node.classList.toggle('ink-has-dimq', Boolean(palObj.dark && m.hasLv && !suppressLvDim));
         if (node.style.setProperty) {
-          if (palObj.dark && m.hasLv) {
-            const dimQOp = m.dimAlpha != null ? clamp(Number(m.dimAlpha), 0, 1) : 0.42;
-            node.style.setProperty('--ink-dimq-op', dimQOp.toFixed(3));
+          if (m.hasLv && (palObj.dark || m.thinkDimmed)) {
+            node.style.setProperty('--ink-dimq-op', effLvDimOp.toFixed(3));
           } else if (typeof node.style.removeProperty === 'function') {
             node.style.removeProperty('--ink-dimq-op');
           }
@@ -7632,6 +9256,7 @@
         node.style.letterSpacing = m.isLab && m.tracking && m.tracking !== '0em' ? m.tracking : '';
         node.style.color = m.color;
         node.style.opacity = m.effA.toFixed(3);
+        node.style.zIndex = thinkCardActive ? (m.isThinkCard ? '3' : '1') : '';
         node.style.transform = baseTransform;
         node.style.borderBottom = '';
         node.style.paddingBottom = '';
@@ -7670,6 +9295,7 @@
         }
         if (node.querySelectorAll) {
           node.querySelectorAll('.frac-line').forEach((fl) => { fl.style.boxShadow = ''; });
+          node.querySelectorAll('.ink-math-lv').forEach((el) => { el.style.opacity = ''; });
         }
 
         const gk = m.useGlow ? clamp(m.live, 0, 1) : 0;
@@ -7684,7 +9310,7 @@
           if (m.hasLv) {
             if (node.style.setProperty) node.style.setProperty('--ink-lv-hue', coreC);
             if (node.querySelectorAll) {
-              const dimQOp = m.dimAlpha != null ? clamp(Number(m.dimAlpha), 0, 1) : 0.42;
+              const dimQOp = effLvDimOp;
               node.querySelectorAll('.ink-math-lv').forEach((el) => {
                 el.style.opacity = mix(dimQOp, 1, lvW(el, m.live)).toFixed(3);
               });
@@ -7698,7 +9324,7 @@
           node.dataset.renderedColor = coreC;
           if (fxLayer) {
             for (const L of rec.layers) {
-              const cl = createMathClone(node, m, ['ink-glow-clone', ...(m.hasLv ? ['ink-lvonly'] : [])]);
+              const cl = createMathClone(node, m, ['ink-glow-clone', ...(m.hasLv ? ['ink-lvonly'] : [])], thinkCardActive);
               const c = L.col(gHue, palObj);
               if (cl.style.setProperty) {
                 cl.style.setProperty('--ink-gc', c);
@@ -7723,7 +9349,7 @@
           const dc = duotoneColors(du, m.live, mRest, effMainRank, m.frameT);
           const cloneTr = `translate(${off.dx.toFixed(2)}px, ${off.dy.toFixed(2)}px) ${baseTransform}`;
           if (m.hasLv && (m.live || 0) > 0.002) {
-            const dimA = m.dimAlpha != null ? m.dimAlpha : roseFocusSpec().dim;
+            const dimA = effLvDimOp;
             const restC = hexToRgbaCss(mRest.primary, dimA);
             const dcFull = duotoneColors(du, 1, mRest, effMainRank, m.frameT);
             node.classList.add('ink-duotone-lv');
@@ -7740,7 +9366,7 @@
             }
             node.style.color = restC;
             if (fxLayer) {
-              const clRest = createMathClone(node, m, ['ink-duotone-clone', 'ink-nonlvonly']);
+              const clRest = createMathClone(node, m, ['ink-duotone-clone', 'ink-nonlvonly'], thinkCardActive);
               if (clRest.style.setProperty) clRest.style.setProperty('--ink-dc', mRest.under);
               clRest.style.color = mRest.under;
               clRest.style.opacity = (mRest.underOp * dimA * m.effA).toFixed(3);
@@ -7749,7 +9375,7 @@
               clRest.dataset.inkDuotoneClone = '1';
               fxLayer.appendChild(clRest);
 
-              const clLv = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly']);
+              const clLv = createMathClone(node, m, ['ink-duotone-clone', 'ink-lvonly'], thinkCardActive);
               if (clLv.style.setProperty) clLv.style.setProperty('--ink-dc', dcFull.under);
               clLv.style.color = dcFull.under;
               clLv.style.opacity = (dcFull.underOp * m.effA).toFixed(3);
@@ -7773,7 +9399,7 @@
             if (node.style.setProperty) node.style.setProperty('--ink-dp', dc.primary);
             node.style.color = dc.primary;
             if (fxLayer) {
-              const cl = createMathClone(node, m, ['ink-duotone-clone']);
+              const cl = createMathClone(node, m, ['ink-duotone-clone'], thinkCardActive);
               if (cl.style.setProperty) cl.style.setProperty('--ink-dc', dc.under);
               cl.style.color = dc.under;
               cl.style.opacity = (dc.underOp * m.effA).toFixed(3);
@@ -7864,9 +9490,11 @@
       if (typeof p.ctxBuilder.setFrameTime === 'function') p.ctxBuilder.setFrameTime(spec.t != null ? spec.t : curT);
       spec.draw(p.ctxBuilder.S);
       const out = p.ctxBuilder.flushToSvg(false, spec.dimAlpha);
+      const hasThinkCard = Boolean(out.thinkCard && out.thinkCard.active);
+      if (p.fgSvg && p.fgSvg.style) p.fgSvg.style.zIndex = hasThinkCard ? '2' : '';
       p.fgGroup.innerHTML = out.svgHtml;
       pencilizePane(p);
-      syncMathNodes(p, out.mathItems);
+      syncMathNodes(p, out.mathItems, out.eqAccentHex, hasThinkCard);
       pruneShadeDefs(p, out.frameDefsUsed);
       p.lastFrameData = out;
       p.cacheKey = spec.cacheKey || null;
@@ -7934,9 +9562,11 @@
         sceneDef.draw(overPane.ctxBuilder.S, drawT); // static:true = one frame, draw(S, 0)
       }
       const out = overPane.ctxBuilder.flushToSvg(false);
+      const hasThinkCard = Boolean(out.thinkCard && out.thinkCard.active);
+      if (overPane.fgSvg && overPane.fgSvg.style) overPane.fgSvg.style.zIndex = hasThinkCard ? '2' : '';
       overPane.fgGroup.innerHTML = out.svgHtml;
       pencilizePane(overPane);
-      syncMathNodes(overPane, out.mathItems);
+      syncMathNodes(overPane, out.mathItems, out.eqAccentHex, hasThinkCard);
       pruneShadeDefs(overPane, out.frameDefsUsed);
       overPane.lastFrameData = out;
       overPane.cacheKey = null;
@@ -7989,6 +9619,43 @@
 
     function probe(t) {
       if (t !== undefined) seek(t);
+      // probe() never writes the DOM, so each element's markup is serialized at most once per call
+      // (the fg group alone is ~750 KB on dense frames and used to be re-read for every check below).
+      const probeHtmlMemo = new Map();
+      const probeHtml = (el) => {
+        const memo = el !== null && typeof el === 'object';
+        if (memo && probeHtmlMemo.has(el)) return probeHtmlMemo.get(el);
+        const v = el.innerHTML;   // a null element throws here exactly as the direct read did
+        if (memo) probeHtmlMemo.set(el, v);
+        return v;
+      };
+      const probeHtmlStr = (el) => {
+        const v = probeHtml(el);
+        return typeof v === 'string' ? v : '';
+      };
+      // The pane svg's markup is its children's: rebuilt from the fg group's (already read) markup when
+      // every child is an element, instead of serializing the whole stage a second time.
+      const probeSvgHtml = (svgEl) => {
+        if (probeHtmlMemo.has(svgEl)) return probeHtmlMemo.get(svgEl);
+        const fg = activePane.fgGroup;
+        let v;
+        if (isLiveSvgElement(svgEl) && isLiveSvgElement(fg) && fg.parentNode === svgEl && fg.namespaceURI === 'http://www.w3.org/2000/svg') {
+          let parts = [];
+          for (let ch = svgEl.firstChild; ch; ch = ch.nextSibling) {
+            if (ch.nodeType !== 1) { parts = null; break; }
+            if (ch !== fg) { parts.push(ch.outerHTML); continue; }
+            const shallow = fg.cloneNode(false).outerHTML;
+            const endTag = `</${fg.localName}>`;
+            const fgInner = probeHtml(fg);
+            if (typeof fgInner !== 'string' || !shallow.endsWith(endTag)) { parts = null; break; }
+            parts.push(shallow.slice(0, shallow.length - endTag.length), fgInner, endTag);
+          }
+          if (parts) v = parts.join('');
+        }
+        if (v === undefined) v = svgEl.innerHTML;
+        probeHtmlMemo.set(svgEl, v);
+        return v;
+      };
       const activePane = (overPane.paneEl.style.display === 'none' && underPane.paneEl.style.display !== 'none' && underPane.initialized) ? underPane : overPane;
       const fgGroup = activePane.fgGroup;
       const mathNodes = activePane.mathNodes;
@@ -8053,6 +9720,7 @@
           ...(meta.contrastLifted ? { contrastLifted: true } : {}),
           ...(meta.effA != null ? { effA: meta.effA } : {}),
           ...(meta.spotDimmed ? { spotDimmed: true } : {}),
+          ...(meta.transientFade ? { transientFade: true } : {}),
           ...(meta.live != null ? { live: meta.live } : {}),
           ...(meta.isAxis ? { isAxis: true } : {}),
           ...(meta.isCell ? { isCell: true } : {}),
@@ -8061,6 +9729,9 @@
           ...(meta.fontKey ? { fontKey: meta.fontKey } : {}),
           ...(meta.rejected ? { rejected: true } : {}),
           ...(meta.unknown ? { unknown: true } : {}),
+          ...(meta.fcAdopted ? { fcAdopted: true } : {}),
+          ...(meta.isThinkCard ? { isThinkCard: true } : {}),
+          ...(meta.s2Blurred ? { s2Blurred: true } : {}),
           ...(meta.qual || (typeof elNode.getAttribute === 'function' && elNode.getAttribute('data-qual') === '1') || QUALIFIED_SYMBOL_RE.test(rawStr) ? { qual: true } : {}),
           ...(clipBox ? { clipBox } : {}),
         });
@@ -8079,6 +9750,15 @@
         };
         const isLabNode = Boolean(node.dataset.hasIslands === '1' || (node.classList && node.classList.contains('ink-lab-item')));
         const texStr = isLabNode ? (node.dataset.rawStr || node.dataset.latex || '') : (node.dataset.latex || '');
+        const nodeHtml = probeHtmlStr(node);
+        const hasErr = Boolean(
+          (typeof node.querySelector === 'function' && (node.querySelector('.katex-error') || node.querySelector('[data-ink-katex-error="1"]')))
+          || /(?:class\s*=\s*["'][^"']*\bkatex-error\b|data-ink-katex-error\s*=\s*["']1["']|color\s*:\s*(?:#cc0000|#c00\b|rgb\(\s*204\s*,\s*0\s*,\s*0\s*\)))/i.test(nodeHtml)
+        );
+        const hasFb = Boolean(
+          (typeof node.querySelector === 'function' && node.querySelector('[data-ink-katex-fallback="1"]'))
+          || /data-ink-katex-fallback\s*=\s*["']1["']/i.test(nodeHtml)
+        );
         const mEffA = node.dataset.effA != null && node.dataset.effA !== '' ? Number(node.dataset.effA) : Number(node.style.opacity || 1);
         const item = {
           kind: isLabNode ? (node.dataset.kind || 'label') : 'math',
@@ -8095,13 +9775,20 @@
           ...(node.dataset.contrastLifted === '1' ? { contrastLifted: true } : {}),
           ...(Number.isFinite(mEffA) ? { effA: mEffA } : {}),
           ...(node.dataset.spotDimmed === '1' ? { spotDimmed: true } : {}),
+          ...(node.dataset.transientFade === '1' ? { transientFade: true } : {}),
           ...(node.dataset.live != null && node.dataset.live !== '' ? { live: Number(node.dataset.live) } : {}),
           ...(node.dataset.isAxis === '1' ? { isAxis: true } : {}),
           ...(node.dataset.isCell === '1' ? { isCell: true } : {}),
           ...(node.dataset.inTag === '1' ? { inTag: true } : {}),
           ...(node.dataset.rejected === '1' ? { rejected: true } : {}),
           ...(node.dataset.unknown === '1' ? { unknown: true } : {}),
+          ...(node.dataset.fcAdopted === '1' ? { fcAdopted: true } : {}),
+          ...(node.dataset.isThinkCard === '1' ? { isThinkCard: true } : {}),
+          ...(node.dataset.s2Blurred === '1' ? { s2Blurred: true } : {}),
+          ...(node.dataset.eqAccent ? { eqAccentHex: node.dataset.eqAccent } : {}),
           ...(isLabNode ? { hasKatexIslands: true } : {}),
+          ...(hasErr ? { katexError: true } : {}),
+          ...(hasFb ? { katexFallback: true } : {}),
           ...(node.dataset.qual === '1' || (typeof node.getAttribute === 'function' && node.getAttribute('data-qual') === '1') || QUALIFIED_SYMBOL_RE.test(texStr) ? { qual: true } : {}),
         };
         textBoxes.push(item);
@@ -8136,6 +9823,7 @@
         const a = textBoxes[i].box;
         if (a.w <= 0 || a.h <= 0) continue;
         for (let j = i + 1; j < textBoxes.length; j++) {
+          if (Boolean(textBoxes[i].isThinkCard) !== Boolean(textBoxes[j].isThinkCard)) continue;
           const b = textBoxes[j].box;
           if (b.w <= 0 || b.h <= 0) continue;
           if (a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y) {
@@ -8162,7 +9850,7 @@
         if (!p || p.length < 2 || ln.noCut) return;   // S.line({ noCut: true }): its ends never form a "cut"
         for (const [a, e] of [[p[1], p[0]], [p[p.length - 2], p[p.length - 1]]]) {
           const dx = e[0] - a[0], dy = e[1] - a[1], len = Math.hypot(dx, dy);
-          if (len >= 4) ends.push({ li, x: e[0], y: e[1], ux: dx / len, uy: dy / len, ord: ln.ord });
+          if (len >= 4) ends.push({ li, x: e[0], y: e[1], ux: dx / len, uy: dy / len, ord: ln.ord, isThinkCard: Boolean(ln.isThinkCard) });
         }
       });
       textBoxes.forEach((tb, ti) => {
@@ -8170,11 +9858,13 @@
         if (!(b.w > 0 && b.h > 0)) return;
         const ix = Math.min(6, b.w * 0.15), iy = b.h * 0.2, r = { x: b.x + ix, y: b.y + iy, w: b.w - 2 * ix, h: b.h - 2 * iy };
         const ord = tb.ord != null ? tb.ord : Infinity;   // math sits on its own layer, above everything
-        const over = (lastFrameData.covers || []).filter((cv) => cv.ord < ord && cv.box.x <= r.x && cv.box.y <= r.y && cv.box.x + cv.box.w >= r.x + r.w && cv.box.y + cv.box.h >= r.y + r.h);
-        const dot = (lastFrameData.covers || []).find((cv) => !cv.paperCover && Math.max(cv.box.w, cv.box.h) <= 120 && !over.includes(cv)
+        const tbThink = Boolean(tb.isThinkCard);
+        const over = (lastFrameData.covers || []).filter((cv) => cv.ord < ord && Boolean(cv.isThinkCard) === tbThink && cv.box.x <= r.x && cv.box.y <= r.y && cv.box.x + cv.box.w >= r.x + r.w && cv.box.y + cv.box.h >= r.y + r.h);
+        const dot = (lastFrameData.covers || []).find((cv) => !cv.paperCover && Boolean(cv.isThinkCard) === tbThink && Math.max(cv.box.w, cv.box.h) <= 120 && !over.includes(cv)
           && Math.min(cv.box.x + cv.box.w, b.x + b.w) - Math.max(cv.box.x, b.x) > 3 && Math.min(cv.box.y + cv.box.h, r.y + r.h) - Math.max(cv.box.y, r.y) > 3);
         if (dot) { onLine.push({ i: ti, kind: tb.kind, str: tb.str, box: b, what: 'shape' }); return; }
         for (const ln of lastFrameData.lines || []) {
+          if (Boolean(ln.isThinkCard) !== tbThink) continue;
           const c = ln.clip;
           if (over.some((cv) => cv.ord > ln.ord)) continue;   // hidden under a solid fill the text sits on
           let hit = false;
@@ -8188,7 +9878,7 @@
         // A line cut around the label: two ends of different lines, facing each other on one straight line (opposite
         // directions, under 4 px apart sideways), each reaching the label's body within 1.2 x its height.
         const reach = b.h * 1.2;
-        const near = ends.filter((e) => !over.some((cv) => cv.ord > e.ord) && segHits(e.x, e.y, e.x + e.ux * reach, e.y + e.uy * reach, r));
+        const near = ends.filter((e) => Boolean(e.isThinkCard) === tbThink && !over.some((cv) => cv.ord > e.ord) && segHits(e.x, e.y, e.x + e.ux * reach, e.y + e.uy * reach, r));
         const cut = near.some((s, k) => near.some((t, m) => m > k && t.li !== s.li && s.ux * t.ux + s.uy * t.uy < -0.98
           && Math.abs((t.x - s.x) * s.uy - (t.y - s.y) * s.ux) < 4));
         if (cut) onLine.push({ i: ti, kind: tb.kind, str: tb.str, box: b, what: 'cut' });
@@ -8212,6 +9902,7 @@
             if (x1 <= x0 || y1 <= y0) return;
             b = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
           }
+          if (elNode.getAttribute && elNode.getAttribute('data-ink-think-card') === '1') b = { ...b, isThinkCard: true };
           out.push(b);
         });
         return out;
@@ -8295,7 +9986,14 @@
       try {
         const sm = (Ink.tokens && Ink.tokens.safe && (lookObj.id === 'plate' ? Ink.tokens.safe.plate : Ink.tokens.safe.margin)) || 0;
         if (inkBox && sm > 0 && (inkBox.x < sm || inkBox.y < sm || inkBox.x + inkBox.w > STAGE_W - sm || inkBox.y + inkBox.h > STAGE_H - sm)) {
+          const clipRectMemo = new Map();   // the DOM is fixed during probe(): one clip box per id
           const clipRect = (id) => {
+            if (clipRectMemo.has(id)) return clipRectMemo.get(id);
+            const u = clipRectOf(id);
+            clipRectMemo.set(id, u);
+            return u;
+          };
+          const clipRectOf = (id) => {
             const cp = fgGroup.ownerSVGElement && fgGroup.ownerSVGElement.querySelector(`clipPath[id="${id}"]`);
             if (!cp) return null;
             let u = null;
@@ -8349,8 +10047,8 @@
       const mathSig = lastFrameData.mathItems
         .map((m) => `${m.latex}@${f1(m.sx)},${f1(m.sy)},${m.effA.toFixed(2)},${m.color}`)
         .join(';');
-      const h = hashStr(fgGroup.innerHTML + '|' + mathSig).toString(16).padStart(8, '0');
-      const contentHash = hashStr(stripBreathingFromSvg(fgGroup.innerHTML) + '|' + mathSig).toString(16).padStart(8, '0');
+      const h = hashStr(probeHtml(fgGroup) + '|' + mathSig).toString(16).padStart(8, '0');
+      const contentHash = hashStr(stripBreathingFromSvg(probeHtml(fgGroup)) + '|' + mathSig).toString(16).padStart(8, '0');
 
       // Story hooks (contracts section 5).
       let heroBox = null;
@@ -8369,6 +10067,7 @@
       let boxedText = 0;
       const rects = lastFrameData.frameRects || [];
       for (const tb of textBoxes) {
+        if (tb.isThinkCard) continue;
         const b = tb.box;
         if (rects.some((r) => b.x >= r.x - 2 && b.y >= r.y - 2 && b.x + b.w <= r.x + r.w + 2 && b.y + b.h <= r.y + r.h + 2)) boxedText += 1;
       }
@@ -8388,7 +10087,7 @@
       const solidPaperCovers = lastFrameData.paperCovers || [];
       if (pCovers.length > 0) {
         textBoxes.forEach((tb, ti) => {
-          if (tb.heroWord) return;
+          if (tb.heroWord || tb.isThinkCard) return;
           const b = tb.box;
           if (!(b && b.w > 0 && b.h > 0)) return;
           const textArea = b.w * b.h;
@@ -8508,7 +10207,7 @@
       if (pendingWf.length > 0 && textBoxes.length > 0) {
         for (const cand of pendingWf) {
           const enclosesDomText = textBoxes.some((tb) => {
-            if (!tb || tb.kind === 'num' || !tb.box || !(tb.box.w > 0 && tb.box.h > 0)) return false;
+            if (!tb || tb.isThinkCard || tb.kind === 'num' || !tb.box || !(tb.box.w > 0 && tb.box.h > 0)) return false;
             if (!String(tb.str || '').trim().length) return false;
             const tcx = tb.box.x + tb.box.w * 0.5;
             const tcy = tb.box.y + tb.box.h * 0.5;
@@ -8541,6 +10240,7 @@
           const b = toStage(elNode.getBoundingClientRect());
           if (b.w > 0 || b.h > 0) {
             const gBox = { x: b.x, y: b.y, w: Math.max(b.w, 1), h: Math.max(b.h, 1), kind: 'path' };
+            if (elNode.getAttribute && elNode.getAttribute('data-ink-think-card') === '1') gBox.isThinkCard = true;
             graphicBoxes.push(gBox);
             domGraphicBoxes.push(gBox);
           }
@@ -8617,9 +10317,9 @@
         });
         fgGroup.querySelectorAll('rect, path').forEach((elNode) => {
           if (typeof elNode.getBoundingClientRect !== 'function' || typeof elNode.getAttribute !== 'function') return;
-          if (typeof elNode.closest === 'function' && elNode.closest('defs, clipPath, mask, pattern, symbol, marker, [data-riso="stock"], [data-riso="plate"], [data-riso="shadow"], [data-riso="edge"], [data-riso="glow"], [data-riso="duotone"], [data-riso="shimmer"], [data-ink-glow], [data-riso-item], [data-riso="knockout"], [data-ink-round="1"], [data-ink-checked="1"]')) return;
-          const fill = String(elNode.getAttribute('fill') || '').trim().toLowerCase();
+          const fill = String(elNode.getAttribute('fill') || '').trim().toLowerCase();   // cheap test first: same result
           if (!fill || fill === 'none' || fill.startsWith('url(') || !paperHexSet.has(fill)) return;
+          if (typeof elNode.closest === 'function' && elNode.closest('defs, clipPath, mask, pattern, symbol, marker, [data-riso="stock"], [data-riso="plate"], [data-riso="shadow"], [data-riso="edge"], [data-riso="glow"], [data-riso="duotone"], [data-riso="shimmer"], [data-ink-glow], [data-riso-item], [data-riso="knockout"], [data-ink-round="1"], [data-ink-checked="1"]')) return;
           const op = parseFloat(elNode.getAttribute('opacity') ?? '1');
           const fop = parseFloat(elNode.getAttribute('fill-opacity') ?? '1');
           if (!(op > 0.05 && fop >= 0.75)) return;
@@ -8650,7 +10350,7 @@
         if (typeof rootEl.querySelectorAll === 'function') {
           try { domN = rootEl.querySelectorAll(sel).length || 0; } catch {}
         }
-        const htmlStr = typeof rootEl.innerHTML === 'string' ? rootEl.innerHTML : '';
+        const htmlStr = probeHtmlStr(rootEl);
         let reN = 0;
         if (htmlStr) {
           const m = htmlStr.match(re);
@@ -8701,6 +10401,7 @@
       const boxedCards = (lastFrameData.boxedCards || []).map((c) => ({ ...c }));
       const activePanelCount = boxedCards.length;
 
+      const expectedS2BlurPx = Number(roseFocusSpec().blurPx);
       const filters = [];
       const seenFilterIds = new Set();
       const parseFilterDefMeta = (id, inner) => {
@@ -8712,7 +10413,7 @@
         const s2Blur = Boolean(
           /^ink-s2-blur-\d+$/i.test(id)
           && hasBlur && !hasDropShadow && hasArithmeticComp
-          && stdDeviation != null && Math.abs(stdDeviation - 2.5) < 1e-3
+          && stdDeviation != null && Math.abs(stdDeviation - expectedS2BlurPx) < 1e-3
         );
         return {
           kind: 'svg-filter',
@@ -8743,7 +10444,7 @@
         if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
         rootEl.querySelectorAll('filter').forEach((fNode) => {
           const id = (fNode.getAttribute && fNode.getAttribute('id')) || fNode.id || '';
-          const inner = fNode.innerHTML || '';
+          const inner = probeHtml(fNode) || '';
           const key = `def:${id || inner.slice(0, 40)}`;
           if (seenFilterIds.has(key)) return;
           seenFilterIds.add(key);
@@ -8753,14 +10454,14 @@
       collectFilterElements(stage);
       if (typeof document !== 'undefined') {
         if (typeof document.querySelectorAll === 'function') collectFilterElements(document);
-        if (document.__inkFxDefs) collectSvgFilters(document.__inkFxDefs.innerHTML);
+        if (document.__inkFxDefs) collectSvgFilters(probeHtml(document.__inkFxDefs));
       }
-      collectSvgFilters(activePane.fgSvg.innerHTML);
-      collectSvgFilters(fgGroup.innerHTML);
-      collectSvgFilters(ornSvg.innerHTML);
+      collectSvgFilters(probeSvgHtml(activePane.fgSvg));
+      collectSvgFilters(probeHtml(fgGroup));
+      collectSvgFilters(probeHtml(ornSvg));
       if (activePane.mathFxLayer) {
         collectFilterElements(activePane.mathFxLayer);
-        collectSvgFilters(activePane.mathFxLayer.innerHTML);
+        collectSvgFilters(probeHtml(activePane.mathFxLayer));
       }
 
       const isOnlyAllowedS2Attr = (val) => {
@@ -8800,21 +10501,24 @@
           }
         }
       };
-      collectAttrFilters(fgGroup.innerHTML);
-      collectAttrFilters(ornSvg.innerHTML);
+      collectAttrFilters(probeHtml(fgGroup));
+      collectAttrFilters(probeHtml(ornSvg));
       if (activePane.mathFxLayer && activePane.mathFxLayer.children) {
         for (const ch of Array.from(activePane.mathFxLayer.children)) {
           if (!ch) continue;
           const sf = ch.style && ch.style.filter ? String(ch.style.filter).trim() : '';
           if (sf && sf !== 'none') {
+            const s2IdM = /#(ink-s2-blur-\d+)/i.exec(sf);
             filters.push({
               kind: 'css-filter',
+              id: s2IdM ? s2IdM[1] : '',
               value: sf,
+              s2Blur: isOnlyAllowedS2Attr(sf),
               engineGlow: Boolean(ch.dataset && ch.dataset.inkGlowClone === '1' && /^blur\([^)]+\)$/i.test(sf)),
             });
           }
-          if (((ch.getAttribute && ch.getAttribute('data-ink-overlay') === 'glow') || (ch.dataset && ch.dataset.inkOverlay === 'glow')) && ch.innerHTML) {
-            collectAttrFilters(ch.innerHTML);
+          if (((ch.getAttribute && ch.getAttribute('data-ink-overlay') === 'glow') || (ch.dataset && ch.dataset.inkOverlay === 'glow')) && probeHtml(ch)) {
+            collectAttrFilters(probeHtml(ch));
           }
         }
       }
@@ -8924,7 +10628,7 @@
         const allUsagesValid = Boolean(
           fl && fl.s2Blur
           && usages.length > 0
-          && usages.every((u) => Math.abs(Number(u.stdDeviation) - 2.5) < 1e-3 && u.dimmed && !u.onFocused && !u.onStructure && !u.inFocusedEquation)
+          && usages.every((u) => Math.abs(Number(u.stdDeviation) - expectedS2BlurPx) < 1e-3 && u.dimmed && !u.onFocused && !u.onStructure && !u.inFocusedEquation)
           && !/drop-shadow|feDropShadow/i.test(v)
         );
         if (allUsagesValid) continue;
@@ -8963,7 +10667,7 @@
         if (!cb || cb.h <= 30) continue;
         if (insideObjContainer(cb) || hasMatchingOutline(cb)) continue;
         for (const tb of textBoxes) {
-          if (!tb || !tb.box || !(tb.box.w > 0 && tb.box.h > 0)) continue;
+          if (!tb || tb.isThinkCard || !tb.box || !(tb.box.w > 0 && tb.box.h > 0)) continue;
           if (tb.ord != null && cb.ord != null && cb.ord > tb.ord && tb.kind !== 'math') continue;
           if (cb.w > tb.box.w * 3.5 || cb.h > tb.box.h * 3.5) continue;
           const ix0 = Math.max(cb.x, tb.box.x);
@@ -8983,26 +10687,70 @@
         }
       }
       const greekOutsideKatex = [];
+      const rawLatexInText = [];
+      const seenRawLatex = new Set();
+      const pushRawLatex = (kind, reason, str) => {
+        const snip = String(str || '').slice(0, 80);
+        const key = `${kind}:${reason}:${snip}`;
+        if (seenRawLatex.has(key)) return;
+        seenRawLatex.add(key);
+        rawLatexInText.push({ kind, reason, str: snip });
+      };
       const PROBE_GREEK_RE = /[\u00b5\u0370-\u03FF\u1F00-\u1FFF\u0304]/;
       svgTexts.forEach((elNode) => {
         const isHand = typeof elNode.getAttribute === 'function' && elNode.getAttribute('data-font') === 'hand';
         const txt = String(elNode.textContent || '');
         if (!txt) return;
+        const tKind = (elNode.dataset && elNode.dataset.kind) || 'svg-text';
         if (isHand ? /[\u00b5\u0370-\u03FF\u1F00-\u1FFF]/.test(txt) : PROBE_GREEK_RE.test(txt)) {
-          greekOutsideKatex.push({ kind: (elNode.dataset && elNode.dataset.kind) || 'svg-text', str: txt.slice(0, 60) });
+          greekOutsideKatex.push({ kind: tKind, str: txt.slice(0, 60) });
+        }
+        if (hasRawLatexText(txt)) {
+          pushRawLatex(tKind, 'raw-latex-text', txt);
         }
       });
-      mathNodes.forEach((node) => {
+      probeMathNodes.forEach((node) => {
         if (node.style.display === 'none' || Number(node.style.opacity || 1) <= 0.002) return;
+        const nodeHtml = probeHtmlStr(node);
+        const fallbackLabel = (node.dataset && (node.dataset.latex || node.dataset.rawStr)) || 'katex-error';
         if (typeof node.querySelectorAll === 'function') {
           node.querySelectorAll('.ink-prose-run').forEach((sp) => {
             const txt = String(sp.textContent || '');
             if (PROBE_GREEK_RE.test(txt)) {
               greekOutsideKatex.push({ kind: 'html-prose', str: txt.slice(0, 60) });
             }
+            if (hasRawLatexText(txt)) {
+              pushRawLatex('html-prose', 'raw-latex-text', txt);
+            }
+          });
+          node.querySelectorAll('.katex-error, [data-ink-katex-error="1"]').forEach((errEl) => {
+            pushRawLatex('katex-error', 'katex-error', errEl.textContent || fallbackLabel);
+          });
+          node.querySelectorAll('[data-ink-katex-fallback="1"]').forEach((fbEl) => {
+            pushRawLatex('math', 'katex-fallback', fbEl.textContent || fallbackLabel);
           });
         }
+        if (nodeHtml) {
+          for (const pm of nodeHtml.matchAll(/<span\b[^>]*class\s*=\s*["'][^"']*\bink-prose-run\b[^>]*>([\s\S]*?)<\/span>/gi)) {
+            const proseTxt = pm[1].replace(/<[^>]+>/g, '');
+            if (hasRawLatexText(proseTxt)) pushRawLatex('html-prose', 'raw-latex-text', proseTxt);
+          }
+          if (/(?:class\s*=\s*["'][^"']*\bkatex-error\b|data-ink-katex-error\s*=\s*["']1["']|color\s*:\s*(?:#cc0000|#c00\b|rgb\(\s*204\s*,\s*0\s*,\s*0\s*\)))/i.test(nodeHtml)) {
+            pushRawLatex('katex-error', 'katex-error', fallbackLabel);
+          }
+          if (/data-ink-katex-fallback\s*=\s*["']1["']/i.test(nodeHtml)) {
+            pushRawLatex('math', 'katex-fallback', fallbackLabel);
+          }
+        }
       });
+
+      const activeDefsEl = activePane.fgSvg && typeof activePane.fgSvg.querySelector === 'function' ? activePane.fgSvg.querySelector('defs') : null;
+      const trackedDefsList = () => (activePane.defsHtmlById && activePane.defsHtmlById.size ? Array.from(activePane.defsHtmlById.values()) : []);
+      let svgColors = isLiveSvgElement(fgGroup) ? extractSvgPaintHexesDom(fgGroup, activeDefsEl, trackedDefsList, () => probeHtml(fgGroup)) : null;
+      if (!svgColors) {
+        const domDefsHtml = activeDefsEl ? (probeHtml(activeDefsEl) || activeDefsEl._raw || '') : '';
+        svgColors = extractSvgPaintHexes(probeHtml(fgGroup) || '', trackedDefsList().join('') + domDefsHtml);
+      }
 
       const contentBoxesForGlow = [];
       const addGlowContentBox = (b) => {
@@ -9095,8 +10843,10 @@
             const idAttr = elNode.getAttribute && elNode.getAttribute('data-reject-id');
             rejectBrackets.push({
               id: meta.id || idAttr || null,
+              kind: meta.kind || null,
               p: meta.p != null ? meta.p : (pAttr != null ? Number(pAttr) : 1),
               strokeW: swAttr != null && Number.isFinite(Number(swAttr)) ? Number(swAttr) : 5.5,
+              itemBox: meta.itemBox ? { ...meta.itemBox } : null,
               box,
               note: meta.note || null,
               noteBox: meta.noteBox ? { ...meta.noteBox } : null,
@@ -9108,8 +10858,10 @@
       if (rejectBrackets.length === 0 && rejectedItems.length > 0) {
         rejectBrackets = rejectedItems.map((r) => ({
           id: r.id || null,
+          kind: r.kind || null,
           p: r.p,
           strokeW: 5.5,
+          itemBox: r.itemBox ? { ...r.itemBox } : null,
           box: r.bracketBox ? { ...r.bracketBox } : null,
           note: r.note || null,
           noteBox: r.noteBox ? { ...r.noteBox } : null,
@@ -9172,7 +10924,17 @@
         palette,
         ...(sceneSwapped ? { swap: true } : {}),
         ...(drawPalette ? { drawPalette } : {}),
-        ...(!canonicalPal.dark ? { roseFocusPals: (roseFocusSpec().pals || []).map((p) => ({ top: p.top, under: p.under })) } : {}),
+        ...(!canonicalPal.dark ? {
+          roseFocusPals: (roseFocusSpec().pals || []).map((p) => ({ top: p.top, under: p.under })),
+          roseFocusSpec: { dim: Number(roseFocusSpec().dim), blurPx: Number(roseFocusSpec().blurPx) },
+        } : {}),
+        twinTok: lastFrameData.twinTok || 'none',
+        eqAccentHex: lastFrameData.eqAccentHex || null,
+        fcAdopted: (lastFrameData.fcAdopted || []).slice(),
+        thinkCard: lastFrameData.thinkCard ? {
+          ...lastFrameData.thinkCard,
+          box: lastFrameData.thinkCard.box ? { ...lastFrameData.thinkCard.box } : null,
+        } : null,
         hasSoloTitle,
         cam: lastFrameData.cam || null,
         waxBands,
@@ -9189,6 +10951,8 @@
         })),
         focusItems,
         greekOutsideKatex,
+        rawLatexInText,
+        svgColors,
         textBackdrops,
         nightCrayonFills,
         attention: lastFrameData.attention ? {

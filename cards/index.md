@@ -14,7 +14,7 @@ forms:
 - vectors [plane|add|project|transform]: ops(transform/relate/compare) in(vectors/matrix)
 - whole [bar|grid]: ops(part-whole/compare) in(parts)
 tiles (11): core[table, tally, curve, vessel, graph, doc, line] bio[helix, strand, chain, cell]
-parts (9): medallion, lamp, photon, atom, dial, gauge, cuvette, wheel, ladder
+parts (18): medallion, lamp, photon, atom, dial, gauge, cuvette, wheel, ladder, rubberBand, spring, seesaw, balance, fence, gate, jar, tokenCards, peopleGrid
 stickers (4): crow_negative, fox_anchor, fox_positive, owl_negative
 details (23): attention, cell, chain, decoder, encoder, field, grid, helix, image, layer, map, mask, mito, net, overlay, receptor, ribosome, strand, synapse, tokens, transcribeBubble, unet, vector
 comps (10): attentionGeometry, attentionMap, attentionScores, basisWarp, bayesPopulation, convWindow, phasePortrait, rocLinked, tissueSpecimen, toggleSwitch — `Ink.comp.render(S, id, box, { size, state, focus })`, `--inspect comp:<id>`

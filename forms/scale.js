@@ -221,7 +221,7 @@
 
       // The zone past the last threshold: hatch along the line (blocked).
       if (hasTh) S.rect(px(g.th[g.th.length - 1]), yLine - L * 0.26, X1 + 12 - px(g.th[g.th.length - 1]), L * 0.52, { c: 'c2', fc: 'c2', fill: 'hatch', w: 'guide', a: r0 });
-      S.line(X0 - 12, yLine, X1 + 12, yLine, { w: 'hero', draw: r0 });
+      S.line(X0 - 12, yLine, X1 + 12, yLine, { w: 'hero', draw: r0, isAxis: true });
 
       // Light dial-stop marks accumulated during timed playback.
       if (Array.isArray(state.stops)) {

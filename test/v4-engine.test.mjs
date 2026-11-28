@@ -709,8 +709,9 @@ test('V5/Sprint 3 theme-keyed focus: Rose empty focusMark + flipped duotone, Nig
       assert.equal(p.duotoneActive, false, 'night: duotoneActive false');
     }
   }
-  assert.deepEqual({ ...dims }, { rose: 0.30, night: 0.42 }, 'S.focus() default dim is theme-aware (W1 0.30 rose)');
-  assert.ok(out.rose.html.includes('opacity="0.300"'), 'rose sibling dims to .30');
+  assert.equal(Ink.riso.ROSE_FOCUS.dim, 0.35, 'locked B-1 ROSE_FOCUS.dim is 0.35');
+  assert.deepEqual({ ...dims }, { rose: Ink.riso.ROSE_FOCUS.dim, night: 0.42 }, 'S.focus() default dim is theme-aware (B-1 0.35 rose)');
+  assert.ok(out.rose.html.includes('opacity="0.350"'), 'rose sibling dims to .35');
   assert.ok(out.night.html.includes('opacity="0.420"'), 'night sibling dims to .42');
   assert.ok(!out.rose.cls.text, 'rose: L3 open live label uses flipped duotone + sibling dim only (zero glow container)');
   assert.ok(out.night.cls.text >= 1 && out.night.p.focusContainers.length === 0, 'night: L3 open live label uses G4 type glow + sibling dim only (zero backing container)');

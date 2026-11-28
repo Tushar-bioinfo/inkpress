@@ -15,6 +15,7 @@ import {
   countSpokenWords,
   parsePauseSegments,
   stripPauseTags,
+  trailingPauseSecFromSegments,
 } from './audio-text.mjs';
 import * as audioText from './audio-text.mjs';
 import { loadProfile } from './kit.mjs';
@@ -91,6 +92,9 @@ function loadVideoEngineHelpers() {
   const draftBeatTiming = typeof videoApi.draftBeatTiming === 'function'
     ? videoApi.draftBeatTiming
     : null;
+  const offFrameAlpha = typeof cueApi.offFrameAlpha === 'function'
+    ? cueApi.offFrameAlpha
+    : null;
   const minScale = toFiniteNumber(videoApi.NOOP_ZOOM_MIN_SCALE ?? cueApi.NOOP_ZOOM_MIN_SCALE) ?? NOOP_ZOOM_MIN_SCALE;
   const shotVerbs = Array.isArray(videoApi.SHOT_VERBS) && videoApi.SHOT_VERBS.length
     ? Object.freeze(videoApi.SHOT_VERBS.map((v) => String(v).toLowerCase()))
@@ -99,6 +103,7 @@ function loadVideoEngineHelpers() {
   const helpers = {
     resolveZoomScale,
     checkNoopZoom,
+    offFrameAlpha,
     draftBeatTiming,
     NOOP_ZOOM_MIN_SCALE: minScale,
     SHOT_VERBS: shotVerbs,
@@ -163,8 +168,8 @@ export const GATE6_RUBRICS = Object.freeze({
   firstPrinciples: 'Concrete study/toy first; Formula-First Named Recipe -> Operand-by-Operand Provenance (waived only if prereqKnows >= 2); <= 3 new ideas; explicit break beat; reachBack in scenes 1-3 for part >= 2.',
   fourAngleIntuition: 'All 4 transfer intuition angles (Logical, Mathematical, Visual, Geometrical) organically proven and mapped via meta.angles or beat angles[].',
   qualifiedNaming: 'Keep real technical terms and unpack generously; exact "of what" qualifiers across speech, bare L3 plate labels (S1), and Symbol Ledger.',
-  calmPacing: 'Warm friend-over-coffee voice, Natural Flow (connected sentences), divided breathing beats (30-65 words), [pause point] (1.3s), [pause 0.7] short + [pause 1.5]-[pause 2.0] / [pause breath] (1.7s) breathing pauses, 0.30/1.50/1.70s holds (1.80s/2.00s inter-beat gaps), [112, 155] spoken WPM (target 135, warn >158, fail >168, rate 0.87), clean captions.vtt.',
-  fullPlateCraft: 'paintPastelBg oil-pastel ground, custom-drawn assets (S.path/S.poly/ctx.spot), engine-automatic live: 1 1.0x focus (Rose 4 locked duotone pens P1-P4 own-hue rest 0.85->1.00 no glow, Night N1 quiet halo no shimmer/breathe/container rings, dim 0.30+blur/0.42), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera (zoom >= 1.08x), W1-W3 gates (attentionChoreography, canvasUtilization, textScaleToSpace, restingContrast, motionLiveness, rosePensOnly, focusBlurOnlyDimmed, spotOnePlace, noCrossOrStrike, noContainerGlow).',
+  calmPacing: 'Plain global English friend-over-coffee voice, Natural Flow (connected sentences), idea-paced beats (one idea per beat, no word cap), [pause 0.7] brief + [pause point] (1.3s) after each step + beat-end [pause breath] (1.7s, max 1/beat), 0.30/1.50/1.70s holds (think/predict >= 3.5s, default 4.5s/6.5s), [112, 155] spoken WPM (target 135, warn >158, fail >168, rate 0.87), clean captions.vtt.',
+  fullPlateCraft: 'paintPastelBg oil-pastel ground, custom-drawn assets (S.path/S.poly/ctx.spot), engine-automatic live: 1 1.0x focus (Rose 4 locked duotone pens P1-P4 own-hue rest 0.85->1.00 no glow, Night N1 quiet halo no shimmer/breathe/container rings, dim 0.35+blur/0.42), L3 bare labels (zero capsule S.tag), S1 crayon Space Mono + matched KaTeX Greek islands, 4B pen + fill:"crayon", antiCollage, 5A+ camera (zoom >= 1.08x), W1-W3 gates (attentionChoreography, canvasUtilization, textScaleToSpace, restingContrast, motionLiveness, rosePensOnly, focusBlurOnlyDimmed, spotOnePlace, noCrossOrStrike, noContainerGlow).',
   l3ClassFidelity: 'All 9 L3+ sections complete in offline class.html, live toy.compute sliders, per-move Kokoro Listen .mk sync, mobile Expand >= 820px, zero stretching.',
 });
 
@@ -209,6 +214,11 @@ export const BEAT_PACING_BOUNDS = Object.freeze({
   minPostHoldSec: 0.80,
   warnPostHoldSec: 1.00,
 });
+
+export const Q_HOLD_MIN_SEC = 3.5;
+export const THINK_PROMPT_WARN_WORDS = 14;
+export const THINK_PROMPT_MAX_WORDS = 18;
+export const THINK_PROMPT_MAX_CHARS = 110;
 
 const VIDEO_TEX_FIELDS = new Set([...TEX_FIELD_KEYS, 'formulaTex', 'pluggedTex']);
 
@@ -472,14 +482,29 @@ function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function formatLintInterpVal(val) {
+  if (val == null) return '';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return String(val);
+    return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(6)));
+  }
+  return String(val);
+}
+
 function interpolateNumbersInText(text, numbers) {
   const src = String(text ?? '');
-  if (!isPlainObject(numbers)) return src;
-  return src.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*\}\}|\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g, (full, m1, m2) => {
-    const keyPath = m1 || m2;
-    const res = resolveNumberPath(numbers, keyPath);
-    return res.found && res.value !== undefined && res.value !== null ? String(res.value) : full;
+  if (!isPlainObject(numbers) || !src.includes('{')) return src;
+  let out = src.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (full, kp) => {
+    const res = resolveNumberPath(numbers, kp);
+    return !res.found || res.value === undefined ? full : formatLintInterpVal(res.value);
   });
+  out = out.replace(/\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g, (full, kp, offset, whole) => {
+    const before = whole.slice(0, offset);
+    if (/(?:\\[A-Za-z]+|[_^]|})$/.test(before)) return full;
+    const res = resolveNumberPath(numbers, kp);
+    return !res.found || res.value === undefined ? full : formatLintInterpVal(res.value);
+  });
+  return out;
 }
 
 function parseVttTimestamp(raw) {
@@ -850,6 +875,7 @@ function makeStubStage(numbers) {
 
 const PROBE_SHAPE_METHODS = new Set([
   'path', 'poly', 'circle', 'arc', 'wedge', 'brace', 'crayon', 'sticker', 'rect', 'ring',
+  'pip', 'cell', 'dot', 'line', 'arrow', 'wave',
 ]);
 const PROBE_CHART_METHODS = new Set([
   'plotBox', 'axes', 'axis', 'bars', 'bar', 'scatter', 'hist', 'histogram',
@@ -867,21 +893,85 @@ function extractMathTextFromArgs(args) {
   return out;
 }
 
-function probePartDraw(def, numbers, inkObj, trackingState) {
+const PROBE_GEOM_KEYS = [
+  'x', 'y', 'w', 'h', 'r', 'rx', 'ry', 'cx', 'cy',
+  'x0', 'y0', 'x1', 'y1', 'a0', 'a1', 'start', 'end',
+  'scale', 'size', 'p', 'val', 'value', 'values', 'count', 'n',
+  'pts', 'points', 'fill', 'frac', 'ratio', 'progress',
+];
+
+function serializeGeomArg(arg, depth = 0) {
+  if (depth > 3 || arg == null) return '';
+  if (typeof arg === 'number') {
+    return Number.isFinite(arg) ? String(Math.round(arg * 10) / 10) : '';
+  }
+  if (typeof arg === 'boolean') return arg ? '1' : '0';
+  if (typeof arg === 'string') return arg.length <= 24 ? arg : arg.slice(0, 24);
+  if (Array.isArray(arg)) {
+    const items = [];
+    const cap = Math.min(arg.length, 24);
+    for (let i = 0; i < cap; i++) {
+      const s = serializeGeomArg(arg[i], depth + 1);
+      if (s) items.push(s);
+    }
+    return `[${arg.length}:${items.join(',')}]`;
+  }
+  if (isPlainObject(arg)) {
+    const parts = [];
+    for (const k of PROBE_GEOM_KEYS) {
+      if (arg[k] !== undefined) {
+        const s = serializeGeomArg(arg[k], depth + 1);
+        if (s) parts.push(`${k}=${s}`);
+      }
+    }
+    return parts.length ? `{${parts.join(',')}}` : '';
+  }
+  return '';
+}
+
+function probePartDraw(def, numbers, inkObj, trackingState, ctxOverrides = null) {
   const info = {
+    hasDraw: false,
     mathTexts: [],
+    textCalls: [],
     partCalls: new Set(),
+    partCallCount: 0,
+    spotKeys: new Set(),
     shapeOps: new Set(),
     shapeOpCount: 0,
     chartOps: new Set(),
+    geomSigCalls: [],
+    geomSignature: '',
     threw: false,
   };
   if (!isPlainObject(def) || typeof def.draw !== 'function') return info;
+  info.hasDraw = true;
+
+  const recordSpotKey = (rawKey) => {
+    const items = Array.isArray(rawKey) ? rawKey : [rawKey];
+    for (const item of items) {
+      if (item == null) continue;
+      for (const tok of String(item).split(/[\s,|]+/)) {
+        const t = tok.trim();
+        if (t) info.spotKeys.add(t);
+      }
+    }
+  };
 
   const clampFn = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
   const mixFn = (a, b, t) => a + (b - a) * t;
   const noopBox = { x: 100, y: 100, w: 400, h: 300, anchors: {} };
   const pal = makeStubStage(numbers).pal;
+  const isHiddenCall = (args) => {
+    for (let ai = args.length - 1; ai >= 0; ai--) {
+      const cand = args[ai];
+      if (isPlainObject(cand)) {
+        if (typeof cand.a === 'number' && cand.a <= 0.002) return true;
+        break;
+      }
+    }
+    return false;
+  };
 
   const probeS = new Proxy({}, {
     get(_t, prop) {
@@ -894,16 +984,19 @@ function probePartDraw(def, numbers, inkObj, trackingState) {
       if (prop === 'mix') return mixFn;
       if (prop === 'clamp') return clampFn;
       if (prop === 'data') return () => 'c1';
-      if (prop === 'g' || prop === 'dim' || prop === 'clip') {
+      if (prop === 'g' || prop === 'dim' || prop === 'clip' || prop === 'hero' || prop === 'withNums') {
         return (...args) => {
           const fn = [...args].reverse().find((a) => typeof a === 'function');
-          if (fn) return fn();
+          if (fn) return fn(probeS);
           return noopBox;
         };
       }
       if (prop === 'part') {
         return (name, _x, _y, size, params) => {
           const key = String(name || '').trim();
+          info.partCallCount += 1;
+          const partArgSig = serializeGeomArg([_x, _y, size, params]);
+          info.geomSigCalls.push(`part:${key}:${partArgSig}`);
           const fn = inkObj.part(key);
           return fn(probeS, params || {}, size || 100);
         };
@@ -919,16 +1012,40 @@ function probePartDraw(def, numbers, inkObj, trackingState) {
           return noopBox;
         };
       }
+      if (prop === 'text' || prop === 'label' || prop === 'note') {
+        return (...args) => {
+          const optsObj = isPlainObject(args[3]) ? args[3] : null;
+          if (optsObj && typeof optsObj.a === 'number' && optsObj.a <= 0.002) {
+            return noopBox;
+          }
+          const rawStr = typeof args[2] === 'string'
+            ? args[2]
+            : args.find((a) => typeof a === 'string');
+          if (typeof rawStr === 'string' && rawStr.trim()) {
+            const str = isPlainObject(numbers) ? interpolateStageString(rawStr, numbers) : rawStr;
+            info.textCalls.push({ method: prop, text: String(str).replace(/\s+/g, ' ').trim() });
+          }
+          return noopBox;
+        };
+      }
       if (PROBE_SHAPE_METHODS.has(prop)) {
-        return () => {
+        return (...args) => {
+          if (isHiddenCall(args)) return noopBox;
           info.shapeOps.add(prop);
           info.shapeOpCount += 1;
+          const sigArgs = args.map((a) => serializeGeomArg(a)).filter(Boolean).join(',');
+          info.geomSigCalls.push(`${prop}(${sigArgs})`);
           return noopBox;
         };
       }
       if (PROBE_CHART_METHODS.has(prop)) {
-        return () => {
+        return (...args) => {
+          if (isHiddenCall(args)) return noopBox;
           info.chartOps.add(prop);
+          if (prop !== 'plotBox' && prop !== 'axes' && prop !== 'axis') {
+            const sigArgs = args.map((a) => serializeGeomArg(a)).filter(Boolean).join(',');
+            info.geomSigCalls.push(`${prop}(${sigArgs})`);
+          }
           return noopBox;
         };
       }
@@ -972,7 +1089,10 @@ function probePartDraw(def, numbers, inkObj, trackingState) {
     dim: 1,
     focusKeys: [],
     hasSubFocus: false,
-    spot: (_k, opts) => ({ ...(isPlainObject(opts) ? opts : {}), live: 1 }),
+    spot: (k, opts) => {
+      recordSpotKey(k);
+      return { ...(isPlainObject(opts) ? opts : {}), live: 1 };
+    },
     sub: () => 0.5,
     subSpeech: () => 0.5,
     motion: {
@@ -985,6 +1105,34 @@ function probePartDraw(def, numbers, inkObj, trackingState) {
       drawRollAlong: () => {},
     },
   };
+  if (isPlainObject(ctxOverrides)) {
+    Object.assign(probeCtx, ctxOverrides);
+    if (ctxOverrides.clauseIdx != null && ctxOverrides.clause == null) {
+      probeCtx.clause = { index: ctxOverrides.clauseIdx, text: '' };
+    }
+  }
+  const mapProbeSub = (p, a = 0, b = 1) => {
+    const lo = Number(a);
+    const hi = Number(b);
+    const cur = Number.isFinite(Number(p)) ? Number(p) : 0;
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
+      return cur >= (Number.isFinite(hi) ? hi : 1) ? 1 : 0;
+    }
+    return clampFn((cur - lo) / (hi - lo), 0, 1);
+  };
+  probeCtx.sub = (a = 0, b = 1) => mapProbeSub(probeCtx.beatP, a, b);
+  probeCtx.subSpeech = (a = 0, b = 1) => mapProbeSub(probeCtx.speechP, a, b);
+  probeCtx.motion.subSpan = (p, idxOrB = 0, count) => {
+    if (count !== undefined && Number.isFinite(Number(count)) && Number(count) >= 1) {
+      const n = Math.max(1, Math.floor(Number(count)));
+      const idx = Math.floor(Number(idxOrB) || 0);
+      const q = clampFn(Number(p) || 0, 0, 1);
+      if (idx < 0) return q > 0 ? 1 : 0;
+      if (idx >= n) return 0;
+      return clampFn(q * n - idx, 0, 1);
+    }
+    return mapProbeSub(probeCtx.speechP, p, idxOrB);
+  };
 
   trackingState.active = info;
   try {
@@ -994,6 +1142,7 @@ function probePartDraw(def, numbers, inkObj, trackingState) {
   } finally {
     trackingState.active = null;
   }
+  info.geomSignature = `${info.shapeOpCount}|${info.partCallCount}|${info.geomSigCalls.join(';')}`;
   return info;
 }
 
@@ -1056,6 +1205,7 @@ function emptyAssetsInspection(assetsPath, error, rawSrc = null) {
     allTargets: new Set(),
     registeredCustomParts: [],
     mathFields: [],
+    probePart: null,
   };
 }
 
@@ -1162,13 +1312,17 @@ export function inspectEpisodeAssets(epDir, numbers = {}, episode = null) {
   };
 
   const probeCache = new WeakMap();
-  const probeFn = (def) => {
+  const probePart = (def, ctxOverrides = null) => {
     if (!isPlainObject(def)) return null;
-    if (probeCache.has(def)) return probeCache.get(def);
-    const res = probePartDraw(def, numbers, inkObj, trackingState);
-    probeCache.set(def, res);
-    return res;
+    if (!ctxOverrides) {
+      if (probeCache.has(def)) return probeCache.get(def);
+      const res = probePartDraw(def, numbers, inkObj, trackingState);
+      probeCache.set(def, res);
+      return res;
+    }
+    return probePartDraw(def, numbers, inkObj, trackingState, ctxOverrides);
   };
+  const probeFn = (def) => probePart(def);
 
   let globalAssets;
   const byScene = {};
@@ -1271,6 +1425,7 @@ export function inspectEpisodeAssets(epDir, numbers = {}, episode = null) {
       allTargets,
       registeredCustomParts,
       mathFields,
+      probePart,
     };
   } catch (err) {
     return emptyAssetsInspection(assetsPath, `error building ${path.basename(assetsPath)}: ${err.message}`, rawSrc);
@@ -1295,6 +1450,31 @@ function toFiniteNumber(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+function isLintQuestionStopBeat(beat) {
+  if (!beat) return false;
+  const rawStop = typeof beat.stop === 'string' ? beat.stop.trim().toLowerCase() : '';
+  const hasStopFlag = Boolean(rawStop || isPlainObject(beat.stop) || beat.stop === true);
+  return Boolean(beat.think || beat.predict || beat.compute || hasStopFlag);
+}
+
+function isLintComputeStopBeat(beat) {
+  if (!beat) return false;
+  const rawStop = typeof beat.stop === 'string' ? beat.stop.trim().toLowerCase() : '';
+  return Boolean(beat.compute || rawStop === 'compute');
+}
+
+function resolveLintEffectiveHoldSec(beat, rawHoldSec, segs) {
+  const trailingPauseSec = trailingPauseSecFromSegments(segs);
+  if (isLintQuestionStopBeat(beat)) {
+    return { holdSec: rawHoldSec, rawHoldSec, trailingPauseSec };
+  }
+  return {
+    holdSec: roundLintSec(Math.max(0, rawHoldSec - trailingPauseSec)),
+    rawHoldSec,
+    trailingPauseSec,
+  };
+}
+
 export function estimateBeatMaxSec(beat, beatCue, opts = {}) {
   const cueDur = toFiniteNumber(beatCue?.durSec);
   if (cueDur != null && cueDur > 0) {
@@ -1311,13 +1491,16 @@ export function estimateBeatMaxSec(beat, beatCue, opts = {}) {
   const pauseSum = segs.reduce((s, x) => s + (x.kind === 'pause' ? x.sec : 0), 0);
   const lead = toFiniteNumber(beat?.holds?.leadSec) ?? toFiniteNumber(beat?.audioLead) ?? CALM_PACING_BOUNDS.leadSec;
   const explicitPost = toFiniteNumber(beat?.holds?.postSec) ?? toFiniteNumber(beat?.audioHold) ?? toFiniteNumber(beat?.holdSec);
-  const post = explicitPost != null
-    ? Math.max(0, explicitPost)
-    : (beat?.stop === 'compute'
+  const isStop = isLintQuestionStopBeat(beat);
+  const isCompute = isLintComputeStopBeat(beat);
+  const rawPost = explicitPost != null
+    ? (isStop ? Math.max(Q_HOLD_MIN_SEC, explicitPost) : Math.max(0, explicitPost))
+    : (isCompute
       ? CALM_PACING_BOUNDS.computeHoldSec
-      : (beat?.think || beat?.predict || beat?.stop
+      : (isStop
         ? CALM_PACING_BOUNDS.predictHoldSec
         : CALM_PACING_BOUNDS.resultHoldSec));
+  const { holdSec: post } = resolveLintEffectiveHoldSec(beat, rawPost, segs);
   // Generous ceiling for draft beats (down to ~85 WPM spoken + pauses + holds), while rejecting absurd offsets like 999s
   return Math.max(12, Math.ceil(Number(((words / 1.4) + pauseSum + Math.max(0, lead) + post + 4).toFixed(6))));
 }
@@ -1411,6 +1594,85 @@ function collectTexViolations(node, at, out, depth = 0) {
   }
 }
 
+const RUNTIME_DOUBLE_BRACE_RE = /\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g;
+
+function isEscapedAt(str, idx) {
+  let bs = 0;
+  for (let i = idx - 1; i >= 0 && str[i] === '\\'; i--) bs++;
+  return (bs % 2) === 1;
+}
+
+function findTexDoubleBraceOwner(tex, matchStart) {
+  if (typeof tex !== 'string' || matchStart <= 0) return null;
+  let pos = matchStart;
+  while (pos > 0 && /\s/.test(tex[pos - 1])) pos--;
+  if (pos > 0 && (tex[pos - 1] === '^' || tex[pos - 1] === '_') && !isEscapedAt(tex, pos - 1)) {
+    return { kind: 'op', token: tex[pos - 1], start: pos - 1, prefix: tex.slice(pos - 1, matchStart) };
+  }
+  let p = matchStart;
+  while (p > 0) {
+    while (p > 0 && /\s/.test(tex[p - 1])) p--;
+    if (p <= 0) break;
+    const ch = tex[p - 1];
+    if ((ch === '}' || ch === ']') && !isEscapedAt(tex, p - 1)) {
+      const openCh = ch === '}' ? '{' : '[';
+      let depth = 1;
+      let j = p - 2;
+      while (j >= 0 && depth > 0) {
+        if (tex[j] === ch && !isEscapedAt(tex, j)) depth++;
+        else if (tex[j] === openCh && !isEscapedAt(tex, j)) depth--;
+        j--;
+      }
+      if (depth !== 0) return null;
+      p = j + 1;
+    } else {
+      break;
+    }
+  }
+  const cmdMatch = /(\\[A-Za-z]+)$/.exec(tex.slice(0, p));
+  if (cmdMatch) {
+    const cmdStart = p - cmdMatch[1].length;
+    if (!isEscapedAt(tex, cmdStart)) {
+      return { kind: 'cmd', token: cmdMatch[1], start: cmdStart, prefix: tex.slice(cmdStart, matchStart) };
+    }
+  }
+  return null;
+}
+
+function collectTexDoubleBraceWarnings(node, at, out, numbers = null, depth = 0) {
+  if (depth > 14 || node == null || typeof node !== 'object' || !isPlainObject(numbers)) return;
+  const entries = Array.isArray(node) ? node.map((v, i) => [i, v]) : Object.entries(node);
+  for (const [k, v] of entries) {
+    const p = Array.isArray(node) ? `${at}[${k}]` : (at ? `${at}.${k}` : String(k));
+    if (typeof v === 'string' && !Array.isArray(node) && VIDEO_TEX_FIELDS.has(k)) {
+      for (const m of v.matchAll(RUNTIME_DOUBLE_BRACE_RE)) {
+        const kp = m[1];
+        const owner = findTexDoubleBraceOwner(v, m.index);
+        if (!owner) continue;
+        const res = resolveNumberPath(numbers, kp);
+        if (!res.found || res.value === undefined) continue;
+        const observed = v.slice(owner.start, m.index + m[0].length);
+        const canUseSingleBrace = /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(kp);
+        const safeKey = `n${kp.replace(/^[^A-Za-z0-9_]+/, '')}`;
+        const suggested = canUseSingleBrace
+          ? `${owner.prefix}{ {${kp}} }`
+          : `${owner.prefix}{ {${safeKey}} }`;
+        const fix = canUseSingleBrace
+          ? `observed ${JSON.stringify(observed)} (limit: space outer TeX braces around placeholders): rewrite as ${suggested}`
+          : `observed ${JSON.stringify(observed)} (limit: single-brace placeholders must start with a letter/underscore and be spaced from outer TeX braces): rename key "${kp}" in numbers.json to "${safeKey}" and rewrite as ${suggested}`;
+        out.push({
+          rule: 'tex-double-brace-collision',
+          field: p,
+          msg: `TeX placeholder collision ${JSON.stringify(observed)} in ${p} (double-brace interpolation strips outer TeX braces)`,
+          fix,
+        });
+      }
+    } else if (v && typeof v === 'object') {
+      collectTexDoubleBraceWarnings(v, p, out, numbers, depth + 1);
+    }
+  }
+}
+
 function resolveNumberPath(numbers, keyPath) {
   let cur = numbers;
   for (const seg of String(keyPath).split('.')) {
@@ -1430,11 +1692,14 @@ function collectPlaceholderViolations(node, numbers, at, out, depth = 0) {
     for (const m of node.matchAll(phRe)) {
       const isDouble = Boolean(m[1]);
       const keyPath = m[1] || m[2];
+      const before = node.slice(0, m.index);
       if (!isDouble) {
-        const before = node.slice(0, m.index);
         if (/(?:\\[A-Za-z]+|[_^]|})$/.test(before)) continue;
         // In TeX fields, only enforce single-brace placeholders if dotted ({a.b}) or matching numbers key exists at top
         if (isTexField && !keyPath.includes('.')) continue;
+      } else if (isTexField && !keyPath.includes('.')) {
+        // Keep literal LaTeX text groups like \text{{cat}} or \text {{cat}} intact; KaTeX renders them as text.
+        if (/\\(?:text|textrm|textbf|textit|textnormal|mbox)\s*\{?$/.test(before)) continue;
       }
       const res = resolveNumberPath(numbers, keyPath);
       if (!res.found) {
@@ -1738,12 +2003,16 @@ function extractFocusEvent(ev) {
   return { hasOp: false, isRelease: false, targets: [], twins: [] };
 }
 
-function isFocusedTarget(partId, focusTargets) {
+function isFocusedTarget(partId, focusTargets, partTags = null) {
   if (!focusTargets || focusTargets.size === 0) return false;
   if (focusTargets.has(partId)) return true;
   for (const f of focusTargets) {
     const parsed = parseFocusTarget(f);
-    if (parsed.kind === 'tag') return true;
+    if (parsed.kind === 'tag') {
+      if (partTags == null) return true;
+      if (partTags.has(parsed.tag)) return true;
+      continue;
+    }
     if (parsed.partId && (parsed.partId === partId || parsed.partId.startsWith(`${partId}.`) || partId.startsWith(`${parsed.partId}.`))) {
       return true;
     }
@@ -2542,6 +2811,12 @@ function roundEstSec(v) {
 }
 
 function resolveLintAudioPreset(episode, opts = {}) {
+  if (isPlainObject(opts.preset)) {
+    return {
+      presetName: String(opts.preset.name || episode?.audio?.preset || 'custom'),
+      preset: { ...CALM_PRESET, ...opts.preset },
+    };
+  }
   const rawName = String(opts.preset || episode?.audio?.preset || 'calm-tutor').trim();
   const presetName = AUDIO_PRESETS[rawName] ? rawName : 'calm-tutor';
   return {
@@ -2595,15 +2870,17 @@ function resolveLintLeadSec(beat, preset = CALM_PRESET, hasAudioContent = true) 
 }
 
 function resolveLintPostHoldSec(beat, preset = CALM_PRESET) {
+  const isStop = isLintQuestionStopBeat(beat);
+  const isCompute = isLintComputeStopBeat(beat);
   const explicit = toFiniteNumber(beat?.holds?.postSec)
     ?? toFiniteNumber(beat?.audioHold)
     ?? toFiniteNumber(beat?.holdSec);
-  if (explicit != null) return Math.max(0, explicit);
-  if (beat && beat.stop === 'compute') {
-    return preset.computeHoldSec ?? preset.predictHoldSec ?? preset.holdSec ?? CALM_PACING_BOUNDS.computeHoldSec;
+  if (explicit != null) return isStop ? Math.max(Q_HOLD_MIN_SEC, explicit) : Math.max(0, explicit);
+  if (isCompute) {
+    return Math.max(Q_HOLD_MIN_SEC, preset.computeHoldSec ?? preset.predictHoldSec ?? preset.holdSec ?? CALM_PACING_BOUNDS.computeHoldSec);
   }
-  if (beat && (beat.think || beat.predict || beat.stop)) {
-    return preset.predictHoldSec ?? preset.holdSec ?? CALM_PACING_BOUNDS.predictHoldSec;
+  if (isStop) {
+    return Math.max(Q_HOLD_MIN_SEC, preset.predictHoldSec ?? preset.holdSec ?? CALM_PACING_BOUNDS.predictHoldSec);
   }
   if (beat && beat.result) {
     return preset.resultHoldSec ?? preset.holdSec ?? CALM_PACING_BOUNDS.resultHoldSec;
@@ -2628,7 +2905,8 @@ function computeBeatDurationEstimate(beat, {
   const pauseSecRaw = segs.reduce((sum, s) => sum + (s.kind === 'pause' ? s.sec : 0), 0);
   const hasAudio = words > 0 || pauseSecRaw > 0;
   const leadSecRaw = resolveLintLeadSec(beat, preset, hasAudio);
-  const holdSecRaw = resolveLintPostHoldSec(beat, preset);
+  const rawHoldSec = resolveLintPostHoldSec(beat, preset);
+  const { holdSec: holdSecRaw } = resolveLintEffectiveHoldSec(beat, rawHoldSec, segs);
   const minBeatDurRaw = hasAudio ? (leadSecRaw + spokenSecRaw + pauseSecRaw + holdSecRaw) : holdSecRaw;
   const explicitDur = toFiniteNumber(beat?.durSec) ?? toFiniteNumber(beat?.dur);
   const estDurSecRaw = explicitDur != null && explicitDur > minBeatDurRaw ? explicitDur : minBeatDurRaw;
@@ -2738,6 +3016,7 @@ function buildLintBeatTiming(beat, beatCue, startCursor, timingOpts = {}) {
     const vStart = roundLintSec(bStart + leadSec);
     const clauses = beatCue.clauses.map((cl, idx) => ({
       index: cl.index != null ? cl.index : idx,
+      text: typeof cl.text === 'string' ? cl.text : undefined,
       start: roundLintSec(vStart + Number(cl.beatStartSec || 0)),
       end: roundLintSec(vStart + Number(cl.beatEndSec || 0)),
     }));
@@ -2776,7 +3055,8 @@ function buildLintBeatTiming(beat, beatCue, startCursor, timingOpts = {}) {
   const hasSpeech = segs.some((s) => s.kind === 'speech');
   const hasAnySeg = segs.length > 0;
   const leadSec = resolveLintLeadSec(beat, preset, hasAnySeg);
-  const holdSec = resolveLintPostHoldSec(beat, preset);
+  const rawHoldSec = resolveLintPostHoldSec(beat, preset);
+  const { holdSec } = resolveLintEffectiveHoldSec(beat, rawHoldSec, segs);
 
   let cursor = 0;
   const clauses = [];
@@ -2791,6 +3071,7 @@ function buildLintBeatTiming(beat, beatCue, startCursor, timingOpts = {}) {
       const dur = w > 0 ? roundLintSec(Math.max(0.35, (w * 60) / wpm)) : 0;
       clauses.push({
         index: ci++,
+        text: seg.text,
         start: roundLintSec(vStart + cursor),
         end: roundLintSec(vStart + cursor + dur),
       });
@@ -2829,6 +3110,15 @@ function buildLintBeatTiming(beat, beatCue, startCursor, timingOpts = {}) {
     clauses,
     pauses,
   };
+}
+
+function getSpokenTimingClauses(bt) {
+  const raw = Array.isArray(bt?.clauses) ? bt.clauses : [];
+  return raw.filter((cl) => (
+    typeof cl.text === 'string' && cl.text.trim()
+      ? countSpokenWords(cl.text) > 0
+      : (cl.end > cl.start + 1e-6)
+  ));
 }
 
 function resolveLintCueTime(atSpec, bt, leadAdvance = RUNTIME_PACING_DEFAULTS.attentionLeadSec) {
@@ -4061,6 +4351,2855 @@ function runMultiLitSentenceCheck(episode, cues, pointPauseSec, fails) {
   }
 }
 
+const PAUSE_BREATH_TAG_RE = /\[\s*pause\s+breath\s*\]/gi;
+
+function runBreathMidBeatCheck(episode, warns) {
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const narrStr = collectBeatNarrationText(beat);
+      if (!narrStr) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const beatId = String(beat.id || bp);
+      const matches = [...narrStr.matchAll(PAUSE_BREATH_TAG_RE)];
+      if (matches.length === 0) continue;
+      if (matches.length > 1) {
+        warns.push({
+          rule: 'breath-mid-beat',
+          field: `${bp}.narration`,
+          msg: `beat "${beatId}" has ${matches.length} [pause breath] tags (limit <= 1 per beat, at beat end only)`,
+          fix: `observed ${matches.length} [pause breath] tags (limit <= 1 at beat end): replace mid-beat [pause breath] with [pause point] or split into two beats`,
+        });
+        continue;
+      }
+      const m = matches[0];
+      const tail = narrStr.slice(m.index + m[0].length);
+      if (!/^[\p{P}\s]*$/u.test(tail)) {
+        warns.push({
+          rule: 'breath-mid-beat',
+          field: `${bp}.narration`,
+          msg: `beat "${beatId}" places [pause breath] mid-beat before remaining text (limit: beat-end only, <= 1 per beat)`,
+          fix: `observed mid-beat [pause breath] (limit: beat-end only): move [pause breath] to the end and use [pause point] mid-beat, or split into two beats`,
+        });
+      }
+    }
+  }
+}
+
+function lintSetsDiffer(a, b) {
+  if (a.size !== b.size) return true;
+  for (const v of a) if (!b.has(v)) return true;
+  return false;
+}
+
+function buildStaticCheckCamSig(ev, evPath, shot, currentCamSig) {
+  if (shot && !shot.invalid) {
+    const isExplicitWide = buildLintShotCameraSpec(shot, null) === 'wide';
+    const noExplicitCam = [shot.frame, shot.camera, shot.cam, shot.zoom].every((v) => v == null || v === false);
+    if (shot.verb === 'back' || isExplicitWide || ((shot.verb === 'center' || shot.verb === 'cut') && noExplicitCam)) {
+      return { sig: 'wide', holdAcrossBeats: false, holdAcrossScenes: false };
+    }
+    const pushes = extractCameraPushesFromEvent(ev, evPath);
+    if (pushes.length > 0) {
+      const p = pushes[pushes.length - 1];
+      return {
+        sig: JSON.stringify({
+          target: p.target || null,
+          box: p.box || null,
+          zoom: toFiniteNumber(p.camOpts?.zoom),
+          scale: toFiniteNumber(p.camOpts?.scale),
+          preset: p.camOpts?.preset || null,
+        }),
+        holdAcrossBeats: shot.verb === 'lean' ? shot.holdAcrossBeats !== false : Boolean(shot.holdAcrossBeats),
+        holdAcrossScenes: Boolean(shot.holdAcrossScenes),
+      };
+    }
+    return { sig: currentCamSig, holdAcrossBeats: null, holdAcrossScenes: null };
+  }
+  const mainCam = getEffectiveNonShotCameraSpec(ev, evPath).spec;
+  if (mainCam === 'wide' || mainCam === '*' || (isPlainObject(mainCam) && mainCam.wide)
+    || ev.cutaway === 'return' || (isPlainObject(ev.cutaway) && ev.cutaway.return === true)) {
+    return { sig: 'wide', holdAcrossBeats: false, holdAcrossScenes: false };
+  }
+  const pushes = extractCameraPushesFromEvent(ev, evPath);
+  if (pushes.length > 0) {
+    const p = pushes[pushes.length - 1];
+    return {
+      sig: JSON.stringify({
+        target: p.target || null,
+        box: p.box || null,
+        zoom: toFiniteNumber(p.camOpts?.zoom),
+        scale: toFiniteNumber(p.camOpts?.scale),
+        preset: p.camOpts?.preset || null,
+      }),
+      holdAcrossBeats: Boolean(p.camOpts?.holdAcrossBeats),
+      holdAcrossScenes: Boolean(p.camOpts?.holdAcrossScenes),
+    };
+  }
+  return { sig: currentCamSig, holdAcrossBeats: null, holdAcrossScenes: null };
+}
+
+function hasEffectiveProvenanceSpec(prov) {
+  const list = Array.isArray(prov) ? prov : (prov != null ? [prov] : []);
+  return list.some((item) => isPlainObject(item) && (
+    (typeof item.from === 'string' && item.from.trim())
+    || item.symbol != null
+    || item.value != null
+    || item.tex != null
+    || item.text != null
+  ));
+}
+
+function isEffectiveCueEntry(raw) {
+  if (!Array.isArray(raw) || raw.length < 2) return false;
+  const verb = String(raw[0] || '').trim().toLowerCase();
+  if (!verb) return false;
+  const last = raw[raw.length - 1];
+  const hasOpts = raw.length >= 3 && isPlainObject(last);
+  const opts = hasOpts ? last : {};
+  const posEnd = hasOpts ? raw.length - 1 : raw.length;
+  if (verb === 'scale') {
+    const rawK = opts.k !== undefined ? opts.k : (posEnd >= 3 ? raw[2] : undefined);
+    const k = toFiniteNumber(rawK) ?? 1.2;
+    return Math.abs(k - 1) > 1e-4;
+  }
+  if (verb === 'fade') {
+    const rawTo = opts.to !== undefined ? opts.to : (posEnd >= 3 ? raw[2] : undefined);
+    const to = toFiniteNumber(rawTo);
+    if (to != null && Math.abs(to - 1) <= 1e-4) return false;
+    return true;
+  }
+  return true;
+}
+
+function hasEffectiveCuesList(cuesArr) {
+  return Array.isArray(cuesArr) && cuesArr.some((raw) => isEffectiveCueEntry(raw));
+}
+
+function runStaticLongBeatCheck(episode, cues, pointPauseSec, numbers, warns) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const active = new Set();
+  const docked = new Set();
+  const centered = new Set();
+  const landmarks = new Set();
+  const semStateByPart = new Map();
+  const cutawayStack = [];
+  const pendingTransitions = [];
+  let focusSig = '';
+  let camSig = 'wide';
+  let camHoldAcrossBeats = false;
+  let camHoldAcrossScenes = false;
+  let cursorSec = 0;
+
+  const scheduleTransition = (t, run) => {
+    pendingTransitions.push({ t: roundLintSec(t), run });
+    pendingTransitions.sort((a, b) => a.t - b.t);
+  };
+  const flushPendingTransitions = (upToT) => {
+    while (pendingTransitions.length && (upToT == null || pendingTransitions[0].t <= upToT + 1e-6)) {
+      pendingTransitions.shift().run();
+    }
+  };
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    if (si > 0 && !camHoldAcrossScenes) {
+      camSig = 'wide';
+      camHoldAcrossBeats = false;
+      camHoldAcrossScenes = false;
+      centered.clear();
+    }
+    for (const id of toList(sc.initialParts)) {
+      active.add(id);
+      docked.delete(id);
+    }
+
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const beatId = String(beat.id || bp);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec, numbers });
+      cursorSec = bt.end;
+
+      flushPendingTransitions(bt.start);
+      if (bi > 0 && !camHoldAcrossBeats) {
+        camSig = 'wide';
+        camHoldAcrossBeats = false;
+        camHoldAcrossScenes = false;
+      }
+
+      const spokenClauses = getSpokenTimingClauses(bt);
+      const clauseCount = spokenClauses.length;
+      const spokenIdxByClauseIndex = new Map(spokenClauses.map((cl, idx) => [cl.index, idx]));
+      const activeClauses = new Set();
+
+      const events = [{ order: 0, t: bt.start, ev: beat, evPath: bp, isBeat: true, sub: null }];
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (let sci = 0; sci < subCues.length; sci++) {
+        const sub = subCues[sci];
+        if (!isPlainObject(sub)) continue;
+        const { t } = resolveLintCueTime(sub.at, bt, sub.leadAdvance);
+        events.push({ order: sci + 1, t, ev: sub, evPath: `${bp}.subCues[${sci}]`, isBeat: false, sub });
+      }
+      events.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.order - b.order));
+
+      for (const item of events) {
+        const { ev, evPath, t, isBeat, sub } = item;
+        flushPendingTransitions(t);
+
+        const prevActive = new Set(active);
+        const prevDocked = new Set(docked);
+        const prevCentered = new Set(centered);
+        const prevFocusSig = focusSig;
+        const prevCamSig = camSig;
+        let scheduledNewPart = false;
+        let otherChanged = false;
+
+        if (Array.isArray(ev.landmarks)) {
+          for (const lm of ev.landmarks) landmarks.add(String(lm));
+        }
+        const rejIds = new Set();
+        collectRejectedPartIds(ev.rejected, rejIds);
+        for (const rId of rejIds) {
+          if (semStateByPart.get(rId) !== 'rejected') {
+            semStateByPart.set(rId, 'rejected');
+            otherChanged = true;
+          }
+        }
+        for (const cId of toList(ev.chosen)) {
+          if (semStateByPart.get(cId) !== 'chosen') {
+            semStateByPart.set(cId, 'chosen');
+            otherChanged = true;
+          }
+        }
+        for (const sId of toList(ev.settled)) {
+          const prevSem = semStateByPart.get(sId);
+          if (prevSem !== 'settled') {
+            semStateByPart.set(sId, 'settled');
+            // settled changes the render only when it clears rejected, chosen or unknown
+            if (prevSem != null) otherChanged = true;
+          }
+        }
+
+        const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+        const isStructuralShot = Boolean(shot && !shot.invalid && (shot.verb === 'center' || shot.verb === 'cut'));
+        let cutHandledFocus = false;
+
+        if (isStructuralShot) {
+          if (shot.verb === 'center') {
+            const rawTarget = shot.target ?? shot.part ?? shot.to ?? shot.show ?? extractFocusEvent(ev).targets[0];
+            const ids = extractPartIds(rawTarget);
+            const revIds = toList(ev.reveal);
+            const keepSet = new Set([...ids, ...revIds]);
+            if (ids.length > 0 && shot.retireOthers !== false) {
+              for (const cur of Array.from(active)) {
+                if (!keepSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) {
+                  active.delete(cur);
+                  docked.delete(cur);
+                  centered.delete(cur);
+                }
+              }
+            }
+            const shouldCenter = ids.length === 1 && shot.center !== false;
+            if (shouldCenter) {
+              for (const curC of Array.from(centered)) {
+                if (!ids.includes(curC)) centered.delete(curC);
+              }
+              centered.add(ids[0]);
+            } else {
+              for (const id of ids) centered.delete(id);
+            }
+            for (const id of keepSet) { active.add(id); docked.delete(id); }
+            const fCenter = extractAuthoredFocusAndTwins(ev);
+            if (!fCenter.hasFocus && focusSig) {
+              const activeTargets = focusSig.split(';')[0].split('|').filter(Boolean);
+              const keepPartSet = new Set(ids);
+              const stale = activeTargets.some((ft) => {
+                const parsed = parseFocusTarget(ft);
+                return parsed.kind !== 'part' || !parsed.partId || !keepPartSet.has(parsed.partId);
+              });
+              if (stale) focusSig = '';
+            }
+          } else {
+            const inIds = extractPartIds(shot.to ?? shot.target ?? shot.part ?? shot.show);
+            const revIds = toList(ev.reveal);
+            const keepSet = new Set([...inIds, ...revIds]);
+            const cutDur = toFiniteNumber(shot.dur);
+            const rDur = toFiniteNumber(shot.retireDur) ?? cutDur ?? 0.25;
+            const bDur = toFiniteNumber(shot.breathSec) ?? (cutDur != null ? 0 : 0.08);
+            const outIds = [];
+            if (inIds.length > 0 && shot.retireOthers !== false) {
+              for (const cur of Array.from(active)) {
+                if (!keepSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) {
+                  outIds.push(cur);
+                }
+              }
+              for (const id of outIds) {
+                active.delete(id);
+                docked.delete(id);
+                centered.delete(id);
+              }
+            }
+            if (inIds.length > 0) centered.clear();
+            const enterAt = roundLintSec(t + (outIds.length ? rDur + bDur : 0));
+            const enteredCutIds = inIds.filter((id) => !active.has(id) && !landmarks.has(id) && !docked.has(id));
+            if (enterAt <= t + 1e-6) {
+              for (const id of keepSet) { active.add(id); docked.delete(id); }
+            } else if (keepSet.size > 0) {
+              if ([...keepSet].some((id) => !active.has(id) || docked.has(id))) scheduledNewPart = true;
+              scheduleTransition(enterAt, () => {
+                for (const id of keepSet) { active.add(id); docked.delete(id); }
+              });
+            }
+            const fCut = extractAuthoredFocusAndTwins(ev);
+            if (!fCut.hasFocus && inIds.length > 0 && focusSig) {
+              focusSig = '';
+              cutHandledFocus = true;
+            }
+            const cutReturnAt = shot.returnAt ?? (isPlainObject(shot.camera) ? shot.camera.returnAt : null);
+            if (cutReturnAt != null && (inIds.length > 0 || fCut.hasFocus)) {
+              let retT = resolveLintCueTime(cutReturnAt, bt, 0).t;
+              if (retT >= bt.end && (outIds.length || enteredCutIds.length)) {
+                retT = Math.min(bt.end - 0.0001, Math.max(enterAt + 0.0001, bt.end - 0.05));
+              }
+              if (retT > enterAt + 1e-6) {
+                scheduleTransition(retT, () => {
+                  for (const id of enteredCutIds) { active.delete(id); docked.delete(id); }
+                  for (const id of outIds) { active.add(id); docked.delete(id); }
+                });
+              }
+            }
+          }
+        } else {
+          if (isPlainObject(ev.replace)) {
+            const outIds = toList(ev.replace.out);
+            const inIds = toList(ev.replace.in);
+            for (const outId of outIds) { active.delete(outId); docked.delete(outId); centered.delete(outId); }
+            const rDur = Math.max(0, toFiniteNumber(ev.replace.retireDur) ?? RUNTIME_PACING_DEFAULTS.retireDurSec);
+            const bDur = Math.max(0, toFiniteNumber(ev.replace.breathSec) ?? RUNTIME_PACING_DEFAULTS.breathSec);
+            const enterAt = roundLintSec(t + (outIds.length ? rDur + bDur : 0));
+            for (const inId of inIds) {
+              if (enterAt <= t + 1e-6) { active.add(inId); docked.delete(inId); }
+              else {
+                if (!active.has(inId) || docked.has(inId)) scheduledNewPart = true;
+                scheduleTransition(enterAt, () => { active.add(inId); docked.delete(inId); });
+              }
+            }
+          }
+          if (ev.solo) {
+            const soloObj = isPlainObject(ev.solo) ? ev.solo : null;
+            const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : ev.solo);
+            const soloSet = new Set(soloIds);
+            if (soloIds.length > 0) {
+              for (const cur of Array.from(active)) {
+                if (!soloSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) {
+                  active.delete(cur);
+                  centered.delete(cur);
+                }
+              }
+              for (const id of soloIds) { active.add(id); docked.delete(id); centered.delete(id); }
+            }
+          }
+          if (ev.cutaway) {
+            const isReturn = ev.cutaway === 'return' || (isPlainObject(ev.cutaway) && ev.cutaway.return === true);
+            if (isReturn) {
+              const popped = cutawayStack.pop();
+              if (popped) {
+                for (const id of popped.to) { active.delete(id); docked.delete(id); centered.delete(id); }
+                for (const id of popped.saved) { active.add(id); docked.delete(id); }
+              }
+            } else {
+              const cw = isPlainObject(ev.cutaway) ? ev.cutaway : { to: ev.cutaway };
+              const toIds = toList(cw.to || cw.parts || cw.target || cw.in);
+              const toSet = new Set(toIds);
+              const dockSet = new Set(toList(cw.dock));
+              const outIds = cw.from
+                ? toList(cw.from).filter((id) => !toSet.has(id))
+                : Array.from(active).filter((id) => !toSet.has(id) && !landmarks.has(id) && !docked.has(id));
+              for (const id of outIds) {
+                centered.delete(id);
+                if (dockSet.has(id)) { active.add(id); docked.add(id); }
+                else { active.delete(id); docked.delete(id); }
+              }
+              for (const id of toIds) { active.add(id); docked.delete(id); centered.delete(id); }
+              if (cw.returnAt == null) cutawayStack.push({ saved: outIds, to: toIds });
+              else {
+                const retT = resolveLintCueTime(cw.returnAt, bt, 0).t;
+                if (retT > t + 1e-6) {
+                  scheduleTransition(retT, () => {
+                    for (const id of toIds) { active.delete(id); docked.delete(id); }
+                    for (const id of outIds) { active.add(id); docked.delete(id); }
+                  });
+                }
+              }
+            }
+          }
+          for (const cfgKey of ['contrast', 'split']) {
+            if (!ev[cfgKey]) continue;
+            const cfg = isPlainObject(ev[cfgKey]) ? ev[cfgKey] : { parts: toList(ev[cfgKey]) };
+            const pIds = [];
+            if (cfg.left) pIds.push(String(cfg.left));
+            if (cfg.right) pIds.push(String(cfg.right));
+            for (const id of toList(cfg.parts)) if (!pIds.includes(id)) pIds.push(id);
+            const pairIds = pIds.slice(0, 2);
+            const pairSet = new Set(pairIds);
+            if (pairIds.length > 0 && cfg.retireOthers !== false) {
+              for (const cur of Array.from(active)) {
+                if (!pairSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) {
+                  active.delete(cur);
+                  centered.delete(cur);
+                }
+              }
+            }
+            for (const id of pairIds) { active.add(id); docked.delete(id); centered.delete(id); }
+          }
+          const revealSrc = isBeat ? (ev.reveal ?? ev.show) : ev.reveal;
+          for (const id of [...toList(revealSrc), ...toList(ev.unknown)]) {
+            active.add(id);
+            docked.delete(id);
+          }
+        }
+        for (const rId of toList(ev.retire)) { active.delete(rId); docked.delete(rId); centered.delete(rId); }
+        if (ev.dockChip) {
+          const list = Array.isArray(ev.dockChip) ? ev.dockChip : [ev.dockChip];
+          for (const entry of list) {
+            const id = isPlainObject(entry) ? String(entry.id || entry.part || '') : String(entry || '');
+            if (id) { active.add(id); docked.add(id); centered.delete(id); }
+          }
+        }
+
+        if (!cutHandledFocus) {
+          const fEv = extractAuthoredFocusAndTwins(ev);
+          if (fEv.isRelease) {
+            focusSig = '';
+          } else if (fEv.hasFocus) {
+            const effTargets = dedupStringList([...fEv.targets, ...fEv.declaredTwins]).sort();
+            const spotDim = extractEventSpotDim(ev);
+            focusSig = effTargets.length ? `${effTargets.join('|')};dim=${spotDim ?? ''}` : '';
+          }
+        }
+
+        const camNext = buildStaticCheckCamSig(ev, evPath, shot, camSig);
+        camSig = camNext.sig;
+        if (camNext.holdAcrossBeats != null) camHoldAcrossBeats = camNext.holdAcrossBeats;
+        if (camNext.holdAcrossScenes != null) camHoldAcrossScenes = camNext.holdAcrossScenes;
+
+        if (hasEffectiveProvenanceSpec(ev.provenance)) otherChanged = true;
+        if (hasEffectiveCuesList(ev.cues)) otherChanged = true;
+        if (!isBeat && (ev.think || ev.predict || ev.compute || isThinkStopToken(ev.stop))) otherChanged = true;
+
+        const changed = lintSetsDiffer(prevActive, active)
+          || lintSetsDiffer(prevDocked, docked)
+          || lintSetsDiffer(prevCentered, centered)
+          || scheduledNewPart
+          || focusSig !== prevFocusSig
+          || camSig !== prevCamSig
+          || otherChanged;
+
+        if (isBeat || !changed || clauseCount < 3) continue;
+        const bucket = resolveLintClauseBucket(sub.at, bt, sub.leadAdvance);
+        const mCl = /^clause:(\d+)$/.exec(bucket);
+        if (mCl) {
+          const rawIdx = Number(mCl[1]);
+          if (spokenIdxByClauseIndex.has(rawIdx)) {
+            activeClauses.add(spokenIdxByClauseIndex.get(rawIdx));
+          }
+          continue;
+        }
+        const adv = sub.leadAdvance != null ? Number(sub.leadAdvance) : RUNTIME_PACING_DEFAULTS.attentionLeadSec;
+        let matched = false;
+        for (let i = 0; i < spokenClauses.length; i++) {
+          const cl = spokenClauses[i];
+          if (t > cl.start - adv - 1e-4 && t < cl.end - 1e-4) {
+            activeClauses.add(i);
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) {
+          for (let i = 0; i < spokenClauses.length; i++) {
+            if (spokenClauses[i].start >= t - 1e-4) {
+              activeClauses.add(i);
+              break;
+            }
+          }
+        }
+      }
+
+      flushPendingTransitions(bt.end);
+      if (clauseCount < 3) continue;
+      const minActive = Math.ceil(clauseCount / 2);
+      if (activeClauses.size < minActive) {
+        warns.push({
+          rule: 'static-long-beat',
+          field: `${bp}.subCues`,
+          msg: `beat "${beatId}" has ${clauseCount} speech clauses but subCues change focus/shot/reveal on only ${activeClauses.size} distinct clause(s) (min ${minActive} = ceil(${clauseCount}/2))`,
+          fix: `observed ${activeClauses.size}/${clauseCount} active clauses (limit >= ${minActive}): add subCues changing focus/shot/reveal on at least ${minActive} distinct clause:i slots`,
+        });
+      }
+    }
+  }
+}
+
+const MULTI_IDEA_COMMON_EMPHASIS = new Set([
+  'not', 'only', 'never', 'always', 'why', 'how', 'what', 'when', 'where', 'who',
+  'very', 'both', 'all', 'none', 'no', 'yes', 'first', 'second', 'third', 'last',
+  'next', 'every', 'each', 'most', 'more', 'less', 'same', 'different', 'just', 'now',
+  'here', 'there', 'this', 'that', 'these', 'those', 'actually', 'really', 'instead',
+  'before', 'after', 'exactly', 'twice', 'half', 'double', 'zero', 'one', 'two',
+  'three', 'four', 'five', 'true', 'false', 'left', 'right', 'up', 'down', 'much',
+  'many', 'still', 'even', 'ever', 'either', 'neither', 'yet', 'so', 'then', 'because',
+  'fixed', 'constant', 'total', 'overall', 'whole', 'inside', 'outside',
+]);
+const MULTI_IDEA_CLAUSE_STOP = new Set([
+  'which', 'that', 'who', 'where', 'when', 'while', 'because', 'since', 'so',
+  'and', 'or', 'but', 'meaning', 'means', 'just', 'simply', 'with', 'from', 'for',
+  'to', 'in', 'on', 'at', 'by', 'as', 'if', 'then', 'than', 'not', 'is', 'are',
+  'was', 'were', 'tells', 'shows', 'lets', 'measuring',
+]);
+const MULTI_IDEA_GENERIC_NOUNS = new Set([
+  'thing', 'things', 'part', 'parts', 'number', 'numbers', 'value', 'values',
+  'step', 'steps', 'way', 'ways', 'one', 'two', 'zero', 'half', 'result', 'results',
+  'answer', 'answers', 'idea', 'ideas', 'point', 'points', 'case', 'cases', 'side',
+  'sides', 'end', 'ends', 'lot', 'bit', 'piece', 'pieces', 'amount', 'amounts',
+  'group', 'groups', 'score', 'scores', 'person', 'people', 'place', 'places', 'time', 'times',
+]);
+const MULTI_IDEA_PERSON_SUBJECTS = new Set([
+  'he', 'she', 'they', 'i', 'we', 'you', 'who', 'someone', 'anyone', 'everyone', 'nobody',
+  'person', 'people', 'patient', 'patients', 'student', 'students', 'doctor', 'friend',
+  'child', 'man', 'woman', 'boy', 'girl', 'player', 'character', 'user', 'speaker', 'author',
+  'cat', 'cats', 'dog', 'dogs', 'pet', 'pets', 'bird', 'birds', 'horse', 'horses',
+  'mouse', 'mice', 'rabbit', 'rabbits', 'fish', 'bear', 'wolf', 'fox', 'monkey', 'animal', 'animals',
+  'kid', 'kids', 'baby', 'teacher', 'nurse', 'boss', 'driver', 'neighbor', 'guest',
+  'customer', 'client', 'hero', 'villain', 'town', 'city', 'village', 'street', 'cafe', 'shop', 'store',
+  'company', 'team',
+]);
+
+function normalizeCandidateTerm(raw, { fromBold = false, fromDeclared = false, hasArticle = false, isDefinitional = false } = {}) {
+  const s = String(raw || '')
+    .replace(/^[\s"'“”‘’()[\].,;:!?*_]+|[\s"'“”‘’()[\].,;:!?*_]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return null;
+  if (fromDeclared) {
+    const stripped = s.replace(/^(?:a|an|the)\s+/i, '').trim() || s;
+    return { label: stripped, key: stripped.toLowerCase() };
+  }
+  if (fromBold) {
+    const stripped = s.replace(/^(?:a|an|the|our|this|that)\s+/i, '').trim() || s;
+    if (!stripped || /^\d+(?:[.,]\d+)?%?$/.test(stripped)) return null;
+    const words = stripped.split(' ').filter(Boolean);
+    const lowTerm = stripped.toLowerCase();
+    if (words.every((w) => MULTI_IDEA_COMMON_EMPHASIS.has(w.toLowerCase()))) return null;
+    if (words.length === 1 && MULTI_IDEA_GENERIC_NOUNS.has(lowTerm)) return null;
+    if (words.length === 1 && MULTI_IDEA_CLAUSE_STOP.has(lowTerm) && stripped === lowTerm) return null;
+    return { label: stripped, key: lowTerm };
+  }
+  const stripped = s.replace(/^(?:a|an|the|our|this|that)\s+/i, '').trim();
+  const rawWords = stripped.split(/\s+/).filter(Boolean);
+  const kept = [];
+  for (let i = 0; i < rawWords.length; i++) {
+    const clean = rawWords[i].replace(/^[^\p{L}\p{N}-]+|[^\p{L}\p{N}-]+$/gu, '');
+    if (!clean) break;
+    const low = clean.toLowerCase();
+    if (i > 0 && MULTI_IDEA_CLAUSE_STOP.has(low) && !(low === 'of' && i + 1 < rawWords.length)) {
+      break;
+    }
+    kept.push(clean);
+    if (kept.length >= 4) break;
+  }
+  while (kept.length > 0 && MULTI_IDEA_CLAUSE_STOP.has(kept[kept.length - 1].toLowerCase())) {
+    kept.pop();
+  }
+  if (kept.length === 0 || kept.length > 4) return null;
+  const term = kept.join(' ');
+  const lowTerm = term.toLowerCase();
+  if (/^\d+(?:[.,]\d+)?%?$/.test(term)) return null;
+  if (kept.every((w) => MULTI_IDEA_COMMON_EMPHASIS.has(w.toLowerCase()))) return null;
+  if (kept.length === 1 && MULTI_IDEA_GENERIC_NOUNS.has(lowTerm)) return null;
+  if (!hasArticle && kept.length === 1 && /^[A-Z][a-z]+$/.test(term)) return null;
+  if (term.length < 2) return null;
+  if (term.length === 2 && !/[A-Z0-9]/.test(term)) return null;
+  if (!hasArticle && !isDefinitional) {
+    const isTechShape = /[-0-9]/.test(term) || /[a-z][A-Z]/.test(term) || /^[A-Z]{2,}$/.test(term);
+    const isTitleName = kept.every((w) => /^[A-Z][a-z]+$/.test(w));
+    if (kept.length === 1 && !isTechShape) return null;
+    if (kept.length >= 2 && isTitleName) return null;
+  }
+  return { label: term, key: lowTerm };
+}
+
+function runMultiIdeaBeatCheck(episode, warns) {
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const seenTerms = new Set();
+  const spokenTermSpecs = [
+    {
+      re: /(?:^|[.!?;]\s+|\b([a-z0-9-]+)\s+)(?:is|are|'s)\s+called\s+(?:(a|an|the)\s+)?([^.,;!?\n]{2,55})/gi,
+      subjIdx: 1,
+      artIdx: 2,
+      termIdx: 3,
+      isDefinitional: false,
+    },
+    {
+      re: /,\s*called\s+(?:(a|an|the)\s+)?([^.,;!?\n]{2,55})/gi,
+      subjIdx: null,
+      artIdx: 1,
+      termIdx: 2,
+      isDefinitional: false,
+    },
+    {
+      re: /\b(?:is|are|'s)\s+(?:known\s+as|termed|defined\s+as)\s+(?:(a|an|the)\s+)?([^.,;!?\n]{2,55})/gi,
+      subjIdx: null,
+      artIdx: 1,
+      termIdx: 2,
+      isDefinitional: true,
+    },
+    {
+      re: /\b(?:which\s+)?we\s+(?:call|name)\s+(?:(?:this|that|it|them)(?:\s+[a-z-]+)?)\s+(?:(a|an|the)\s+)?([^.,;!?\n]{2,55})/gi,
+      subjIdx: null,
+      artIdx: 1,
+      termIdx: 2,
+      isDefinitional: false,
+    },
+  ];
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `scenes[${si}].beats[${bi}]`;
+      const beatId = String(beat.id || bp);
+      const narrStr = collectBeatNarrationText(beat);
+      const plain = stripPauseTags(narrStr)
+        .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+        .replace(/(?<![A-Za-z0-9_])__([^_\n]+?)__(?![A-Za-z0-9_])/g, '$1');
+      const beatNewTerms = [];
+      const beatSeenKeys = new Set();
+
+      const addTerm = (raw, opts) => {
+        const norm = normalizeCandidateTerm(raw, opts);
+        if (!norm) return;
+        if (seenTerms.has(norm.key) || beatSeenKeys.has(norm.key)) return;
+        beatSeenKeys.add(norm.key);
+        seenTerms.add(norm.key);
+        beatNewTerms.push(norm.label);
+      };
+
+      for (const fieldKey of ['newTerms', 'terms', 'concepts']) {
+        for (const item of toList(beat[fieldKey])) addTerm(item, { fromDeclared: true });
+      }
+      if (typeof beat.concept === 'string' && /[,;]/.test(beat.concept)) {
+        for (const item of beat.concept.split(/[,;]/)) addTerm(item, { fromDeclared: true });
+      }
+      for (const m of narrStr.matchAll(/\*\*([^*\n]+?)\*\*|(?<![A-Za-z0-9_])__([^_\n]+?)__(?![A-Za-z0-9_])/g)) {
+        addTerm(m[1] || m[2], { fromBold: true });
+      }
+      for (const spec of spokenTermSpecs) {
+        for (const m of plain.matchAll(spec.re)) {
+          if (spec.subjIdx != null && m[spec.subjIdx]) {
+            if (MULTI_IDEA_PERSON_SUBJECTS.has(m[spec.subjIdx].toLowerCase())) continue;
+          }
+          addTerm(m[spec.termIdx], {
+            fromBold: false,
+            hasArticle: Boolean(m[spec.artIdx]),
+            isDefinitional: Boolean(spec.isDefinitional),
+          });
+        }
+      }
+
+      if (beatNewTerms.length >= 2) {
+        warns.push({
+          rule: 'multi-idea-beat',
+          field: `${bp}.narration`,
+          msg: `beat "${beatId}" introduces ${beatNewTerms.length} new terms (${beatNewTerms.join(', ')}; limit <= 1 new idea/term per beat)`,
+          fix: `observed ${beatNewTerms.length} new terms (${beatNewTerms.join(', ')}) vs limit <= 1 per beat: split into two beats so each new concept gets its own beat`,
+        });
+      }
+    }
+  }
+}
+
+function isThinkStopToken(val) {
+  return val === true || val === 'think' || val === 'predict' || val === 'compute';
+}
+
+function getDirectStopObj(container) {
+  if (!isPlainObject(container)) return null;
+  for (const k of ['think', 'predict', 'compute']) {
+    if (isPlainObject(container[k])) return { kind: k, obj: container[k] };
+  }
+  return null;
+}
+
+function interpolateStageString(str, numbers) {
+  if (typeof str !== 'string' || !isPlainObject(numbers) || str.indexOf('{') === -1) return str;
+  let out = str.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (full, pathKey, offset, whole) => {
+    const res = resolveNumberPath(numbers, pathKey);
+    if (!res.found || res.value === undefined) return full;
+    const formatted = formatLintInterpVal(res.value);
+    const before = whole.slice(0, offset);
+    if (/\\(?:focus\s*\{[^}]*\}|lv|frac|dfrac|tfrac|sqrt|text|mathrm|mathbf|ca|cb|cc|cd|mu)\s*$/.test(before)) {
+      return `{${formatted}}`;
+    }
+    return formatted;
+  });
+  out = out.replace(/\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g, (full, pathKey, offset, whole) => {
+    const before = whole.slice(0, offset);
+    if (/\\[A-Za-z]+\s*$/.test(before)) return full;
+    const res = resolveNumberPath(numbers, pathKey);
+    return !res.found || res.value === undefined ? full : formatLintInterpVal(res.value);
+  });
+  return out;
+}
+
+function resolveLintBeatStop(beat, bp, numbers) {
+  if (!beat) return null;
+  const rawStop = typeof beat.stop === 'string' ? beat.stop.trim().toLowerCase() : '';
+  const hasStopFlag = Boolean(rawStop || isPlainObject(beat.stop) || beat.stop === true);
+  const hasStop = Boolean(beat.think || beat.predict || beat.compute || hasStopFlag);
+  if (!hasStop) return null;
+  const isCompute = Boolean(beat.compute || rawStop === 'compute');
+  const kind = isCompute ? 'compute' : ((beat.predict || rawStop === 'predict') ? 'predict' : 'think');
+  let cfg = {};
+  let cfgKey = null;
+  for (const k of ['think', 'predict', 'compute', 'stop']) {
+    if (isPlainObject(beat[k])) {
+      cfg = beat[k];
+      cfgKey = k;
+      break;
+    }
+  }
+  const candidates = [
+    [cfg.prompt, cfgKey ? `${bp}.${cfgKey}.prompt` : `${bp}.prompt`],
+    [cfg.q, cfgKey ? `${bp}.${cfgKey}.q` : `${bp}.q`],
+    [typeof beat.think === 'string' ? beat.think : '', `${bp}.think`],
+    [typeof beat.predict === 'string' ? beat.predict : '', `${bp}.predict`],
+    [typeof beat.compute === 'string' ? beat.compute : '', `${bp}.compute`],
+  ];
+  let rawPrompt = null;
+  let promptField = cfgKey ? `${bp}.${cfgKey}` : `${bp}.${kind}`;
+  for (const [cand, field] of candidates) {
+    if (typeof cand === 'string' && cand.trim().length > 0) {
+      rawPrompt = cand.trim();
+      promptField = field;
+      break;
+    }
+  }
+  const interp = rawPrompt != null ? interpolateStageString(rawPrompt, numbers) : '';
+  const cleanPrompt = rawPrompt != null ? String(interp).replace(/\s+/g, ' ').trim() : '';
+  return {
+    kind,
+    isCompute,
+    rawPrompt,
+    promptField,
+    prompt: cleanPrompt || (rawPrompt == null ? (isCompute ? 'Compute the answer.' : 'Predict what happens next.') : ''),
+    target: cfg.target || null,
+    stopPath: cfgKey ? `${bp}.${cfgKey}` : `${bp}.${kind}`,
+  };
+}
+
+function runThinkStopChecks(episode, numbers, fails, warns, cues = null, pointPauseSec = DEFAULT_POINT_PAUSE_SEC) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  let cursorSec = 0;
+
+  const validatePromptString = (clean, fieldPath) => {
+    if (!clean) return;
+    const words = countSpokenWords(clean);
+    const chars = clean.length;
+    if (words > THINK_PROMPT_MAX_WORDS || chars > THINK_PROMPT_MAX_CHARS) {
+      fails.push({
+        rule: 'think-prompt-length',
+        field: fieldPath,
+        msg: `think/predict/compute prompt has ${words} words, ${chars} chars (hard limit <= ${THINK_PROMPT_MAX_WORDS} words and <= ${THINK_PROMPT_MAX_CHARS} chars)`,
+        fix: `observed ${words} words / ${chars} chars (limit <= ${THINK_PROMPT_MAX_WORDS} words and <= ${THINK_PROMPT_MAX_CHARS} chars): shorten ${fieldPath} to <= ${THINK_PROMPT_MAX_WORDS} words and <= ${THINK_PROMPT_MAX_CHARS} chars (target <= ${THINK_PROMPT_WARN_WORDS} words)`,
+      });
+    } else if (words > THINK_PROMPT_WARN_WORDS) {
+      warns.push({
+        rule: 'think-prompt-length',
+        field: fieldPath,
+        msg: `think/predict/compute prompt has ${words} words (target <= ${THINK_PROMPT_WARN_WORDS} words; card shrinks text below base size)`,
+        fix: `observed ${words} words (target <= ${THINK_PROMPT_WARN_WORDS}): tighten ${fieldPath} to <= ${THINK_PROMPT_WARN_WORDS} words for full-size type`,
+      });
+    }
+  };
+
+  const checkPromptVal = (stopVal, stopPath) => {
+    let rawText = null;
+    let fieldPath = stopPath;
+    if (typeof stopVal === 'string') {
+      if (stopVal.trim().length === 0) return;
+      rawText = stopVal.trim();
+    } else if (isPlainObject(stopVal)) {
+      if (typeof stopVal.prompt === 'string' && stopVal.prompt.trim().length > 0) {
+        rawText = stopVal.prompt.trim();
+        fieldPath = `${stopPath}.prompt`;
+      } else if (typeof stopVal.q === 'string' && stopVal.q.trim().length > 0) {
+        rawText = stopVal.q.trim();
+        fieldPath = `${stopPath}.q`;
+      }
+    }
+    if (rawText == null) return;
+    const interp = interpolateStageString(rawText, numbers);
+    const clean = String(interp).replace(/\s+/g, ' ').trim();
+    validatePromptString(clean, fieldPath);
+  };
+
+  const parseHoldCandidateSec = (rawVal) => {
+    const resolved = typeof rawVal === 'string' && isPlainObject(numbers)
+      ? interpolateNumbersInText(rawVal, numbers)
+      : rawVal;
+    if (typeof resolved === 'number') return Number.isFinite(resolved) ? resolved : null;
+    if (typeof resolved === 'string') {
+      if (resolved.trim() === '') return null;
+      const n = Number(resolved);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  };
+
+  const checkBeatHold = (beat, beatPath) => {
+    const cands = [
+      [beat?.holds?.postSec, `${beatPath}.holds.postSec`],
+      [beat?.audioHold, `${beatPath}.audioHold`],
+      [beat?.holdSec, `${beatPath}.holdSec`],
+    ];
+    let effective = null;
+    for (const [rawVal, field] of cands) {
+      const n = parseHoldCandidateSec(rawVal);
+      if (n != null) {
+        effective = { val: n, field };
+        break;
+      }
+    }
+    if (effective && effective.val < Q_HOLD_MIN_SEC) {
+      fails.push({
+        rule: 'think-hold-too-short',
+        field: effective.field,
+        msg: `think/predict/compute stop hold ${effective.val}s at ${effective.field} < ${Q_HOLD_MIN_SEC.toFixed(1)}s minimum`,
+        fix: `observed ${effective.val}s at ${effective.field} (min ${Q_HOLD_MIN_SEC.toFixed(1)}s): omit ${effective.field} for default 4.5s (think/predict) / 6.5s (compute), or set ${effective.field} >= ${Q_HOLD_MIN_SEC.toFixed(1)}`,
+      });
+    }
+  };
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc)) continue;
+    const sp = `scenes[${si}]`;
+    for (const k of ['think', 'predict', 'compute']) {
+      if (sc[k] != null && sc[k] !== false) checkPromptVal(sc[k], `${sp}.${k}`);
+    }
+
+    const beats = Array.isArray(sc.beats) ? sc.beats : [];
+    for (let bi = 0; bi < beats.length; bi++) {
+      const beat = beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `${sp}.beats[${bi}]`;
+      const beatId = String(beat.id || bp);
+      const rawPost = beat?.holds?.postSec;
+      const rawAudioHold = beat?.audioHold;
+      const rawHoldSec = beat?.holdSec;
+      const parsedPost = parseHoldCandidateSec(rawPost);
+      const parsedAudioHold = parseHoldCandidateSec(rawAudioHold);
+      const parsedHoldSec = parseHoldCandidateSec(rawHoldSec);
+      let beatForTiming = beat;
+      if (
+        (rawPost !== undefined && parsedPost !== rawPost)
+        || (rawAudioHold !== undefined && parsedAudioHold !== rawAudioHold)
+        || (rawHoldSec !== undefined && parsedHoldSec !== rawHoldSec)
+      ) {
+        beatForTiming = {
+          ...beat,
+          ...(isPlainObject(beat.holds) ? { holds: { ...beat.holds, ...(parsedPost != null ? { postSec: parsedPost } : {}) } } : {}),
+          ...(parsedAudioHold != null ? { audioHold: parsedAudioHold } : {}),
+          ...(parsedHoldSec != null ? { holdSec: parsedHoldSec } : {}),
+        };
+      }
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beatForTiming, beatCue, cursorSec, {
+        pointPauseSec: resolvedPointPauseSec,
+        numbers,
+        episode,
+      });
+      cursorSec = bt.end;
+
+      const beatStop = resolveLintBeatStop(beat, bp, numbers);
+      if (beatStop && beatStop.rawPrompt != null && beatStop.prompt) {
+        validatePromptString(beatStop.prompt, beatStop.promptField);
+      }
+      if (beatStop) {
+        checkBeatHold(beat, bp);
+      }
+
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (let sci = 0; sci < subCues.length; sci++) {
+        const sub = subCues[sci];
+        if (!isPlainObject(sub)) continue;
+        const scp = `${bp}.subCues[${sci}]`;
+        for (const k of ['think', 'predict', 'compute']) {
+          if (sub[k] != null && sub[k] !== false) checkPromptVal(sub[k], `${scp}.${k}`);
+        }
+        const subStop = getDirectStopObj(sub);
+        const hasThink = sub.think != null && sub.think !== false;
+        const hasPredict = sub.predict != null && sub.predict !== false;
+        const hasCompute = sub.compute != null && sub.compute !== false;
+        const hasStopToken = isThinkStopToken(sub.stop);
+        if (!subStop && !hasThink && !hasPredict && !hasCompute && !hasStopToken) continue;
+
+        const rawSubStop = typeof sub.stop === 'string' ? sub.stop.trim().toLowerCase() : '';
+        const subKind = (hasCompute || rawSubStop === 'compute')
+          ? 'compute'
+          : ((hasPredict || rawSubStop === 'predict') ? 'predict' : 'think');
+        const subStopField = subStop
+          ? `${scp}.${subStop.kind}`
+          : (hasThink ? `${scp}.think` : (hasPredict ? `${scp}.predict` : (hasCompute ? `${scp}.compute` : `${scp}.stop`)));
+
+        const t0 = resolveLintCueTime(sub.at, bt, sub.leadAdvance).t;
+        const rawTEnd = sub.until != null ? resolveLintCueTime(sub.until, bt, 0).t : bt.end;
+        const clampedEnd = Math.min(bt.end, rawTEnd);
+        const minT1 = Math.min(bt.end, t0 + Q_HOLD_MIN_SEC);
+        const t1 = Math.min(bt.end, Math.max(minT1, clampedEnd));
+        const cardDur = roundLintSec(Math.max(0, t1 - t0));
+        if (cardDur < Q_HOLD_MIN_SEC - 1e-4) {
+          fails.push({
+            rule: 'think-hold-too-short',
+            field: subStopField,
+            msg: `subCue ${subKind} card duration ${cardDur.toFixed(2)}s at ${subStopField} < ${Q_HOLD_MIN_SEC.toFixed(1)}s minimum (clamped at beat end)`,
+            fix: `observed ${cardDur.toFixed(2)}s card interval [${t0.toFixed(2)}s, ${t1.toFixed(2)}s] (min ${Q_HOLD_MIN_SEC.toFixed(1)}s): move ${scp}.at earlier in the beat or lengthen the containing beat (set ${bp}.holds.postSec >= ${Q_HOLD_MIN_SEC.toFixed(1)})`,
+          });
+        }
+      }
+    }
+  }
+}
+
+function hasExplicitTwinsArray(ev) {
+  if (!isPlainObject(ev)) return false;
+  const hasOwn = (o, k) => isPlainObject(o) && Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined;
+  const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+  if (shot && !shot.invalid) {
+    const spObj = isPlainObject(shot.spotlight) ? shot.spotlight : null;
+    if (hasOwn(shot.obj, 'twins')) return Array.isArray(shot.obj.twins);
+    if (hasOwn(ev, 'twins')) return Array.isArray(ev.twins);
+    if (hasOwn(spObj, 'twins')) return Array.isArray(spObj.twins);
+    return false;
+  }
+  const spObj = isPlainObject(ev.spotlight) ? ev.spotlight : null;
+  if (hasOwn(ev, 'twins')) return Array.isArray(ev.twins);
+  if (hasOwn(spObj, 'twins')) return Array.isArray(spObj.twins);
+  return false;
+}
+
+function extractEventSpotDim(ev) {
+  if (!isPlainObject(ev)) return null;
+  const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+  if (shot && !shot.invalid) {
+    const spObj = isPlainObject(shot.spotlight) ? shot.spotlight : null;
+    const spotDimNum = toFiniteNumber(shot.spotDim);
+    if (spotDimNum != null) return spotDimNum;
+    const dimNum = toFiniteNumber(shot.dim);
+    if (dimNum != null) return dimNum;
+    if (spObj) {
+      const spDim = toFiniteNumber(spObj.spotDim ?? spObj.dim);
+      if (spDim != null) return spDim;
+    }
+    return null;
+  }
+  const spObj = isPlainObject(ev.spotlight) ? ev.spotlight : null;
+  const evSpotDim = toFiniteNumber(ev.spotDim);
+  if (evSpotDim != null) return evSpotDim;
+  if (spObj) {
+    const spDim = toFiniteNumber(spObj.spotDim ?? spObj.dim);
+    if (spDim != null) return spDim;
+  }
+  if (isPlainObject(ev.cutaway)) {
+    const cwDim = toFiniteNumber(ev.cutaway.spotDim);
+    if (cwDim != null) return cwDim;
+  }
+  if (isPlainObject(ev.contrast)) {
+    const ctDim = toFiniteNumber(ev.contrast.dim);
+    if (ctDim != null) return ctDim;
+  }
+  return null;
+}
+
+function collectRejectedPartIds(val, outSet) {
+  if (val == null || val === false || val === 0) return;
+  if (typeof val === 'string') {
+    const id = extractPartIds(val)[0];
+    if (id) outSet.add(id);
+    return;
+  }
+  if (Array.isArray(val)) {
+    for (const item of val) collectRejectedPartIds(item, outSet);
+    return;
+  }
+  if (isPlainObject(val)) {
+    if (val.rejected === false || val.rejected === 0) return;
+    const raw = val.id ?? val.target ?? val.part;
+    if (raw != null) {
+      const id = extractPartIds(raw)[0];
+      if (id) outSet.add(id);
+    }
+  }
+}
+
+function runEquationFocusMissingTwinsCheck(episode, assetsInfo, cues, pointPauseSec, fails) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const { checkNoopZoom, offFrameAlpha } = loadVideoEngineHelpers();
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+
+  const active = new Set();
+  const docked = new Set();
+  const partState = new Map();
+  const landmarks = new Set();
+  const cutawayStack = [];
+  const pendingTransitions = [];
+  const reportedKeys = new Set();
+  let focusState = null;
+  let activeCam = null;
+  let activeCamHoldAcross = false;
+  let activeCamHoldAcrossScenes = false;
+  let cursorSec = 0;
+
+  const scheduleTransition = (t, run) => {
+    pendingTransitions.push({ t: roundLintSec(t), run });
+    pendingTransitions.sort((a, b) => a.t - b.t);
+  };
+  const flushPendingTransitions = (upToT) => {
+    while (pendingTransitions.length && (upToT == null || pendingTransitions[0].t <= upToT + 1e-6)) {
+      const item = pendingTransitions.shift();
+      item.run(item.t);
+    }
+  };
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    const sp = `scenes[${si}]`;
+    const scChunk = assetsInfo.byScene?.[sc.id];
+    const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
+    const scAnchors = { ...assetsInfo.global.anchors, ...(scChunk?.anchors || {}) };
+    const scProbes = { ...(assetsInfo.global.partProbes || {}), ...(scChunk?.partProbes || {}) };
+    const partTagsById = new Map();
+    for (const [pid, def] of Object.entries(scParts)) {
+      partTagsById.set(pid, extractPartFocusTags(pid, def, scProbes[pid]));
+      if (isPlainObject(def) && isRejectedTruthy(def.rejected) && !partState.has(pid)) {
+        partState.set(pid, 'rejected');
+      }
+    }
+
+    const isEqPart = (pid, beat) => (
+      isFormulaVisualPart(pid, scParts[pid], beat)
+      || extractEquationFocusKeys(scParts[pid], scProbes[pid]).length > 0
+    );
+
+    const evaluateTwinsAt = ({ beat, beatId, evPath, hasShot, dedupKey }) => {
+      if (!focusState || focusState.eqTargets.length === 0 || focusState.hasExplicitTwins) return;
+      if (focusState.spotDim != null && Math.min(1, Math.max(0, focusState.spotDim)) >= 0.999) return;
+      const anyActiveEq = focusState.eqTargets.some((rawT) => {
+        const pid = parseFocusTarget(rawT).partId;
+        return Boolean(pid && active.has(pid) && !docked.has(pid) && partState.get(pid) !== 'rejected');
+      });
+      if (!anyActiveEq) return;
+
+      const targetSet = new Set(focusState.targets);
+      const dimmedNonEq = [];
+      for (const pid of active) {
+        const pSemState = partState.get(pid) || null;
+        if (docked.has(pid) || landmarks.has(pid) || pSemState === 'rejected' || pSemState === 'chosen' || pSemState === 'unknown') continue;
+        const def = isPlainObject(scParts[pid]) ? scParts[pid] : null;
+        if (!def || def.landmark) continue;
+        if (isEqPart(pid, beat)) continue;
+        const kind = String(def.kind || '').toLowerCase();
+        const role = String(def.role || '').toLowerCase();
+        const isNonGeomChrome = (NON_PANEL_KINDS.has(kind) && !GEOMETRY_PART_KINDS.has(kind))
+          || (NON_PANEL_KINDS.has(role) && !GEOMETRY_PART_KINDS.has(role));
+        if (isNonGeomChrome) continue;
+        if (isFocusedTarget(pid, targetSet, partTagsById.get(pid) || new Set())) continue;
+        if (activeCam && !landmarks.has(pid) && typeof offFrameAlpha === 'function') {
+          const oBox = boxOfPart(pid, scParts, scAnchors);
+          if (oBox && offFrameAlpha(oBox, activeCam, 1, { landmark: false }) <= 0.05) continue;
+        }
+        dimmedNonEq.push(pid);
+      }
+
+      if (dimmedNonEq.length > 0) {
+        const key = dedupKey || `${beatId}:${evPath}:${dimmedNonEq.join(',')}`;
+        if (reportedKeys.has(key)) return;
+        reportedKeys.add(key);
+        const samplePic = dimmedNonEq[0];
+        const eqSample = focusState.eqTargets[0];
+        const twinsField = hasShot ? `${evPath}.shot.twins` : `${evPath}.twins`;
+        const twinsHint = hasShot ? 'shot.twins' : 'twins';
+        fails.push({
+          rule: 'equation-focus-missing-twins',
+          field: twinsField,
+          msg: `beat "${beatId}" (${evPath}) focuses equation term ${eqSample} while visible picture part(s) (${dimmedNonEq.join(', ')}) sit fully dimmed without twins declared`,
+          fix: `observed ${eqSample} with dimmed ${dimmedNonEq.join(', ')} and no ${twinsHint} key (limit: declare ${twinsHint} or opt out): add ${twinsHint}: ["${samplePic}:<key>"] (or ${twinsHint}: [] to opt out) on ${evPath}`,
+        });
+      }
+    };
+
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `${sp}.beats[${bi}]`;
+      const beatId = String(beat.id || bp);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec });
+      cursorSec = bt.end;
+
+      flushPendingTransitions(bt.start);
+      if (si > 0 && bi === 0) {
+        if (activeCam && !activeCamHoldAcrossScenes) {
+          activeCam = null;
+          activeCamHoldAcross = false;
+          activeCamHoldAcrossScenes = false;
+        }
+      } else if (bi > 0 && activeCam && !activeCamHoldAcross) {
+        activeCam = null;
+        activeCamHoldAcross = false;
+        activeCamHoldAcrossScenes = false;
+      }
+      if (bi === 0) {
+        for (const id of toList(sc.initialParts)) {
+          active.add(id);
+          docked.delete(id);
+        }
+      }
+
+      const events = [{ order: 0, t: bt.start, ev: beat, evPath: bp, isBeat: true }];
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (let sci = 0; sci < subCues.length; sci++) {
+        const sub = subCues[sci];
+        if (!isPlainObject(sub)) continue;
+        const { t } = resolveLintCueTime(sub.at, bt, sub.leadAdvance);
+        events.push({ order: sci + 1, t, ev: sub, evPath: `${bp}.subCues[${sci}]`, isBeat: false });
+      }
+      events.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.order - b.order));
+
+      const applyNonShotCam = (ev, evPath, t, onDelayedReturn = null) => {
+        const mainCam = getEffectiveNonShotCameraSpec(ev, evPath).spec;
+        if (mainCam === 'wide' || mainCam === '*' || (isPlainObject(mainCam) && mainCam.wide)
+          || ev.cutaway === 'return' || (isPlainObject(ev.cutaway) && ev.cutaway.return === true)) {
+          activeCam = null;
+          activeCamHoldAcross = false;
+          activeCamHoldAcrossScenes = false;
+          return;
+        }
+        const pushes = extractCameraPushesFromEvent(ev, evPath);
+        if (pushes.length > 0 && typeof checkNoopZoom === 'function') {
+          const push = pushes[pushes.length - 1];
+          const resolved = resolveCameraTargetBox(push, scParts, scAnchors);
+          const zr = resolved.box ? checkNoopZoom(resolved.box, push.camOpts || {}) : null;
+          if (zr?.cam) {
+            const nextCam = zr.cam.active ? zr.cam : null;
+            activeCam = nextCam;
+            activeCamHoldAcross = Boolean(push.camOpts?.holdAcrossBeats);
+            activeCamHoldAcrossScenes = Boolean(push.camOpts?.holdAcrossScenes);
+            const retAt = push.camOpts?.returnAt ?? (isPlainObject(ev.cutaway) ? ev.cutaway.returnAt : null);
+            if (retAt != null) {
+              const retT = resolveLintCueTime(retAt, bt, 0).t;
+              if (retT > t + 1e-6) {
+                scheduleTransition(retT, (atT) => {
+                  if (activeCam === nextCam) {
+                    activeCam = null;
+                    activeCamHoldAcross = false;
+                    activeCamHoldAcrossScenes = false;
+                    if (onDelayedReturn) onDelayedReturn(atT);
+                  }
+                });
+              }
+            }
+          }
+        }
+      };
+
+      for (const item of events) {
+        const { ev, evPath, t } = item;
+        flushPendingTransitions(t);
+        if (Array.isArray(ev.landmarks)) {
+          for (const lm of ev.landmarks) landmarks.add(String(lm));
+        }
+        for (const uId of toList(ev.unknown)) partState.set(uId, 'unknown');
+        const evRejIds = new Set();
+        collectRejectedPartIds(ev.rejected, evRejIds);
+        for (const rId of evRejIds) partState.set(rId, 'rejected');
+        for (const cId of toList(ev.chosen)) partState.set(cId, 'chosen');
+        if (!item.isBeat) {
+          for (const sId of toList(ev.settled)) partState.set(sId, 'settled');
+        }
+
+        const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+        const isStructuralShot = Boolean(shot && !shot.invalid && (shot.verb === 'center' || shot.verb === 'cut'));
+        const fEv = extractAuthoredFocusAndTwins(ev);
+        const explicitTwins = hasExplicitTwinsArray(ev);
+        const spotDim = extractEventSpotDim(ev);
+        const hasShot = Boolean(shot && !shot.invalid);
+        const hasShotObj = Boolean(shot && !shot.invalid && shot.isObj);
+        let deferredEvaluation = false;
+
+        if (isStructuralShot) {
+          if (shot.verb === 'center') {
+            const rawTarget = shot.target ?? shot.part ?? shot.to ?? shot.show ?? fEv.targets[0];
+            const ids = extractPartIds(rawTarget);
+            const revIds = toList(ev.reveal);
+            const keepSet = new Set([...ids, ...revIds]);
+            if (ids.length > 0 && shot.retireOthers !== false) {
+              for (const cur of Array.from(active)) {
+                if (!keepSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) {
+                  active.delete(cur);
+                  docked.delete(cur);
+                }
+              }
+            }
+            for (const id of keepSet) { active.add(id); docked.delete(id); }
+
+            const isExplicitWide = buildLintShotCameraSpec(shot, null) === 'wide';
+            const noExplicitCam = [shot.frame, shot.camera, shot.cam, shot.zoom].every((v) => v == null || v === false);
+            if (isExplicitWide || noExplicitCam) {
+              activeCam = null;
+              activeCamHoldAcross = false;
+              activeCamHoldAcrossScenes = false;
+            } else {
+              const pushes = extractCameraPushesFromEvent(ev, evPath);
+              if (pushes.length > 0 && typeof checkNoopZoom === 'function') {
+                const push = pushes[pushes.length - 1];
+                const resolved = resolveCameraTargetBox(push, scParts, scAnchors);
+                const zr = resolved.box ? checkNoopZoom(resolved.box, push.camOpts || {}) : null;
+                if (zr?.cam) {
+                  activeCam = zr.cam.active ? zr.cam : null;
+                  activeCamHoldAcross = Boolean(shot.holdAcrossBeats);
+                  activeCamHoldAcrossScenes = Boolean(shot.holdAcrossScenes);
+                }
+              }
+            }
+
+            if (fEv.isRelease) {
+              focusState = null;
+            } else if (fEv.hasFocus) {
+              const allTargets = dedupStringList([...fEv.targets, ...fEv.declaredTwins]);
+              const eqTargets = allTargets.filter((rawT) => {
+                const parsed = parseFocusTarget(rawT);
+                return parsed.kind === 'scoped' && parsed.partId && isEqPart(parsed.partId, beat);
+              });
+              focusState = {
+                targets: allTargets,
+                eqTargets,
+                spotDim,
+                hasExplicitTwins: explicitTwins,
+                sourceEvPath: evPath,
+                sourceHasShot: hasShotObj,
+              };
+            } else if (focusState && (ids.length > 0)) {
+              const keepPartSet = new Set(ids);
+              const stale = focusState.targets.some((ft) => {
+                const parsed = parseFocusTarget(ft);
+                return parsed.kind !== 'part' || !parsed.partId || !keepPartSet.has(parsed.partId);
+              });
+              if (stale) focusState = null;
+            }
+          } else {
+            const inIds = extractPartIds(shot.to ?? shot.target ?? shot.part ?? shot.show);
+            const revIds = toList(ev.reveal);
+            const keepSet = new Set([...inIds, ...revIds]);
+            const cutDur = toFiniteNumber(shot.dur);
+            const rDur = toFiniteNumber(shot.retireDur) ?? cutDur ?? 0.25;
+            const bDur = toFiniteNumber(shot.breathSec) ?? (cutDur != null ? 0 : 0.08);
+            const eDur = toFiniteNumber(shot.enterDur) ?? cutDur ?? 0.30;
+            const outIds = [];
+            if (inIds.length > 0 && shot.retireOthers !== false) {
+              for (const cur of Array.from(active)) {
+                if (!keepSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) {
+                  outIds.push(cur);
+                }
+              }
+              for (const id of outIds) { active.delete(id); docked.delete(id); }
+            }
+            const enterAt = roundLintSec(t + (outIds.length ? rDur + bDur : 0));
+            const enteredCutIds = inIds.filter((id) => !active.has(id) && !landmarks.has(id) && !docked.has(id));
+            const prevCam = {
+              cam: activeCam,
+              holdAcross: activeCamHoldAcross,
+              holdAcrossScenes: activeCamHoldAcrossScenes,
+            };
+            const isExplicitWide = buildLintShotCameraSpec(shot, null) === 'wide';
+            const noExplicitCam = [shot.frame, shot.camera, shot.cam, shot.zoom].every((v) => v == null || v === false);
+            const isCamDisabled = shot.camera === false || shot.cam === false;
+            const cutCamSpec = !isCamDisabled && !noExplicitCam ? buildLintShotCameraSpec(shot, inIds[0] || null) : null;
+            const cutChangedCam = Boolean(
+              (cutCamSpec === 'wide' && activeCam)
+              || (cutCamSpec && cutCamSpec !== 'wide' && (cutCamSpec.target || cutCamSpec.box))
+              || (noExplicitCam && !isCamDisabled && inIds.length > 0 && activeCam),
+            );
+            const cutReturnAt = shot.returnAt ?? (isPlainObject(cutCamSpec) ? cutCamSpec.returnAt : null);
+
+            if (isExplicitWide || (noExplicitCam && !isCamDisabled && inIds.length > 0)) {
+              activeCam = null;
+              activeCamHoldAcross = false;
+              activeCamHoldAcrossScenes = false;
+            }
+
+            const runCutEntry = (atT, isScheduled) => {
+              for (const id of keepSet) { active.add(id); docked.delete(id); }
+              if (cutCamSpec && cutCamSpec !== 'wide') {
+                const pushes = extractCameraPushesFromEvent(ev, evPath);
+                if (pushes.length > 0 && typeof checkNoopZoom === 'function') {
+                  const push = pushes[pushes.length - 1];
+                  const resolved = resolveCameraTargetBox(push, scParts, scAnchors);
+                  const zr = resolved.box ? checkNoopZoom(resolved.box, push.camOpts || {}) : null;
+                  if (zr?.cam) {
+                    activeCam = zr.cam.active ? zr.cam : null;
+                    activeCamHoldAcross = Boolean(shot.holdAcrossBeats);
+                    activeCamHoldAcrossScenes = Boolean(shot.holdAcrossScenes);
+                  }
+                }
+              }
+              if (fEv.isRelease) {
+                focusState = null;
+              } else if (fEv.hasFocus) {
+                const allTargets = dedupStringList([...fEv.targets, ...fEv.declaredTwins]);
+                const eqTargets = allTargets.filter((rawT) => {
+                  const parsed = parseFocusTarget(rawT);
+                  return parsed.kind === 'scoped' && parsed.partId && isEqPart(parsed.partId, beat);
+                });
+                focusState = {
+                  targets: allTargets,
+                  eqTargets,
+                  spotDim,
+                  hasExplicitTwins: explicitTwins,
+                  sourceEvPath: evPath,
+                  sourceHasShot: hasShotObj,
+                };
+              } else if (focusState && inIds.length > 0) {
+                focusState = null;
+              }
+              if (isScheduled && atT < bt.end - 0.05) {
+                evaluateTwinsAt({
+                  beat,
+                  beatId,
+                  evPath,
+                  hasShot: hasShotObj,
+                  dedupKey: `${beatId}:${evPath}`,
+                });
+              }
+            };
+
+            if (enterAt > t + 1e-6) {
+              deferredEvaluation = true;
+              if (fEv.isRelease) focusState = null;
+              scheduleTransition(enterAt, (atT) => runCutEntry(atT, true));
+            } else {
+              runCutEntry(t, false);
+            }
+
+            const cutFocusTargets = fEv.hasFocus && !fEv.isRelease ? dedupStringList([...fEv.targets, ...fEv.declaredTwins]) : [];
+            const returnsCamera = inIds.length > 0 || cutChangedCam;
+            if (cutReturnAt != null && (returnsCamera || cutFocusTargets.length > 0)) {
+              let retT = resolveLintCueTime(cutReturnAt, bt, 0).t;
+              if (retT >= bt.end && (outIds.length || enteredCutIds.length)) {
+                retT = Math.min(bt.end - 0.0001, Math.max(enterAt + 0.0001, bt.end - 0.05));
+              }
+              if (retT > enterAt + 1e-6) {
+                const initialCutFocusSet = new Set(cutFocusTargets);
+                scheduleTransition(retT, (atT) => {
+                  const toRetire = enteredCutIds.filter((id) => active.has(id) && !landmarks.has(id) && !docked.has(id));
+                  const retiredCutSet = new Set(toRetire);
+                  const hasCutawayFocus = Boolean(focusState && focusState.targets.some((ft) => {
+                    if (initialCutFocusSet.has(ft)) return true;
+                    const parsed = parseFocusTarget(ft);
+                    return Boolean(parsed.partId && retiredCutSet.has(parsed.partId));
+                  }));
+                  for (const id of toRetire) { active.delete(id); docked.delete(id); }
+                  const restoreDelay = toRetire.length ? rDur + bDur : 0;
+                  const available = Math.max(0, bt.end - atT - 0.0001);
+                  const returnSpan = restoreDelay + (outIds.length ? eDur : 0);
+                  const timeScale = returnSpan > available && returnSpan > 0 ? available / returnSpan : 1;
+                  const restoreAt = roundLintSec(atT + restoreDelay * timeScale);
+                  const finishRestore = (restT) => {
+                    for (const id of outIds) { active.add(id); docked.delete(id); }
+                    if (returnsCamera) {
+                      activeCam = prevCam.cam;
+                      activeCamHoldAcross = prevCam.holdAcross;
+                      activeCamHoldAcrossScenes = prevCam.holdAcrossScenes;
+                    }
+                    if (hasCutawayFocus) focusState = null;
+                    if (restT < bt.end - 0.05) {
+                      evaluateTwinsAt({
+                        beat,
+                        beatId,
+                        evPath: focusState?.sourceEvPath || evPath,
+                        hasShot: focusState?.sourceHasShot ?? true,
+                        dedupKey: `${beatId}:cutret:${roundLintSec(restT)}:${(focusState?.eqTargets || []).join(',')}`,
+                      });
+                    }
+                  };
+                  if (restoreDelay * timeScale > 1e-6 && outIds.length > 0) {
+                    scheduleTransition(restoreAt, finishRestore);
+                  } else {
+                    finishRestore(atT);
+                  }
+                });
+              }
+            }
+          }
+        } else {
+          if (isPlainObject(ev.replace)) {
+            const outIds = toList(ev.replace.out);
+            const inIds = toList(ev.replace.in);
+            for (const outId of outIds) { active.delete(outId); docked.delete(outId); }
+            const rDur = Math.max(0, toFiniteNumber(ev.replace.retireDur) ?? RUNTIME_PACING_DEFAULTS.retireDurSec);
+            const bDur = Math.max(0, toFiniteNumber(ev.replace.breathSec) ?? RUNTIME_PACING_DEFAULTS.breathSec);
+            const enterAt = roundLintSec(t + (outIds.length ? rDur + bDur : 0));
+            const pendingIn = [];
+            for (const inId of inIds) {
+              if (enterAt <= t + 1e-6) { active.add(inId); docked.delete(inId); }
+              else pendingIn.push(inId);
+            }
+            if (pendingIn.length > 0) {
+              scheduleTransition(enterAt, (atT) => {
+                for (const id of pendingIn) { active.add(id); docked.delete(id); }
+                if (atT < bt.end - 0.05) {
+                  evaluateTwinsAt({
+                    beat,
+                    beatId,
+                    evPath: focusState?.sourceEvPath || evPath,
+                    hasShot: focusState?.sourceHasShot ?? hasShot,
+                    dedupKey: `${beatId}:rep:${roundLintSec(atT)}:${(focusState?.eqTargets || []).join(',')}`,
+                  });
+                }
+              });
+            }
+          }
+          if (ev.solo) {
+            const soloObj = isPlainObject(ev.solo) ? ev.solo : null;
+            const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : ev.solo);
+            const soloSet = new Set(soloIds);
+            for (const cur of Array.from(active)) {
+              if (!soloSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) active.delete(cur);
+            }
+            for (const id of soloIds) { active.add(id); docked.delete(id); }
+          }
+          if (ev.cutaway) {
+            const isReturn = ev.cutaway === 'return' || (isPlainObject(ev.cutaway) && ev.cutaway.return === true);
+            if (isReturn) {
+              const popped = cutawayStack.pop();
+              if (popped) {
+                for (const id of popped.to) { active.delete(id); docked.delete(id); }
+                for (const id of popped.saved) { active.add(id); docked.delete(id); }
+                activeCam = popped.prevCam;
+                activeCamHoldAcross = false;
+                activeCamHoldAcrossScenes = false;
+              }
+            } else {
+              const cw = isPlainObject(ev.cutaway) ? ev.cutaway : { to: ev.cutaway };
+              const toIds = toList(cw.to || cw.parts || cw.target || cw.in);
+              const toSet = new Set(toIds);
+              const dockSet = new Set(toList(cw.dock));
+              const outIds = cw.from
+                ? toList(cw.from).filter((id) => !toSet.has(id))
+                : Array.from(active).filter((id) => !toSet.has(id) && !landmarks.has(id) && !docked.has(id));
+              for (const id of outIds) {
+                if (dockSet.has(id)) { active.add(id); docked.add(id); }
+                else { active.delete(id); docked.delete(id); }
+              }
+              for (const id of toIds) { active.add(id); docked.delete(id); }
+              const prevCwCam = activeCam;
+              if (cw.returnAt == null) {
+                cutawayStack.push({ saved: outIds, to: toIds, prevCam: prevCwCam });
+              } else {
+                const retT = resolveLintCueTime(cw.returnAt, bt, 0).t;
+                if (retT > t + 1e-6) {
+                  scheduleTransition(retT, (atT) => {
+                    for (const id of toIds) { active.delete(id); docked.delete(id); }
+                    for (const id of outIds) { active.add(id); docked.delete(id); }
+                    activeCam = prevCwCam;
+                    activeCamHoldAcross = false;
+                    activeCamHoldAcrossScenes = false;
+                    if (atT < bt.end - 0.05) {
+                      evaluateTwinsAt({
+                        beat,
+                        beatId,
+                        evPath: focusState?.sourceEvPath || evPath,
+                        hasShot: focusState?.sourceHasShot ?? false,
+                        dedupKey: `${beatId}:cwret:${roundLintSec(atT)}:${(focusState?.eqTargets || []).join(',')}`,
+                      });
+                    }
+                  });
+                }
+              }
+            }
+          }
+          for (const cfgKey of ['contrast', 'split']) {
+            if (!ev[cfgKey]) continue;
+            const cfg = isPlainObject(ev[cfgKey]) ? ev[cfgKey] : { parts: toList(ev[cfgKey]) };
+            const pIds = [];
+            if (cfg.left) pIds.push(String(cfg.left));
+            if (cfg.right) pIds.push(String(cfg.right));
+            for (const id of toList(cfg.parts)) if (!pIds.includes(id)) pIds.push(id);
+            const pairIds = pIds.slice(0, 2);
+            const pairSet = new Set(pairIds);
+            if (cfg.retireOthers !== false) {
+              for (const cur of Array.from(active)) {
+                if (!pairSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) active.delete(cur);
+              }
+            }
+            for (const id of pairIds) { active.add(id); docked.delete(id); }
+          }
+          const revealSrc = item.isBeat ? (ev.reveal ?? ev.show) : ev.reveal;
+          for (const id of [...toList(revealSrc), ...toList(ev.unknown)]) {
+            active.add(id);
+            docked.delete(id);
+          }
+        }
+        for (const rId of toList(ev.retire)) { active.delete(rId); docked.delete(rId); }
+        if (ev.dockChip) {
+          const list = Array.isArray(ev.dockChip) ? ev.dockChip : [ev.dockChip];
+          for (const entry of list) {
+            const id = isPlainObject(entry) ? String(entry.id || entry.part || '') : String(entry || '');
+            if (id) { active.add(id); docked.add(id); }
+          }
+        }
+
+        if (!isStructuralShot) {
+          if (hasShot) {
+            const isExplicitWide = buildLintShotCameraSpec(shot, null) === 'wide';
+            if (shot.verb === 'back' || isExplicitWide) {
+              activeCam = null;
+              activeCamHoldAcross = false;
+              activeCamHoldAcrossScenes = false;
+            } else {
+              const pushes = extractCameraPushesFromEvent(ev, evPath);
+              if (pushes.length > 0 && typeof checkNoopZoom === 'function') {
+                const push = pushes[pushes.length - 1];
+                const resolved = resolveCameraTargetBox(push, scParts, scAnchors);
+                const zr = resolved.box ? checkNoopZoom(resolved.box, push.camOpts || {}) : null;
+                if (zr?.cam) {
+                  const nextCam = zr.cam.active ? zr.cam : null;
+                  activeCam = nextCam;
+                  activeCamHoldAcross = shot.verb === 'lean' ? shot.holdAcrossBeats !== false : Boolean(shot.holdAcrossBeats);
+                  activeCamHoldAcrossScenes = Boolean(shot.holdAcrossScenes);
+                  if (shot.returnAt != null) {
+                    const retT = resolveLintCueTime(shot.returnAt, bt, 0).t;
+                    if (retT > t + 1e-6) {
+                      scheduleTransition(retT, (atT) => {
+                        if (activeCam === nextCam) {
+                          activeCam = null;
+                          activeCamHoldAcross = false;
+                          activeCamHoldAcrossScenes = false;
+                          if (atT < bt.end - 0.05) {
+                            evaluateTwinsAt({
+                              beat,
+                              beatId,
+                              evPath: focusState?.sourceEvPath || evPath,
+                              hasShot: focusState?.sourceHasShot ?? true,
+                              dedupKey: `${beatId}:camret:${roundLintSec(atT)}:${(focusState?.eqTargets || []).join(',')}`,
+                            });
+                          }
+                        }
+                      });
+                    }
+                  }
+                }
+              }
+            }
+          } else {
+            applyNonShotCam(ev, evPath, t, (atT) => {
+              if (atT < bt.end - 0.05) {
+                evaluateTwinsAt({
+                  beat,
+                  beatId,
+                  evPath: focusState?.sourceEvPath || evPath,
+                  hasShot: focusState?.sourceHasShot ?? false,
+                  dedupKey: `${beatId}:camret:${roundLintSec(atT)}:${(focusState?.eqTargets || []).join(',')}`,
+                });
+              }
+            });
+          }
+
+          if (fEv.isRelease) {
+            focusState = null;
+          } else if (fEv.hasFocus) {
+            const allTargets = dedupStringList([...fEv.targets, ...fEv.declaredTwins]);
+            const eqTargets = allTargets.filter((rawT) => {
+              const parsed = parseFocusTarget(rawT);
+              return parsed.kind === 'scoped' && parsed.partId && isEqPart(parsed.partId, beat);
+            });
+            focusState = {
+              targets: allTargets,
+              eqTargets,
+              spotDim,
+              hasExplicitTwins: explicitTwins,
+              sourceEvPath: evPath,
+              sourceHasShot: hasShotObj,
+            };
+          } else if (hasShot && shot.verb === 'back' && explicitTwins && focusState) {
+            focusState = { ...focusState, hasExplicitTwins: true };
+          }
+        }
+
+        if (!deferredEvaluation && focusState) {
+          const reportPath = fEv.hasFocus || (hasShot && shot.verb === 'back') ? evPath : focusState.sourceEvPath;
+          const reportShot = fEv.hasFocus || (hasShot && shot.verb === 'back') ? hasShotObj : focusState.sourceHasShot;
+          evaluateTwinsAt({
+            beat,
+            beatId,
+            evPath: reportPath,
+            hasShot: reportShot,
+            dedupKey: `${beatId}:${evPath}`,
+          });
+        }
+      }
+      flushPendingTransitions(bt.end);
+    }
+    flushPendingTransitions(null);
+  }
+}
+
+function runShownTargetUnfocusedCheck(episode, assetsInfo, cues, pointPauseSec, fails) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  let cursorSec = 0;
+  let carriedFocus = null;
+  const pendingTransitions = [];
+
+  const scheduleTransition = (t, run) => {
+    pendingTransitions.push({ t: roundLintSec(t), run });
+    pendingTransitions.sort((a, b) => a.t - b.t);
+  };
+  const flushPendingTransitions = (upToT) => {
+    while (pendingTransitions.length && (upToT == null || pendingTransitions[0].t <= upToT + 1e-6)) {
+      const item = pendingTransitions.shift();
+      item.run(item.t);
+    }
+  };
+
+  const applyFocusEventToState = (state, ev) => {
+    const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+    const fEv = extractAuthoredFocusAndTwins(ev);
+    const spotDim = extractEventSpotDim(ev);
+    const isNonDim = Boolean(
+      fEv.isRelease || (spotDim != null && Math.min(1, Math.max(0, spotDim)) >= 0.999),
+    );
+    if (fEv.hasFocus) {
+      if (isNonDim) return null;
+      if (shot && !shot.invalid && shot.verb === 'back' && fEv.targets.length === 0 && fEv.declaredTwins.size > 0) {
+        return {
+          litSet: new Set([...(state?.litSet || []), ...fEv.declaredTwins]),
+          spotDim,
+        };
+      }
+      const litSet = new Set([...fEv.targets, ...fEv.declaredTwins]);
+      return litSet.size > 0 ? { litSet, spotDim } : null;
+    }
+    if (shot && !shot.invalid) {
+      if (shot.verb === 'cut') {
+        const inIds = extractPartIds(shot.to ?? shot.target ?? shot.part ?? shot.show);
+        if (inIds.length > 0) return null;
+      } else if (shot.verb === 'center') {
+        const targetIds = extractPartIds(shot.target ?? shot.part ?? shot.to ?? shot.show);
+        if (state && targetIds.length > 0) {
+          const keepPartSet = new Set(targetIds);
+          const stale = Array.from(state.litSet).some((ft) => {
+            const p = parseFocusTarget(ft);
+            return p.kind !== 'part' || !p.partId || !keepPartSet.has(p.partId);
+          });
+          if (stale) return null;
+        }
+      }
+    }
+    return state;
+  };
+
+  const isCoveredByLitSet = (litSet, ref, partTagsById) => Array.from(litSet).some((lt) => {
+    if (lt === ref.target) return true;
+    const p = parseFocusTarget(lt);
+    if (p.kind === 'part' && p.partId === ref.partId) return true;
+    if (p.kind === 'tag') {
+      const tags = partTagsById.get(ref.partId);
+      return tags ? tags.has(p.tag) : true;
+    }
+    return false;
+  });
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    const sp = `scenes[${si}]`;
+    const scChunk = assetsInfo.byScene?.[sc.id];
+    const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
+    const scProbes = { ...(assetsInfo.global.partProbes || {}), ...(scChunk?.partProbes || {}) };
+    const partTagsById = new Map();
+    for (const [pid, def] of Object.entries(scParts)) {
+      partTagsById.set(pid, extractPartFocusTags(pid, def, scProbes[pid]));
+    }
+
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `${sp}.beats[${bi}]`;
+      const beatId = String(beat.id || bp);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec });
+      cursorSec = bt.end;
+
+      flushPendingTransitions(bt.start);
+
+      const keyedRefs = [];
+      const addKeyedRef = (rawTarget, atSpec, source, fieldPath, refOrder, leadAdvance) => {
+        const parsed = parseFocusTarget(rawTarget);
+        if (parsed.kind !== 'scoped') return;
+        const bucket = resolveLintClauseBucket(atSpec, bt, leadAdvance);
+        const m = /^clause:(\d+)$/i.exec(bucket);
+        if (!m) return;
+        keyedRefs.push({
+          target: parsed.raw,
+          partId: parsed.partId,
+          source,
+          fieldPath,
+          clauseIdx: Number(m[1]),
+          refTime: resolveLintCueTime(atSpec, bt, leadAdvance).t,
+          refOrder,
+        });
+      };
+
+      const showsList = Array.isArray(beat.shows) ? beat.shows : [];
+      for (let shi = 0; shi < showsList.length; shi++) {
+        const sh = showsList[shi];
+        if (!isPlainObject(sh)) continue;
+        if (sh.target != null) {
+          addKeyedRef(sh.target, sh.at, 'shows[]', `${bp}.shows[${shi}].target`, 0, undefined);
+        }
+        if (Array.isArray(sh.targets)) {
+          sh.targets.forEach((t, ti) => {
+            if (t != null) addKeyedRef(t, sh.at, 'shows[]', `${bp}.shows[${shi}].targets[${ti}]`, 0, undefined);
+          });
+        }
+      }
+
+      const collectTravelRefsFromCues = (cuesArr, atSpec, fieldPrefix, refOrder, leadAdvance) => {
+        if (!Array.isArray(cuesArr)) return;
+        for (let ci = 0; ci < cuesArr.length; ci++) {
+          const cue = cuesArr[ci];
+          if (!Array.isArray(cue) || cue.length < 3) continue;
+          const v0 = String(cue[0] || '').trim().toLowerCase();
+          const v1 = String(cue[1] || '').trim().toLowerCase();
+          let travelTo = null;
+          if (v0 === 'fx' && v1 === 'travel') {
+            const optsObj = isPlainObject(cue[3]) ? cue[3] : [...cue.slice(2)].reverse().find((x) => isPlainObject(x));
+            if (optsObj && typeof optsObj.to === 'string') travelTo = optsObj.to;
+          } else if (v0 === 'travel') {
+            if (typeof cue[2] === 'string') travelTo = cue[2];
+            else {
+              const optsObj = [...cue.slice(2)].reverse().find((x) => isPlainObject(x));
+              if (optsObj && typeof optsObj.to === 'string') travelTo = optsObj.to;
+            }
+          }
+          if (travelTo != null) {
+            addKeyedRef(travelTo, atSpec, 'fx.travel', `${fieldPrefix}[${ci}]`, refOrder, leadAdvance);
+          }
+        }
+      };
+
+      collectTravelRefsFromCues(beat.cues, undefined, `${bp}.cues`, 0, undefined);
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      for (let sci = 0; sci < subCues.length; sci++) {
+        const sub = subCues[sci];
+        if (!isPlainObject(sub) || !Array.isArray(sub.cues)) continue;
+        collectTravelRefsFromCues(sub.cues, sub.at, `${bp}.subCues[${sci}].cues`, sci + 1, sub.leadAdvance);
+      }
+
+      const timelineItems = [{ order: 0, t: bt.start, kind: 'event', ev: beat }];
+      for (let sci = 0; sci < subCues.length; sci++) {
+        const sub = subCues[sci];
+        if (!isPlainObject(sub)) continue;
+        const { t } = resolveLintCueTime(sub.at, bt, sub.leadAdvance);
+        timelineItems.push({ order: sci + 1, t, kind: 'event', ev: sub });
+      }
+      timelineItems.sort((a, b) => (a.t !== b.t ? a.t - b.t : a.order - b.order));
+
+      const segments = [];
+      let segStartT = bt.start;
+      const pushSeg = (t0, t1, state) => {
+        if (t1 <= t0 + 1e-6) return;
+        const prev = segments[segments.length - 1];
+        if (prev && Math.abs(prev.t1 - t0) <= 1e-6 && prev.state === state) {
+          prev.t1 = t1;
+        } else {
+          segments.push({ t0, t1, state });
+        }
+      };
+
+      const flushPendingUpTo = (upToT) => {
+        while (pendingTransitions.length && pendingTransitions[0].t <= upToT + 1e-6) {
+          const pend = pendingTransitions.shift();
+          pushSeg(segStartT, pend.t, carriedFocus);
+          segStartT = Math.max(segStartT, pend.t);
+          pend.run(pend.t);
+        }
+      };
+
+      for (const item of timelineItems) {
+        flushPendingUpTo(item.t);
+        pushSeg(segStartT, item.t, carriedFocus);
+        segStartT = Math.max(segStartT, item.t);
+        carriedFocus = applyFocusEventToState(carriedFocus, item.ev);
+
+        const shot = item.ev.shot != null ? normalizeLintShotSpec(item.ev) : null;
+        if (shot && !shot.invalid && shot.verb === 'cut') {
+          const rawTo = shot.to ?? shot.target ?? shot.part ?? shot.show;
+          const inIds = extractPartIds(rawTo);
+          const cutCamSpec = (shot.camera !== false && shot.cam !== false)
+            ? buildLintShotCameraSpec(shot, inIds[0] || null)
+            : null;
+          const cutReturnAt = shot.returnAt ?? (isPlainObject(cutCamSpec) ? cutCamSpec.returnAt : null);
+          const fCut = extractAuthoredFocusAndTwins(item.ev);
+          const cutFocusTargets = fCut.hasFocus && !fCut.isRelease
+            ? dedupStringList([...fCut.targets, ...fCut.declaredTwins])
+            : [];
+          if (cutReturnAt != null && (inIds.length > 0 || cutFocusTargets.length > 0)) {
+            let retT = resolveLintCueTime(cutReturnAt, bt, 0).t;
+            if (retT >= bt.end) retT = Math.min(bt.end - 0.0001, Math.max(item.t + 0.0001, bt.end - 0.05));
+            if (retT > item.t + 1e-6) {
+              const cutPartSet = new Set(inIds);
+              const cutTargetSet = new Set(cutFocusTargets);
+              scheduleTransition(retT, () => {
+                if (!carriedFocus) return;
+                const hasCutawayFocus = Array.from(carriedFocus.litSet).some((ft) => {
+                  if (cutTargetSet.has(ft)) return true;
+                  const parsed = parseFocusTarget(ft);
+                  return Boolean(parsed.partId && cutPartSet.has(parsed.partId));
+                });
+                if (hasCutawayFocus) carriedFocus = null;
+              });
+            }
+          }
+        }
+      }
+      flushPendingUpTo(bt.end);
+      pushSeg(segStartT, bt.end, carriedFocus);
+
+      if (keyedRefs.length === 0) continue;
+
+      const reported = new Set();
+      for (const ref of keyedRefs) {
+        const clObj = bt.clauses[ref.clauseIdx];
+        const nextClObj = bt.clauses[ref.clauseIdx + 1];
+        const clStart = clObj ? clObj.start : ref.refTime;
+        const clEnd = clObj ? clObj.end : bt.end;
+        const evalStartT = ref.refTime < clEnd - 1e-4 ? Math.max(ref.refTime, clStart) : clStart;
+        const nextClStart = nextClObj ? nextClObj.start : bt.end;
+
+        const dimmingInClause = segments.filter(
+          (seg) => seg.state != null && seg.t1 > evalStartT + 1e-4 && seg.t0 < clEnd - 1e-4,
+        );
+        if (dimmingInClause.length === 0) continue;
+
+        const coveredInClause = dimmingInClause.some((seg) => isCoveredByLitSet(seg.state.litSet, ref, partTagsById));
+        const coveredInPostPause = segments.some((seg) => (
+          seg.state != null
+          && seg.t1 > clEnd + 1e-4
+          && seg.t0 < nextClStart - 1e-4
+          && isCoveredByLitSet(seg.state.litSet, ref, partTagsById)
+        ));
+        if (coveredInClause || coveredInPostPause) continue;
+
+        const dedupKey = `${beatId}:${ref.clauseIdx}:${ref.target}`;
+        if (reported.has(dedupKey)) continue;
+        reported.add(dedupKey);
+        const litMerged = new Set();
+        for (const seg of dimmingInClause) {
+          for (const lt of seg.state.litSet) litMerged.add(lt);
+        }
+        const litList = Array.from(litMerged).join(', ') || 'none';
+        const clauseKey = `clause:${ref.clauseIdx}`;
+        fails.push({
+          rule: 'shown-target-unfocused',
+          field: ref.fieldPath,
+          msg: `beat "${beatId}" ${clauseKey} references "${ref.target}" (${ref.source}) while exclusive focus lights only [${litList}]`,
+          fix: `observed unlit "${ref.target}" on ${clauseKey} with lit [${litList}] (limit: every keyed shows[] / fx.travel target on an exclusively focused clause must be lit): add "${ref.target}" to shot.twins, or split into a [pause point] subCue focusing "${ref.target}"`,
+        });
+      }
+    }
+  }
+  flushPendingTransitions(null);
+}
+
+const DUPLICATE_THINK_STOPWORDS = new Set([
+  'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+  'do', 'does', 'did', 'can', 'could', 'will', 'would', 'shall', 'should', 'may', 'might', 'must',
+  'have', 'has', 'had', 'to', 'of', 'in', 'on', 'at', 'for', 'by', 'with', 'from', 'as',
+  'into', 'over', 'under', 'between', 'through', 'about', 'and', 'or', 'but', 'if', 'then', 'than',
+  'so', 'that', 'this', 'these', 'those', 'it', 'its', 'we', 'you', 'they', 'their', 'our', 'your',
+  'what', 'which', 'who', 'whom', 'whose', 'how', 'when', 'where', 'why',
+  'still', 'more', 'most', 'many', 'much', 'some', 'any', 'each', 'every',
+]);
+
+function extractContentTokensForThinkCheck(text) {
+  const words = String(text || '')
+    .toLowerCase()
+    .replace(/(?<!\d)\.(?!\d)/g, ' ')
+    .replace(/[^a-z0-9.'\s-]+/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.replace(/^[.'-]+|[.'-]+$/g, ''))
+    .filter(Boolean);
+  const out = new Set();
+  for (const w of words) {
+    if (!DUPLICATE_THINK_STOPWORDS.has(w)) out.add(w);
+  }
+  return out;
+}
+
+function collectPartDrawnTextStrings(def, probeInfo, numbers) {
+  const texts = [];
+  const seen = new Set();
+  const pushStr = (raw) => {
+    if (typeof raw !== 'string') return;
+    const interp = isPlainObject(numbers) ? interpolateStageString(raw, numbers) : raw;
+    const clean = String(interp).replace(/\s+/g, ' ').trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    texts.push(clean);
+  };
+  if (probeInfo && Array.isArray(probeInfo.textCalls)) {
+    for (const call of probeInfo.textCalls) pushStr(call?.text);
+  }
+  if (isPlainObject(def)) {
+    for (const k of ['text', 'label']) {
+      if (typeof def[k] === 'string') pushStr(def[k]);
+      else if (isPlainObject(def[k])) pushStr(def[k].text ?? def[k].str ?? def[k].value);
+    }
+  }
+  return texts;
+}
+
+function collectBeatVisiblePartsTracker() {
+  const active = new Set();
+  const docked = new Set();
+  const landmarks = new Set();
+  const cutawayStack = [];
+
+  const applyEvent = (ev, isBeat = false) => {
+    if (!isPlainObject(ev)) return;
+    if (Array.isArray(ev.landmarks)) {
+      for (const lm of ev.landmarks) landmarks.add(String(lm));
+    }
+    const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+    const isStructuralShot = Boolean(shot && !shot.invalid && (shot.verb === 'center' || shot.verb === 'cut'));
+    if (isStructuralShot) {
+      if (shot.verb === 'center') {
+        const rawTarget = shot.target ?? shot.part ?? shot.to ?? shot.show ?? null;
+        const keepSet = new Set([...extractPartIds(rawTarget), ...toList(ev.reveal)]);
+        if (keepSet.size > 0 && shot.retireOthers !== false) {
+          for (const cur of Array.from(active)) {
+            if (!keepSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) active.delete(cur);
+          }
+        }
+        for (const id of keepSet) { active.add(id); docked.delete(id); }
+      } else {
+        const rawTo = shot.to ?? shot.target ?? shot.part ?? shot.show ?? null;
+        const inIds = extractPartIds(rawTo);
+        const keepSet = new Set([...inIds, ...toList(ev.reveal)]);
+        if (shot.returnAt == null) {
+          if (inIds.length > 0 && shot.retireOthers !== false) {
+            for (const cur of Array.from(active)) {
+              if (!keepSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) active.delete(cur);
+            }
+          }
+          for (const id of keepSet) { active.add(id); docked.delete(id); }
+        }
+      }
+    } else {
+      if (isPlainObject(ev.replace)) {
+        for (const outId of toList(ev.replace.out)) { active.delete(outId); docked.delete(outId); }
+        for (const inId of toList(ev.replace.in)) { active.add(inId); docked.delete(inId); }
+      }
+      if (ev.solo) {
+        const soloObj = isPlainObject(ev.solo) ? ev.solo : null;
+        const soloIds = toList(soloObj ? (soloObj.parts || soloObj.in || soloObj.id) : ev.solo);
+        const soloSet = new Set(soloIds);
+        for (const cur of Array.from(active)) {
+          if (!soloSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) active.delete(cur);
+        }
+        for (const id of soloIds) { active.add(id); docked.delete(id); }
+      }
+      if (ev.cutaway) {
+        const isReturn = ev.cutaway === 'return' || (isPlainObject(ev.cutaway) && ev.cutaway.return === true);
+        if (isReturn) {
+          const popped = cutawayStack.pop();
+          if (popped) {
+            for (const id of popped.to) { active.delete(id); docked.delete(id); }
+            for (const id of popped.saved) { active.add(id); docked.delete(id); }
+          }
+        } else {
+          const cw = isPlainObject(ev.cutaway) ? ev.cutaway : { to: ev.cutaway };
+          const toIds = toList(cw.to || cw.parts || cw.target || cw.in);
+          const toSet = new Set(toIds);
+          const outIds = cw.from
+            ? toList(cw.from).filter((id) => !toSet.has(id))
+            : Array.from(active).filter((id) => !toSet.has(id) && !landmarks.has(id) && !docked.has(id));
+          if (cw.returnAt == null) {
+            for (const id of outIds) { active.delete(id); docked.delete(id); }
+            for (const id of toIds) { active.add(id); docked.delete(id); }
+            cutawayStack.push({ saved: outIds, to: toIds });
+          }
+        }
+      }
+      for (const cfgKey of ['contrast', 'split']) {
+        if (!ev[cfgKey]) continue;
+        const cfg = isPlainObject(ev[cfgKey]) ? ev[cfgKey] : { parts: toList(ev[cfgKey]) };
+        const pIds = [];
+        if (cfg.left) pIds.push(String(cfg.left));
+        if (cfg.right) pIds.push(String(cfg.right));
+        for (const id of toList(cfg.parts)) if (!pIds.includes(id)) pIds.push(id);
+        const pairIds = pIds.slice(0, 2);
+        const pairSet = new Set(pairIds);
+        if (cfg.retireOthers !== false) {
+          for (const cur of Array.from(active)) {
+            if (!pairSet.has(cur) && !landmarks.has(cur) && !docked.has(cur)) active.delete(cur);
+          }
+        }
+        for (const id of pairIds) { active.add(id); docked.delete(id); }
+      }
+      const revealSrc = isBeat ? (ev.reveal ?? ev.show) : ev.reveal;
+      for (const id of [...toList(revealSrc), ...toList(ev.unknown)]) {
+        active.add(id);
+        docked.delete(id);
+      }
+    }
+    for (const rId of toList(ev.retire)) { active.delete(rId); docked.delete(rId); }
+    if (ev.dockChip) {
+      const list = Array.isArray(ev.dockChip) ? ev.dockChip : [ev.dockChip];
+      for (const item of list) {
+        const id = isPlainObject(item) ? String(item.id || item.part || '') : String(item || '');
+        if (id) { active.add(id); docked.add(id); }
+      }
+    }
+  };
+
+  return {
+    seedScene(sc) {
+      for (const id of toList(sc?.initialParts)) {
+        active.add(id);
+        docked.delete(id);
+      }
+    },
+    applyEvent,
+    applyBeat(beat) {
+      const visible = new Set(active);
+      applyEvent(beat, true);
+      for (const id of active) visible.add(id);
+      const subCues = Array.isArray(beat?.subCues) ? beat.subCues : [];
+      for (const sub of subCues) {
+        applyEvent(sub, false);
+        for (const id of active) visible.add(id);
+      }
+      return visible;
+    },
+    currentActive() {
+      return new Set(active);
+    },
+  };
+}
+
+const DUPLICATE_THINK_PROMPT_CUE_RE = /^(?:compute|calculate|predict|estimate|find|solve|work\s+out|guess|what|which|how|why|will|can|could|does|do|is|are|should|would)\b/i;
+const DUPLICATE_THINK_CARD_KINDS = new Set(['card', 'text', 'callout', 'note', 'label', 'title', 'badge', 'plate']);
+
+function normalizeThinkCompareText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[?.!,;:…"'“”‘’]+$/g, '')
+    .trim();
+}
+
+function runDuplicateThinkPromptPartCheck(episode, assetsInfo, numbers, fails, cues = null, pointPauseSec = DEFAULT_POINT_PAUSE_SEC) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const tracker = collectBeatVisiblePartsTracker();
+  let cursorSec = 0;
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    const sp = `scenes[${si}]`;
+    const scChunk = assetsInfo.byScene?.[sc.id];
+    const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
+    const scProbes = { ...(assetsInfo.global.partProbes || {}), ...(scChunk?.partProbes || {}) };
+    tracker.seedScene(sc);
+
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `${sp}.beats[${bi}]`;
+      const beatId = String(beat.id || bp);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec, numbers });
+      cursorSec = bt.end;
+      const lastClauseIdx = Math.max(0, bt.clauses.length - 1);
+
+      tracker.applyEvent(beat, true);
+
+      const stops = [];
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+      const orderedSubs = subCues
+        .map((sub, sci) => ({
+          sub,
+          sci,
+          t: isPlainObject(sub) ? resolveLintCueTime(sub.at, bt, sub.leadAdvance).t : bt.start,
+        }))
+        .sort((a, b) => (a.t !== b.t ? a.t - b.t : a.sci - b.sci));
+
+      for (const { sub, sci } of orderedSubs) {
+        if (!isPlainObject(sub)) continue;
+        tracker.applyEvent(sub, false);
+        const scp = `${bp}.subCues[${sci}]`;
+        for (const k of ['think', 'predict', 'compute']) {
+          if (sub[k] == null || sub[k] === false) continue;
+          const obj = isPlainObject(sub[k]) ? sub[k] : null;
+          const raw = obj ? ([obj.prompt, obj.q].map((s) => (typeof s === 'string' ? s.trim() : '')).find(Boolean) || null) : (typeof sub[k] === 'string' ? sub[k].trim() : null);
+          const interp = raw ? interpolateStageString(raw, numbers) : '';
+          const clean = String(interp).replace(/\s+/g, ' ').trim();
+          const subBucket = resolveLintClauseBucket(sub.at, bt, sub.leadAdvance);
+          const mSub = /^clause:(\d+)$/i.exec(subBucket);
+          const stopClauseIdx = mSub ? Number(mSub[1]) : lastClauseIdx;
+          stops.push({
+            kind: k,
+            rawPrompt: raw,
+            prompt: clean || (k === 'compute' ? 'Compute the answer.' : 'What happens next?'),
+            target: obj?.target || null,
+            stopPath: `${scp}.${k}`,
+            clauseIdx: stopClauseIdx,
+            visibleIds: tracker.currentActive(),
+          });
+        }
+      }
+
+      const beatEndActive = tracker.currentActive();
+      const beatStop = resolveLintBeatStop(beat, bp, numbers);
+      if (beatStop) {
+        stops.push({
+          ...beatStop,
+          clauseIdx: lastClauseIdx,
+          visibleIds: beatEndActive,
+        });
+      }
+
+      if (stops.length === 0) continue;
+
+      const reported = new Set();
+      for (const stop of stops) {
+        const targetPartId = typeof stop.target === 'string' ? parseFocusTarget(stop.target).partId : null;
+        const candidateIds = new Set(stop.visibleIds);
+        if (targetPartId) candidateIds.add(targetPartId);
+        const promptContent = extractContentTokensForThinkCheck(stop.prompt);
+        const normPrompt = normalizeThinkCompareText(stop.prompt);
+
+        for (const pid of candidateIds) {
+          const def = scParts[pid];
+          const probe = scProbes[pid];
+          if (!def && !probe) continue;
+          let texts;
+          let maxGeomCalls = 0;
+          if (typeof assetsInfo.probePart === 'function' && isPlainObject(def) && typeof def.draw === 'function') {
+            const seenPartTexts = new Set();
+            texts = [];
+            const probeCtxList = [
+              { beat: { id: beatId }, clauseIdx: stop.clauseIdx, speechP: 0.5, beatP: 0.5, clauseP: 0.5 },
+              { beat: { id: beatId }, clauseIdx: stop.clauseIdx, speechP: 1, beatP: 0.85, clauseP: 1 },
+              { beat: { id: beatId }, clauseIdx: stop.clauseIdx, speechP: 1, beatP: 1, clauseP: 1 },
+            ];
+            for (const ctxOv of probeCtxList) {
+              const pInfo = assetsInfo.probePart(def, ctxOv);
+              if (pInfo && !pInfo.threw) {
+                maxGeomCalls = Math.max(maxGeomCalls, pInfo.shapeOpCount || 0, pInfo.partCallCount || 0);
+              }
+              for (const s of collectPartDrawnTextStrings(def, pInfo, numbers)) {
+                if (!seenPartTexts.has(s)) {
+                  seenPartTexts.add(s);
+                  texts.push(s);
+                }
+              }
+            }
+          } else {
+            texts = collectPartDrawnTextStrings(def, probe, numbers);
+            if (probe && !probe.threw) {
+              maxGeomCalls = Math.max(probe.shapeOpCount || 0, probe.partCallCount || 0);
+            }
+          }
+          const isThinkTarget = Boolean(targetPartId && targetPartId === pid);
+          const partKind = isPlainObject(def) ? String(def.kind || def.role || '').trim().toLowerCase() : '';
+          const isTextOnlyQuestionCard = maxGeomCalls === 0
+            && (DUPLICATE_THINK_CARD_KINDS.has(partKind) || /(?:question|prompt|banner|ask|think)/i.test(pid));
+
+          for (const text of texts) {
+            const normDrawn = normalizeThinkCompareText(text);
+            let matched = Boolean(normPrompt && normDrawn && normDrawn === normPrompt);
+            if (!matched) {
+              const drawnWords = countSpokenWords(text);
+              const drawnContent = extractContentTokensForThinkCheck(text);
+              let sharedCount = 0;
+              for (const tok of drawnContent) {
+                if (promptContent.has(tok)) sharedCount += 1;
+              }
+              if (text.includes('?')) {
+                const condA = promptContent.size > 0
+                  && sharedCount >= 2
+                  && (
+                    (sharedCount / promptContent.size) >= 0.4
+                    || (drawnWords >= 4 && drawnContent.size > 0 && (sharedCount / Math.min(drawnContent.size, promptContent.size)) >= 0.4)
+                  );
+                const condDefaultCard = stop.rawPrompt == null
+                  && isThinkTarget
+                  && isTextOnlyQuestionCard
+                  && drawnWords >= 4
+                  && /\?\s*$/.test(text);
+                matched = condA || condDefaultCard;
+              } else {
+                matched = DUPLICATE_THINK_PROMPT_CUE_RE.test(text)
+                  && promptContent.size > 0
+                  && drawnContent.size > 0
+                  && sharedCount >= 3
+                  && (sharedCount / promptContent.size) >= 0.5
+                  && (sharedCount / drawnContent.size) >= 0.5;
+              }
+            }
+            if (!matched) continue;
+
+            const dedupKey = `${beatId}:${pid}:${text}`;
+            if (reported.has(dedupKey)) continue;
+            reported.add(dedupKey);
+            fails.push({
+              rule: 'duplicate-think-prompt-part',
+              field: stop.stopPath,
+              msg: `beat "${beatId}" draws duplicate question text ${JSON.stringify(text)} in visible part "${pid}" on a ${stop.kind} stop`,
+              fix: `observed hand-drawn question ${JSON.stringify(text)} in part "${pid}" (limit: 0 hand-drawn question banners on ${stop.kind} stops): remove hand-drawn question text from assets.js — the engine draws the Q-B question card automatically; point think.target at the visual scene part`,
+            });
+          }
+        }
+      }
+    }
+  }
+}
+
+const SPOKEN_UNITS_MAP = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5,
+  six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+  sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+};
+const SPOKEN_TENS_MAP = {
+  twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const SPOKEN_SCALES_MAP = {
+  hundred: 100, thousand: 1000, million: 1e6,
+};
+const SPOKEN_FRACTIONS_MAP = {
+  half: 0.5, halves: 0.5,
+  third: 1 / 3, thirds: 1 / 3,
+  quarter: 0.25, quarters: 0.25,
+  fourth: 0.25, fourths: 0.25,
+  fifth: 0.2, fifths: 0.2,
+  tenth: 0.1, tenths: 0.1,
+};
+const SPOKEN_ORDINAL_SKIP = new Set([
+  'first', 'second', 'third', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth',
+  'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth',
+  'seventeenth', 'eighteenth', 'nineteenth', 'twentieth', 'thirtieth', 'fortieth',
+  'fiftieth', 'sixtieth', 'seventieth', 'eightieth', 'ninetieth',
+]);
+
+function extractSpokenNumbers(text) {
+  const plain = stripPauseTags(text);
+  if (!plain) return [];
+  const BOUNDARY_PUNCT_RE = /[,.;:!?—–]/;
+  const rawTokens = plain.replace(/([—–]+)/g, '$1 ').split(/\s+/);
+  const tokens = [];
+  for (const raw of rawTokens) {
+    if (!raw) continue;
+    const leadMatch = /^[,.;:!?—–()"'“”‘’[\]]+/.exec(raw);
+    if (leadMatch && BOUNDARY_PUNCT_RE.test(leadMatch[0]) && tokens.length > 0) {
+      tokens[tokens.length - 1].breaksAfter = true;
+    }
+    const trailMatch = /[,.;:!?—–()"'“”‘’[\]]+$/.exec(raw);
+    const breaksAfter = Boolean(trailMatch && BOUNDARY_PUNCT_RE.test(trailMatch[0]));
+    const cleaned = raw.replace(/^[,.;:!?—–()"'“”‘’[\]]+|[,.;:!?—–()"'“”‘’[\]]+$/g, '');
+    if (!cleaned) {
+      if (BOUNDARY_PUNCT_RE.test(raw) && tokens.length > 0) {
+        tokens[tokens.length - 1].breaksAfter = true;
+      }
+      continue;
+    }
+    const low = cleaned.toLowerCase();
+    if (/^[a-z]+-[a-z]+$/.test(low)) {
+      const [a, b] = low.split('-');
+      if (Object.hasOwn(SPOKEN_TENS_MAP, a) && Object.hasOwn(SPOKEN_UNITS_MAP, b) && SPOKEN_UNITS_MAP[b] >= 1 && SPOKEN_UNITS_MAP[b] <= 9) {
+        tokens.push({ word: low, compoundVal: SPOKEN_TENS_MAP[a] + SPOKEN_UNITS_MAP[b], breaksAfter });
+      } else {
+        tokens.push({ word: a, breaksAfter: false }, { word: b, breaksAfter });
+      }
+      continue;
+    }
+    tokens.push({ word: low, breaksAfter });
+  }
+
+  const out = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    const w = tok.word;
+    if (/^\d+(?:st|nd|rd|th)$/i.test(w) || SPOKEN_ORDINAL_SKIP.has(w)) {
+      i += 1;
+      continue;
+    }
+
+    if (tok.compoundVal !== undefined || Object.hasOwn(SPOKEN_UNITS_MAP, w) || Object.hasOwn(SPOKEN_TENS_MAP, w) || Object.hasOwn(SPOKEN_SCALES_MAP, w)) {
+      const startIdx = i;
+      let total = 0;
+      let cur = 0;
+      let state = 'start';
+      let hasHundred = false;
+      let lastScale = Infinity;
+      let lastBreaksAfter = false;
+      while (i < tokens.length) {
+        if (state !== 'start' && lastBreaksAfter) break;
+        const curTok = tokens[i];
+        const cw = curTok.word;
+        if (curTok.compoundVal !== undefined) {
+          if (state === 'start' || state === 'hundred' || state === 'scale') {
+            cur += curTok.compoundVal;
+            state = 'compound';
+            lastBreaksAfter = curTok.breaksAfter;
+            i += 1;
+          } else {
+            break;
+          }
+        } else if (Object.hasOwn(SPOKEN_UNITS_MAP, cw)) {
+          const uVal = SPOKEN_UNITS_MAP[cw];
+          if (state === 'start') {
+            cur = uVal;
+            state = 'unit';
+          } else if (state === 'ten' && uVal >= 1 && uVal <= 9) {
+            cur += uVal;
+            state = 'compound';
+          } else if ((state === 'hundred' || state === 'scale') && uVal >= 1) {
+            cur += uVal;
+            state = 'unit';
+          } else {
+            break;
+          }
+          lastBreaksAfter = curTok.breaksAfter;
+          i += 1;
+        } else if (Object.hasOwn(SPOKEN_TENS_MAP, cw)) {
+          if (state === 'start' || state === 'hundred' || state === 'scale') {
+            cur += SPOKEN_TENS_MAP[cw];
+            state = 'ten';
+            lastBreaksAfter = curTok.breaksAfter;
+            i += 1;
+          } else {
+            break;
+          }
+        } else if (cw === 'hundred') {
+          if (state === 'start') {
+            cur = 100;
+            hasHundred = true;
+            state = 'hundred';
+          } else if (!hasHundred && state === 'unit' && cur >= 1 && cur <= 19) {
+            cur *= 100;
+            hasHundred = true;
+            state = 'hundred';
+          } else {
+            break;
+          }
+          lastBreaksAfter = curTok.breaksAfter;
+          i += 1;
+        } else if (cw === 'thousand' || cw === 'million') {
+          const scale = SPOKEN_SCALES_MAP[cw];
+          if (scale < lastScale && (state === 'start' || (cur > 0 && (state === 'unit' || state === 'ten' || state === 'compound' || state === 'hundred')))) {
+            total += (state === 'start' ? 1 : cur) * scale;
+            cur = 0;
+            hasHundred = false;
+            lastScale = scale;
+            state = 'scale';
+            lastBreaksAfter = curTok.breaksAfter;
+            i += 1;
+          } else {
+            break;
+          }
+        } else if (cw === 'and' && (state === 'hundred' || state === 'scale') && !curTok.breaksAfter && i + 1 < tokens.length) {
+          const nextTok = tokens[i + 1];
+          const nextIsValid = nextTok.compoundVal !== undefined
+            || (Object.hasOwn(SPOKEN_UNITS_MAP, nextTok.word) && SPOKEN_UNITS_MAP[nextTok.word] >= 1)
+            || Object.hasOwn(SPOKEN_TENS_MAP, nextTok.word);
+          const afterNext = tokens[i + 2]?.word;
+          const repeatsScale = (state === 'hundred' && afterNext === 'hundred')
+            || (state === 'scale' && afterNext && Object.hasOwn(SPOKEN_SCALES_MAP, afterNext) && SPOKEN_SCALES_MAP[afterNext] >= lastScale);
+          if (nextIsValid && !repeatsScale) {
+            lastBreaksAfter = false;
+            i += 1;
+          } else {
+            break;
+          }
+        } else {
+          break;
+        }
+      }
+      let val = total + cur;
+
+      // Trailing fraction like "one tenth", "three quarters", "two and a half"
+      if (!lastBreaksAfter && i < tokens.length) {
+        if (Object.hasOwn(SPOKEN_FRACTIONS_MAP, tokens[i].word)) {
+          val *= SPOKEN_FRACTIONS_MAP[tokens[i].word];
+          i += 1;
+        } else if (
+          i + 2 < tokens.length
+          && tokens[i].word === 'and' && !tokens[i].breaksAfter
+          && (tokens[i + 1].word === 'a' || tokens[i + 1].word === 'an') && !tokens[i + 1].breaksAfter
+          && Object.hasOwn(SPOKEN_FRACTIONS_MAP, tokens[i + 2].word)
+        ) {
+          val += SPOKEN_FRACTIONS_MAP[tokens[i + 2].word];
+          i += 3;
+        } else if (tokens[i].word === 'point' && !tokens[i].breaksAfter) {
+          let decStr = '';
+          let k = i + 1;
+          while (k < tokens.length) {
+            const dTok = tokens[k];
+            const dw = dTok.word;
+            if (/^\d+$/.test(dw)) {
+              decStr += dw;
+              k += 1;
+            } else if (dw === 'oh') {
+              decStr += '0';
+              k += 1;
+            } else if (Object.hasOwn(SPOKEN_UNITS_MAP, dw) && SPOKEN_UNITS_MAP[dw] < 10) {
+              decStr += String(SPOKEN_UNITS_MAP[dw]);
+              k += 1;
+            } else {
+              break;
+            }
+            if (dTok.breaksAfter) break;
+          }
+          if (decStr) {
+            val += Number(`0.${decStr}`);
+            i = k;
+          }
+        }
+      }
+
+      if (Number.isFinite(val)) out.push({ value: Number(val.toFixed(6)), wordIdx: startIdx });
+      continue;
+    }
+
+    if (w === 'point' && !tok.breaksAfter && i + 1 < tokens.length) {
+      let decStr = '';
+      let k = i + 1;
+      while (k < tokens.length) {
+        const dTok = tokens[k];
+        const dw = dTok.word;
+        if (/^\d+$/.test(dw)) { decStr += dw; k += 1; }
+        else if (dw === 'oh') { decStr += '0'; k += 1; }
+        else if (Object.hasOwn(SPOKEN_UNITS_MAP, dw) && SPOKEN_UNITS_MAP[dw] < 10) { decStr += String(SPOKEN_UNITS_MAP[dw]); k += 1; }
+        else break;
+        if (dTok.breaksAfter) break;
+      }
+      if (decStr) {
+        out.push({ value: Number(`0.${decStr}`), wordIdx: i });
+        i = k;
+        continue;
+      }
+    }
+
+    const numMatch = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?%?$/.exec(w);
+    if (numMatch) {
+      const cleanNum = Number(`${numMatch[1].replace(/,/g, '')}${numMatch[2] ? `.${numMatch[2]}` : ''}`);
+      if (Number.isFinite(cleanNum)) out.push({ value: cleanNum, wordIdx: i });
+    }
+    i += 1;
+  }
+  return out;
+}
+
+function isMonotonicSequenceSliceValid(slice) {
+  if (!Array.isArray(slice) || slice.length < 3) return false;
+  const vals = slice.map((s) => s.value);
+  if (vals.every((v) => Number.isInteger(v) && v >= 1800 && v <= 2100)) return false;
+
+  const diffs = [];
+  for (let i = 1; i < vals.length; i++) {
+    diffs.push(vals[i] - vals[i - 1]);
+  }
+  const inc = diffs.every((d) => d > 0);
+  const dec = diffs.every((d) => d < 0);
+  if (!inc && !dec) return false;
+
+  // Exclude ordinary unit counts like 1, 2, 3, 4
+  if (diffs.every((d) => Math.abs(Math.abs(d) - 1) <= 1e-6)) return false;
+
+  if (vals.every((v) => v > 0)) {
+    const ratios = [];
+    for (let i = 1; i < vals.length; i++) ratios.push(vals[i] / vals[i - 1]);
+    if (inc && ratios.every((r) => r >= 1.5)) {
+      const minR = Math.min(...ratios);
+      const maxR = Math.max(...ratios);
+      if (vals.length >= 4 || maxR / minR <= 4.0) return true;
+    }
+    if (dec && ratios.every((r) => r <= 0.67)) {
+      const inv = ratios.map((r) => 1 / r);
+      const minInv = Math.min(...inv);
+      const maxInv = Math.max(...inv);
+      if (vals.length >= 4 || maxInv / minInv <= 4.0) return true;
+    }
+  }
+
+  const absDiffs = diffs.map((d) => Math.abs(d));
+  const minD = Math.min(...absDiffs);
+  const maxD = Math.max(...absDiffs);
+  if (minD >= 2 && maxD / minD <= 1.25) return true;
+
+  return false;
+}
+
+function findMonotonicGrowthDecaySequence(nums) {
+  if (!Array.isArray(nums) || nums.length < 3) return null;
+  let best = null;
+  for (let i = 0; i <= nums.length - 3; i++) {
+    for (let j = nums.length; j >= i + 3; j--) {
+      const slice = nums.slice(i, j);
+      let gapOk = true;
+      for (let k = 1; k < slice.length; k++) {
+        if (slice[k].wordIdx - slice[k - 1].wordIdx > 14) {
+          gapOk = false;
+          break;
+        }
+      }
+      if (!gapOk) continue;
+      if (isMonotonicSequenceSliceValid(slice)) {
+        if (!best || slice.length > best.length) best = slice;
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+function extractClauseTaggedSpokenNumbers(interpNarr, pointPauseSec = DEFAULT_POINT_PAUSE_SEC) {
+  const segs = parsePauseSegments(String(interpNarr || ''), { pointPauseSec });
+  const out = [];
+  let ci = 0;
+  let wordOffset = 0;
+  for (const seg of segs) {
+    if (seg.kind !== 'speech') continue;
+    const nums = extractSpokenNumbers(seg.text);
+    for (const item of nums) {
+      out.push({ value: item.value, wordIdx: wordOffset + item.wordIdx, clauseIdx: ci });
+    }
+    wordOffset += Math.max(1, countSpokenWords(seg.text) + 2);
+    ci += 1;
+  }
+  return out;
+}
+
+function extractNumericValuesFromLabel(text) {
+  const cleaned = String(text || '').replace(/(?:->|=>|→)+/g, ' , ');
+  return new Set(extractSpokenNumbers(cleaned).map((x) => x.value));
+}
+
+function countSeqValuesMatchedInSet(seq, valSet) {
+  if (!valSet || valSet.size === 0) return 0;
+  const distinctSeq = [];
+  for (const item of seq) {
+    if (!distinctSeq.some((v) => Math.abs(v - item.value) <= 1e-6)) {
+      distinctSeq.push(item.value);
+    }
+  }
+  let matched = 0;
+  for (const sv of distinctSeq) {
+    for (const lv of valSet) {
+      if (Math.abs(sv - lv) <= 1e-6) {
+        matched += 1;
+        break;
+      }
+    }
+  }
+  return matched;
+}
+
+function findSubsequenceMatchingValues(nums, labelValueSet) {
+  if (!Array.isArray(nums) || nums.length < 3 || !labelValueSet || labelValueSet.size < 2) return null;
+  const capped = nums.slice(0, 32);
+  let best = null;
+  const search = (startIdx, current) => {
+    if (current.length >= 3) {
+      if (isMonotonicSequenceSliceValid(current) && countSeqValuesMatchedInSet(current, labelValueSet) >= 2) {
+        if (!best || current.length > best.length) best = current.slice();
+      }
+    }
+    if (current.length >= 6) return;
+    const last = current[current.length - 1];
+    const prev = current.length >= 2 ? current[current.length - 2] : null;
+    const dir = prev ? Math.sign(last.value - prev.value) : 0;
+    for (let i = startIdx; i < capped.length; i++) {
+      const cand = capped[i];
+      if (last) {
+        if (cand.wordIdx - last.wordIdx > 20) break;
+        const stepDir = Math.sign(cand.value - last.value);
+        if (stepDir === 0) continue;
+        if (dir !== 0 && stepDir !== dir) continue;
+      }
+      current.push(cand);
+      search(i + 1, current);
+      current.pop();
+    }
+  };
+  search(0, []);
+  return best;
+}
+
+function runSpokenSequenceTextOnlyCheck(episode, assetsInfo, numbers, warns, cues = null, pointPauseSec = DEFAULT_POINT_PAUSE_SEC) {
+  const resolvedPointPauseSec = resolveLintPointPauseSec(episode, { pointPauseSec }, cues);
+  const scenes = Array.isArray(episode.scenes) ? episode.scenes : [];
+  const tracker = collectBeatVisiblePartsTracker();
+  let cursorSec = 0;
+
+  for (let si = 0; si < scenes.length; si++) {
+    const sc = scenes[si];
+    if (!isPlainObject(sc) || !Array.isArray(sc.beats)) continue;
+    const sp = `scenes[${si}]`;
+    const scChunk = assetsInfo.byScene?.[sc.id];
+    const scParts = { ...assetsInfo.global.parts, ...(scChunk?.parts || {}) };
+    const scProbes = { ...(assetsInfo.global.partProbes || {}), ...(scChunk?.partProbes || {}) };
+    tracker.seedScene(sc);
+
+    for (let bi = 0; bi < sc.beats.length; bi++) {
+      const beat = sc.beats[bi];
+      if (!isPlainObject(beat)) continue;
+      const bp = `${sp}.beats[${bi}]`;
+      const beatId = String(beat.id || bp);
+      const beatCue = cues ? lookupLintBeatCue(cues, beatId) : null;
+      const bt = buildLintBeatTiming(beat, beatCue, cursorSec, { pointPauseSec: resolvedPointPauseSec, numbers });
+      cursorSec = bt.end;
+      tracker.applyBeat(beat);
+
+      const rawNarr = collectBeatNarrationText(beat);
+      const interpNarr = isPlainObject(numbers) ? interpolateNumbersInText(rawNarr, numbers) : rawNarr;
+      const nums = extractClauseTaggedSpokenNumbers(interpNarr, resolvedPointPauseSec);
+      if (nums.length < 3) continue;
+
+      const showsList = Array.isArray(beat.shows) ? beat.shows : [];
+      const subCues = Array.isArray(beat.subCues) ? beat.subCues : [];
+
+      const collectPartIdsForClauseRange = (minClause, maxClause) => {
+        const ids = new Set();
+        const addIds = (val) => {
+          for (const id of extractPartIds(val)) ids.add(id);
+        };
+        const matchesClause = (atSpec, leadAdvance) => {
+          if (minClause == null || maxClause == null || atSpec == null) return true;
+          const bucket = resolveLintClauseBucket(atSpec, bt, leadAdvance);
+          const m = /^clause:(\d+)$/i.exec(bucket);
+          if (!m) return true;
+          const ci = Number(m[1]);
+          return ci >= minClause && ci <= maxClause;
+        };
+        for (const sh of showsList) {
+          if (!isPlainObject(sh) || !matchesClause(sh.at, undefined)) continue;
+          addIds(sh.target);
+          addIds(sh.targets);
+        }
+        const addEv = (ev, atSpec, leadAdvance) => {
+          if (!isPlainObject(ev) || !matchesClause(atSpec, leadAdvance)) return;
+          const fEv = extractAuthoredFocusAndTwins(ev);
+          for (const t of fEv.targets) addIds(t);
+          for (const tw of fEv.declaredTwins) addIds(tw);
+          for (const k of ['reveal', 'show', 'solo']) addIds(ev[k]);
+          if (isPlainObject(ev.replace)) addIds(ev.replace.in);
+          const shot = ev.shot != null ? normalizeLintShotSpec(ev) : null;
+          if (shot && !shot.invalid) {
+            addIds(shot.target);
+            addIds(shot.to);
+            addIds(shot.part);
+            addIds(shot.show);
+          }
+        };
+        addEv(beat, undefined, undefined);
+        for (const sub of subCues) addEv(sub, sub?.at, sub?.leadAdvance);
+        if (ids.size === 0) {
+          for (const id of tracker.currentActive()) ids.add(id);
+        }
+        return ids;
+      };
+
+      const hasCutawayForClauseRange = (minClause, maxClause) => {
+        if (beat.cutaway) return true;
+        const inRange = (atSpec, leadAdvance) => {
+          if (minClause == null || maxClause == null || atSpec == null) return true;
+          const bucket = resolveLintClauseBucket(atSpec, bt, leadAdvance);
+          const m = /^clause:(\d+)$/i.exec(bucket);
+          if (!m) return true;
+          const ci = Number(m[1]);
+          return ci >= minClause && ci <= maxClause;
+        };
+        if (showsList.some((sh) => isPlainObject(sh) && (sh.cutaway === true || String(sh.kind || '').toLowerCase() === 'cutaway') && inRange(sh.at, undefined))) {
+          return true;
+        }
+        if (subCues.some((sub) => isPlainObject(sub) && sub.cutaway && inRange(sub.at, sub.leadAdvance))) {
+          return true;
+        }
+        return false;
+      };
+
+      const inspectPartsForRange = (seqSlice) => {
+        const minCl = seqSlice ? Math.min(...seqSlice.map((s) => s.clauseIdx)) : null;
+        const maxCl = seqSlice ? Math.max(...seqSlice.map((s) => s.clauseIdx)) : null;
+        let partIds = collectPartIdsForClauseRange(minCl, maxCl);
+        if (partIds.size === 0 && minCl != null) {
+          partIds = collectPartIdsForClauseRange(null, null);
+        }
+        let partHasCutaway = false;
+        let hasProbedOrTextPart = false;
+        let anyPartGeomChanged = false;
+        let staticGeomCount = 0;
+        const inspectedIds = [];
+        const singleLabelSets = [];
+        const combinedLabelValues = new Set();
+
+        for (const pid of partIds) {
+          const def = scParts[pid];
+          const probe = scProbes[pid];
+          if (!def && !probe) continue;
+          if (isPlainObject(def) && (def.cutaway === true || String(def.kind || '').toLowerCase() === 'cutaway')) {
+            partHasCutaway = true;
+            break;
+          }
+          inspectedIds.push(pid);
+          const hasStaticText = isPlainObject(def) && (def.text != null || def.label != null || def.math != null);
+          if ((probe?.hasDraw && !probe.threw) || hasStaticText) {
+            hasProbedOrTextPart = true;
+          }
+          const seenPartTexts = new Set();
+          const partTexts = [];
+          const recordTexts = (pInfo) => {
+            for (const s of collectPartDrawnTextStrings(def, pInfo, numbers)) {
+              if (!seenPartTexts.has(s)) {
+                seenPartTexts.add(s);
+                partTexts.push(s);
+              }
+            }
+          };
+
+          if (typeof assetsInfo.probePart === 'function' && isPlainObject(def) && typeof def.draw === 'function') {
+            hasProbedOrTextPart = true;
+            const startClause = minCl != null ? minCl : 0;
+            const endClause = maxCl != null ? maxCl : Math.max(0, bt.clauses.length - 1);
+            const earlyInfo = assetsInfo.probePart(def, {
+              beat: { id: beatId },
+              clauseIdx: startClause,
+              speechP: 0.05,
+              beatP: 0.05,
+              clauseP: 0.05,
+              beatT: 0.2,
+              clauseT: 0.1,
+            });
+            const lateInfo = assetsInfo.probePart(def, {
+              beat: { id: beatId },
+              clauseIdx: endClause,
+              speechP: 0.95,
+              beatP: 0.95,
+              clauseP: 0.95,
+              beatT: 3.8,
+              clauseT: 1.9,
+            });
+            recordTexts(earlyInfo);
+            recordTexts(lateInfo);
+            const earlyHasGeom = Boolean(earlyInfo && !earlyInfo.threw && earlyInfo.geomSigCalls.length > 0);
+            const lateHasGeom = Boolean(lateInfo && !lateInfo.threw && lateInfo.geomSigCalls.length > 0);
+            if ((earlyHasGeom || lateHasGeom) && earlyInfo.geomSignature !== lateInfo.geomSignature) {
+              anyPartGeomChanged = true;
+            }
+            if (lateInfo && !lateInfo.threw) {
+              staticGeomCount += Math.max(lateInfo.shapeOpCount || 0, lateInfo.partCallCount || 0);
+            } else if (probe && !probe.threw) {
+              staticGeomCount += Math.max(probe.shapeOpCount || 0, probe.partCallCount || 0);
+            }
+          } else {
+            recordTexts(probe);
+            if (probe && !probe.threw) {
+              staticGeomCount += Math.max(probe.shapeOpCount || 0, probe.partCallCount || 0);
+            }
+          }
+
+          for (const txt of partTexts) {
+            const vals = extractNumericValuesFromLabel(txt);
+            if (vals.size > 0) {
+              singleLabelSets.push(vals);
+              for (const v of vals) combinedLabelValues.add(v);
+            }
+          }
+        }
+
+        return {
+          minCl,
+          maxCl,
+          partHasCutaway,
+          hasProbedOrTextPart,
+          anyPartGeomChanged,
+          staticGeomCount,
+          inspectedIds,
+          singleLabelSets,
+          combinedLabelValues,
+        };
+      };
+
+      let seq = findMonotonicGrowthDecaySequence(nums);
+      let inspection = inspectPartsForRange(seq);
+      if (!seq) {
+        for (const labelSet of inspection.singleLabelSets) {
+          if (labelSet.size < 2) continue;
+          const matchedSub = findSubsequenceMatchingValues(nums, labelSet);
+          if (matchedSub) {
+            seq = matchedSub;
+            inspection = inspectPartsForRange(seq);
+            break;
+          }
+        }
+      }
+      if (!seq) continue;
+      if (hasCutawayForClauseRange(inspection.minCl, inspection.maxCl)) continue;
+      if (inspection.partHasCutaway || !inspection.hasProbedOrTextPart || inspection.anyPartGeomChanged) continue;
+
+      const hasNumberStripLabel = inspection.singleLabelSets.some((vs) => countSeqValuesMatchedInSet(seq, vs) >= 2);
+      const hasMatchingSequenceText = hasNumberStripLabel
+        || countSeqValuesMatchedInSet(seq, inspection.combinedLabelValues) >= 2;
+      if (!hasMatchingSequenceText) continue;
+
+      const maxSpoken = Math.max(...seq.map((s) => s.value));
+      const minMarks = Math.max(4, seq.length);
+      if (hasNumberStripLabel || inspection.staticGeomCount < minMarks || inspection.staticGeomCount < maxSpoken) {
+        const seqLabel = seq.map((s) => s.value).join(', ');
+        const partLabel = inspection.inspectedIds.join(', ');
+        warns.push({
+          rule: 'spoken-sequence-text-only',
+          field: bp,
+          msg: `beat "${beatId}" speaks monotonic sequence [${seqLabel}] matching text label while shown/focused part(s) (${partLabel}) stay static (${inspection.staticGeomCount} non-text geometric mark(s), max ${maxSpoken}) with no cutaway`,
+          fix: `observed static geometry (${inspection.staticGeomCount} mark(s)) for sequence [${seqLabel}]: animate drawn growth across the beat or draw changing quantities in a field sized for the largest spoken count, not only as a text strip`,
+        });
+      }
+    }
+  }
+}
+
 const VERBAL_TIC_GLUE_WORDS = new Set([
   'a', 'an', 'the', 'in', 'on', 'at', 'to', 'of', 'for', 'by', 'with', 'from', 'as',
   'it', 'this', 'that', 'these', 'those', 'we', 'you', 'they', 'he', 'she', 'i',
@@ -4564,6 +7703,40 @@ function extractEquationFocusKeys(partDef, probeInfo = null) {
     }
   }
   return keys;
+}
+
+function extractPartFocusTags(partId, partDef, probeInfo = null) {
+  const tags = new Set();
+  const addKey = (raw) => {
+    const items = Array.isArray(raw) ? raw : [raw];
+    for (const item of items) {
+      if (item == null) continue;
+      for (const tok of String(item).split(/[\s,|]+/)) {
+        let t = tok.trim();
+        if (!t) continue;
+        if (partId && t.startsWith(`${partId}:`)) t = t.slice(partId.length + 1);
+        const noAt = t.startsWith('@') ? t.slice(1) : t;
+        if (!noAt) continue;
+        tags.add(noAt);
+        tags.add(`@${noAt}`);
+      }
+    }
+  };
+  if (probeInfo?.spotKeys) {
+    for (const k of probeInfo.spotKeys) addKey(k);
+  }
+  if (isPlainObject(partDef)) {
+    for (const f of ['tags', 'focusTags', 'focusKeys', 'spotKeys']) {
+      if (partDef[f] != null) addKey(partDef[f]);
+    }
+    for (const k of extractEquationFocusKeys(partDef, probeInfo)) addKey(k);
+    if (typeof partDef.draw === 'function') {
+      const src = String(partDef.draw);
+      for (const m of src.matchAll(/['"](@[A-Za-z0-9_.-]+)['"]/g)) addKey(m[1]);
+      for (const m of src.matchAll(/\.spot\s*\(\s*['"]([^'"]+)['"]/g)) addKey(m[1]);
+    }
+  }
+  return tags;
 }
 
 function runEquationNotWalkedCheck(episode, assetsInfo, cues, pointPauseSec, warns) {
@@ -5988,6 +9161,12 @@ export function lintVideoEpisode(epInput, opts = {}) {
         if (isPlainObject(obj.predict) && obj.predict.target != null) {
           checkTarget(obj.predict.target, `${basePath}.predict.target`);
         }
+        if (isPlainObject(obj.compute) && obj.compute.target != null) {
+          checkTarget(obj.compute.target, `${basePath}.compute.target`);
+        }
+        if (isPlainObject(obj.stop) && obj.stop.target != null) {
+          checkTarget(obj.stop.target, `${basePath}.stop.target`);
+        }
         if (obj.at !== undefined && beatObj) {
           const beatCue = cues ? lookupLintBeatCue(cues, beatObj.id) : null;
           validateCueAt(obj.at, beatObj, `${basePath}.at`, fails, beatCue, pointPauseSec, episode);
@@ -6017,31 +9196,12 @@ export function lintVideoEpisode(epInput, opts = {}) {
           seenBeatIds.add(beat.id);
         }
 
-        // (9) Narration word count (30–65 target; warn <20 or >75; fail >90)
+        // (9) Spoken word count (no beat word cap — idea-paced beats)
         const rawNarr = Array.isArray(beat.narration)
           ? beat.narration.join(' ')
           : (beat.narration ?? beat.say ?? '');
         const narrStr = typeof rawNarr === 'string' ? rawNarr : String(rawNarr || '');
         const wc = countSpokenWords(narrStr);
-        if (beat.narration != null && wc > 90) {
-          fails.push({
-            field: `${bp}.narration`,
-            msg: `narration has ${wc} spoken words (max 90; target 30–65)`,
-            fix: `split or trim ${bp}.narration to 30–65 spoken words`,
-          });
-        } else if (beat.narration != null && wc > 75) {
-          warns.push({
-            field: `${bp}.narration`,
-            msg: `narration has ${wc} spoken words (target 30–65; > 75 may drag)`,
-            fix: `tighten ${bp}.narration toward 30–65 spoken words`,
-          });
-        } else if (beat.narration != null && wc > 0 && wc < 20) {
-          warns.push({
-            field: `${bp}.narration`,
-            msg: `narration has ${wc} spoken words (target 30–65; < 20 may feel rushed)`,
-            fix: `expand ${bp}.narration to 30–65 spoken words`,
-          });
-        }
 
         // (2) Beat shows[] validation
         if (wc > 0 && (!Array.isArray(beat.shows) || beat.shows.length === 0)) {
@@ -6060,7 +9220,11 @@ export function lintVideoEpisode(epInput, opts = {}) {
             if (typeof sh.claim !== 'string' || !sh.claim.trim()) {
               fails.push({ field: `${shp}.claim`, msg: 'show entry missing claim text', fix: `add claim string at ${shp}.claim` });
             }
-            checkTarget(sh.target, `${shp}.target`);
+            if (typeof sh.target === 'string' && sh.target.includes(':')) {
+              checkFocusTarget(sh.target, `${shp}.target`);
+            } else {
+              checkTarget(sh.target, `${shp}.target`);
+            }
             const beatCue = cues ? lookupLintBeatCue(cues, beat.id) : null;
             validateCueAt(sh.at, beat, `${shp}.at`, fails, beatCue, pointPauseSec, episode);
           });
@@ -6248,10 +9412,12 @@ export function lintVideoEpisode(epInput, opts = {}) {
     }
   }
 
-  // (7) Stacked \dfrac only across episode.json + assets.js math fields
+  // (7) Stacked \dfrac only across episode.json + assets.js math fields + TeX brace spacing check
   collectTexViolations(episode, '', fails);
+  collectTexDoubleBraceWarnings(episode, '', warns, numbers);
   for (const mf of assetsInfo.mathFields) {
     collectTexViolations({ tex: mf.tex }, mf.path.replace(/\.tex$/, ''), fails);
+    collectTexDoubleBraceWarnings({ tex: mf.tex }, mf.path.replace(/\.tex$/, ''), warns, numbers);
   }
 
   // (8) Anti-collage composition check (Decision §2)
@@ -6301,15 +9467,23 @@ export function lintVideoEpisode(epInput, opts = {}) {
     })
     : null;
 
-  // (10) W3 Camera, Attention, Custom-Asset & Pedagogy Lint Rules (D4/D5)
+  // (10) W3 Camera, Attention, Custom-Asset & Pedagogy Lint Rules (D4/D5 + Sprint 6)
   if (assetsInfo.ok && Array.isArray(episode.scenes)) {
     runCameraNoopZoomCheck(episode, assetsInfo, fails);
+    runEquationFocusMissingTwinsCheck(episode, assetsInfo, draft ? null : cues, pointPauseSec, fails);
+    runShownTargetUnfocusedCheck(episode, assetsInfo, draft ? null : cues, pointPauseSec, fails);
+    runDuplicateThinkPromptPartCheck(episode, assetsInfo, numbers, fails, draft ? null : cues, pointPauseSec);
     runEquationNotWalkedCheck(episode, assetsInfo, draft ? null : cues, pointPauseSec, warns);
     runChartOnlyEpisodeCheck(episode, assetsInfo, warns);
     runSceneWithoutLeanBackCheck(episode, assetsInfo, draft ? null : cues, pointPauseSec, warns);
+    runSpokenSequenceTextOnlyCheck(episode, assetsInfo, numbers, warns, draft ? null : cues, pointPauseSec);
   }
   if (Array.isArray(episode.scenes)) {
     runMultiLitSentenceCheck(episode, draft ? null : cues, pointPauseSec, fails);
+    runThinkStopChecks(episode, numbers, fails, warns, draft ? null : cues, pointPauseSec);
+    runBreathMidBeatCheck(episode, warns);
+    runStaticLongBeatCheck(episode, draft ? null : cues, pointPauseSec, numbers, warns);
+    runMultiIdeaBeatCheck(episode, warns);
     runVerbalTicCheck(episode, epDir, episodePath, seriesCtx, durationEst, draft ? null : cues, numbers, warns);
   }
   runTeachingBriefEmptyCheck(epDir, warns);

@@ -281,7 +281,7 @@ export async function acquireBrowserLock({
   }
 }
 
-export function createCdpSender(ws, { timeoutMs = DEFAULT_CDP_TIMEOUT_MS, onTimeout = null, sessionListeners = new Map() } = {}) {
+export function createCdpSender(ws, { timeoutMs = DEFAULT_CDP_TIMEOUT_MS, onTimeout = null, onSessionDetached = null, sessionListeners = new Map() } = {}) {
   const pending = new Map();
   let closed = false;
   let nextId = 1;
@@ -322,7 +322,25 @@ export function createCdpSender(ws, { timeoutMs = DEFAULT_CDP_TIMEOUT_MS, onTime
       else entry.res(msg.result);
       return;
     }
+    if (msg.method === 'Target.detachedFromTarget' && msg.params?.sessionId) {
+      const detachedId = msg.params.sessionId;
+      const reason = 'CDP session closed (Target.detachedFromTarget)';
+      closeSessionPending(detachedId, reason);
+      if (onSessionDetached) {
+        try { onSessionDetached(detachedId, reason, msg.params); } catch {}
+      }
+      return;
+    }
     if (msg.method && msg.sessionId) {
+      if (msg.method === 'Inspector.detached') {
+        const why = msg.params?.reason ? `: ${msg.params.reason}` : '';
+        const reason = `CDP session closed (Inspector.detached${why})`;
+        closeSessionPending(msg.sessionId, reason);
+        if (onSessionDetached) {
+          try { onSessionDetached(msg.sessionId, reason, msg.params); } catch {}
+        }
+        return;
+      }
       const handler = sessionListeners.get(msg.sessionId);
       if (handler) handler(msg.method, msg.params);
     }
@@ -413,11 +431,13 @@ async function launchChrome({ cdpTimeoutMs = DEFAULT_CDP_TIMEOUT_MS } = {}) {
   let cleanupPromise = null;
   const sessionListeners = new Map();
   const sessionTimeoutHandlers = new Map();
+  const sessionDetachHandlers = new Map();
 
   const cleanup = () => {
     if (cleanupPromise) return cleanupPromise;
     cleanupPromise = (async () => {
       sessionTimeoutHandlers.clear();
+      sessionDetachHandlers.clear();
       if (cdp) cdp.closePending('Chrome connection closed');
       else sessionListeners.clear();
       try { ws?.close(); } catch {}
@@ -493,6 +513,10 @@ async function launchChrome({ cdpTimeoutMs = DEFAULT_CDP_TIMEOUT_MS } = {}) {
         }
         return cleanup();
       },
+      onSessionDetached: (detachedSessionId, reason, params) => {
+        const fn = sessionDetachHandlers.get(detachedSessionId);
+        if (fn) fn(reason, params);
+      },
       sessionListeners,
     });
 
@@ -501,6 +525,7 @@ async function launchChrome({ cdpTimeoutMs = DEFAULT_CDP_TIMEOUT_MS } = {}) {
       closeSessionPending: cdp.closeSessionPending,
       sessionListeners,
       sessionTimeoutHandlers,
+      sessionDetachHandlers,
       cleanup,
     };
   } catch (err) {
@@ -543,19 +568,25 @@ export async function withBrowser(fn, opts = {}) {
         const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank', newWindow: true }, undefined, cmdTimeout);
         let sessionId;
         let pageClosed = false;
+        let closeReason = null;
         const errors = [];
 
-        const closePage = async () => {
+        const closePage = async (reason = 'CDP session closed: Page closed', { closeTarget = true } = {}) => {
           if (pageClosed) return;
           pageClosed = true;
+          const why = typeof reason === 'string' && reason ? reason : 'CDP session closed: Page closed';
+          closeReason = why;
           openPages.delete(closePage);
           if (sessionId) {
             conn.sessionTimeoutHandlers.delete(sessionId);
-            conn.closeSessionPending(sessionId, 'Page closed');
+            conn.sessionDetachHandlers?.delete(sessionId);
+            conn.closeSessionPending(sessionId, why);
           }
-          try {
-            await conn.send('Target.closeTarget', { targetId }, undefined, Math.min(cmdTimeout, 5000));
-          } catch {}
+          if (closeTarget) {
+            try {
+              await conn.send('Target.closeTarget', { targetId }, undefined, Math.min(cmdTimeout, 5000));
+            } catch {}
+          }
         };
         openPages.add(closePage);
 
@@ -563,8 +594,13 @@ export async function withBrowser(fn, opts = {}) {
           const attached = await conn.send('Target.attachToTarget', { targetId, flatten: true }, undefined, cmdTimeout);
           sessionId = attached.sessionId;
           conn.sessionTimeoutHandlers.set(sessionId, (err) => {
-            conn.closeSessionPending(sessionId, err.message);
-            return closePage();
+            const reason = `CDP session closed after timeout: ${err?.message || err}`;
+            return closePage(reason);
+          });
+          conn.sessionDetachHandlers?.set(sessionId, (reason) => {
+            if (pageClosed) return;
+            const alreadyDetached = /Target\.detachedFromTarget/.test(String(reason || ''));
+            void closePage(reason || 'CDP session closed (detached)', { closeTarget: !alreadyDetached });
           });
 
           conn.sessionListeners.set(sessionId, (method, params) => {
@@ -576,7 +612,12 @@ export async function withBrowser(fn, opts = {}) {
             }
           });
 
-          const sendSession = (method, params = {}, timeoutMs = cmdTimeout) => conn.send(method, params, sessionId, timeoutMs);
+          const sendSession = (method, params = {}, timeoutMs = cmdTimeout) => {
+            if (pageClosed) {
+              return Promise.reject(new Error(closeReason || 'CDP session closed: Page closed'));
+            }
+            return conn.send(method, params, sessionId, timeoutMs);
+          };
 
           const evalExpr = async (expr, timeoutMs = cmdTimeout, userGesture = false) => {
             const out = await sendSession('Runtime.evaluate', {
@@ -608,12 +649,19 @@ export async function withBrowser(fn, opts = {}) {
           const deadline = Date.now() + READY_TIMEOUT_MS;
           let seen = false;
           while (Date.now() < deadline) {
+            if (pageClosed) {
+              throw new Error(closeReason || 'CDP session closed: Page closed');
+            }
             try {
               if (await evalExpr('Boolean(window.__ink && window.__ink.ready)')) {
                 seen = true;
                 break;
               }
-            } catch {}
+            } catch {
+              if (pageClosed) {
+                throw new Error(closeReason || 'CDP session closed: Page closed');
+              }
+            }
             await new Promise((r) => setTimeout(r, 100));
           }
           if (!seen) {

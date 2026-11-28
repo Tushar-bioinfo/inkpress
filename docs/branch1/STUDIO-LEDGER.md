@@ -19,14 +19,14 @@
 - **Intent Lock & Cache-Warm Briefs (`check-brief` + `check-north-star`):** `.studio/NORTH-STAR.md` (SHA-256 locked in `.studio/manifest.json`) + append-only `.studio/DECISIONS.md` govern all sprints. Every worker brief opens with `NORTH STAR sha256=<64-hex>`, stays `<=8` write files (`WRITES:`), includes explicit `DONE:` + `VERIFY:`, and acquires a non-overlapping file lease (`check-brief` / `release-lease`).
 - **4-Tier SHA-Bound Review Ladder (Mandatory — Never Ship Unreviewed or Bare-APPROVE Output):**
   - **L0:** Automated tests / build / lint (`verifyCmd`). Always.
-  - **L1:** Fresh **`codex/gpt-6.2-sol` (`high`)** independent code review before shipping code changes.
+  - **L1:** Fresh **`antigravity/gemini-pro-orchestrator-neon` (`high`)** independent code review (`reviewerThreadId != authorThreadId`, SHA-bound) before shipping code changes.
   - **L2:** **`claudeAgent/claude-opus-5-5` (`high`) perceptual UX review** (`perceptualChecked: true` + rendered frame/clip artifact — mandatory for visual/video milestones) OR **`$committee eco`** via Review Orchestrator (`gemini-pro-orchestrator-neon` `high` with pre-fetched Review Packet).
   - **L3:** **`$committee mid`** (3-lab board, pre-fetched Review Packet) for major/architectural changes or `4+` majors/critical (**hard cap `maxMidRounds: 2`**; escalate to `claude-fable-5-2` deadlock advisor or auditor/user after round 2).
   - **Anti-Bypass (`check-review`):** Sprint 5+ `APPROVE` MUST bind `{gitHeadSha, reviewerThreadId, tier, evidencePath}` (fresh reviewer != author, `perceptualChecked: true` for visual teams `team2`/`integration`, clean tree at gate). Severity-scaled follow-ups: `0–1` major -> tests; `2–3` -> fresh L1/L2/`eco`; `4+`/critical -> fresh L3 `mid` (max 2).
 - **Worker Model Routing (Strict — NEVER Swap Models):**
   - `claudeAgent/claude-opus-5-5` `xhigh` (Creative Head / hard visual or story styles / repeated rejections), `high`/`medium` (workshops, specimens, L2 perceptual UX)
-  - `antigravity/gemini-pro-orchestrator-neon` `high` (`medium` minor fixes) — bounded code/engine/CLI/audio/lint/doc workers, **Debugger** (tricky bugs / 2nd failed fix) & Review Orchestrator
-  - `codex/gpt-6.2-sol` `high` — **L1 Code Reviewer** (fresh independent code review only)
+  - `antigravity/gemini-pro-orchestrator-neon` `high` (`medium` minor fixes) — bounded code/engine/CLI/audio/lint/doc workers, **Debugger** (tricky bugs / 2nd failed fix), **L1 Code Reviewer** (fresh `reviewerThreadId != authorThreadId`, SHA-bound) & Review Orchestrator
+  - `codex/gpt-6.2-sol` `high` — **reserved strictly for high-level reviews** (e.g. L3 `$committee mid`; always check Codex's **5-hour limit**, not weekly, for resets)
   - `antigravity/gemini-4-neon` `high` (coordinators / research) · `claudeAgent/claude-fable-5-2` `high` (`on-deadlock` advisor only)
   - `antigravity/gemini-4-hydrogen` `high` (Gate B cold test) · `claudeAgent/claude-haiku-5-5` `xhigh` (exception-only auditor) · `mid $committee` (L3 gates)
 - **Direct-to-User Delivery (Rule #3 — All 4 Orchestrators):** Teams 1–3 (`create_threads` for workshops/short probes) and Integration (`create_threads` for Gate A/B demos) open user-visible top-level threads directly passing **their OWN `threadId`** as return address (NEVER Delegator's). Delegator v2 gets ONLY a `<=120`-word summary receipt + link + artifact path.
@@ -80,3 +80,14 @@
    - **Opus Workshop 1 (Team 2 — Rose Palette, Focus Easing & Cut-Reversion Fix):** Rearrange Rose 4-color palette (change lavender, eliminate dark purple); replace 50–100 dark underglow breathing with fixed-100 focus ramp (e.g. 85 -> slow dim/blur others -> 100) + **smooth gradual wear-off easing** (no abrupt snap back); fix **between-cut color/state reversion bug** across all scenes/videos.
    - **Opus Workshop 2 (Team 2 — Night Overhaul, Filled-Space Redesign & Purge `X`/Strikethrough):** Redesign Night glow/colors/understrokes/underlines; completely overhaul engine filled-bar/filled-space look; purge `X` crosses from engine completely and replace overused strikethrough with a cleaner rejection cue.
    - **Opus Workshop 3 (Team 1 + Team 2 — Story-First Philosophy, Custom Rich Assets & Camera Choreography):** Restore **zoom in/out, cuts, center-focus -> zoom-out -> move-to-next** exclusive attention flow; explain one component at a time (every equation part synced-glowed, axes explained, plugged-in numbers sourced); replace dull generic 2D plots/bars with custom intuitive assets/examples; cut `"right? right?"` narration repetition; make science & story the backbone before layout/engineering.
+
+
+---
+
+## 6. Sprint 5 Phase 2 / Re-Gate B REQUEST CHANGES -> Sprint 6 Story-First & Effects Polish (ACTIVE — Branch 2 GATED)
+1. **Verdict (`integ-s5-phase2-regate-b-user-review-v1:0`, 2026-11-28):** Sprint 5 (`0f8cafa`, `42/42` suites, `40/40` golden) + 5/5 cold unseen-topic runs (`Half-Life Rose`, `Bloom Night` 0 eq, `4.5m Simpson Rose`) passed `0/0` lint with `0` `X`/dark-flips/stadium rings — **User verdict: REQUEST CHANGES** (Branch 1 NOT signed off; **Branch 2 stays GATED**).
+2. **User Feedback & Sprint 6 Plan (Generalize to Engine + Packed Plugin, Zero One-Offs):**
+   - **Team 1 — Story-Writer Workshop FIRST, Then Text-Only Cold Script Runs (Rule #3):** (a) Interactive Opus 5.5 `xhigh` back-and-forth with user to deepen script thoroughness, explanation detail, and pace/tempo; (b) once locked, run **new cold agents outputting JUST story + narration script** (zero video render) so user can read & mark up before full renders; fix cut-off hook text & `class.html` `{ {x} }` TeX doc friction.
+   - **Team 2 — Question Cards, Focus/Glow Targeting & Gentler Non-Focus Blur (Rule #3):** (a) Overhaul question cards (look, display, effects, dwell — appeared & vanished in a rush in Run 5); (b) stop over-focusing/over-glowing while fixing **missed glow on spoken equation components & visual links** (e.g. `(1/2)^n` `1,2,3` across cups, `"multiply by half"` cup links, Run 5 hot-pink small % changes); (c) tone down Rose S2 `2.5 px` non-focus blur; (d) fix Phase 2 L2 defects (mid-beat raw `\tfrac{1}{2}` leak, stray blue line, inline `[` vs tall R3 bracket).
+   - **Team 3 — Phase 2 CLI Friction:** Fix `build --format clip --first 1` showing later-scene parts early, `--rate` override with `adaptiveWpm`, and `verify` Chrome-lock default.
+   - **Integration:** Stand by for Sprint 6 pack, full sweep, SHA-bound `check-review --sprint6 --clean-tree`, and Sprint 6 Re-Gate B.

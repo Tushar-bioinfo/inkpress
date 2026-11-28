@@ -9,26 +9,32 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
-import { withBrowser } from '../tools/chrome.mjs';
+import { acquireBrowserLock, withBrowser } from '../tools/chrome.mjs';
 import { encodeWav, readWav } from '../cli/audio-sfx.mjs';
 import { lintVideoEpisode } from '../cli/video-lint.mjs';
 import {
   CLOUD_TARGET_BYTES,
   RENDER_DEFAULT_CDP_TIMEOUT_MS,
   VIDEO_MAX_BYTES,
+  buildVideoClip,
   buildVideoStageHtml,
+  computeSubsetPartOverrides,
   computeTotalFrames,
   computeVideoBitrateCap,
   createRenderCoordinator,
+  dispatchRenderTarget,
   initVideoEpisode,
   isBatchContiguous,
   isRecoverableCdpError,
   narrateVideoEpisode,
+  parseRateOption,
+  parseTriStateBoolFlag,
   renderFramesAndMux,
   renderFramesViaCloud,
   resolveCloudRenderScript,
   resolveColabRenderScript,
   resolveRenderCdpTimeoutMs,
+  resolveVideoMaxBrowsers,
   runFfmpegDirectMux,
   runVideo,
   stageCloudRenderDir,
@@ -1782,7 +1788,7 @@ describe('W6 single-pass verifyVideoEpisode, ink video lint --visual, and topic-
       const b0 = epDoc.scenes[0].beats[0];
       const b1 = epDoc.scenes[0].beats[1];
       assert.deepEqual(b0.holds, { leadSec: 0.3, postSec: 1.5 });
-      assert.deepEqual(b1.holds, { leadSec: 0.3, postSec: 1.7 });
+      assert.deepEqual(b1.holds, { leadSec: 0.3, postSec: part >= 2 ? 4.5 : 1.7 });
       assert.ok(b0.narration.includes('[pause 0.7]') && b0.narration.includes('[pause point]'));
       assert.ok(b1.narration.includes('[pause 0.7]') && b1.narration.includes('[pause point]'));
       assert.deepEqual(b0.subCues.map((s) => s.shot?.verb), ['center', 'lean', 'walk', 'back']);
@@ -1798,7 +1804,7 @@ describe('W6 single-pass verifyVideoEpisode, ink video lint --visual, and topic-
       assert.equal(b1.subCues[1].shot.frame, 'formulaEq');
       assert.equal(b1.subCues[2].shot.focus, 'formulaEq:k');
       assert.equal(b1.subCues[3].shot.focus, 'formulaEq:out');
-      assert.deepEqual(b1.subCues[4].shot, { verb: 'back' });
+      assert.deepEqual(b1.subCues[4].shot, { verb: 'back', twins: [] });
       assert.equal(epRaw.toLowerCase().includes('each block'), false, 'episode.json must not reference legacy "each block"');
       assert.ok(epDoc.class.moves[0].say.includes('each tray slot'));
       assert.ok(epDoc.class.moves[0].formulaOrigin.title.includes('each tray slot'));
@@ -2642,5 +2648,2152 @@ describe('Phase 0a --point-pause CLI wiring, validation, and stage HTML forwardi
 
     const htmlExplicit = buildVideoStageHtml({ episode: epDoc, assetsSrc, cues, numbers, pointPauseSec: 2.75 });
     assert.match(htmlExplicit, /var POINT_PAUSE_SEC = 2\.75;/);
+  });
+});
+
+function createMultiSceneSubsetFixture() {
+  const assetsSrc = `(function (global) {
+  'use strict';
+  function createAssets() {
+    var mkBox = function (x, y, w, h) { return { x: x, y: y, w: w, h: h }; };
+    var mkFig = function (id, x, y, w, h, label, extra) {
+      return Object.assign({
+        kind: 'figure',
+        box: mkBox(x, y, w, h),
+        draw: function (S, pState) {
+          S.plotBox(x, y, w, h, { seed: 4 });
+          S.label(x + w * 0.5, y + h * 0.5, label, {
+            size: 40, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+          });
+        },
+      }, extra || {});
+    };
+    return {
+      order: ['bgMark', 'banner', 'partA', 'partRetireInS01', 'partCarry', 'partDockCarry', 'partB', 'partC'],
+      anchors: {
+        bgMark: mkBox(140, 120, 220, 90),
+        banner: mkBox(140, 230, 320, 90),
+        partA: mkBox(500, 180, 560, 360),
+        partRetireInS01: mkBox(1120, 180, 520, 360),
+        partCarry: mkBox(500, 580, 560, 320),
+        partDockCarry: mkBox(1120, 580, 420, 260),
+        partB: mkBox(360, 220, 1180, 580),
+        partC: mkBox(420, 240, 1080, 540),
+      },
+      parts: {
+        bgMark: mkFig('bgMark', 140, 120, 220, 90, 'Static BG'),
+        banner: mkFig('banner', 140, 230, 320, 90, 'Init Banner', { initiallyVisible: true }),
+        partA: mkFig('partA', 500, 180, 560, 360, 'Part A'),
+        partRetireInS01: mkFig('partRetireInS01', 1120, 180, 520, 360, 'Retire S01'),
+        partCarry: mkFig('partCarry', 500, 580, 560, 320, 'Carry S01->S02'),
+        partDockCarry: mkFig('partDockCarry', 1120, 580, 420, 260, 'Dock Carry'),
+        partB: mkFig('partB', 360, 220, 1180, 580, 'Part B (S02)'),
+        partC: mkFig('partC', 420, 240, 1080, 540, 'Part C (S03)'),
+      },
+    };
+  }
+  global.__INK_VIDEO_ASSETS = createAssets;
+})(typeof window !== 'undefined' ? window : globalThis);
+`;
+
+  const episode = {
+    meta: {
+      id: 'subset-visibility-ep',
+      title: 'Multi-scene subset isolation fixture',
+      part: 1,
+      shape: 'build-by-hand',
+      style: 'build-and-break',
+    },
+    scenes: [
+      {
+        id: 's01',
+        title: 'Scene one',
+        layout: 'solo',
+        initialParts: ['partA', 'partRetireInS01', 'partCarry'],
+        beats: [
+          {
+            id: 's01.a',
+            narration: 'Inspect part A first.',
+            shows: [{ claim: 'partA shown', target: 'partA', at: 'start' }],
+            subCues: [{ at: 'start', dockChip: [{ id: 'partDockCarry', corner: 'tr' }] }],
+            holds: { leadSec: 0, postSec: 1.4 },
+          },
+          {
+            id: 's01.b',
+            narration: 'Retire temporary part cleanly.',
+            shows: [{ claim: 'partA stays visible', target: 'partA', at: 'start' }],
+            subCues: [{ at: 'start', retire: ['partRetireInS01'] }],
+            holds: { leadSec: 0, postSec: 1.4 },
+          },
+        ],
+      },
+      {
+        id: 's02',
+        title: 'Scene two',
+        layout: 'solo',
+        beats: [
+          {
+            id: 's02.a',
+            narration: 'Cut to part B cleanly.',
+            shows: [{ claim: 'partB shown', target: 'partB', at: 'start' }],
+            subCues: [
+              { at: 'start', shot: { verb: 'cut', to: ['partB'] } },
+              { at: 'start', retire: ['banner'] },
+            ],
+            holds: { leadSec: 0, postSec: 1.6 },
+          },
+        ],
+      },
+      {
+        id: 's03',
+        title: 'Scene three',
+        layout: 'solo',
+        beats: [
+          {
+            id: 's03.a',
+            narration: 'Reveal part C in final scene.',
+            shows: [{ claim: 'partC shown', target: 'partC', at: 'start' }],
+            subCues: [{ at: 'start', reveal: ['partC'] }],
+            holds: { leadSec: 0, postSec: 1.4 },
+          },
+        ],
+      },
+    ],
+  };
+
+  const cues = {
+    schemaVersion: 1,
+    scenes: {
+      s01: { sceneId: 's01', startSec: 0, endSec: 2.8, durSec: 2.8 },
+      s02: { sceneId: 's02', startSec: 2.8, endSec: 4.4, durSec: 1.6 },
+      s03: { sceneId: 's03', startSec: 4.4, endSec: 5.8, durSec: 1.4 },
+    },
+    beats: {
+      's01.a': { beatId: 's01.a', sceneId: 's01', durSec: 1.4, leadSec: 0, holdSec: 1.4, clauses: [{ index: 0, text: 'Inspect part A first.', beatStartSec: 0, beatEndSec: 0.7 }], pauses: [] },
+      's01.b': { beatId: 's01.b', sceneId: 's01', durSec: 1.4, leadSec: 0, holdSec: 1.4, clauses: [{ index: 0, text: 'Retire temporary part cleanly.', beatStartSec: 0, beatEndSec: 0.7 }], pauses: [] },
+      's02.a': { beatId: 's02.a', sceneId: 's02', durSec: 1.6, leadSec: 0, holdSec: 1.6, clauses: [{ index: 0, text: 'Cut to part B cleanly.', beatStartSec: 0, beatEndSec: 0.8 }], pauses: [] },
+      's03.a': { beatId: 's03.a', sceneId: 's03', durSec: 1.4, leadSec: 0, holdSec: 1.4, clauses: [{ index: 0, text: 'Reveal part C in final scene.', beatStartSec: 0, beatEndSec: 0.7 }], pauses: [] },
+    },
+  };
+
+  return { episode, assetsSrc, cues, numbers: {} };
+}
+
+describe('Phase 2 Bug 1: subset part visibility overrides (--first N, --scene, ?only=)', () => {
+  test('computeSubsetPartOverrides projects exact unified partOps across --first, --scene, and boundary timestamps', () => {
+    const fx = createMultiSceneSubsetFixture();
+    const ep = fx.episode;
+
+    // Full episode -> empty overrides
+    assert.deepEqual(
+      computeSubsetPartOverrides(ep, ep, fx.cues),
+      { partOps: {} },
+    );
+
+    // --first 1 (s01 only)
+    const first1Ep = { ...ep, scenes: ep.scenes.slice(0, 1) };
+    const ovFirst1 = computeSubsetPartOverrides(ep, first1Ep, fx.cues);
+    assert.deepEqual(ovFirst1.partOps.partB, [{ type: 'show', t0: 1002.8, t1: 1002.8 }]);
+    assert.deepEqual(ovFirst1.partOps.partC, [{ type: 'show', t0: 1002.8, t1: 1002.8 }]);
+    assert.deepEqual(ovFirst1.partOps.banner, [{ type: 'show', t0: 1002.8, t1: 1002.8 }]);
+    assert.equal('bgMark' in ovFirst1.partOps, false, 'unmanaged static part bgMark must stay untouched');
+    assert.deepEqual(ovFirst1.partOps.partA, [{ type: 'show', t0: 0, t1: 0 }]);
+    assert.equal(ovFirst1.partOps.partRetireInS01.length, 2);
+    assert.equal(ovFirst1.partOps.partRetireInS01[1].type, 'retire');
+
+    // --first 2 (s01 + s02)
+    const first2Ep = { ...ep, scenes: ep.scenes.slice(0, 2) };
+    const ovFirst2 = computeSubsetPartOverrides(ep, first2Ep, fx.cues);
+    assert.deepEqual(ovFirst2.partOps.partC, [{ type: 'show', t0: 1004.4, t1: 1004.4 }]);
+    assert.deepEqual(ovFirst2.partOps.partB, [{ type: 'show', t0: 3.13, t1: 3.43 }]);
+    assert.equal(ovFirst2.partOps.banner.length, 1);
+    assert.equal(ovFirst2.partOps.banner[0].type, 'retire');
+    assert.equal(ovFirst2.partOps.banner[0].t0, 2.8);
+
+    // --scene s01 matches --first 1
+    const ovScene1 = computeSubsetPartOverrides(ep, ep, fx.cues, { sceneId: 's01' });
+    assert.deepEqual(ovScene1, ovFirst1);
+
+    // --scene s02 (exact shifted prefix for prior ops, in-scene cut/retire, deferred s03)
+    const ovScene2 = computeSubsetPartOverrides(ep, ep, fx.cues, { sceneId: 's02' });
+    assert.deepEqual(ovScene2.partOps.partC, [{ type: 'show', t0: 1001.6, t1: 1001.6 }]);
+    assert.deepEqual(ovScene2.partOps.partRetireInS01, [
+      { type: 'show', t0: -2.8, t1: -2.8 },
+      { type: 'retire', t0: -1.4, t1: -0.8, drift: 40 },
+    ]);
+    assert.deepEqual(ovScene2.partOps.partA, [
+      { type: 'show', t0: -2.8, t1: -2.8 },
+      { type: 'retire', t0: 0, t1: 0.25, drift: 40 },
+    ]);
+    assert.deepEqual(ovScene2.partOps.partCarry, [
+      { type: 'show', t0: -2.8, t1: -2.8 },
+      { type: 'retire', t0: 0, t1: 0.25, drift: 40 },
+    ]);
+    assert.deepEqual(ovScene2.partOps.partDockCarry, [
+      { type: 'dock', t0: -2.8, t1: -2.2, dockCfg: { id: 'partDockCarry', corner: 'tr' } },
+    ]);
+    assert.deepEqual(ovScene2.partOps.partB, [{ type: 'show', t0: 0.33, t1: 0.63 }]);
+    assert.deepEqual(ovScene2.partOps.banner, [{ type: 'retire', t0: 0, t1: 0.6, drift: 40 }]);
+
+    // Exact boundary timestamp probe: s01 endPart reveals at s01.end (2.0s), s02 startPart reveals at s02.start (2.0s)
+    const boundaryEp = {
+      meta: { id: 'boundary-probe-ep', title: 'Boundary probe' },
+      scenes: [
+        {
+          id: 's01',
+          beats: [{
+            id: 's01.a',
+            subCues: [{ at: 2.0, reveal: ['endPart'] }],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+        {
+          id: 's02',
+          beats: [{
+            id: 's02.a',
+            subCues: [{ at: 'start', reveal: ['startPart'] }],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+      ],
+    };
+    const boundaryCues = {
+      schemaVersion: 1,
+      beats: {
+        's01.a': { beatId: 's01.a', sceneId: 's01', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+        's02.a': { beatId: 's02.a', sceneId: 's02', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+      },
+    };
+    const ovBoundaryS1 = computeSubsetPartOverrides(boundaryEp, boundaryEp, boundaryCues, { sceneId: 's01' });
+    assert.deepEqual(ovBoundaryS1.partOps.endPart, [{ type: 'show', t0: 2.0, t1: 2.4 }]);
+    assert.deepEqual(ovBoundaryS1.partOps.startPart, [{ type: 'show', t0: 1002, t1: 1002 }]);
+  });
+
+  test('subset visibility probes (initiallyVisible retire+re-reveal, solo retire+re-reveal, non-contiguous [s01,s03], crossing-cut retire) match full episode in engine VM and real Chrome', async () => {
+    const probeAssetsSrc = `(function (global) {
+  'use strict';
+  function createAssets() {
+    var mkBox = function (x, y, w, h) { return { x: x, y: y, w: w, h: h }; };
+    var mkFig = function (x, y, w, h, label, extra) {
+      return Object.assign({
+        kind: 'figure',
+        box: mkBox(x, y, w, h),
+        draw: function (S, pState) {
+          S.plotBox(x, y, w, h, { seed: 6 });
+          S.label(x + w * 0.5, y + h * 0.5, label, {
+            size: 36, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+          });
+        },
+      }, extra || {});
+    };
+    return {
+      order: ['initBanner', 'bannerOmitted', 'carrySolo', 'crossRetire', 'partB', 's02Transient', 'partC'],
+      anchors: {
+        initBanner: mkBox(100, 100, 260, 90),
+        bannerOmitted: mkBox(100, 210, 260, 90),
+        carrySolo: mkBox(420, 140, 480, 340),
+        crossRetire: mkBox(960, 140, 480, 340),
+        partB: mkBox(420, 520, 560, 340),
+        s02Transient: mkBox(1020, 520, 460, 320),
+        partC: mkBox(500, 300, 720, 420),
+      },
+      parts: {
+        initBanner: mkFig(100, 100, 260, 90, 'Init Banner', { initiallyVisible: true }),
+        bannerOmitted: mkFig(100, 210, 260, 90, 'Banner Omitted', { initiallyVisible: true }),
+        carrySolo: mkFig(420, 140, 480, 340, 'Carry Solo'),
+        crossRetire: mkFig(960, 140, 480, 340, 'Cross Retire'),
+        partB: mkFig(420, 520, 560, 340, 'Part B'),
+        s02Transient: mkFig(1020, 520, 460, 320, 'S02 Transient'),
+        partC: mkFig(500, 300, 720, 420, 'Part C'),
+      },
+    };
+  }
+  global.__INK_VIDEO_ASSETS = createAssets;
+})(typeof window !== 'undefined' ? window : globalThis);
+`;
+
+    const probeEpisode = {
+      meta: { id: 'subset-probes-ep', title: 'Subset visibility probe episode' },
+      scenes: [
+        {
+          id: 's01',
+          title: 'Scene one',
+          layout: 'solo',
+          initialParts: ['carrySolo', 'crossRetire'],
+          beats: [
+            {
+              id: 's01.a',
+              narration: 'Retire initBanner immediately and start retiring crossRetire across the scene cut.',
+              subCues: [
+                { at: 'start', retire: ['initBanner'] },
+                { at: 1.9, retire: ['crossRetire'] },
+              ],
+              holds: { leadSec: 0, postSec: 2.0 },
+            },
+          ],
+        },
+        {
+          id: 's02',
+          title: 'Scene two',
+          layout: 'solo',
+          beats: [
+            {
+              id: 's02.a',
+              narration: 'Solo partB (retiring carrySolo), briefly reveal s02Transient, then retire s02Transient and bannerOmitted.',
+              subCues: [
+                { at: 'start', solo: ['partB'] },
+                { at: 0.1, reveal: ['s02Transient'] },
+                { at: 0.7, retire: ['s02Transient', 'bannerOmitted'] },
+              ],
+              holds: { leadSec: 0, postSec: 1.5 },
+            },
+            {
+              id: 's02.b',
+              narration: 'Re-reveal initBanner and carrySolo in beat two.',
+              subCues: [
+                { at: 'start', reveal: ['initBanner', 'carrySolo'] },
+              ],
+              holds: { leadSec: 0, postSec: 1.5 },
+            },
+          ],
+        },
+        {
+          id: 's03',
+          title: 'Scene three',
+          layout: 'solo',
+          beats: [
+            {
+              id: 's03.a',
+              narration: 'Reveal partC in scene three.',
+              subCues: [
+                { at: 'start', reveal: ['partC'] },
+              ],
+              holds: { leadSec: 0, postSec: 1.5 },
+            },
+          ],
+        },
+      ],
+    };
+
+    const probeCues = {
+      schemaVersion: 1,
+      scenes: {
+        s01: { sceneId: 's01', startSec: 0, endSec: 2.0, durSec: 2.0 },
+        s02: { sceneId: 's02', startSec: 2.0, endSec: 5.0, durSec: 3.0 },
+        s03: { sceneId: 's03', startSec: 5.0, endSec: 6.5, durSec: 1.5 },
+      },
+      beats: {
+        's01.a': { beatId: 's01.a', sceneId: 's01', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+        's02.a': { beatId: 's02.a', sceneId: 's02', durSec: 1.5, leadSec: 0, holdSec: 1.5, clauses: [], pauses: [] },
+        's02.b': { beatId: 's02.b', sceneId: 's02', durSec: 1.5, leadSec: 0, holdSec: 1.5, clauses: [], pauses: [] },
+        's03.a': { beatId: 's03.a', sceneId: 's03', durSec: 1.5, leadSec: 0, holdSec: 1.5, clauses: [], pauses: [] },
+      },
+    };
+
+    // 1. Node VM evaluation comparing fullTl vs direct --scene s02 AND non-contiguous [s01, s03]
+    const stagePath = path.join(ROOT, 'engine', 'video-stage.js');
+    const vmCtx = vm.createContext({ Ink: {}, console: { warn() {}, log() {}, error() {} } });
+    vmCtx.globalThis = vmCtx;
+    vmCtx.window = vmCtx;
+    vm.runInContext(fs.readFileSync(stagePath, 'utf8'), vmCtx, { filename: 'engine/video-stage.js' });
+    vm.runInContext(probeAssetsSrc, vmCtx);
+    const probeAssets = vmCtx.__INK_VIDEO_ASSETS();
+    const fullTl = vmCtx.Ink.video.compileTimeline(probeEpisode, probeCues);
+
+    // Direct --scene s02 check
+    const s02Ov = computeSubsetPartOverrides(probeEpisode, probeEpisode, probeCues, { sceneId: 's02' });
+    const s02Tl = vmCtx.Ink.video.compileTimeline(probeEpisode, probeCues, { sceneId: 's02' });
+    for (const [pid, ops] of Object.entries(s02Ov.partOps)) {
+      s02Tl.partOps[pid] = ops.map((o) => ({ ...o }));
+    }
+
+    const fullAtCut = vmCtx.Ink.video.evaluateFrame(fullTl, 2.0, probeAssets, false, {});
+    const subAtCut = vmCtx.Ink.video.evaluateFrame(s02Tl, 0.0, probeAssets, false, {});
+    assert.equal(subAtCut.partStates.initBanner.visible, false, 'initBanner retired in s01 must be hidden at start of s02');
+    assert.equal(subAtCut.partStates.initBanner.retired, true);
+    assert.equal(subAtCut.partStates.crossRetire.visible, true, 'crossing-cut retire must remain visible at t=0 of s02');
+    assert.equal(subAtCut.partStates.crossRetire.retired, false);
+    assert.ok(
+      Math.abs(subAtCut.partStates.crossRetire.a - fullAtCut.partStates.crossRetire.a) < 1e-4,
+      `expected crossing-cut alpha ~${fullAtCut.partStates.crossRetire.a}, got ${subAtCut.partStates.crossRetire.a}`,
+    );
+    assert.ok(Math.abs(subAtCut.partStates.crossRetire.a - 0.9815) < 5e-4);
+
+    const subAtMid = vmCtx.Ink.video.evaluateFrame(s02Tl, 1.0, probeAssets, false, {});
+    assert.equal(subAtMid.partStates.initBanner.visible, false, 'initBanner stays hidden before s02.b reveal');
+    assert.equal(subAtMid.partStates.carrySolo.visible, false, 'carrySolo retired by solo at s02.a must be hidden at t=1.0');
+    assert.equal(subAtMid.partStates.crossRetire.visible, false, 'crossRetire must finish retiring after t=0.5');
+    assert.equal(subAtMid.partStates.crossRetire.retired, true);
+    assert.equal(subAtMid.partStates.crossRetire.a, 0);
+
+    const subAtReveal = vmCtx.Ink.video.evaluateFrame(s02Tl, 2.2, probeAssets, false, {});
+    assert.equal(subAtReveal.partStates.initBanner.visible, true, 'initBanner must re-reveal in s02.b');
+    assert.equal(subAtReveal.partStates.initBanner.a, 1);
+    assert.equal(subAtReveal.partStates.carrySolo.visible, true, 'carrySolo must re-reveal in s02.b');
+    assert.equal(subAtReveal.partStates.carrySolo.a, 1);
+
+    // Non-contiguous [s01, s03] check (omits s02)
+    const nonContigEp = { ...probeEpisode, scenes: [probeEpisode.scenes[0], probeEpisode.scenes[2]] };
+    const ncOv = computeSubsetPartOverrides(probeEpisode, nonContigEp, probeCues);
+    const ncTl = vmCtx.Ink.video.compileTimeline(nonContigEp, probeCues);
+    for (const [pid, ops] of Object.entries(ncOv.partOps)) {
+      ncTl.partOps[pid] = ops.map((o) => ({ ...o }));
+    }
+    for (const [subT, fullT] of [[0.5, 0.5], [1.5, 1.5], [2.1, 5.1], [3.0, 6.0]]) {
+      const fFull = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, probeAssets, false, {});
+      const fNc = vmCtx.Ink.video.evaluateFrame(ncTl, subT, probeAssets, false, {});
+      for (const pid of ['initBanner', 'bannerOmitted', 'carrySolo', 'crossRetire', 's02Transient', 'partC']) {
+        assert.equal(
+          fNc.partStates[pid].visible,
+          fFull.partStates[pid].visible,
+          `[s01,s03] mismatch for ${pid} at subT=${subT} (fullT=${fullT}): got ${fNc.partStates[pid].visible}, expected ${fFull.partStates[pid].visible}`,
+        );
+      }
+      assert.equal(fNc.partStates.s02Transient.visible, false, `omitted s02Transient must stay hidden at subT=${subT}`);
+    }
+
+    // 2. Real headless Chrome verification across direct --scene s02, non-contiguous [s01, s03], and ?only=s02
+    const stageS02Html = buildVideoStageHtml({
+      episode: probeEpisode,
+      assetsSrc: probeAssetsSrc,
+      cues: probeCues,
+      sceneId: 's02',
+    });
+    const stageNcHtml = buildVideoStageHtml({
+      episode: nonContigEp,
+      fullEpisode: probeEpisode,
+      assetsSrc: probeAssetsSrc,
+      cues: probeCues,
+    });
+    const stageFullHtml = buildVideoStageHtml({
+      episode: probeEpisode,
+      assetsSrc: probeAssetsSrc,
+      cues: probeCues,
+    });
+    const s02StagePath = path.join(TMP, 'probe-s02-stage.html');
+    const ncStagePath = path.join(TMP, 'probe-nc-stage.html');
+    const fullProbeStagePath = path.join(TMP, 'probe-full-stage.html');
+    fs.writeFileSync(s02StagePath, stageS02Html, 'utf8');
+    fs.writeFileSync(ncStagePath, stageNcHtml, 'utf8');
+    fs.writeFileSync(fullProbeStagePath, stageFullHtml, 'utf8');
+
+    const evalPartSnapshot = async (page, t) => page.eval(`(async () => {
+      await window.LL.ready;
+      await window.LL.renderAt(${Number(t)});
+      const ev = Ink.video.evaluateFrame(window.__inkVideo.timeline, ${Number(t)}, window.__INK_VIDEO_ASSETS(), false, {});
+      const out = {};
+      for (const [k, v] of Object.entries(ev.partStates)) {
+        out[k] = { visible: Boolean(v.visible), retired: Boolean(v.retired), a: Number(v.a || 0) };
+      }
+      return out;
+    })()`);
+
+    await withBrowser(async (browser) => {
+      for (const url of [
+        pathToFileURL(s02StagePath).toString(),
+        `${pathToFileURL(fullProbeStagePath).toString()}?only=s02`,
+      ]) {
+        const p = await browser.page(url, { cdpTimeoutMs: 120000 });
+        try {
+          const at0 = await evalPartSnapshot(p, 0.0);
+          assert.equal(at0.initBanner.visible, false);
+          assert.equal(at0.crossRetire.visible, true);
+          assert.equal(at0.crossRetire.retired, false);
+          assert.ok(Math.abs(at0.crossRetire.a - 0.9815) < 5e-4, `Chrome t=0 crossRetire alpha=${at0.crossRetire.a}`);
+
+          const at1 = await evalPartSnapshot(p, 1.0);
+          assert.equal(at1.initBanner.visible, false);
+          assert.equal(at1.carrySolo.visible, false);
+          assert.equal(at1.crossRetire.visible, false);
+          assert.equal(at1.crossRetire.retired, true);
+          assert.equal(at1.crossRetire.a, 0);
+          assert.equal(at1.partB.visible, true);
+
+          const at22 = await evalPartSnapshot(p, 2.2);
+          assert.equal(at22.initBanner.visible, true);
+          assert.equal(at22.initBanner.a, 1);
+          assert.equal(at22.carrySolo.visible, true);
+          assert.equal(at22.carrySolo.a, 1);
+          assert.deepEqual(p.errors, []);
+        } finally {
+          await p.close();
+        }
+      }
+
+      const pNc = await browser.page(pathToFileURL(ncStagePath).toString(), { cdpTimeoutMs: 120000 });
+      try {
+        const inS01 = await evalPartSnapshot(pNc, 1.0);
+        assert.equal(inS01.s02Transient.visible, false);
+        assert.equal(inS01.bannerOmitted.visible, true);
+        assert.equal(inS01.partC.visible, false);
+
+        const inS03 = await evalPartSnapshot(pNc, 3.0);
+        assert.equal(inS03.s02Transient.visible, false, 'omitted s02Transient must never replay in s03');
+        assert.equal(inS03.bannerOmitted.visible, false, 'bannerOmitted retired in omitted s02 must be hidden in s03');
+        assert.equal(inS03.partC.visible, true);
+        assert.deepEqual(pNc.errors, []);
+      } finally {
+        await pNc.close();
+      }
+    }, { cdpTimeoutMs: 120000 });
+  });
+
+  test('crossing-cut reconstruction preserves 30 fps frame-time visual fields (a, dx, dy, visible, retired, docked, centered) within 1e-6 across overlap ops, first-op retire, and non-contiguous [s01,s03] splices in VM & Chrome', async () => {
+    const crossAssetsSrc = `(function (global) {
+  'use strict';
+  function createAssets() {
+    var mkBox = function (x, y, w, h) { return { x: x, y: y, w: w, h: h }; };
+    var mkFig = function (x, y, w, h, label, extra) {
+      return Object.assign({
+        kind: 'figure',
+        box: mkBox(x, y, w, h),
+        draw: function (S, pState) {
+          S.plotBox(x, y, w, h, { seed: 7 });
+          S.label(x + w * 0.5, y + h * 0.5, label, {
+            size: 36, c: 'mathInk', font: 'labelVideo', preserveCase: true, qual: true, a: pState.effA,
+          });
+        },
+      }, extra || {});
+    };
+    return {
+      order: [
+        'overlapOut', 'overlapIo', 'firstRetNoInit', 'firstRetInit',
+        'ncRetCross', 'ncShowOutCross', 'ncShowIoCross',
+        'ncFirstRetNoInit', 'ncFirstRetInit', 's03Part',
+      ],
+      anchors: {
+        overlapOut: mkBox(80, 80, 320, 180),
+        overlapIo: mkBox(420, 80, 320, 180),
+        firstRetNoInit: mkBox(760, 80, 320, 180),
+        firstRetInit: mkBox(1100, 80, 320, 180),
+        ncRetCross: mkBox(80, 320, 320, 180),
+        ncShowOutCross: mkBox(420, 320, 320, 180),
+        ncShowIoCross: mkBox(760, 320, 320, 180),
+        ncFirstRetNoInit: mkBox(1100, 320, 320, 180),
+        ncFirstRetInit: mkBox(80, 560, 320, 180),
+        s03Part: mkBox(420, 560, 420, 180),
+      },
+      parts: {
+        overlapOut: mkFig(80, 80, 320, 180, 'Overlap Out'),
+        overlapIo: mkFig(420, 80, 320, 180, 'Overlap Io'),
+        firstRetNoInit: mkFig(760, 80, 320, 180, 'FirstRet NoInit'),
+        firstRetInit: mkFig(1100, 80, 320, 180, 'FirstRet Init', { initiallyVisible: true }),
+        ncRetCross: mkFig(80, 320, 320, 180, 'NC Ret Cross'),
+        ncShowOutCross: mkFig(420, 320, 320, 180, 'NC ShowOut Cross'),
+        ncShowIoCross: mkFig(760, 320, 320, 180, 'NC ShowIo Cross'),
+        ncFirstRetNoInit: mkFig(1100, 320, 320, 180, 'NC FirstRet NoInit'),
+        ncFirstRetInit: mkFig(80, 560, 320, 180, 'NC FirstRet Init', { initiallyVisible: true }),
+        s03Part: mkFig(420, 560, 420, 180, 'S03 Part'),
+      },
+    };
+  }
+  global.__INK_VIDEO_ASSETS = createAssets;
+})(typeof window !== 'undefined' ? window : globalThis);
+`;
+
+    const crossEpisode = {
+      meta: { id: 'cross-cuts-ep', title: 'Crossing cut reconstruction probe' },
+      scenes: [
+        {
+          id: 's01',
+          title: 'Scene one',
+          layout: 'solo',
+          initialParts: ['ncRetCross'],
+          beats: [{
+            id: 's01.a',
+            narration: 'Overlapping show+retire and first-op retire crossing s01->s02 at 2.0s.',
+            subCues: [
+              { at: 1.8, reveal: ['overlapOut'] },
+              { at: 1.8, reveal: ['overlapIo'], enterDur: 0.9 },
+              { at: 1.9, retire: ['overlapOut', 'overlapIo', 'firstRetNoInit', 'firstRetInit'] },
+            ],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+        {
+          id: 's02',
+          title: 'Scene two (omitted in [s01, s03])',
+          layout: 'solo',
+          beats: [{
+            id: 's02.a',
+            narration: 'Crossing retire and crossing reveals starting at 3.8-3.9s across 4.0s cut.',
+            subCues: [
+              { at: 1.8, reveal: ['ncShowIoCross'], enterDur: 0.9 },
+              { at: 1.9, retire: ['ncRetCross', 'ncFirstRetNoInit', 'ncFirstRetInit'] },
+              { at: 1.9, reveal: ['ncShowOutCross'] },
+            ],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+        {
+          id: 's03',
+          title: 'Scene three',
+          layout: 'solo',
+          beats: [{
+            id: 's03.a',
+            narration: 'Reveal final part in s03.',
+            subCues: [{ at: 'start', reveal: ['s03Part'] }],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+      ],
+    };
+
+    const crossCues = {
+      schemaVersion: 1,
+      scenes: {
+        s01: { sceneId: 's01', startSec: 0, endSec: 2.0, durSec: 2.0 },
+        s02: { sceneId: 's02', startSec: 2.0, endSec: 4.0, durSec: 2.0 },
+        s03: { sceneId: 's03', startSec: 4.0, endSec: 6.0, durSec: 2.0 },
+      },
+      beats: {
+        's01.a': { beatId: 's01.a', sceneId: 's01', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+        's02.a': { beatId: 's02.a', sceneId: 's02', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+        's03.a': { beatId: 's03.a', sceneId: 's03', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+      },
+    };
+
+    const stagePath = path.join(ROOT, 'engine', 'video-stage.js');
+    const vmCtx = vm.createContext({ Ink: {}, console: { warn() {}, log() {}, error() {} } });
+    vmCtx.globalThis = vmCtx;
+    vmCtx.window = vmCtx;
+    vm.runInContext(fs.readFileSync(stagePath, 'utf8'), vmCtx, { filename: 'engine/video-stage.js' });
+    vm.runInContext(crossAssetsSrc, vmCtx);
+    const crossAssets = vmCtx.__INK_VIDEO_ASSETS();
+    const fullTl = vmCtx.Ink.video.compileTimeline(crossEpisode, crossCues);
+
+    // 1. VM Case A: isolated s02
+    const s02Ov = computeSubsetPartOverrides(crossEpisode, crossEpisode, crossCues, { sceneId: 's02', assets: crossAssets });
+    const s02Tl = vmCtx.Ink.video.compileTimeline(crossEpisode, crossCues, { sceneId: 's02' });
+    for (const [pid, ops] of Object.entries(s02Ov.partOps)) {
+      s02Tl.partOps[pid] = ops.map((o) => ({ ...o }));
+    }
+    for (const [subT, fullT] of [[0.0, 2.0], [0.2, 2.2], [0.5, 2.5], [1.0, 3.0]]) {
+      const fEv = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, crossAssets, false, {});
+      const sEv = vmCtx.Ink.video.evaluateFrame(s02Tl, subT, crossAssets, false, {});
+      for (const pid of ['overlapOut', 'overlapIo', 'firstRetNoInit', 'firstRetInit']) {
+        assert.ok(
+          Math.abs(sEv.partStates[pid].a - fEv.partStates[pid].a) < 1e-4,
+          `Case A VM ${pid} alpha mismatch at subT=${subT} (fullT=${fullT}): got ${sEv.partStates[pid].a}, expected ${fEv.partStates[pid].a}`,
+        );
+        assert.equal(sEv.partStates[pid].visible, fEv.partStates[pid].visible, `Case A VM ${pid} visible mismatch at ${subT}`);
+        assert.equal(sEv.partStates[pid].retired, fEv.partStates[pid].retired, `Case A VM ${pid} retired mismatch at ${subT}`);
+      }
+    }
+    const vmCaseA0 = vmCtx.Ink.video.evaluateFrame(s02Tl, 0.0, crossAssets, false, {}).partStates;
+    assert.ok(Math.abs(vmCaseA0.overlapOut.a - 0.56742) < 1e-4);
+    assert.equal(vmCaseA0.firstRetNoInit.a, 0);
+    assert.ok(Math.abs(vmCaseA0.firstRetInit.a - 0.98148) < 1e-4);
+
+    // 2. VM Case B: non-contiguous [s01, s03]
+    const ncEp = { ...crossEpisode, scenes: [crossEpisode.scenes[0], crossEpisode.scenes[2]] };
+    const ncOv = computeSubsetPartOverrides(crossEpisode, ncEp, crossCues, { assets: crossAssets });
+    const ncOvFromSrc = computeSubsetPartOverrides(crossEpisode, ncEp, crossCues, { assetsSrc: crossAssetsSrc });
+    assert.deepEqual(ncOvFromSrc, ncOv, 'assetsSrc VM initiallyVisible extraction must match opts.assets');
+    const ncTl = vmCtx.Ink.video.compileTimeline(ncEp, crossCues);
+    for (const [pid, ops] of Object.entries(ncOv.partOps)) {
+      ncTl.partOps[pid] = ops.map((o) => ({ ...o }));
+    }
+    for (const preT of [1.9, 1.99]) {
+      const preSt = vmCtx.Ink.video.evaluateFrame(ncTl, preT, crossAssets, false, {}).partStates;
+      assert.equal(preSt.ncRetCross.visible, true);
+      assert.equal(preSt.ncRetCross.a, 1, `s01 ncRetCross must stay 1 at t=${preT}`);
+      assert.equal(preSt.ncShowOutCross.visible, false);
+      assert.equal(preSt.ncShowOutCross.a, 0, `s01 ncShowOutCross must stay 0 at t=${preT}`);
+      assert.equal(preSt.ncShowIoCross.visible, false);
+      assert.equal(preSt.ncShowIoCross.a, 0, `s01 ncShowIoCross must stay 0 at t=${preT}`);
+      assert.equal(preSt.ncFirstRetNoInit.a, 0);
+      assert.equal(preSt.ncFirstRetInit.a, 1);
+    }
+    for (const [subT, fullT] of [[2.0, 4.0], [2.2, 4.2], [2.3, 4.3], [2.5, 4.5], [2.7, 4.7], [3.0, 5.0]]) {
+      const fEv = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, crossAssets, false, {});
+      const nEv = vmCtx.Ink.video.evaluateFrame(ncTl, subT, crossAssets, false, {});
+      for (const pid of ['ncRetCross', 'ncShowOutCross', 'ncShowIoCross', 'ncFirstRetNoInit', 'ncFirstRetInit', 's03Part']) {
+        assert.ok(
+          Math.abs(nEv.partStates[pid].a - fEv.partStates[pid].a) < 1e-6,
+          `Case B VM ${pid} alpha mismatch at subT=${subT} (fullT=${fullT}): got ${nEv.partStates[pid].a}, expected ${fEv.partStates[pid].a}`,
+        );
+        assert.equal(nEv.partStates[pid].visible, fEv.partStates[pid].visible, `Case B VM ${pid} visible mismatch at ${subT}`);
+        assert.equal(nEv.partStates[pid].retired, fEv.partStates[pid].retired, `Case B VM ${pid} retired mismatch at ${subT}`);
+      }
+    }
+
+    // 30 fps production frame times across the entire 4.0s [s01, s03] clip (frames 0..119), including frames 65 & 68
+    const ncParts = ['ncRetCross', 'ncShowOutCross', 'ncShowIoCross', 'ncFirstRetNoInit', 'ncFirstRetInit', 's03Part'];
+    for (let frame = 0; frame < 120; frame++) {
+      const subT = frame / 30;
+      const fullT = subT < 2.0 ? subT : subT + 2.0;
+      const fEv = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, crossAssets, false, {});
+      const nEv = vmCtx.Ink.video.evaluateFrame(ncTl, subT, crossAssets, false, {});
+      for (const pid of ncParts) {
+        const fs = fEv.partStates[pid];
+        const ns = nEv.partStates[pid];
+        assert.ok(Math.abs(ns.a - fs.a) < 1e-6, `frame ${frame} (${subT.toFixed(6)}s) ${pid} a: ${ns.a} != ${fs.a}`);
+        assert.ok(Math.abs(ns.dx - fs.dx) < 1e-6, `frame ${frame} (${subT.toFixed(6)}s) ${pid} dx: ${ns.dx} != ${fs.dx}`);
+        assert.ok(Math.abs(ns.dy - fs.dy) < 1e-6, `frame ${frame} (${subT.toFixed(6)}s) ${pid} dy: ${ns.dy} != ${fs.dy}`);
+        assert.equal(ns.retired, fs.retired, `frame ${frame} ${pid} retired`);
+        assert.equal(ns.visible, fs.visible, `frame ${frame} ${pid} visible`);
+        assert.equal(ns.docked, fs.docked, `frame ${frame} ${pid} docked`);
+        assert.equal(ns.centered, fs.centered, `frame ${frame} ${pid} centered`);
+      }
+      if (frame === 65) {
+        assert.ok(Math.abs(nEv.partStates.ncRetCross.a - 0.648834) < 1e-6, `frame 65 ncRetCross.a=${nEv.partStates.ncRetCross.a}`);
+        assert.ok(Math.abs(nEv.partStates.ncFirstRetInit.a - 0.648834) < 1e-6, `frame 65 ncFirstRetInit.a=${nEv.partStates.ncFirstRetInit.a}`);
+      }
+      if (frame === 68) {
+        assert.ok(Math.abs(nEv.partStates.ncRetCross.a - 0.235254) < 1e-6, `frame 68 ncRetCross.a=${nEv.partStates.ncRetCross.a}`);
+        assert.ok(Math.abs(nEv.partStates.ncRetCross.dx - (-30.589849)) < 1e-4, `frame 68 ncRetCross.dx=${nEv.partStates.ncRetCross.dx}`);
+        assert.ok(Math.abs(nEv.partStates.ncFirstRetInit.a - 0.235254) < 1e-6, `frame 68 ncFirstRetInit.a=${nEv.partStates.ncFirstRetInit.a}`);
+        assert.ok(Math.abs(nEv.partStates.ncFirstRetInit.dx - (-30.589849)) < 1e-4, `frame 68 ncFirstRetInit.dx=${nEv.partStates.ncFirstRetInit.dx}`);
+      }
+    }
+
+    // Plain-object globalThis.__INK_VIDEO_ASSETS fixture for initiallyVisible non-contiguous splice
+    const plainObjAssetsSrc = `globalThis.__INK_VIDEO_ASSETS = ${JSON.stringify({
+      order: crossAssets.order,
+      anchors: crossAssets.anchors,
+      parts: Object.fromEntries(
+        Object.entries(crossAssets.parts).map(([k, v]) => [k, { kind: v.kind, box: v.box, ...(v.initiallyVisible ? { initiallyVisible: true } : {}) }]),
+      ),
+    })};\n`;
+    const ncOvPlain = computeSubsetPartOverrides(crossEpisode, ncEp, crossCues, { assetsSrc: plainObjAssetsSrc });
+    assert.deepEqual(ncOvPlain, ncOv, 'plain-object assetsSrc must match function assetsSrc overrides');
+
+    // 3. Real Chrome parity across --scene s02, ?only=s02, and non-contiguous [s01, s03] (function & plain-object assetsSrc)
+    const crossS02Path = path.join(TMP, 'cross-s02-stage.html');
+    const crossFullPath = path.join(TMP, 'cross-full-stage.html');
+    const crossNcPath = path.join(TMP, 'cross-nc-stage.html');
+    const crossNcPlainPath = path.join(TMP, 'cross-nc-plain-stage.html');
+    const ncStageHtml = buildVideoStageHtml({ episode: ncEp, fullEpisode: crossEpisode, assetsSrc: crossAssetsSrc, cues: crossCues });
+    fs.writeFileSync(crossS02Path, buildVideoStageHtml({ episode: crossEpisode, assetsSrc: crossAssetsSrc, cues: crossCues, sceneId: 's02' }), 'utf8');
+    fs.writeFileSync(crossFullPath, buildVideoStageHtml({ episode: crossEpisode, assetsSrc: crossAssetsSrc, cues: crossCues }), 'utf8');
+    fs.writeFileSync(crossNcPath, ncStageHtml, 'utf8');
+    fs.writeFileSync(crossNcPlainPath, buildVideoStageHtml({ episode: ncEp, fullEpisode: crossEpisode, assetsSrc: plainObjAssetsSrc, cues: crossCues }), 'utf8');
+
+    // Sol 6.2 R4 counterexamples (VM boot & stage HTML setups)
+    const runEmittedStageBootInVm = (stageHtml, assetsCode, querySearch) => {
+      const scripts = [...stageHtml.matchAll(/<script>\n([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+      const bootScript = scripts[scripts.length - 1];
+      const bootVm = vm.createContext({
+        Ink: {
+          scene(def) { return def; },
+          mount() { return {}; },
+        },
+        document: { getElementById() { return null; } },
+        location: { search: querySearch || '' },
+        URLSearchParams,
+        console: { warn() {}, log() {}, error() {} },
+      });
+      bootVm.globalThis = bootVm;
+      bootVm.window = bootVm;
+      vm.runInContext(fs.readFileSync(stagePath, 'utf8'), bootVm, { filename: 'engine/video-stage.js' });
+      vm.runInContext(assetsCode, bootVm, { filename: 'assets.js' });
+      vm.runInContext(bootScript, bootVm, { filename: 'boot.js' });
+      return bootVm;
+    };
+
+    const assertVisualFieldsClose = (actual, expected, label) => {
+      assert.ok(Math.abs(actual.a - expected.a) < 1e-6, `${label} a: ${actual.a} != ${expected.a}`);
+      assert.ok(Math.abs(actual.dx - expected.dx) < 1e-6, `${label} dx: ${actual.dx} != ${expected.dx}`);
+      assert.ok(Math.abs(actual.dy - expected.dy) < 1e-6, `${label} dy: ${actual.dy} != ${expected.dy}`);
+      assert.equal(actual.visible, expected.visible, `${label} visible`);
+      assert.equal(actual.retired, expected.retired, `${label} retired`);
+      assert.equal(actual.docked, expected.docked, `${label} docked`);
+      assert.equal(actual.centered, expected.centered, `${label} centered`);
+    };
+
+    // Counterexample 1 (Major #1): ?only=s03 and ?only=s01 on pre-cut [s01, s03] stage (VM boot)
+    const bootS03Vm = runEmittedStageBootInVm(ncStageHtml, crossAssetsSrc, '?only=s03');
+    for (const [sceneT, fullT] of [[5 / 30, 4 + 5 / 30], [8 / 30, 4 + 8 / 30]]) {
+      const fFull = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, crossAssets, false, {});
+      const fBoot = bootS03Vm.Ink.video.evaluateFrame(bootS03Vm.__inkVideo.timeline, sceneT, crossAssets, false, {});
+      for (const pid of ['ncRetCross', 'ncFirstRetInit', 'ncShowOutCross', 'ncShowIoCross', 's03Part']) {
+        assertVisualFieldsClose(fBoot.partStates[pid], fFull.partStates[pid], `VM [s01,s03]?only=s03 t=${sceneT.toFixed(6)} ${pid}`);
+      }
+      if (Math.abs(sceneT - 5 / 30) < 1e-9) {
+        assert.ok(Math.abs(fBoot.partStates.ncRetCross.a - 0.648834) < 1e-6);
+        assert.ok(Math.abs(fBoot.partStates.ncRetCross.dx - (-14.046639)) < 1e-4);
+        assert.equal(fBoot.partStates.ncRetCross.visible, true);
+        assert.equal(fBoot.partStates.ncRetCross.retired, false);
+        assert.ok(Math.abs(fBoot.partStates.ncFirstRetInit.a - 0.648834) < 1e-6);
+      }
+    }
+    const bootS01Vm = runEmittedStageBootInVm(ncStageHtml, crossAssetsSrc, '?only=s01');
+    const fBootS01 = bootS01Vm.Ink.video.evaluateFrame(bootS01Vm.__inkVideo.timeline, 1.95, crossAssets, false, {});
+    assert.equal(fBootS01.partStates.ncRetCross.a, 1);
+    assert.equal(fBootS01.partStates.ncRetCross.visible, true);
+
+    // Counterexample 2 (Major #2): scene-keyed plain assets where ncFirstRetInit has initiallyVisible: false in s01 and true in s03
+    const mkPlainSceneParts = (initVisS01Flag) => Object.fromEntries(
+      Object.entries(crossAssets.parts).map(([k, v]) => [
+        k,
+        {
+          kind: v.kind,
+          box: v.box,
+          ...((k === 'ncFirstRetInit' ? initVisS01Flag : Boolean(v.initiallyVisible)) ? { initiallyVisible: true } : {}),
+        },
+      ]),
+    );
+    const sceneKeyedPlainObj = {
+      s01: { order: crossAssets.order, anchors: crossAssets.anchors, parts: mkPlainSceneParts(false) },
+      s02: { order: crossAssets.order, anchors: crossAssets.anchors, parts: mkPlainSceneParts(false) },
+      s03: { order: crossAssets.order, anchors: crossAssets.anchors, parts: mkPlainSceneParts(true) },
+    };
+    const sceneKeyedPlainSrc = `globalThis.__INK_VIDEO_ASSETS = ${JSON.stringify(sceneKeyedPlainObj)};\n`;
+    const skOv = computeSubsetPartOverrides(crossEpisode, ncEp, crossCues, { assetsSrc: sceneKeyedPlainSrc });
+    assert.deepEqual(
+      computeSubsetPartOverrides(crossEpisode, ncEp, crossCues, { assets: sceneKeyedPlainObj }),
+      skOv,
+      'scene-keyed assets object and assetsSrc must produce identical overrides',
+    );
+    const skTl = vmCtx.Ink.video.compileTimeline(ncEp, crossCues);
+    for (const [pid, ops] of Object.entries(skOv.partOps)) {
+      skTl.partOps[pid] = ops.map((o) => ({ ...o }));
+    }
+    const skFrame10Full = vmCtx.Ink.video.evaluateFrame(fullTl, 10 / 30, sceneKeyedPlainObj.s01, false, {});
+    const skFrame10Clip = vmCtx.Ink.video.evaluateFrame(skTl, 10 / 30, sceneKeyedPlainObj.s01, false, {});
+    assert.equal(skFrame10Full.partStates.ncFirstRetInit.a, 0);
+    assert.equal(skFrame10Full.partStates.ncFirstRetInit.visible, false);
+    assert.equal(skFrame10Clip.partStates.ncFirstRetInit.a, 0, 's03 initiallyVisible must not leak into s01');
+    assert.equal(skFrame10Clip.partStates.ncFirstRetInit.visible, false);
+    for (const frame of [65, 68]) {
+      const subT = frame / 30;
+      const fullT = subT + 2.0;
+      const fFull = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, sceneKeyedPlainObj.s03, false, {});
+      const fClip = vmCtx.Ink.video.evaluateFrame(skTl, subT, sceneKeyedPlainObj.s03, false, {});
+      assertVisualFieldsClose(fClip.partStates.ncFirstRetInit, fFull.partStates.ncFirstRetInit, `VM scene-keyed frame ${frame} ncFirstRetInit`);
+    }
+    const crossNcSceneKeyedPath = path.join(TMP, 'cross-nc-scene-keyed-stage.html');
+    const ncSceneKeyedHtml = buildVideoStageHtml({ episode: ncEp, fullEpisode: crossEpisode, assetsSrc: sceneKeyedPlainSrc, cues: crossCues });
+    fs.writeFileSync(crossNcSceneKeyedPath, ncSceneKeyedHtml, 'utf8');
+    const skBootS03Vm = runEmittedStageBootInVm(ncSceneKeyedHtml, sceneKeyedPlainSrc, '?only=s03');
+    for (const [sceneT, fullT] of [[5 / 30, 4 + 5 / 30], [8 / 30, 4 + 8 / 30]]) {
+      const fFull = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, sceneKeyedPlainObj.s03, false, {});
+      const fBoot = skBootS03Vm.Ink.video.evaluateFrame(skBootS03Vm.__inkVideo.timeline, sceneT, sceneKeyedPlainObj.s03, false, {});
+      assertVisualFieldsClose(fBoot.partStates.ncFirstRetInit, fFull.partStates.ncFirstRetInit, `VM scene-keyed ?only=s03 t=${sceneT.toFixed(6)} ncFirstRetInit`);
+    }
+
+    // Counterexample 3 (Major #3): 0.7s enterDur reveal (3.9..4.6 -> 1.9..2.6) preserves < 0.7 easeOut side
+    const crossEp07 = JSON.parse(JSON.stringify(crossEpisode));
+    crossEp07.scenes[1].beats[0].subCues[2] = { at: 1.9, reveal: ['ncShowOutCross'], enterDur: 0.7 };
+    const ncEp07 = { ...crossEp07, scenes: [crossEp07.scenes[0], crossEp07.scenes[2]] };
+    const fullTl07 = vmCtx.Ink.video.compileTimeline(crossEp07, crossCues);
+    const ncOv07 = computeSubsetPartOverrides(crossEp07, ncEp07, crossCues, { assets: crossAssets });
+    const ncTl07 = vmCtx.Ink.video.compileTimeline(ncEp07, crossCues);
+    for (const [pid, ops] of Object.entries(ncOv07.partOps)) {
+      ncTl07.partOps[pid] = ops.map((o) => ({ ...o }));
+    }
+    const f07Full65 = vmCtx.Ink.video.evaluateFrame(fullTl07, 4 + 5 / 30, crossAssets, false, {});
+    const f07Clip65 = vmCtx.Ink.video.evaluateFrame(ncTl07, 65 / 30, crossAssets, false, {});
+    assert.ok(Math.abs(f07Full65.partStates.ncShowOutCross.a - 0.762769) < 1e-6);
+    assertVisualFieldsClose(f07Clip65.partStates.ncShowOutCross, f07Full65.partStates.ncShowOutCross, 'VM 0.7s enterDur frame 65 ncShowOutCross');
+    const crossNc07Path = path.join(TMP, 'cross-nc-07-stage.html');
+    const nc07Html = buildVideoStageHtml({ episode: ncEp07, fullEpisode: crossEp07, assetsSrc: crossAssetsSrc, cues: crossCues });
+    fs.writeFileSync(crossNc07Path, nc07Html, 'utf8');
+    const boot07S03Vm = runEmittedStageBootInVm(nc07Html, crossAssetsSrc, '?only=s03');
+    const f07Boot65 = boot07S03Vm.Ink.video.evaluateFrame(boot07S03Vm.__inkVideo.timeline, 5 / 30, crossAssets, false, {});
+    assertVisualFieldsClose(f07Boot65.partStates.ncShowOutCross, f07Full65.partStates.ncShowOutCross, 'VM 0.7s enterDur ?only=s03 frame 65 ncShowOutCross');
+
+    const evalSnap = async (page, t, sceneKey = null) => page.eval(`(async () => {
+      await window.LL.ready;
+      await window.LL.renderAt(${Number(t)});
+      const rawAssets = typeof window.__INK_VIDEO_ASSETS === 'function' ? window.__INK_VIDEO_ASSETS() : window.__INK_VIDEO_ASSETS;
+      const resolvedAssets = (${JSON.stringify(sceneKey)} && rawAssets && rawAssets[${JSON.stringify(sceneKey)}]) ? rawAssets[${JSON.stringify(sceneKey)}] : rawAssets;
+      const ev = Ink.video.evaluateFrame(window.__inkVideo.timeline, ${Number(t)}, resolvedAssets, false, {});
+      const out = {};
+      for (const [k, v] of Object.entries(ev.partStates)) {
+        out[k] = {
+          visible: Boolean(v.visible),
+          retired: Boolean(v.retired),
+          docked: Boolean(v.docked),
+          centered: Boolean(v.centered),
+          a: Number(v.a || 0),
+          dx: Number(v.dx || 0),
+          dy: Number(v.dy || 0),
+        };
+      }
+      return out;
+    })()`);
+
+    await withBrowser(async (browser) => {
+      for (const url of [pathToFileURL(crossS02Path).toString(), `${pathToFileURL(crossFullPath).toString()}?only=s02`]) {
+        const p = await browser.page(url, { cdpTimeoutMs: 120000 });
+        try {
+          const at0 = await evalSnap(p, 0.0);
+          assert.ok(Math.abs(at0.overlapOut.a - 0.56742) < 1e-4, `Chrome overlapOut@0=${at0.overlapOut.a}`);
+          assert.ok(Math.abs(at0.overlapIo.a - vmCaseA0.overlapIo.a) < 1e-4);
+          assert.equal(at0.firstRetNoInit.a, 0);
+          assert.ok(Math.abs(at0.firstRetInit.a - 0.98148) < 1e-4, `Chrome firstRetInit@0=${at0.firstRetInit.a}`);
+
+          const at05 = await evalSnap(p, 0.5);
+          for (const pid of ['overlapOut', 'overlapIo', 'firstRetNoInit', 'firstRetInit']) {
+            assert.equal(at05[pid].a, 0, `Chrome ${pid} must reach 0 at t=0.5`);
+            assert.equal(at05[pid].retired, true);
+            assert.equal(at05[pid].visible, false);
+          }
+          assert.deepEqual(p.errors, []);
+        } finally {
+          await p.close();
+        }
+      }
+
+      for (const ncUrl of [pathToFileURL(crossNcPath).toString(), pathToFileURL(crossNcPlainPath).toString()]) {
+        const pNc = await browser.page(ncUrl, { cdpTimeoutMs: 120000 });
+        try {
+          for (const preT of [1.9, 1.99]) {
+            const pre = await evalSnap(pNc, preT);
+            assert.equal(pre.ncRetCross.visible, true);
+            assert.equal(pre.ncRetCross.a, 1);
+            assert.equal(pre.ncFirstRetInit.visible, true);
+            assert.equal(pre.ncFirstRetInit.a, 1);
+            assert.equal(pre.ncShowOutCross.visible, false);
+            assert.equal(pre.ncShowOutCross.a, 0);
+            assert.equal(pre.ncShowIoCross.visible, false);
+            assert.equal(pre.ncShowIoCross.a, 0);
+          }
+          const at20 = await evalSnap(pNc, 2.0);
+          assert.ok(Math.abs(at20.ncRetCross.a - 0.98148) < 1e-4, `Chrome ncRetCross@2.0=${at20.ncRetCross.a}`);
+          assert.equal(at20.ncFirstRetNoInit.a, 0);
+          assert.ok(Math.abs(at20.ncFirstRetInit.a - 0.98148) < 1e-4);
+          assert.ok(Math.abs(at20.ncShowOutCross.a - vmCtx.Ink.video.evaluateFrame(fullTl, 4.0, crossAssets, false, {}).partStates.ncShowOutCross.a) < 1e-4);
+          assert.ok(Math.abs(at20.ncShowIoCross.a - vmCtx.Ink.video.evaluateFrame(fullTl, 4.0, crossAssets, false, {}).partStates.ncShowIoCross.a) < 1e-4);
+
+          const at22 = await evalSnap(pNc, 2.2);
+          assert.ok(Math.abs(at22.ncRetCross.a - 0.5) < 1e-4, `Chrome ncRetCross@2.2=${at22.ncRetCross.a}`);
+          assert.ok(Math.abs(at22.ncFirstRetInit.a - 0.5) < 1e-4);
+          assert.ok(Math.abs(at22.ncShowOutCross.a - vmCtx.Ink.video.evaluateFrame(fullTl, 4.2, crossAssets, false, {}).partStates.ncShowOutCross.a) < 1e-4);
+          assert.ok(Math.abs(at22.ncShowIoCross.a - vmCtx.Ink.video.evaluateFrame(fullTl, 4.2, crossAssets, false, {}).partStates.ncShowIoCross.a) < 1e-4);
+
+          for (const frame of [65, 68]) {
+            const subT = frame / 30;
+            const fullT = subT + 2.0;
+            const chromeSt = await evalSnap(pNc, subT);
+            const fullSt = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, crossAssets, false, {}).partStates;
+            for (const pid of ncParts) {
+              assertVisualFieldsClose(chromeSt[pid], fullSt[pid], `Chrome frame ${frame} ${pid}`);
+            }
+          }
+
+          const at25 = await evalSnap(pNc, 2.5);
+          assert.equal(at25.ncRetCross.visible, false);
+          assert.equal(at25.ncRetCross.retired, true);
+          assert.equal(at25.ncRetCross.a, 0);
+          assert.equal(at25.ncShowOutCross.visible, true);
+          assert.equal(at25.ncShowOutCross.a, 1);
+
+          const at27 = await evalSnap(pNc, 2.7);
+          assert.equal(at27.ncShowIoCross.visible, true);
+          assert.equal(at27.ncShowIoCross.a, 1);
+          assert.deepEqual(pNc.errors, []);
+        } finally {
+          await pNc.close();
+        }
+      }
+
+      // Chrome Counterexample 1 (Major #1): ?only=s03 on pre-cut [s01, s03] stage
+      const pNcOnly3 = await browser.page(`${pathToFileURL(crossNcPath).toString()}?only=s03`, { cdpTimeoutMs: 120000 });
+      try {
+        for (const [sceneT, fullT] of [[5 / 30, 4 + 5 / 30], [8 / 30, 4 + 8 / 30]]) {
+          const chromeSt = await evalSnap(pNcOnly3, sceneT);
+          const fullSt = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, crossAssets, false, {}).partStates;
+          for (const pid of ['ncRetCross', 'ncFirstRetInit', 'ncShowOutCross', 'ncShowIoCross', 's03Part']) {
+            assertVisualFieldsClose(chromeSt[pid], fullSt[pid], `Chrome [s01,s03]?only=s03 t=${sceneT.toFixed(6)} ${pid}`);
+          }
+          if (Math.abs(sceneT - 5 / 30) < 1e-9) {
+            assert.ok(Math.abs(chromeSt.ncRetCross.a - 0.648834) < 1e-6);
+            assert.ok(Math.abs(chromeSt.ncRetCross.dx - (-14.046639)) < 1e-4);
+            assert.equal(chromeSt.ncRetCross.visible, true);
+            assert.equal(chromeSt.ncRetCross.retired, false);
+            assert.ok(Math.abs(chromeSt.ncFirstRetInit.a - 0.648834) < 1e-6);
+          }
+        }
+        assert.deepEqual(pNcOnly3.errors, []);
+      } finally {
+        await pNcOnly3.close();
+      }
+
+      // Chrome Counterexample 2 (Major #2): scene-keyed plain assets (initiallyVisible false in s01, true in s03)
+      const pSk = await browser.page(pathToFileURL(crossNcSceneKeyedPath).toString(), { cdpTimeoutMs: 120000 });
+      try {
+        const skChrome10 = await evalSnap(pSk, 10 / 30, 's01');
+        assert.equal(skChrome10.ncFirstRetInit.a, 0, 'Chrome s01 frame 10 ncFirstRetInit must stay hidden');
+        assert.equal(skChrome10.ncFirstRetInit.visible, false);
+        for (const frame of [65, 68]) {
+          const subT = frame / 30;
+          const fullT = subT + 2.0;
+          const skChromeSt = await evalSnap(pSk, subT, 's03');
+          const skFullSt = vmCtx.Ink.video.evaluateFrame(fullTl, fullT, sceneKeyedPlainObj.s03, false, {}).partStates;
+          assertVisualFieldsClose(skChromeSt.ncFirstRetInit, skFullSt.ncFirstRetInit, `Chrome scene-keyed frame ${frame} ncFirstRetInit`);
+        }
+        assert.deepEqual(pSk.errors, []);
+      } finally {
+        await pSk.close();
+      }
+
+      // Chrome Counterexample 3 (Major #3): 0.7s enterDur reveal parity
+      const p07 = await browser.page(pathToFileURL(crossNc07Path).toString(), { cdpTimeoutMs: 120000 });
+      try {
+        const ch07_65 = await evalSnap(p07, 65 / 30);
+        assertVisualFieldsClose(ch07_65.ncShowOutCross, f07Full65.partStates.ncShowOutCross, 'Chrome 0.7s enterDur frame 65 ncShowOutCross');
+        assert.ok(Math.abs(ch07_65.ncShowOutCross.a - 0.762769) < 1e-6);
+        assert.deepEqual(p07.errors, []);
+      } finally {
+        await p07.close();
+      }
+    }, { cdpTimeoutMs: 120000 });
+  });
+
+  test('per-scene initiallyVisible does not leak across contiguous --first 2, non-contiguous [s01,s03], or gated [s01,s03,s04] in VM & Chrome', async () => {
+    const stagePath = path.join(ROOT, 'engine', 'video-stage.js');
+    const vmCtx = vm.createContext({ Ink: {}, console: { warn() {}, log() {}, error() {} } });
+    vmCtx.globalThis = vmCtx;
+    vmCtx.window = vmCtx;
+    vm.runInContext(fs.readFileSync(stagePath, 'utf8'), vmCtx, { filename: 'engine/video-stage.js' });
+
+    const runEmittedStageBootInVm = (stageHtml, assetsCode, querySearch) => {
+      const scripts = [...stageHtml.matchAll(/<script>\n([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+      const bootScript = scripts[scripts.length - 1];
+      const bootVm = vm.createContext({
+        Ink: {
+          scene(def) { return def; },
+          mount() { return {}; },
+        },
+        document: { getElementById() { return null; } },
+        location: { search: querySearch || '' },
+        URLSearchParams,
+        console: { warn() {}, log() {}, error() {} },
+      });
+      bootVm.globalThis = bootVm;
+      bootVm.window = bootVm;
+      vm.runInContext(fs.readFileSync(stagePath, 'utf8'), bootVm, { filename: 'engine/video-stage.js' });
+      vm.runInContext(assetsCode, bootVm, { filename: 'assets.js' });
+      vm.runInContext(bootScript, bootVm, { filename: 'boot.js' });
+      return bootVm;
+    };
+
+    const assertVisualFieldsClose = (actual, expected, label) => {
+      assert.ok(Math.abs(actual.a - expected.a) < 1e-6, `${label} a: ${actual.a} != ${expected.a}`);
+      assert.ok(Math.abs(actual.dx - expected.dx) < 1e-6, `${label} dx: ${actual.dx} != ${expected.dx}`);
+      assert.ok(Math.abs(actual.dy - expected.dy) < 1e-6, `${label} dy: ${actual.dy} != ${expected.dy}`);
+      assert.equal(actual.visible, expected.visible, `${label} visible`);
+      assert.equal(actual.retired, expected.retired, `${label} retired`);
+      assert.equal(actual.docked, expected.docked, `${label} docked`);
+      assert.equal(actual.centered, expected.centered, `${label} centered`);
+    };
+
+    const evalSnap = async (page, t, sceneKey = null) => page.eval(`(async () => {
+      await window.LL.ready;
+      await window.LL.renderAt(${Number(t)});
+      const rawAssets = typeof window.__INK_VIDEO_ASSETS === 'function' ? window.__INK_VIDEO_ASSETS() : window.__INK_VIDEO_ASSETS;
+      const resolvedAssets = (${JSON.stringify(sceneKey)} && rawAssets && rawAssets[${JSON.stringify(sceneKey)}]) ? rawAssets[${JSON.stringify(sceneKey)}] : rawAssets;
+      const ev = Ink.video.evaluateFrame(window.__inkVideo.timeline, ${Number(t)}, resolvedAssets, false, {});
+      const out = {};
+      for (const [k, v] of Object.entries(ev.partStates)) {
+        out[k] = {
+          visible: Boolean(v.visible),
+          retired: Boolean(v.retired),
+          docked: Boolean(v.docked),
+          centered: Boolean(v.centered),
+          a: Number(v.a || 0),
+          dx: Number(v.dx || 0),
+          dy: Number(v.dy || 0),
+        };
+      }
+      return out;
+    })()`);
+
+    const applyOv = (tl, ov) => {
+      for (const [pid, ops] of Object.entries(ov.partOps)) {
+        tl.partOps[pid] = ops.map((o) => ({ ...o }));
+      }
+    };
+
+    const mkPlainSceneAsset = (order, anchors, boxes, initSet) => ({
+      order,
+      anchors,
+      parts: Object.fromEntries(order.map((pid) => {
+        const b = boxes[pid];
+        return [pid, {
+          kind: 'figure',
+          box: { ...b },
+          plotBox: { ...b, edges: true },
+          ...(initSet.has(pid) ? { initiallyVisible: true } : {}),
+        }];
+      })),
+    });
+
+    // Repro A & B: 3-scene fixture (s01: true, s02: false, s03: false)
+    const order3 = ['retS02Part', 'revS03Part'];
+    const boxes3 = {
+      retS02Part: { x: 100, y: 120, w: 360, h: 200 },
+      revS03Part: { x: 540, y: 120, w: 360, h: 200 },
+    };
+    const assets3Obj = {
+      s01: mkPlainSceneAsset(order3, boxes3, boxes3, new Set(['retS02Part', 'revS03Part'])),
+      s02: mkPlainSceneAsset(order3, boxes3, boxes3, new Set()),
+      s03: mkPlainSceneAsset(order3, boxes3, boxes3, new Set()),
+    };
+    const assets3Src = `globalThis.__INK_VIDEO_ASSETS = ${JSON.stringify(assets3Obj)};\n`;
+
+    const ep3 = {
+      meta: { id: 'initvis-3s-ep', title: 'Per-scene initiallyVisible 3-scene probe' },
+      scenes: [
+        {
+          id: 's01',
+          title: 'Scene 1',
+          layout: 'solo',
+          beats: [{ id: 's01.a', narration: 'Scene one.', subCues: [], holds: { leadSec: 0, postSec: 2.0 } }],
+        },
+        {
+          id: 's02',
+          title: 'Scene 2',
+          layout: 'solo',
+          beats: [{
+            id: 's02.a',
+            narration: 'Retire part in scene two.',
+            subCues: [{ at: 1.9, retire: ['retS02Part'] }],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+        {
+          id: 's03',
+          title: 'Scene 3',
+          layout: 'solo',
+          beats: [{
+            id: 's03.a',
+            narration: 'Reveal part in scene three.',
+            subCues: [{ at: 1.0, reveal: ['revS03Part'] }],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+      ],
+    };
+    const cues3 = {
+      schemaVersion: 1,
+      scenes: {
+        s01: { sceneId: 's01', startSec: 0, endSec: 2.0, durSec: 2.0 },
+        s02: { sceneId: 's02', startSec: 2.0, endSec: 4.0, durSec: 2.0 },
+        s03: { sceneId: 's03', startSec: 4.0, endSec: 6.0, durSec: 2.0 },
+      },
+      beats: {
+        's01.a': { beatId: 's01.a', sceneId: 's01', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+        's02.a': { beatId: 's02.a', sceneId: 's02', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+        's03.a': { beatId: 's03.a', sceneId: 's03', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+      },
+    };
+
+    const fullTl3 = vmCtx.Ink.video.compileTimeline(ep3, cues3);
+
+    // Repro A: Contiguous --first 2 ([s01, s02])
+    const first2Ep = { ...ep3, scenes: ep3.scenes.slice(0, 2) };
+    const ovFirst2 = computeSubsetPartOverrides(ep3, first2Ep, cues3, { assetsSrc: assets3Src });
+    assert.deepEqual(
+      computeSubsetPartOverrides(ep3, first2Ep, cues3, { assets: assets3Obj }),
+      ovFirst2,
+      'Repro A: assets and assetsSrc must yield identical overrides',
+    );
+    assert.equal(ovFirst2.partOps.retS02Part.some((op) => op.type === 'show' && op.t0 <= 0.01), false, 'j=0 must not inject synthetic show@0 for retS02Part');
+    assert.equal(ovFirst2.partOps.revS03Part.some((op) => op.type === 'show' && op.t0 <= 10), false, 'j=0 must not inject synthetic show@0 for revS03Part');
+
+    const first2Tl = vmCtx.Ink.video.compileTimeline(first2Ep, cues3);
+    applyOv(first2Tl, ovFirst2);
+    const first2Html = buildVideoStageHtml({ episode: first2Ep, fullEpisode: ep3, assetsSrc: assets3Src, cues: cues3 });
+    const first2BootVm = runEmittedStageBootInVm(first2Html, assets3Src, '');
+    const first2Only2BootVm = runEmittedStageBootInVm(first2Html, assets3Src, '?only=s02');
+
+    for (const [subT, fullT, sKey] of [[1.0, 1.0, 's01'], [2.5, 2.5, 's02'], [118 / 30, 118 / 30, 's02']]) {
+      const fEv = vmCtx.Ink.video.evaluateFrame(fullTl3, fullT, assets3Obj[sKey], false, {});
+      const cEv = vmCtx.Ink.video.evaluateFrame(first2Tl, subT, assets3Obj[sKey], false, {});
+      const bEv = first2BootVm.Ink.video.evaluateFrame(first2BootVm.__inkVideo.timeline, subT, assets3Obj[sKey], false, {});
+      for (const pid of order3) {
+        assertVisualFieldsClose(cEv.partStates[pid], fEv.partStates[pid], `Repro A VM clip t=${subT.toFixed(6)} ${pid}`);
+        assertVisualFieldsClose(bEv.partStates[pid], fEv.partStates[pid], `Repro A VM boot t=${subT.toFixed(6)} ${pid}`);
+      }
+      if (sKey === 's02') {
+        assert.equal(cEv.partStates.retS02Part.a, 0);
+        assert.equal(cEv.partStates.retS02Part.visible, false);
+        assert.equal(cEv.partStates.retS02Part.retired, false);
+        assert.equal(cEv.partStates.revS03Part.a, 0);
+        assert.equal(cEv.partStates.revS03Part.visible, false);
+        assert.equal(cEv.partStates.revS03Part.retired, false);
+      } else {
+        assert.equal(cEv.partStates.retS02Part.a, 1);
+        assert.equal(cEv.partStates.retS02Part.visible, true);
+      }
+    }
+    for (const [onlyT, fullT] of [[0.5, 2.5], [58 / 30, 118 / 30]]) {
+      const fEv = vmCtx.Ink.video.evaluateFrame(fullTl3, fullT, assets3Obj.s02, false, {});
+      const oEv = first2Only2BootVm.Ink.video.evaluateFrame(first2Only2BootVm.__inkVideo.timeline, onlyT, assets3Obj.s02, false, {});
+      for (const pid of order3) {
+        assertVisualFieldsClose(oEv.partStates[pid], fEv.partStates[pid], `Repro A VM ?only=s02 t=${onlyT.toFixed(6)} ${pid}`);
+      }
+    }
+
+    // Repro B: Non-contiguous [s01, s03] (no spurious _subsetGate retire)
+    const nc13Ep = { ...ep3, scenes: [ep3.scenes[0], ep3.scenes[2]] };
+    const ovNc13 = computeSubsetPartOverrides(ep3, nc13Ep, cues3, { assetsSrc: assets3Src });
+    assert.equal(ovNc13.partOps.revS03Part.some((op) => op._subsetGate || op.type === 'retire'), false, 'Repro B: revS03Part must not emit spurious _subsetGate retire');
+
+    const nc13Tl = vmCtx.Ink.video.compileTimeline(nc13Ep, cues3);
+    applyOv(nc13Tl, ovNc13);
+    const nc13Html = buildVideoStageHtml({ episode: nc13Ep, fullEpisode: ep3, assetsSrc: assets3Src, cues: cues3 });
+    const nc13BootVm = runEmittedStageBootInVm(nc13Html, assets3Src, '');
+    const nc13Only1BootVm = runEmittedStageBootInVm(nc13Html, assets3Src, '?only=s01');
+    const nc13Only3BootVm = runEmittedStageBootInVm(nc13Html, assets3Src, '?only=s03');
+
+    for (const [subT, fullT, sKey] of [[1.0, 1.0, 's01'], [2.1, 4.1, 's03'], [3.5, 5.5, 's03']]) {
+      const fEv = vmCtx.Ink.video.evaluateFrame(fullTl3, fullT, assets3Obj[sKey], false, {});
+      const cEv = vmCtx.Ink.video.evaluateFrame(nc13Tl, subT, assets3Obj[sKey], false, {});
+      const bEv = nc13BootVm.Ink.video.evaluateFrame(nc13BootVm.__inkVideo.timeline, subT, assets3Obj[sKey], false, {});
+      assertVisualFieldsClose(cEv.partStates.revS03Part, fEv.partStates.revS03Part, `Repro B VM clip t=${subT} revS03Part`);
+      assertVisualFieldsClose(bEv.partStates.revS03Part, fEv.partStates.revS03Part, `Repro B VM boot t=${subT} revS03Part`);
+      if (subT === 2.1) {
+        assert.equal(cEv.partStates.revS03Part.a, 0);
+        assert.equal(cEv.partStates.revS03Part.visible, false);
+        assert.equal(cEv.partStates.revS03Part.retired, false, 'Repro B: must not set retired=true before reveal in s03');
+      } else {
+        assert.equal(cEv.partStates.revS03Part.a, 1);
+        assert.equal(cEv.partStates.revS03Part.visible, true);
+        assert.equal(cEv.partStates.revS03Part.retired, false);
+      }
+    }
+    assertVisualFieldsClose(
+      nc13Only1BootVm.Ink.video.evaluateFrame(nc13Only1BootVm.__inkVideo.timeline, 1.0, assets3Obj.s01, false, {}).partStates.revS03Part,
+      vmCtx.Ink.video.evaluateFrame(fullTl3, 1.0, assets3Obj.s01, false, {}).partStates.revS03Part,
+      'Repro B VM ?only=s01 t=1.0 revS03Part',
+    );
+    for (const [onlyT, fullT] of [[0.1, 4.1], [1.5, 5.5]]) {
+      assertVisualFieldsClose(
+        nc13Only3BootVm.Ink.video.evaluateFrame(nc13Only3BootVm.__inkVideo.timeline, onlyT, assets3Obj.s03, false, {}).partStates.revS03Part,
+        vmCtx.Ink.video.evaluateFrame(fullTl3, fullT, assets3Obj.s03, false, {}).partStates.revS03Part,
+        `Repro B VM ?only=s03 t=${onlyT} revS03Part`,
+      );
+    }
+
+    // Repro C: 4-scene [s01, s03, s04] (s03: true, s01/s02/s04: false), both without & with prior ops before s03
+    const order4 = ['partNoPrior', 'partPriorS02Retire', 'partPriorS01Op'];
+    const boxes4 = {
+      partNoPrior: { x: 100, y: 120, w: 340, h: 180 },
+      partPriorS02Retire: { x: 480, y: 120, w: 340, h: 180 },
+      partPriorS01Op: { x: 860, y: 120, w: 340, h: 180 },
+    };
+    const assets4Obj = {
+      s01: mkPlainSceneAsset(order4, boxes4, boxes4, new Set()),
+      s02: mkPlainSceneAsset(order4, boxes4, boxes4, new Set()),
+      s03: mkPlainSceneAsset(order4, boxes4, boxes4, new Set(order4)),
+      s04: mkPlainSceneAsset(order4, boxes4, boxes4, new Set()),
+    };
+    const assets4Src = `globalThis.__INK_VIDEO_ASSETS = ${JSON.stringify(assets4Obj)};\n`;
+
+    const ep4 = {
+      meta: { id: 'initvis-4s-ep', title: 'Contiguous successor after gated scene probe' },
+      scenes: [
+        {
+          id: 's01',
+          title: 'Scene 1',
+          layout: 'solo',
+          beats: [{
+            id: 's01.a',
+            narration: 'Reveal and retire partPriorS01Op in s01.',
+            subCues: [
+              { at: 0.5, reveal: ['partPriorS01Op'] },
+              { at: 1.0, retire: ['partPriorS01Op'] },
+            ],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+        {
+          id: 's02',
+          title: 'Scene 2 (omitted)',
+          layout: 'solo',
+          beats: [{
+            id: 's02.a',
+            narration: 'Crossing retire for partPriorS02Retire in s02.',
+            subCues: [{ at: 1.9, retire: ['partPriorS02Retire'] }],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+        {
+          id: 's03',
+          title: 'Scene 3 (initiallyVisible=true)',
+          layout: 'solo',
+          beats: [{ id: 's03.a', narration: 'Scene three.', subCues: [], holds: { leadSec: 0, postSec: 2.0 } }],
+        },
+        {
+          id: 's04',
+          title: 'Scene 4 (initiallyVisible=false)',
+          layout: 'solo',
+          beats: [{
+            id: 's04.a',
+            narration: 'Reveal all three parts in s04.',
+            subCues: [{ at: 1.5, reveal: order4 }],
+            holds: { leadSec: 0, postSec: 2.0 },
+          }],
+        },
+      ],
+    };
+    const cues4 = {
+      schemaVersion: 1,
+      scenes: {
+        s01: { sceneId: 's01', startSec: 0, endSec: 2.0, durSec: 2.0 },
+        s02: { sceneId: 's02', startSec: 2.0, endSec: 4.0, durSec: 2.0 },
+        s03: { sceneId: 's03', startSec: 4.0, endSec: 6.0, durSec: 2.0 },
+        s04: { sceneId: 's04', startSec: 6.0, endSec: 8.0, durSec: 2.0 },
+      },
+      beats: {
+        's01.a': { beatId: 's01.a', sceneId: 's01', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+        's02.a': { beatId: 's02.a', sceneId: 's02', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+        's03.a': { beatId: 's03.a', sceneId: 's03', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+        's04.a': { beatId: 's04.a', sceneId: 's04', durSec: 2.0, leadSec: 0, holdSec: 2.0, clauses: [], pauses: [] },
+      },
+    };
+
+    const fullTl4 = vmCtx.Ink.video.compileTimeline(ep4, cues4);
+    const nc134Ep = { ...ep4, scenes: [ep4.scenes[0], ep4.scenes[2], ep4.scenes[3]] };
+    const ovNc134 = computeSubsetPartOverrides(ep4, nc134Ep, cues4, { assetsSrc: assets4Src });
+    assert.deepEqual(
+      computeSubsetPartOverrides(ep4, nc134Ep, cues4, { assets: assets4Obj }),
+      ovNc134,
+      'Repro C: assets and assetsSrc must yield identical overrides',
+    );
+    assert.equal(ovNc134.partOps.partNoPrior.filter((op) => op._subsetGate).length, 0, 'partNoPrior must not emit gate');
+    assert.deepEqual(
+      ovNc134.partOps.partPriorS02Retire.filter((op) => op._subsetGate).map((op) => op.t0),
+      [2.000001, 4.000001],
+      'partPriorS02Retire must gate s03 and re-gate contiguous s04',
+    );
+    assert.deepEqual(
+      ovNc134.partOps.partPriorS01Op.filter((op) => op._subsetGate).map((op) => op.t0),
+      [2.000001, 4.000001],
+      'partPriorS01Op must gate s03 and re-gate contiguous s04',
+    );
+
+    const nc134Tl = vmCtx.Ink.video.compileTimeline(nc134Ep, cues4);
+    applyOv(nc134Tl, ovNc134);
+    const nc134Html = buildVideoStageHtml({ episode: nc134Ep, fullEpisode: ep4, assetsSrc: assets4Src, cues: cues4 });
+    const nc134BootVm = runEmittedStageBootInVm(nc134Html, assets4Src, '');
+    const nc134Only3BootVm = runEmittedStageBootInVm(nc134Html, assets4Src, '?only=s03');
+    const nc134Only4BootVm = runEmittedStageBootInVm(nc134Html, assets4Src, '?only=s04');
+
+    for (const [subT, fullT, sKey] of [[0.5, 0.5, 's01'], [2.1, 4.1, 's03'], [4.5, 6.5, 's04'], [5.95, 7.95, 's04']]) {
+      const fEv = vmCtx.Ink.video.evaluateFrame(fullTl4, fullT, assets4Obj[sKey], false, {});
+      const cEv = vmCtx.Ink.video.evaluateFrame(nc134Tl, subT, assets4Obj[sKey], false, {});
+      const bEv = nc134BootVm.Ink.video.evaluateFrame(nc134BootVm.__inkVideo.timeline, subT, assets4Obj[sKey], false, {});
+      for (const pid of order4) {
+        assertVisualFieldsClose(cEv.partStates[pid], fEv.partStates[pid], `Repro C VM clip t=${subT} ${pid}`);
+        assertVisualFieldsClose(bEv.partStates[pid], fEv.partStates[pid], `Repro C VM boot t=${subT} ${pid}`);
+      }
+      if (subT === 0.5) {
+        for (const pid of order4) {
+          assert.equal(cEv.partStates[pid].a, 0);
+          assert.equal(cEv.partStates[pid].visible, false);
+          assert.equal(cEv.partStates[pid].retired, false);
+        }
+      } else if (subT === 2.1) {
+        assert.equal(cEv.partStates.partNoPrior.a, 1);
+        assert.equal(cEv.partStates.partNoPrior.visible, true);
+        assert.ok(cEv.partStates.partPriorS02Retire.a > 0.5);
+        assert.equal(cEv.partStates.partPriorS02Retire.visible, true);
+        assert.equal(cEv.partStates.partPriorS02Retire.retired, false);
+        assert.equal(cEv.partStates.partPriorS01Op.a, 0);
+        assert.equal(cEv.partStates.partPriorS01Op.visible, false);
+        assert.equal(cEv.partStates.partPriorS01Op.retired, true);
+      } else if (subT === 4.5) {
+        for (const pid of order4) {
+          assert.equal(cEv.partStates[pid].a, 0, `Repro C s04 t=4.5 ${pid} must stay hidden`);
+          assert.equal(cEv.partStates[pid].visible, false);
+        }
+        assert.equal(cEv.partStates.partNoPrior.retired, false);
+        assert.equal(cEv.partStates.partPriorS02Retire.retired, true);
+        assert.equal(cEv.partStates.partPriorS01Op.retired, true);
+      } else if (subT === 5.95) {
+        for (const pid of order4) {
+          assert.equal(cEv.partStates[pid].a, 1);
+          assert.equal(cEv.partStates[pid].visible, true);
+          assert.equal(cEv.partStates[pid].retired, false);
+        }
+      }
+    }
+    for (const pid of order4) {
+      assertVisualFieldsClose(
+        nc134Only3BootVm.Ink.video.evaluateFrame(nc134Only3BootVm.__inkVideo.timeline, 0.1, assets4Obj.s03, false, {}).partStates[pid],
+        vmCtx.Ink.video.evaluateFrame(fullTl4, 4.1, assets4Obj.s03, false, {}).partStates[pid],
+        `Repro C VM ?only=s03 t=0.1 ${pid}`,
+      );
+      assertVisualFieldsClose(
+        nc134Only4BootVm.Ink.video.evaluateFrame(nc134Only4BootVm.__inkVideo.timeline, 0.5, assets4Obj.s04, false, {}).partStates[pid],
+        vmCtx.Ink.video.evaluateFrame(fullTl4, 6.5, assets4Obj.s04, false, {}).partStates[pid],
+        `Repro C VM ?only=s04 t=0.5 ${pid}`,
+      );
+    }
+
+    // Real Chrome parity for Repro A, Repro B, and Repro C
+    const first2StagePath = path.join(TMP, 'initvis-first2-stage.html');
+    const nc13StagePath = path.join(TMP, 'initvis-nc13-stage.html');
+    const nc134StagePath = path.join(TMP, 'initvis-nc134-stage.html');
+    fs.writeFileSync(first2StagePath, first2Html, 'utf8');
+    fs.writeFileSync(nc13StagePath, nc13Html, 'utf8');
+    fs.writeFileSync(nc134StagePath, nc134Html, 'utf8');
+
+    await withBrowser(async (browser) => {
+      const pFirst2 = await browser.page(pathToFileURL(first2StagePath).toString(), { cdpTimeoutMs: 120000 });
+      try {
+        for (const [subT, fullT, sKey] of [[1.0, 1.0, 's01'], [2.5, 2.5, 's02'], [118 / 30, 118 / 30, 's02']]) {
+          const chSt = await evalSnap(pFirst2, subT, sKey);
+          const fSt = vmCtx.Ink.video.evaluateFrame(fullTl3, fullT, assets3Obj[sKey], false, {}).partStates;
+          for (const pid of order3) {
+            assertVisualFieldsClose(chSt[pid], fSt[pid], `Chrome Repro A t=${subT.toFixed(6)} ${pid}`);
+          }
+          if (sKey === 's02') {
+            assert.equal(chSt.retS02Part.a, 0);
+            assert.equal(chSt.retS02Part.visible, false);
+            assert.equal(chSt.retS02Part.retired, false);
+            assert.equal(chSt.revS03Part.a, 0);
+            assert.equal(chSt.revS03Part.visible, false);
+            assert.equal(chSt.revS03Part.retired, false);
+          }
+        }
+        assert.deepEqual(pFirst2.errors, []);
+      } finally {
+        await pFirst2.close();
+      }
+
+      const pNc13 = await browser.page(pathToFileURL(nc13StagePath).toString(), { cdpTimeoutMs: 120000 });
+      try {
+        for (const [subT, fullT, sKey] of [[1.0, 1.0, 's01'], [2.1, 4.1, 's03'], [3.5, 5.5, 's03']]) {
+          const chSt = await evalSnap(pNc13, subT, sKey);
+          const fSt = vmCtx.Ink.video.evaluateFrame(fullTl3, fullT, assets3Obj[sKey], false, {}).partStates;
+          assertVisualFieldsClose(chSt.revS03Part, fSt.revS03Part, `Chrome Repro B t=${subT} revS03Part`);
+          if (subT === 2.1) {
+            assert.equal(chSt.revS03Part.a, 0);
+            assert.equal(chSt.revS03Part.visible, false);
+            assert.equal(chSt.revS03Part.retired, false);
+          }
+        }
+        assert.deepEqual(pNc13.errors, []);
+      } finally {
+        await pNc13.close();
+      }
+
+      const pNc134 = await browser.page(pathToFileURL(nc134StagePath).toString(), { cdpTimeoutMs: 120000 });
+      try {
+        for (const [subT, fullT, sKey] of [[0.5, 0.5, 's01'], [2.1, 4.1, 's03'], [4.5, 6.5, 's04'], [5.95, 7.95, 's04']]) {
+          const chSt = await evalSnap(pNc134, subT, sKey);
+          const fSt = vmCtx.Ink.video.evaluateFrame(fullTl4, fullT, assets4Obj[sKey], false, {}).partStates;
+          for (const pid of order4) {
+            assertVisualFieldsClose(chSt[pid], fSt[pid], `Chrome Repro C t=${subT} ${pid}`);
+          }
+          if (subT === 4.5) {
+            for (const pid of order4) {
+              assert.equal(chSt[pid].a, 0);
+              assert.equal(chSt[pid].visible, false);
+            }
+          }
+        }
+        assert.deepEqual(pNc134.errors, []);
+      } finally {
+        await pNc134.close();
+      }
+    }, { cdpTimeoutMs: 120000 });
+  });
+
+  test('real headless Chrome hides deferred/retired-before parts on sliced clips, --scene, ?only=, cloud stage, and buildVideoClip --first 1', async () => {
+    const fx = createMultiSceneSubsetFixture();
+    const subset1Ep = { ...fx.episode, scenes: fx.episode.scenes.slice(0, 1) };
+
+    const stageClipHtml = buildVideoStageHtml({
+      episode: subset1Ep,
+      fullEpisode: fx.episode,
+      assetsSrc: fx.assetsSrc,
+      cues: fx.cues,
+      numbers: fx.numbers,
+    });
+    const stageScene2Html = buildVideoStageHtml({
+      episode: fx.episode,
+      assetsSrc: fx.assetsSrc,
+      cues: fx.cues,
+      numbers: fx.numbers,
+      sceneId: 's02',
+    });
+    const stageFullHtml = buildVideoStageHtml({
+      episode: fx.episode,
+      assetsSrc: fx.assetsSrc,
+      cues: fx.cues,
+      numbers: fx.numbers,
+    });
+
+    const clipStagePath = path.join(TMP, 'subset-first1-stage.html');
+    const scene2StagePath = path.join(TMP, 'subset-scene2-stage.html');
+    const fullStagePath = path.join(TMP, 'subset-full-stage.html');
+    fs.writeFileSync(clipStagePath, stageClipHtml, 'utf8');
+    fs.writeFileSync(scene2StagePath, stageScene2Html, 'utf8');
+    fs.writeFileSync(fullStagePath, stageFullHtml, 'utf8');
+
+    const cloudStaged = stageCloudRenderDir({
+      episode: subset1Ep,
+      fullEpisode: fx.episode,
+      assetsSrc: fx.assetsSrc,
+      cues: fx.cues,
+      numbers: fx.numbers,
+    });
+
+    const evalVisibilityAt = async (page, t) => page.eval(`(async () => {
+      await window.LL.ready;
+      await window.LL.renderAt(${Number(t)});
+      const ctrl = window.__inkVideo.ctrl;
+      const fr = ctrl && typeof ctrl.frame === 'function' ? ctrl.frame : null;
+      const root = document.getElementById('stage-root');
+      const states = {};
+      if (fr && fr.partStates) {
+        for (const [k, v] of Object.entries(fr.partStates)) {
+          states[k] = { visible: Boolean(v.visible), retired: Boolean(v.retired), docked: Boolean(v.docked) };
+        }
+      } else {
+        const assets = window.__INK_VIDEO_ASSETS();
+        const ev = Ink.video.evaluateFrame(window.__inkVideo.timeline, ${Number(t)}, assets, false, {});
+        for (const [k, v] of Object.entries(ev.partStates)) {
+          states[k] = { visible: Boolean(v.visible), retired: Boolean(v.retired), docked: Boolean(v.docked) };
+        }
+      }
+      const evNow = Ink.video.evaluateFrame(window.__inkVideo.timeline, ${Number(t)}, window.__INK_VIDEO_ASSETS(), false, {});
+      const activeParts = Object.entries(evNow.partStates).filter(([, s]) => s.visible).map(([k]) => k);
+      return { states, activeParts, dur: window.LL.duration };
+    })()`);
+
+    try {
+      await withBrowser(async (browser) => {
+        // 1. Sliced --first 1 stage + cloud staged stage
+        for (const url of [pathToFileURL(clipStagePath).toString(), pathToFileURL(cloudStaged.stageHtmlPath).toString()]) {
+          const p1 = await browser.page(url, { cdpTimeoutMs: 120000 });
+          try {
+            for (const t of [0, 1.5, 2.7]) {
+              const res = await evalVisibilityAt(p1, t);
+              assert.equal(res.states.partB.visible, false, `partB must be hidden in s01 at t=${t}`);
+              assert.equal(res.states.partC.visible, false, `partC must be hidden in s01 at t=${t}`);
+              assert.equal(res.activeParts.includes('partB'), false);
+              assert.equal(res.activeParts.includes('partC'), false);
+              assert.equal(res.states.partA.visible, true, `partA must be visible in s01 at t=${t}`);
+              assert.equal(res.states.bgMark.visible, true, `unmanaged bgMark must stay visible in s01 at t=${t}`);
+              assert.equal(res.states.banner.visible, true, `initiallyVisible banner must stay visible in s01 at t=${t}`);
+            }
+            assert.deepEqual(p1.errors, []);
+          } finally {
+            await p1.close();
+          }
+        }
+
+        // 2. --scene s02 stage
+        const p2 = await browser.page(pathToFileURL(scene2StagePath), { cdpTimeoutMs: 120000 });
+        try {
+          const atMid = await evalVisibilityAt(p2, 1.0);
+          assert.equal(atMid.states.partC.visible, false, 'deferred partC must be hidden in s02');
+          assert.equal(atMid.states.partRetireInS01.visible, false, 'part retired in s01 must stay hidden in s02');
+          assert.equal(atMid.states.partB.visible, true, 'partB must be visible in s02');
+          assert.equal(atMid.states.partDockCarry.visible, true, 'carried-in docked part must stay visible in s02');
+          assert.equal(atMid.states.partDockCarry.docked, true, 'carried-in docked part must remain docked');
+          assert.equal(atMid.states.partCarry.visible, false, 'carried-in partCarry retired by s02 cut');
+          assert.equal(atMid.states.banner.visible, false, 'banner retired in s02 must be hidden by t=1.0');
+          assert.deepEqual(p2.errors, []);
+        } finally {
+          await p2.close();
+        }
+
+        // 3. Runtime ?only=s01 and ?only=s02 on full multi-scene stage.html
+        const pOnly1 = await browser.page(`${pathToFileURL(fullStagePath).toString()}?only=s01`, { cdpTimeoutMs: 120000 });
+        try {
+          for (const t of [0, 2.6]) {
+            const res = await evalVisibilityAt(pOnly1, t);
+            assert.equal(res.states.partB.visible, false, `?only=s01 must hide partB at t=${t}`);
+            assert.equal(res.states.partC.visible, false, `?only=s01 must hide partC at t=${t}`);
+            assert.equal(res.states.partA.visible, true);
+            assert.equal(res.states.bgMark.visible, true);
+            assert.equal(res.states.banner.visible, true);
+          }
+          assert.deepEqual(pOnly1.errors, []);
+        } finally {
+          await pOnly1.close();
+        }
+
+        const pOnly2 = await browser.page(`${pathToFileURL(fullStagePath).toString()}?only=s02`, { cdpTimeoutMs: 120000 });
+        try {
+          const res = await evalVisibilityAt(pOnly2, 1.0);
+          assert.equal(res.states.partC.visible, false, '?only=s02 must hide partC');
+          assert.equal(res.states.partRetireInS01.visible, false, '?only=s02 must hide part retired in s01');
+          assert.equal(res.states.partB.visible, true);
+          assert.equal(res.states.partDockCarry.visible, true);
+          assert.deepEqual(pOnly2.errors, []);
+        } finally {
+          await pOnly2.close();
+        }
+      }, { cdpTimeoutMs: 120000 });
+    } finally {
+      cloudStaged.cleanup();
+    }
+
+    // 4. End-to-end buildVideoClip --first 1 --draft on disk
+    const clipEpDir = path.join(TMP, 'subset-clip-ep');
+    fs.mkdirSync(clipEpDir, { recursive: true });
+    fs.writeFileSync(path.join(clipEpDir, 'episode.json'), JSON.stringify(fx.episode, null, 2), 'utf8');
+    fs.writeFileSync(path.join(clipEpDir, 'assets.js'), fx.assetsSrc, 'utf8');
+    const clipOut = path.join(clipEpDir, 'out', 'clip-first1.mp4');
+    const clipRes = await buildVideoClip(clipEpDir, {
+      first: 1,
+      draft: true,
+      fps: 4,
+      workers: 1,
+      out: clipOut,
+    });
+    assert.equal(fs.existsSync(clipOut), true);
+    assert.ok(clipRes.bytes > 1000 && clipRes.durSec > 5.0 && clipRes.durSec < 8.0, `expected s01 draft clip duration ~6.67s (far shorter than full 3-scene ~14s), got ${clipRes.durSec}`);
+  });
+});
+
+describe('Phase 2 Bug 2: video narrate --rate override, tri-state --adaptive-wpm / --no-adaptive-wpm, and validation', () => {
+  test('parseRateOption, parseTriStateBoolFlag, narrateVideoEpisode, and runVideo narrate handle rate & adaptiveWpm cleanly', async () => {
+    assert.equal(parseRateOption(undefined), undefined);
+    assert.equal(parseRateOption('0.84'), 0.84);
+    for (const bad of ['0', '-1', 'abc', '', true]) {
+      assert.throws(() => parseRateOption(bad), /Invalid --rate/);
+    }
+
+    assert.equal(parseTriStateBoolFlag(undefined, '--adaptive-wpm'), undefined);
+    assert.equal(parseTriStateBoolFlag(true, '--adaptive-wpm'), true);
+    assert.equal(parseTriStateBoolFlag('true', '--adaptive-wpm'), true);
+    assert.equal(parseTriStateBoolFlag('1', '--adaptive-wpm'), true);
+    assert.equal(parseTriStateBoolFlag(false, '--adaptive-wpm'), false);
+    assert.equal(parseTriStateBoolFlag('false', '--adaptive-wpm'), false);
+    assert.equal(parseTriStateBoolFlag('0', '--adaptive-wpm'), false);
+    assert.throws(() => parseTriStateBoolFlag('bogus', '--adaptive-wpm'), /Invalid --adaptive-wpm/);
+
+    const epDir = path.join(TMP, 'rate-narrate-ep');
+    initVideoEpisode('rate-narrate', { out: epDir });
+    const epPath = path.join(epDir, 'episode.json');
+    const epDoc = JSON.parse(fs.readFileSync(epPath, 'utf8'));
+    epDoc.audio = { preset: 'calm-tutor', engine: 'espeak', voice: 'tutor', rate: 0.87, adaptiveWpm: true };
+    fs.writeFileSync(epPath, JSON.stringify(epDoc, null, 2), 'utf8');
+
+    const mkSynth = (baseWpm = 195) => ({ text, voice, rate, sampleRate }) => {
+      const sr = sampleRate || 24000;
+      const words = Math.max(1, String(text || '').trim().split(/\s+/).filter(Boolean).length);
+      const nSamples = Math.max(120, Math.round(((words * 60) / (baseWpm * rate)) * sr));
+      return { samples: new Int16Array(nSamples).fill(900), sampleRate: sr, voice };
+    };
+
+    // Explicit --rate without --adaptive-wpm locks 0.84 verbatim even when episode.json has adaptiveWpm: true
+    const locked = await narrateVideoEpisode(epDir, {
+      engine: 'kokoro',
+      offline: true,
+      rate: '0.84',
+      cacheDir: path.join(TMP, 'vn-cache-lock'),
+      synth: mkSynth(195),
+    });
+    assert.equal(locked.passes, 1);
+    assert.equal(locked.cues.beats['s01.a'].rateUsed, 0.84);
+
+    // Explicit --rate + adaptiveWpm: true scales proportionally so Pass-2 rateUsed < default 0.87 Pass-2 (0.72)
+    const scaled = await narrateVideoEpisode(epDir, {
+      engine: 'kokoro',
+      offline: true,
+      rate: '0.84',
+      adaptiveWpm: true,
+      cacheDir: path.join(TMP, 'vn-cache-scaled'),
+      synth: mkSynth(195),
+    });
+    assert.equal(scaled.passes, 2);
+    assert.ok(scaled.cues.beats['s01.a'].rateUsed < 0.72, `expected scaled rateUsed < 0.72, got ${scaled.cues.beats['s01.a'].rateUsed}`);
+
+    // episode.audio = { rate: 0.84, adaptiveWpm: true } with no CLI --rate also scales proportionally
+    const epScaledDoc = JSON.parse(fs.readFileSync(epPath, 'utf8'));
+    epScaledDoc.audio.rate = 0.84;
+    fs.writeFileSync(epPath, JSON.stringify(epScaledDoc, null, 2), 'utf8');
+    const epScaled = await narrateVideoEpisode(epDir, {
+      engine: 'kokoro',
+      offline: true,
+      cacheDir: path.join(TMP, 'vn-cache-ep-scaled'),
+      synth: mkSynth(195),
+    });
+    assert.equal(epScaled.passes, 2);
+    assert.ok(epScaled.cues.beats['s01.a'].rateUsed < 0.72);
+
+    // Explicit --adaptive-wpm=false disables adaptive rewriting instead of coercing to true
+    const epDisabled = await narrateVideoEpisode(epDir, {
+      engine: 'kokoro',
+      offline: true,
+      adaptiveWpm: 'false',
+      cacheDir: path.join(TMP, 'vn-cache-ep-disabled'),
+      synth: mkSynth(195),
+    });
+    assert.equal(epDisabled.passes, 1);
+    assert.equal(epDisabled.cues.beats['s01.a'].rateUsed, 0.84);
+
+    // runVideo CLI tests with espeak
+    assert.equal(await runVideo(['narrate', epDir, '--engine', 'espeak', '--offline', '--rate', '0.84']), 0);
+    const cuesAfterRate = JSON.parse(fs.readFileSync(path.join(epDir, 'narration', 'cues.json'), 'utf8'));
+    assert.equal(cuesAfterRate.beats['s01.a'].rateUsed, 0.84);
+
+    // Force out-of-range fast speech via high rate in episode.json so --adaptive-wpm=false and --adaptive-wpm=0 are distinguishable from true
+    epScaledDoc.audio.rate = 1.45;
+    fs.writeFileSync(epPath, JSON.stringify(epScaledDoc, null, 2), 'utf8');
+    assert.equal(await runVideo(['narrate', epDir, '--engine', 'espeak', '--offline', '--adaptive-wpm=false']), 0);
+    const cuesFalseFlag = JSON.parse(fs.readFileSync(path.join(epDir, 'narration', 'cues.json'), 'utf8'));
+    assert.equal(cuesFalseFlag.beats['s01.a'].rateUsed, 1.45, '--adaptive-wpm=false must not coerce to true');
+
+    assert.equal(await runVideo(['narrate', epDir, '--engine', 'espeak', '--offline', '--adaptive-wpm=0']), 0);
+    const cuesZeroFlag = JSON.parse(fs.readFileSync(path.join(epDir, 'narration', 'cues.json'), 'utf8'));
+    assert.equal(cuesZeroFlag.beats['s01.a'].rateUsed, 1.45, '--adaptive-wpm=0 must disable adaptive clamping');
+
+    assert.equal(await runVideo(['narrate', epDir, '--engine', 'espeak', '--offline', '--adaptive-wpm']), 0);
+    assert.equal(await runVideo(['narrate', epDir, '--engine', 'espeak', '--offline', '--adaptive-wpm=true']), 0);
+
+    // Public bin/ink CLI end-to-end tests (--adaptive-wpm=false at end AND before another flag, --adaptive-wpm=0, --adaptive-wpm, --rate 0.84)
+    const binPath = path.join(ROOT, 'bin', 'ink');
+    const runBinInk = (argv) => cp.spawnSync(process.execPath, [binPath, ...argv], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        INKPRESS_STATE_DIR: process.env.INKPRESS_STATE_DIR,
+        INKPRESS_PROFILE: process.env.INKPRESS_PROFILE,
+        INKPRESS_SERIES_DIR: process.env.INKPRESS_SERIES_DIR,
+      },
+    });
+
+    const helpLogs = [];
+    const origHelpLog = console.log;
+    console.log = (...a) => helpLogs.push(a.join(' '));
+    try {
+      assert.equal(await runVideo(['--help']), 0);
+    } finally {
+      console.log = origHelpLog;
+    }
+    assert.equal(helpLogs.join('\n').includes('--no-adaptive-wpm'), false, 'runVideo usage must not advertise removed --no-adaptive-wpm');
+    assert.match(helpLogs.join('\n'), /--adaptive-wpm/);
+    const binHelp = runBinInk(['video', '--help']);
+    assert.equal(binHelp.status, 0);
+    assert.equal(binHelp.stdout.includes('--no-adaptive-wpm'), false, 'bin/ink video --help must not advertise removed --no-adaptive-wpm');
+
+    for (const [label, argv, expectedRate] of [
+      ['bin-end-false', ['video', 'narrate', epDir, '--engine', 'espeak', '--offline', '--adaptive-wpm=false'], 1.45],
+      ['bin-before-offline', ['video', 'narrate', epDir, '--adaptive-wpm=false', '--engine', 'espeak', '--offline'], 1.45],
+      ['bin-zero', ['video', 'narrate', epDir, '--adaptive-wpm=0', '--engine', 'espeak', '--offline'], 1.45],
+      ['bin-rate-084', ['video', 'narrate', epDir, '--engine', 'espeak', '--offline', '--rate', '0.84'], 0.84],
+    ]) {
+      const res = runBinInk(argv);
+      assert.equal(res.status, 0, `${label} failed: ${res.stdout} ${res.stderr}`);
+      const cuesOut = JSON.parse(fs.readFileSync(path.join(epDir, 'narration', 'cues.json'), 'utf8'));
+      assert.equal(cuesOut.beats['s01.a'].rateUsed, expectedRate, `${label} rateUsed mismatch`);
+    }
+    assert.equal(runBinInk(['video', 'narrate', epDir, '--adaptive-wpm', '--engine', 'espeak', '--offline']).status, 0);
+    assert.equal(runBinInk(['video', 'narrate', epDir, '--engine', 'espeak', '--offline', '--adaptive-wpm']).status, 0);
+    assert.equal(runBinInk(['video', 'narrate', epDir, '--adaptive-wpm=true', '--engine', 'espeak', '--offline']).status, 0);
+
+    const badBin = runBinInk(['video', 'narrate', epDir, '--adaptive-wpm=bogus', '--json']);
+    assert.equal(badBin.status, 1);
+    const badBinPayload = JSON.parse(badBin.stdout);
+    assert.equal(badBinPayload.ok, false);
+    assert.match(badBinPayload.error, /Invalid --adaptive-wpm/);
+
+    // Invalid --rate & --adaptive-wpm fail cleanly with JSON error
+    for (const badArgs of [
+      ['narrate', epDir, '--rate', '0', '--json'],
+      ['narrate', epDir, '--rate', '-1', '--json'],
+      ['narrate', epDir, '--rate', 'abc', '--json'],
+      ['narrate', epDir, '--adaptive-wpm=bogus', '--json'],
+    ]) {
+      const origLog = console.log;
+      const lines = [];
+      console.log = (...a) => lines.push(a.join(' '));
+      let rc;
+      try {
+        rc = await runVideo(badArgs);
+      } finally {
+        console.log = origLog;
+      }
+      assert.equal(rc, 1, `expected exit 1 for ${badArgs.join(' ')}`);
+      const payload = JSON.parse(lines.join('\n'));
+      assert.equal(payload.ok, false);
+      assert.equal(typeof payload.error, 'string');
+    }
+
+    // plugin-audio/SKILL.md spoken WPM wording & 4,300 byte ceiling
+    const skillMd = fs.readFileSync(path.join(ROOT, 'plugin-audio', 'SKILL.md'), 'utf8');
+    assert.ok(Buffer.byteLength(skillMd, 'utf8') <= 4300, `plugin-audio/SKILL.md exceeded 4300 bytes: ${Buffer.byteLength(skillMd, 'utf8')}`);
+    assert.ok(skillMd.includes('spoken WPM'), 'plugin-audio/SKILL.md must preserve "spoken WPM" wording');
+    assert.ok(skillMd.includes('--adaptive-wpm=false'), 'plugin-audio/SKILL.md must document --adaptive-wpm=false');
+  });
+});
+
+describe('Phase 2 Bug 3: RAM-safe resolveVideoMaxBrowsers and Chrome lock-contention verify', () => {
+  test('resolveVideoMaxBrowsers caps by RAM, CPUs, INKPRESS_MAX_BROWSERS, explicit maxBrowsers, and 2 GiB floor', () => {
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 8192, cpus: 6, env: {}, platform: 'linux' }), 3);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 3000, cpus: 6, env: {}, platform: 'linux' }), 2);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 2948, cpus: 6, env: {}, platform: 'linux' }), 2);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 2498, cpus: 6, env: {}, platform: 'linux' }), 1);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 2497, cpus: 6, env: {}, platform: 'linux' }), 0);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 2100, cpus: 6, env: {}, platform: 'linux' }), 0);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 1900, cpus: 6, env: {}, platform: 'linux' }), 0);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: () => 1900, cpus: 6, env: {}, platform: 'linux' }), 0);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: null, cpus: 6, env: {}, platform: 'linux' }), 1);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 8192, cpus: 2, env: {}, platform: 'linux' }), 2);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 8192, cpus: 6, env: { INKPRESS_MAX_BROWSERS: '1' }, platform: 'linux' }), 1);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 1900, cpus: 6, env: { INKPRESS_MAX_BROWSERS: '1' }, platform: 'linux' }), 1);
+    assert.equal(resolveVideoMaxBrowsers({ memAvailableMb: 8192, cpus: 6, env: { INKPRESS_MAX_BROWSERS: '4' }, platform: 'linux' }), 4);
+    assert.equal(resolveVideoMaxBrowsers({ maxBrowsers: 2, memAvailableMb: 8192, cpus: 6, env: { INKPRESS_MAX_BROWSERS: '1' } }), 2);
+    assert.equal(resolveVideoMaxBrowsers({ maxBrowsers: 5, memAvailableMb: 1900, cpus: 1, env: {} }), 5);
+
+    for (const bad of [0, -1, 1.5, 'abc', true, '']) {
+      assert.throws(() => resolveVideoMaxBrowsers({ maxBrowsers: bad }), /Invalid maxBrowsers/);
+    }
+    for (const badEnv of ['0', '-1', '1.5', 'abc']) {
+      assert.throws(() => resolveVideoMaxBrowsers({ env: { INKPRESS_MAX_BROWSERS: badEnv } }), /Invalid INKPRESS_MAX_BROWSERS/);
+    }
+  });
+
+  test('verifyVideoEpisode enforces 2 GiB Chrome RAM floor (idle-slot, post-lock, relaunch) while allowing contention & explicit override', async () => {
+    const epDir = path.join(TMP, 'lock-verify-ep');
+    initVideoEpisode('lock-verify', { out: epDir });
+    const lockDir = path.join(TMP, 'isolated-chrome-locks');
+    const idleLockDir = path.join(TMP, 'isolated-idle-locks');
+
+    // 1. Idle-slot low memory (NO held lock): rejects BEFORE acquiring slot 0 or calling withBrowserFn
+    for (const lowMb of [1900, 2100]) {
+      let browserCalls = 0;
+      await assert.rejects(
+        () => verifyVideoEpisode(epDir, {
+          draft: true,
+          mid: false,
+          lockDir: idleLockDir,
+          env: {},
+          memAvailableMb: lowMb,
+          cpus: 6,
+          withBrowserFn: async () => {
+            browserCalls++;
+            throw new Error('should never acquire lock or launch Chrome below 2 GiB floor');
+          },
+        }),
+        /Insufficient free RAM/,
+      );
+      assert.equal(browserCalls, 0, `idle-slot low RAM (${lowMb} MiB) must not invoke withBrowserFn`);
+    }
+
+    // 2. Post-lock / pre-tab RAM drop: rejects immediately after lock/launch without opening stage tabs
+    {
+      const readings = [3000, 1900];
+      let pageCalls = 0;
+      await assert.rejects(
+        () => verifyVideoEpisode(epDir, {
+          draft: true,
+          mid: false,
+          lockDir: idleLockDir,
+          env: {},
+          memAvailableMb: () => readings.shift() ?? 1900,
+          cpus: 6,
+          withBrowserFn: async (fn) => fn({
+            async page() {
+              pageCalls++;
+              throw new Error('must not open stage tabs after post-lock RAM drop');
+            },
+          }),
+        }),
+        /Insufficient free RAM/,
+      );
+      assert.equal(pageCalls, 0);
+    }
+
+    // 3. Relaunch RAM drop in renderFramesAndMux: rejects on relaunch without a second Chrome launch
+    {
+      const readings = [3000, 2600, 1900];
+      const fx = createStaticFixture({ durSec: 1.0, twoScenes: false });
+      let browserCalls = 0;
+      await assert.rejects(
+        () => renderFramesAndMux({
+          ...fx,
+          look: 'plate',
+          pal: 'rose',
+          fps: 4,
+          audioWavPath: null,
+          outPath: path.join(TMP, 'relaunch-ram-drop.mp4'),
+          workers: 1,
+          env: {},
+          cpus: 6,
+          memAvailableMb: () => readings.shift() ?? 1900,
+          withBrowserFn: async (fn) => {
+            browserCalls++;
+            return fn({
+              async page() {
+                return {
+                  errors: [],
+                  async eval() {
+                    throw new Error('CDP WebSocket closed unexpectedly');
+                  },
+                  async close() {},
+                };
+              },
+            });
+          },
+        }),
+        /Insufficient free RAM/,
+      );
+      assert.equal(browserCalls, 1, 'relaunch below 2 GiB floor must abort before second Chrome launch');
+    }
+
+    // 4. Explicit override on low RAM (maxBrowsers: 1 and INKPRESS_MAX_BROWSERS=1) succeeds with real Chrome
+    const overrideMax = await verifyVideoEpisode(epDir, {
+      draft: true,
+      mid: false,
+      lockDir: idleLockDir,
+      env: {},
+      memAvailableMb: 1900,
+      cpus: 1,
+      maxBrowsers: 1,
+    });
+    assert.equal(overrideMax.ok, true);
+
+    const overrideEnv = await verifyVideoEpisode(epDir, {
+      draft: true,
+      mid: false,
+      lockDir: idleLockDir,
+      env: { INKPRESS_MAX_BROWSERS: '1' },
+      memAvailableMb: 1900,
+      cpus: 1,
+    });
+    assert.equal(overrideEnv.ok, true);
+
+    // 5. Real lock contention with deterministic ample RAM/CPU inputs (no mutation of process.env)
+    const heldLock = await acquireBrowserLock({ maxBrowsers: 1, lockDir });
+    try {
+      assert.equal(heldLock.slot, 0);
+
+      // Deterministic ample RAM + CPUs allows verify to take slot 1 cleanly
+      const okRes = await verifyVideoEpisode(epDir, {
+        draft: true,
+        mid: false,
+        lockDir,
+        lockTimeoutMs: 5000,
+        env: {},
+        memAvailableMb: 8192,
+        cpus: 6,
+      });
+      assert.equal(okRes.ok, true);
+      assert.equal(okRes.skippedVisual, false);
+
+      // Explicit maxBrowsers: 1 blocks on held slot 0 and fails with lock timeout
+      await assert.rejects(
+        () => verifyVideoEpisode(epDir, {
+          draft: true,
+          mid: false,
+          lockDir,
+          lockTimeoutMs: 400,
+          maxBrowsers: 1,
+          env: {},
+          memAvailableMb: 8192,
+          cpus: 6,
+        }),
+        /Timed out waiting for Chrome browser lock slot \(1 max\)/,
+      );
+
+      // Constrained RAM (2500 MB) resolves 1 slot and blocks on held slot 0 with lock timeout
+      await assert.rejects(
+        () => verifyVideoEpisode(epDir, {
+          draft: true,
+          mid: false,
+          lockDir,
+          lockTimeoutMs: 400,
+          env: {},
+          memAvailableMb: 2500,
+          cpus: 6,
+        }),
+        /Timed out waiting for Chrome browser lock slot \(1 max\)/,
+      );
+    } finally {
+      await heldLock.release();
+    }
+
+    // 6. Lock-wait RAM drop: slot 0 held, verify waits for release, then RAM drops [3000, 1900] -> withBrowserFn called 0 times & slot released cleanly
+    {
+      const waitLockDir = path.join(TMP, 'lock-wait-ram-drop-locks');
+      const slot0 = await acquireBrowserLock({ maxBrowsers: 1, lockDir: waitLockDir });
+      let launchCalls = 0;
+      const readings = [3000, 1900];
+      const tStart = Date.now();
+      const relTimer = setTimeout(() => { slot0.release().catch(() => {}); }, 120);
+      try {
+        await assert.rejects(
+          () => verifyVideoEpisode(epDir, {
+            draft: true,
+            mid: false,
+            lockDir: waitLockDir,
+            lockTimeoutMs: 5000,
+            env: {},
+            cpus: 1,
+            memAvailableMb: () => readings.shift() ?? 1900,
+            acquireLockFn: acquireBrowserLock,
+            withBrowserFn: async () => {
+              launchCalls++;
+              throw new Error('withBrowserFn/Chrome must never be called when RAM dropped during lock wait');
+            },
+          }),
+          /Insufficient free RAM.*2 GiB/i,
+        );
+      } finally {
+        clearTimeout(relTimer);
+        await slot0.release();
+      }
+      assert.equal(launchCalls, 0, 'Chrome launcher must be called 0 times after post-lock RAM drop');
+      assert.ok(Date.now() - tStart >= 80, 'verifyVideoEpisode must have waited on lock slot 0 before post-lock RAM recheck');
+      const reacquired = await acquireBrowserLock({ maxBrowsers: 1, lockDir: waitLockDir, lockTimeoutMs: 300 });
+      await reacquired.release();
+    }
+
+    // 7. Default withBrowser path (no custom withBrowserFn/acquireLockFn) also rejects post-lock RAM drop before launching Chrome
+    {
+      const defWaitLockDir = path.join(TMP, 'lock-wait-default-withbrowser-locks');
+      const slot0 = await acquireBrowserLock({ maxBrowsers: 1, lockDir: defWaitLockDir });
+      const readings = [2600, 1900];
+      const relTimer = setTimeout(() => { slot0.release().catch(() => {}); }, 120);
+      try {
+        await assert.rejects(
+          () => verifyVideoEpisode(epDir, {
+            draft: true,
+            mid: false,
+            lockDir: defWaitLockDir,
+            lockTimeoutMs: 5000,
+            env: {},
+            cpus: 6,
+            memAvailableMb: () => readings.shift() ?? 1900,
+          }),
+          /Insufficient free RAM.*2 GiB/i,
+        );
+      } finally {
+        clearTimeout(relTimer);
+        await slot0.release();
+      }
+      const reacquired = await acquireBrowserLock({ maxBrowsers: 1, lockDir: defWaitLockDir, lockTimeoutMs: 300 });
+      await reacquired.release();
+    }
+  });
+
+  test('early maxBrowsers validation leaves zero temp dirs and env propagation reaches dispatch/fallback/planRenderWorkers', async () => {
+    // 1. Invalid maxBrowsers throws BEFORE allocating ink-video-render-* temp dirs (using isolated test-owned TMPDIR)
+    const isolatedTmp = fs.mkdtempSync(path.join(TMP, 'isolated-tmp-root-'));
+    const prevTmpEnv = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
+    process.env.TMPDIR = isolatedTmp;
+    process.env.TMP = isolatedTmp;
+    process.env.TEMP = isolatedTmp;
+    const fx = createStaticFixture({ durSec: 1.0, twoScenes: false });
+    try {
+      for (const badCap of [0, 'abc']) {
+        await assert.rejects(
+          () => renderFramesAndMux({
+            ...fx,
+            look: 'plate',
+            pal: 'rose',
+            fps: 4,
+            audioWavPath: null,
+            outPath: path.join(TMP, `bad-cap-${String(badCap)}.mp4`),
+            maxBrowsers: badCap,
+          }),
+          /Invalid maxBrowsers/,
+        );
+        assert.deepEqual(fs.readdirSync(isolatedTmp), [], `invalid maxBrowsers (${badCap}) leaked entries in isolated TMPDIR`);
+      }
+    } finally {
+      for (const k of ['TMPDIR', 'TMP', 'TEMP']) {
+        if (prevTmpEnv[k] === undefined) delete process.env[k];
+        else process.env[k] = prevTmpEnv[k];
+      }
+    }
+
+    // 2. renderFramesAndMux forwards injected env into planRenderWorkers while keeping lock maxBrowsers=1 distinct from tab workers=2
+    const tinyJpeg = createTinyJpegBuffer();
+    const animFx = createAnimatedFixture({ durSec: 6.0 }); // 24 frames @ 4 fps -> allows 2 workers via INKPRESS_RENDER_WORKERS
+    let seenBrowserOpts = null;
+    const prevRenderWorkers = process.env.INKPRESS_RENDER_WORKERS;
+    process.env.INKPRESS_RENDER_WORKERS = '1';
+    try {
+      const resDistinct = await renderFramesAndMux({
+        ...animFx,
+        look: 'plate',
+        pal: 'rose',
+        fps: 4,
+        audioWavPath: null,
+        outPath: path.join(TMP, 'env-prop-direct.mp4'),
+        dedup: false,
+        workerStaggerMs: 0,
+        memAvailableMb: 8192,
+        cpus: 6,
+        env: { INKPRESS_MAX_BROWSERS: '1', INKPRESS_RENDER_WORKERS: '2' },
+        withBrowserFn: async (fn, bOpts) => {
+          seenBrowserOpts = bOpts;
+          return fn({
+            async page() {
+              return {
+                errors: [],
+                async eval(expr) { return String(expr).includes('window.__inkVideo.dur') ? 6.0 : true; },
+                async jpeg() { return tinyJpeg; },
+                async close() {},
+              };
+            },
+          });
+        },
+      });
+      assert.equal(seenBrowserOpts.maxBrowsers, 1, 'Chrome process lock cap must honor INKPRESS_MAX_BROWSERS=1');
+      assert.equal(resDistinct.workersUsed, 2, 'tab worker count must honor injected INKPRESS_RENDER_WORKERS=2 independently of lock cap');
+
+      // 3. dispatchRenderTarget forwards opts.env to local renderFramesAndMux
+      let dispatchBrowserOpts = null;
+      const resDispatch = await dispatchRenderTarget({
+        ...animFx,
+        look: 'plate',
+        pal: 'rose',
+        fps: 4,
+        audioWavPath: null,
+        outPath: path.join(TMP, 'env-prop-dispatch.mp4'),
+      }, {
+        renderMode: 'local',
+        dedup: false,
+        workerStaggerMs: 0,
+        memAvailableMb: 8192,
+        cpus: 6,
+        env: { INKPRESS_MAX_BROWSERS: '1', INKPRESS_RENDER_WORKERS: '2' },
+        withBrowserFn: async (fn, bOpts) => {
+          dispatchBrowserOpts = bOpts;
+          return fn({
+            async page() {
+              return {
+                errors: [],
+                async eval(expr) { return String(expr).includes('window.__inkVideo.dur') ? 6.0 : true; },
+                async jpeg() { return tinyJpeg; },
+                async close() {},
+              };
+            },
+          });
+        },
+      });
+      assert.equal(dispatchBrowserOpts.maxBrowsers, 1);
+      assert.equal(resDispatch.workersUsed, 2);
+      assert.equal(resDispatch.renderBackend, 'local');
+
+      // 4. renderFramesViaCloud fallback forwards injected env (and cpus) into localFallback
+      const exit2 = writeMockScript('mock-env-prop-exit2.mjs', 'process.exit(2);\n');
+      let fallbackArgs = null;
+      const injectedEnv = { ...process.env, INKPRESS_CLOUD_RENDER_SCRIPT: exit2, INKPRESS_MAX_BROWSERS: '1', INKPRESS_RENDER_WORKERS: '2' };
+      await renderFramesViaCloud({
+        ...fx,
+        outPath: path.join(TMP, 'env-prop-cloud-fallback.mp4'),
+        renderMode: 'cloud',
+        env: injectedEnv,
+        cpus: 6,
+        localFallback: async (args) => {
+          fallbackArgs = args;
+          createSilentTestMp4(args.outPath, 1.0);
+          return { outPath: args.outPath, durSec: 1.0, totalFrames: 4, fps: 4, bytes: fs.statSync(args.outPath).size };
+        },
+      });
+      assert.equal(fallbackArgs.env, injectedEnv, 'cloud fallback must forward exact env into localFallback');
+    } finally {
+      if (prevRenderWorkers === undefined) delete process.env.INKPRESS_RENDER_WORKERS;
+      else process.env.INKPRESS_RENDER_WORKERS = prevRenderWorkers;
+    }
   });
 });

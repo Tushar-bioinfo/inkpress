@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
-import { defaultMaxBrowsers, withBrowser } from '../tools/chrome.mjs';
+import { acquireBrowserLock, defaultMaxBrowsers, withBrowser } from '../tools/chrome.mjs';
 import { runLint } from '../tools/lint.mjs';
 import { buildEpisodeNarration } from './audio.mjs';
 import { wavSamplesToMp3DataUri } from './audio-engines.mjs';
@@ -365,6 +365,474 @@ function parsePointPauseOption(rawVal) {
   return num;
 }
 
+/** Validate an explicit `--rate` option (finite positive multiplier, e.g. `0.87`). */
+export function parseRateOption(rawVal) {
+  if (rawVal === undefined || rawVal === null) return undefined;
+  if (typeof rawVal === 'boolean' || String(rawVal).trim() === '') {
+    throw new Error(`Invalid --rate ${JSON.stringify(rawVal)} (expected finite positive number, e.g. 0.87)`);
+  }
+  const num = Number(rawVal);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new Error(`Invalid --rate ${JSON.stringify(rawVal)} (expected finite positive number, e.g. 0.87)`);
+  }
+  return num;
+}
+
+/** Parse a tri-state CLI boolean flag (`true|'true'|'1'` -> `true`, `false|'false'|'0'|null` -> `false`, `undefined` -> `undefined`). */
+export function parseTriStateBoolFlag(rawVal, flagName = '--flag') {
+  if (rawVal === undefined) return undefined;
+  if (rawVal === true || rawVal === 1) return true;
+  if (rawVal === false || rawVal === null || rawVal === 0) return false;
+  if (typeof rawVal === 'string') {
+    const norm = rawVal.trim().toLowerCase();
+    if (norm === 'true' || norm === '1') return true;
+    if (norm === 'false' || norm === '0') return false;
+  }
+  throw new Error(`Invalid ${flagName} ${JSON.stringify(rawVal)} (expected true|false|1|0)`);
+}
+
+function extractInitiallyVisibleByPart(assetsModule, sceneIds, numbers) {
+  var result = { default: {}, byScene: {} };
+  if (!assetsModule) return result;
+  var extractFromRaw = function (raw, sid) {
+    var map = {};
+    if (!raw) return map;
+    var obj = raw;
+    try {
+      var ctx = { numbers: numbers || {}, knobs: {}, t: 0, dark: false, pal: {}, sceneId: sid || null };
+      if (typeof obj === 'function') obj = obj(ctx);
+      else if (obj && typeof obj.build === 'function') obj = obj.build(ctx);
+      else if (obj && typeof obj.createAssets === 'function') obj = obj.createAssets(ctx);
+    } catch (_) {
+      obj = null;
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return map;
+    var parts = (obj.parts && typeof obj.parts === 'object' && !Array.isArray(obj.parts)) ? obj.parts : null;
+    if (!parts) return map;
+    var keys = Object.keys(parts);
+    for (var i = 0; i < keys.length; i++) {
+      var id = keys[i];
+      if (parts[id] && parts[id].initiallyVisible) map[id] = true;
+    }
+    return map;
+  };
+  var isObj = typeof assetsModule === 'object' && !Array.isArray(assetsModule);
+  var isFnOrBuilder = typeof assetsModule === 'function'
+    || (isObj && (typeof assetsModule.build === 'function' || typeof assetsModule.createAssets === 'function'));
+  var hasTopParts = Boolean(isObj && assetsModule.parts && typeof assetsModule.parts === 'object' && !Array.isArray(assetsModule.parts));
+  result.default = (isFnOrBuilder || hasTopParts) ? extractFromRaw(assetsModule, null) : {};
+  var sids = Array.isArray(sceneIds) ? sceneIds : [];
+  for (var si = 0; si < sids.length; si++) {
+    var sid = sids[si];
+    if (!sid) continue;
+    if (isObj && Object.prototype.hasOwnProperty.call(assetsModule, sid) && assetsModule[sid]) {
+      result.byScene[sid] = extractFromRaw(assetsModule[sid], sid);
+    } else if (isFnOrBuilder) {
+      result.byScene[sid] = extractFromRaw(assetsModule, sid);
+    } else {
+      result.byScene[sid] = Object.assign({}, result.default);
+    }
+  }
+  return result;
+}
+
+function deriveSubsetPartOverridesFromTimelines(fullTl, subTl, subsetSceneIds, initiallyVisibleByPart) {
+  var empty = { partOps: {} };
+  var initVisMap = initiallyVisibleByPart || {};
+  if (!fullTl || !fullTl.partOps || !Array.isArray(fullTl.sceneRanges) || fullTl.sceneRanges.length === 0) {
+    return empty;
+  }
+  var fullRanges = fullTl.sceneRanges;
+  var fullById = {};
+  for (var fi = 0; fi < fullRanges.length; fi++) {
+    var fr = fullRanges[fi];
+    if (fr && fr.id && !fullById[fr.id]) {
+      fullById[fr.id] = {
+        id: fr.id,
+        fullIdx: fi,
+        fullStart: Number(fr.start) || 0,
+        fullEnd: Number(fr.end) || 0,
+      };
+    }
+  }
+
+  var segments = [];
+  var subRanges = (subTl && Array.isArray(subTl.sceneRanges) && subTl.sceneRanges.length > 0)
+    ? subTl.sceneRanges
+    : null;
+  if (subRanges) {
+    for (var si = 0; si < subRanges.length; si++) {
+      var sr = subRanges[si];
+      var meta = sr && sr.id ? fullById[sr.id] : null;
+      if (!meta) continue;
+      var prevSeg = segments.length > 0 ? segments[segments.length - 1] : null;
+      var isContig = Boolean(
+        prevSeg
+        && meta.fullIdx === prevSeg.fullIdx + 1
+        && Math.abs(meta.fullStart - prevSeg.fullEnd) <= 1e-4
+      );
+      segments.push({
+        id: meta.id,
+        fullIdx: meta.fullIdx,
+        fullStart: meta.fullStart,
+        fullEnd: meta.fullEnd,
+        localStart: Number(sr.start) || 0,
+        localEnd: Number(sr.end) || 0,
+        isLastFullScene: meta.fullIdx === fullRanges.length - 1,
+        isContiguousFromPrev: isContig,
+      });
+    }
+  } else {
+    var targetIds = Array.isArray(subsetSceneIds) ? subsetSceneIds.filter(Boolean) : [];
+    var cursor = 0;
+    for (var ti = 0; ti < targetIds.length; ti++) {
+      var meta2 = fullById[targetIds[ti]];
+      if (!meta2) continue;
+      var dur2 = Math.max(0, meta2.fullEnd - meta2.fullStart);
+      var prevSeg2 = segments.length > 0 ? segments[segments.length - 1] : null;
+      var isContig2 = Boolean(
+        prevSeg2
+        && meta2.fullIdx === prevSeg2.fullIdx + 1
+        && Math.abs(meta2.fullStart - prevSeg2.fullEnd) <= 1e-4
+      );
+      segments.push({
+        id: meta2.id,
+        fullIdx: meta2.fullIdx,
+        fullStart: meta2.fullStart,
+        fullEnd: meta2.fullEnd,
+        localStart: cursor,
+        localEnd: cursor + dur2,
+        isLastFullScene: meta2.fullIdx === fullRanges.length - 1,
+        isContiguousFromPrev: isContig2,
+      });
+      cursor += dur2;
+    }
+  }
+
+  if (segments.length === 0) return empty;
+  if (segments.length === fullRanges.length) {
+    var allMatch = true;
+    for (var ki = 0; ki < segments.length; ki++) {
+      if (segments[ki].fullIdx !== ki) {
+        allMatch = false;
+        break;
+      }
+    }
+    if (allMatch) return empty;
+  }
+
+  var eps = 1e-6;
+  var roundT = function (v) { return Number(Number(v || 0).toFixed(4)); };
+  function isInitVisForScene(initVisSpec, sceneId, partId) {
+    if (!initVisSpec || typeof initVisSpec !== 'object') return false;
+    if (initVisSpec.byScene && typeof initVisSpec.byScene === 'object' && sceneId
+      && Object.prototype.hasOwnProperty.call(initVisSpec.byScene, sceneId)) {
+      return Boolean(initVisSpec.byScene[sceneId] && initVisSpec.byScene[sceneId][partId]);
+    }
+    if (initVisSpec.default && typeof initVisSpec.default === 'object') {
+      return Boolean(initVisSpec.default[partId]);
+    }
+    return Boolean(initVisSpec[partId]);
+  }
+  function sliceChronologicalOpsForWindow(ops, f0) {
+    var activeStart = 0;
+    var activeEnd = ops.length;
+    for (var gi = 0; gi < ops.length; gi++) {
+      var gOp = ops[gi];
+      if (!gOp || gOp._subsetGate !== true) continue;
+      var gt0 = Number(gOp.t0) || 0;
+      if (gt0 <= f0 + 2e-6) {
+        activeStart = gi + 1;
+      } else {
+        activeEnd = gi;
+        break;
+      }
+    }
+    return ops.slice(activeStart, activeEnd);
+  }
+  function shiftOpTiming(op, delta) {
+    var origT0 = Number(op.t0) || 0;
+    var origT1 = op.t1 != null ? Number(op.t1) : origT0;
+    var origSpan = Math.max(0, origT1 - origT0);
+    var newT0 = roundT(origT0 + delta);
+    var newT1 = Math.max(newT0, roundT(origT1 + delta));
+    if (op.type !== 'retire' && origSpan > 1e-4) {
+      var newSpan = newT1 - newT0;
+      if (origSpan < 0.7 && newSpan >= 0.7) {
+        newT1 = newT0 + Math.min(origSpan, 0.7 - 1e-9);
+      } else if (origSpan >= 0.7 && newSpan < 0.7) {
+        newT1 = newT0 + Math.max(origSpan, 0.7 + 1e-9);
+      }
+    }
+    var copy = Object.assign({}, op, { t0: newT0, t1: newT1 });
+    delete copy._subsetGate;
+    return copy;
+  }
+
+  var subDur = (subTl && Number.isFinite(Number(subTl.dur)))
+    ? Number(subTl.dur)
+    : segments[segments.length - 1].localEnd;
+  var subPartOps = (subTl && subTl.partOps && typeof subTl.partOps === 'object') ? subTl.partOps : {};
+  var outPartOps = {};
+
+  var partIds = Object.keys(fullTl.partOps);
+  for (var pi = 0; pi < partIds.length; pi++) {
+    var partId = partIds[pi];
+    var fullOps = fullTl.partOps[partId];
+    if (!Array.isArray(fullOps) || fullOps.length === 0) continue;
+
+    var subOps = Array.isArray(subPartOps[partId]) ? subPartOps[partId] : [];
+    var projectedOps = [];
+    var lastEmittedFullIdx = -1;
+    var hasGate = false;
+    var prevSegInitVis = segments.length > 0 ? isInitVisForScene(initVisMap, segments[0].id, partId) : false;
+
+    for (var j = 0; j < segments.length; j++) {
+      var seg = segments[j];
+      var f0 = seg.fullStart;
+      var f1 = seg.fullEnd;
+      var l0 = seg.localStart;
+      var delta = l0 - f0;
+      var nextSeg = j + 1 < segments.length ? segments[j + 1] : null;
+      var nextIsContiguous = Boolean(nextSeg && nextSeg.isContiguousFromPrev);
+      var segFullOps = sliceChronologicalOpsForWindow(fullOps, f0);
+      var initShowT = roundT(delta);
+      if (segFullOps.length > 0 && segFullOps[0]) {
+        var firstShiftedT0 = roundT((Number(segFullOps[0].t0) || 0) + delta);
+        if (firstShiftedT0 < initShowT) initShowT = firstShiftedT0;
+      }
+
+      if (j === 0) {
+        for (var oi0 = 0; oi0 < segFullOps.length; oi0++) {
+          var cand0 = segFullOps[oi0];
+          if (!cand0 || cand0._subsetGate) continue;
+          var c0T0 = Number(cand0.t0) || 0;
+          if (c0T0 < f0 - eps) {
+            projectedOps.push(shiftOpTiming(cand0, delta));
+            lastEmittedFullIdx = oi0;
+          } else {
+            break;
+          }
+        }
+      } else {
+        var gInitVis = isInitVisForScene(initVisMap, seg.id, partId);
+        var needsGate = (!seg.isContiguousFromPrev) || (hasGate && gInitVis !== prevSegInitVis);
+        if (needsGate) {
+          // Gate retire at l0 + 1e-6: the engine processes an op only when op.t0 <= t + 1e-6,
+          // so this gate fires strictly for t >= l0 and resets the replayed state. Then replay the
+          // full prefix (full t0 < f0 - eps) shifted by delta, rounded like the rest of the splice.
+          var gPrevIdx = -1;
+          for (var goi = 0; goi < segFullOps.length; goi++) {
+            var gCand = segFullOps[goi];
+            if (!gCand || gCand._subsetGate) continue;
+            if ((Number(gCand.t0) || 0) < f0 - eps) gPrevIdx = goi; else break;
+          }
+          if (gPrevIdx >= 0 || projectedOps.length > 0) {
+            var gateT2 = l0 + 1e-6;
+            projectedOps.push({ type: 'retire', t0: gateT2, t1: gateT2, _subsetGate: true });
+            if (gInitVis) projectedOps.push({ type: 'show', t0: initShowT, t1: initShowT });
+            for (var gpi = 0; gpi <= gPrevIdx; gpi++) {
+              var gOp = segFullOps[gpi];
+              if (!gOp || gOp._subsetGate) continue;
+              projectedOps.push(shiftOpTiming(gOp, delta));
+            }
+            lastEmittedFullIdx = gPrevIdx;
+            hasGate = true;
+          }
+        }
+      }
+
+      var endBoundaryBudget = null;
+      if (!seg.isLastFullScene && !nextIsContiguous && j === segments.length - 1) {
+        endBoundaryBudget = {};
+        for (var si2 = 0; si2 < subOps.length; si2++) {
+          var sOp = subOps[si2];
+          if (!sOp) continue;
+          if (Math.abs((Number(sOp.t0) || 0) - seg.localEnd) <= eps) {
+            var stype = sOp.type || 'show';
+            endBoundaryBudget[stype] = (endBoundaryBudget[stype] || 0) + 1;
+          }
+        }
+      }
+
+      for (var wi = 0; wi < segFullOps.length; wi++) {
+        var op = segFullOps[wi];
+        if (!op || op._subsetGate) continue;
+        var opT0 = Number(op.t0) || 0;
+        if (opT0 < f0 - eps) continue;
+
+        var include = false;
+        if (nextIsContiguous) {
+          include = opT0 < f1 - eps;
+        } else if (seg.isLastFullScene) {
+          include = opT0 <= f1 + eps;
+        } else if (opT0 < f1 - eps) {
+          include = true;
+        } else if (endBoundaryBudget && Math.abs(opT0 - f1) <= eps) {
+          var otype = op.type || 'show';
+          if ((endBoundaryBudget[otype] || 0) > 0) {
+            endBoundaryBudget[otype] -= 1;
+            include = true;
+          }
+        }
+
+        if (!include) continue;
+        projectedOps.push(shiftOpTiming(op, delta));
+        lastEmittedFullIdx = wi;
+      }
+
+      prevSegInitVis = isInitVisForScene(initVisMap, seg.id, partId);
+    }
+
+    if (projectedOps.length === 0) {
+      var deferT = roundT(Math.max(0, subDur) + 1000);
+      projectedOps = [{ type: 'show', t0: deferT, t1: deferT }];
+    }
+
+    outPartOps[partId] = projectedOps;
+  }
+
+  return { partOps: outPartOps };
+}
+
+function applySubsetPartOverrides(timeline, overrides) {
+  if (!timeline || !overrides || !overrides.partOps || typeof overrides.partOps !== 'object') return;
+  if (!timeline.partOps || typeof timeline.partOps !== 'object') timeline.partOps = {};
+  var keys = Object.keys(overrides.partOps);
+  for (var i = 0; i < keys.length; i++) {
+    var pid = keys[i];
+    var ops = overrides.partOps[pid];
+    if (Array.isArray(ops)) {
+      timeline.partOps[pid] = ops.map(function (op) { return Object.assign({}, op); });
+    }
+  }
+}
+
+function resolveInitiallyVisibleFromAssetsSrc(assetsSrc, sceneIds, numbers) {
+  if (!assetsSrc || typeof assetsSrc !== 'string') return { default: {}, byScene: {} };
+  try {
+    const inkStub = {
+      videoAssets: null,
+      _parts: Object.create(null),
+      clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v),
+      mix: (a, b, t) => a + (b - a) * t,
+      part(name, draw) {
+        if (draw !== undefined) this._parts[name] = draw;
+        return this._parts[name];
+      },
+    };
+    const sandbox = {
+      Ink: inkStub,
+      console: { warn() {}, log() {}, error() {} },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    const vmCtx = vm.createContext(sandbox);
+    vm.runInContext(bundleAssetsForBrowser(assetsSrc), vmCtx, { filename: 'assets.js', timeout: 500 });
+    const assetsMod = vmCtx.__INK_VIDEO_ASSETS || inkStub.videoAssets || null;
+    return extractInitiallyVisibleByPart(assetsMod, sceneIds, numbers);
+  } catch {
+    return { default: {}, byScene: {} };
+  }
+}
+
+/**
+ * Compile full vs subset timelines to prevent parts owned by omitted scenes from leaking early
+ * and preserve carried-in / retired-before visibility across `--first N` / `--scene <id>` clips.
+ */
+export function computeSubsetPartOverrides(fullEpisode, subsetEpisodeOrScenes, cues = null, opts = {}) {
+  const empty = { partOps: {} };
+  if (!fullEpisode || typeof fullEpisode !== 'object') return empty;
+
+  const fullScenes = Array.isArray(fullEpisode.scenes) && fullEpisode.scenes.length > 0
+    ? fullEpisode.scenes
+    : (Array.isArray(fullEpisode.beats) ? [{ id: fullEpisode.id || 's01', beats: fullEpisode.beats, initialParts: fullEpisode.initialParts }] : []);
+  if (fullScenes.length <= 1) return empty;
+
+  const normalizeSceneId = (sc, fallbackIdx) => String(sc?.id || `s${String(fallbackIdx + 1).padStart(2, '0')}`);
+  const fullIdByRef = new Map();
+  for (let i = 0; i < fullScenes.length; i++) {
+    if (fullScenes[i]) fullIdByRef.set(fullScenes[i], normalizeSceneId(fullScenes[i], i));
+  }
+
+  let subsetScenes = [];
+  let subsetEpisodeObj = null;
+  if (subsetEpisodeOrScenes == null) {
+    if (opts.sceneId) {
+      const hit = fullScenes.find((sc, idx) => sc && normalizeSceneId(sc, idx) === opts.sceneId);
+      if (hit) subsetScenes = [hit];
+    } else {
+      subsetScenes = fullScenes.slice();
+    }
+  } else if (typeof subsetEpisodeOrScenes === 'string') {
+    const hit = fullScenes.find((sc, idx) => sc && normalizeSceneId(sc, idx) === subsetEpisodeOrScenes);
+    if (hit) subsetScenes = [hit];
+  } else if (Array.isArray(subsetEpisodeOrScenes)) {
+    for (let i = 0; i < subsetEpisodeOrScenes.length; i++) {
+      const item = subsetEpisodeOrScenes[i];
+      if (!item) continue;
+      if (typeof item === 'string') {
+        const hit = fullScenes.find((sc, idx) => sc && normalizeSceneId(sc, idx) === item);
+        if (hit) subsetScenes.push(hit);
+      } else if (typeof item === 'object') {
+        subsetScenes.push(item);
+      }
+    }
+  } else if (typeof subsetEpisodeOrScenes === 'object') {
+    subsetEpisodeObj = subsetEpisodeOrScenes;
+    subsetScenes = Array.isArray(subsetEpisodeOrScenes.scenes) && subsetEpisodeOrScenes.scenes.length > 0
+      ? subsetEpisodeOrScenes.scenes.slice()
+      : (Array.isArray(subsetEpisodeOrScenes.beats)
+        ? [{ id: subsetEpisodeOrScenes.id || 's01', beats: subsetEpisodeOrScenes.beats, initialParts: subsetEpisodeOrScenes.initialParts }]
+        : []);
+  }
+
+  if (opts.sceneId && subsetScenes.length > 1) {
+    const hit = subsetScenes.find((sc, idx) => sc && normalizeSceneId(sc, idx) === opts.sceneId);
+    subsetScenes = hit ? [hit] : [];
+  }
+
+  if (subsetScenes.length === 0) return empty;
+  if (!opts.sceneId && subsetScenes.length === fullScenes.length) {
+    const allSameOrder = fullScenes.every((sc, idx) => {
+      const subSc = subsetScenes[idx];
+      const fullId = normalizeSceneId(sc, idx);
+      const subId = fullIdByRef.get(subSc) || normalizeSceneId(subSc, idx);
+      return Boolean(subSc && subId === fullId);
+    });
+    if (allSameOrder) return empty;
+  }
+
+  const ctx = loadVideoStageVm();
+  const compileOpts = {};
+  const rawPP = opts?.pointPauseSec ?? cues?.pointPauseSec;
+  if (rawPP !== null && rawPP !== undefined && rawPP !== '' && typeof rawPP !== 'boolean') {
+    const pp = Number(rawPP);
+    if (Number.isFinite(pp) && pp > 0) compileOpts.pointPauseSec = pp;
+  }
+
+  const fullTl = ctx.Ink.video.compileTimeline(fullEpisode, cues || null, compileOpts);
+  const subCompileOpts = { ...compileOpts };
+  let subInput = subsetEpisodeObj;
+  if (opts.sceneId) {
+    subCompileOpts.sceneId = opts.sceneId;
+    if (!subInput) subInput = fullEpisode;
+  } else if (!subInput || subsetScenes !== subInput.scenes) {
+    subInput = { ...fullEpisode, scenes: subsetScenes };
+  }
+  const subTl = ctx.Ink.video.compileTimeline(subInput, cues || null, subCompileOpts);
+  const subsetSceneIds = (subTl.sceneRanges || []).map((sr) => sr.id);
+  let initiallyVisibleByPart = opts && opts.initiallyVisibleByPart;
+  if (!initiallyVisibleByPart) {
+    if (opts && opts.assets) {
+      initiallyVisibleByPart = extractInitiallyVisibleByPart(opts.assets, subsetSceneIds, opts.numbers);
+    } else if (opts && opts.assetsSrc) {
+      initiallyVisibleByPart = resolveInitiallyVisibleFromAssetsSrc(opts.assetsSrc, subsetSceneIds, opts.numbers);
+    }
+  }
+  return deriveSubsetPartOverridesFromTimelines(fullTl, subTl, subsetSceneIds, initiallyVisibleByPart);
+}
+
 /** Build a self-contained `video-stage.html` bundle for headless Chrome rendering (`stills`, `clip`, `video`). */
 export function buildVideoStageHtml({
   episode,
@@ -372,6 +840,7 @@ export function buildVideoStageHtml({
   cues = null,
   numbers = {},
   sceneId = null,
+  fullEpisode = null,
   look = 'plate',
   pal = 'rose',
   fps = 30,
@@ -390,6 +859,27 @@ export function buildVideoStageHtml({
     ? Number(cuesRawPointPause)
     : undefined;
   const stagePointPauseSec = explicitPointPause !== undefined ? explicitPointPause : cuesPointPause;
+
+  const baseFullEpisode = fullEpisode || episode;
+  const fullSceneCount = Array.isArray(baseFullEpisode?.scenes)
+    ? baseFullEpisode.scenes.length
+    : (Array.isArray(baseFullEpisode?.beats) ? 1 : 0);
+  const epSceneCount = Array.isArray(episode?.scenes)
+    ? episode.scenes.length
+    : (Array.isArray(episode?.beats) ? 1 : 0);
+  const needsSubsetOverrides = Boolean(
+    (fullEpisode && fullEpisode !== episode && fullSceneCount > 1)
+    || (sceneId && fullSceneCount > 1)
+  );
+  const subsetPartOverrides = needsSubsetOverrides
+    ? computeSubsetPartOverrides(baseFullEpisode, episode, cues, {
+        sceneId: sceneId || null,
+        pointPauseSec: stagePointPauseSec,
+        assetsSrc,
+        numbers,
+      })
+    : null;
+
   const { fontsCss, katexCss, typeCss } = buildSharedHead({
     looks: [look],
     fontFamilies: VIDEO_FONT_FAMILIES,
@@ -407,6 +897,7 @@ export function buildVideoStageHtml({
   var LOOK = ${JSON.stringify(look)};
   var PAL = ${JSON.stringify(pal)};
   var SCENE_ID = ${JSON.stringify(sceneId || null)};
+  var SUBSET_PART_OVERRIDES = ${escapeScriptBody(JSON.stringify(subsetPartOverrides || null))};
   var DEFAULT_FPS = ${defaultFps};
   var POINT_PAUSE_SEC = ${stagePointPauseSec !== undefined ? JSON.stringify(stagePointPauseSec) : 'undefined'};
   var ASSETS = window.__INK_VIDEO_ASSETS || {};
@@ -415,10 +906,14 @@ export function buildVideoStageHtml({
   var qFps = Number(q.get('fps'));
   var STAGE_FPS = Number.isFinite(qFps) && qFps > 0 ? qFps : DEFAULT_FPS;
   var DEDUP_DISABLED = q.get('dedup') === '0' || q.get('reuse') === '0';
-  var EFF_SCENE_ID = q.get('only') || SCENE_ID;
+  var Q_ONLY = q.get('only');
+  var EFF_SCENE_ID = Q_ONLY || SCENE_ID;
 
   var computeStageDomFingerprint = ${computeStageDomFingerprint.toString()};
   var domFingerprintsEqual = ${domFingerprintsEqual.toString()};
+  var extractInitiallyVisibleByPart = ${extractInitiallyVisibleByPart.toString()};
+  var deriveSubsetPartOverridesFromTimelines = ${deriveSubsetPartOverridesFromTimelines.toString()};
+  var applySubsetPartOverrides = ${applySubsetPartOverrides.toString()};
   window.__inkDomFingerprint = computeStageDomFingerprint;
   window.__inkDomFingerprintsEqual = domFingerprintsEqual;
   window.__inkRenderPrevParts = null;
@@ -431,6 +926,19 @@ export function buildVideoStageHtml({
   };
   if (POINT_PAUSE_SEC !== undefined) regOpts.pointPauseSec = POINT_PAUSE_SEC;
   var reg = Ink.video.register(EPISODE, ASSETS, CUES, regOpts);
+  if (Q_ONLY && Array.isArray(EPISODE.scenes) && EPISODE.scenes.length > 1 && (!SUBSET_PART_OVERRIDES || Q_ONLY !== SCENE_ID)) {
+    var fullCompileOpts = {};
+    if (POINT_PAUSE_SEC !== undefined) fullCompileOpts.pointPauseSec = POINT_PAUSE_SEC;
+    var fullTl = Ink.video.compileTimeline(EPISODE, CUES, fullCompileOpts);
+    if (SUBSET_PART_OVERRIDES && !SCENE_ID) {
+      applySubsetPartOverrides(fullTl, SUBSET_PART_OVERRIDES);
+    }
+    var initVisFromAssets = extractInitiallyVisibleByPart(ASSETS, [EFF_SCENE_ID], NUMBERS);
+    var runtimeOverrides = deriveSubsetPartOverridesFromTimelines(fullTl, reg.timeline, [EFF_SCENE_ID], initVisFromAssets);
+    applySubsetPartOverrides(reg.timeline, runtimeOverrides);
+  } else if (SUBSET_PART_OVERRIDES) {
+    applySubsetPartOverrides(reg.timeline, SUBSET_PART_OVERRIDES);
+  }
   var ctrl = Ink.mount(root, {
     scene: reg.id,
     look: LOOK,
@@ -784,7 +1292,7 @@ if (isMain) {
           math: {
             x: 528,
             y: 256,
-            tex: 'T = \\\\focus{n}{n} \\\\times \\\\focus{k}{k} = \\\\focus{n}{{input.count}} \\\\times \\\\focus{k}{{input.step}} = \\\\focus{out}{{calc.total}}',
+            tex: 'T = \\\\focus{n}{n} \\\\times \\\\focus{k}{k} = \\\\focus{n}{ {input.count} } \\\\times \\\\focus{k}{ {input.step} } = \\\\focus{out}{ {calc.total} }',
             size: 64,
             c: 'mathInk',
           },
@@ -890,10 +1398,10 @@ if (isMain) {
               { at: 'clause:1', shot: { verb: 'lean', target: 'formulaEq:n', frame: 'formulaEq' }, provenance: { symbol: 'n', meaning: 'count of equal groups', color: 'c1' } },
               { at: 'clause:2', shot: { verb: 'walk', focus: 'formulaEq:k' }, provenance: { symbol: 'k', meaning: 'size of each step', color: 'c2' } },
               { at: 'clause:3', shot: { verb: 'walk', focus: 'formulaEq:out' } },
-              { at: 'clause:4', shot: { verb: 'back' } },
+              { at: 'clause:4', shot: { verb: 'back', twins: [] } },
             ],
             result: true,
-            holds: { leadSec: 0.3, postSec: 1.7 },
+            holds: { leadSec: 0.3, postSec: s02BeatThink ? 4.5 : 1.7 },
           },
         ],
       },
@@ -1117,21 +1625,28 @@ export function initVideoEpisode(slug, opts = {}) {
 /** Synthesize episode narration with `[pause Xs]`, adaptive WPM, `cues.json`, WAV clips, and clean `out/captions.vtt`. */
 export async function narrateVideoEpisode(epInput, opts = {}) {
   const pointPauseSec = parsePointPauseOption(opts.pointPauseSec);
+  const explicitRate = parseRateOption(opts.rate);
+  const explicitAdaptiveWpm = (opts.adaptiveWpm && typeof opts.adaptiveWpm === 'object')
+    ? opts.adaptiveWpm
+    : parseTriStateBoolFlag(opts.adaptiveWpm, '--adaptive-wpm');
   const bundle = readEpisodeBundle(epInput);
   const profile = loadProfile();
   const interpolatedEpisode = interpolateEpisodeWithNumbers(bundle.episode, bundle.numbers);
   const captionsOutPath = opts.captionsOutPath
     ? path.resolve(opts.captionsOutPath)
     : path.join(bundle.epDir, 'out', 'captions.vtt');
+  const resolvedAdaptiveWpm = explicitAdaptiveWpm !== undefined
+    ? explicitAdaptiveWpm
+    : (explicitRate !== undefined ? false : bundle.episode.audio?.adaptiveWpm);
 
   const res = await buildEpisodeNarration(interpolatedEpisode, {
     profile,
     preset: opts.preset || bundle.episode.audio?.preset || profile.audioPreset || 'calm-tutor',
     engine: opts.engine || bundle.episode.audio?.engine || profile.audioEngine,
     voice: opts.voice || bundle.episode.audio?.voice || profile.audioVoice || 'tutor',
-    rate: opts.rate != null ? Number(opts.rate) : (bundle.episode.audio?.rate ?? profile.audioRate),
+    rate: explicitRate,
     pointPauseSec,
-    adaptiveWpm: opts.adaptiveWpm !== undefined ? opts.adaptiveWpm : bundle.episode.audio?.adaptiveWpm,
+    adaptiveWpm: resolvedAdaptiveWpm,
     offline: Boolean(opts.offline),
     cacheDir: opts.cacheDir,
     synth: opts.synth,
@@ -1165,6 +1680,8 @@ async function capturePngWithRetry(page, pngOpts) {
 
 /** Render settled per-beat PNG stills and `contact-sheet.png` into `out/stills/` via headless Chrome. */
 export async function buildVideoStills(epInput, opts = {}) {
+  const effEnv = opts.env || process.env;
+  validateVideoBrowserCapOpts({ maxBrowsers: opts.maxBrowsers, env: effEnv });
   const bundle = readEpisodeBundle(epInput);
   const profile = loadProfile();
   const look = opts.look || profile.look || 'plate';
@@ -1172,7 +1689,7 @@ export async function buildVideoStills(epInput, opts = {}) {
   if (!ALLOWED_LOOKS.includes(look)) throw new Error(`Invalid --look ${JSON.stringify(look)}`);
   if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
 
-  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs(opts);
+  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs(opts, effEnv);
   const withBrowserFn = typeof opts.withBrowserFn === 'function' ? opts.withBrowserFn : withBrowser;
   const slug = bundle.episode.meta?.id || bundle.episode.id || path.basename(bundle.epDir);
   const stillsDir = opts.out ? path.resolve(opts.out) : path.join(bundle.epDir, 'out', 'stills');
@@ -1198,7 +1715,7 @@ export async function buildVideoStills(epInput, opts = {}) {
     const palTokens = tokens?.palettes?.[pal] || tokens?.palettes?.rose || {};
     const shots = [];
 
-    await withBrowserFn(async (browser) => {
+    await withVideoBrowser(withBrowserFn, async (browser) => {
       const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
       try {
         const beats = await page.eval(`(window.__inkVideo && window.__inkVideo.timeline && window.__inkVideo.timeline.beats)
@@ -1237,7 +1754,7 @@ export async function buildVideoStills(epInput, opts = {}) {
       } finally {
         await sheetPage.close();
       }
-    }, { cdpTimeoutMs: effCdpTimeoutMs });
+    }, { ...opts, env: effEnv, cdpTimeoutMs: effCdpTimeoutMs });
 
     return {
       epDir: bundle.epDir,
@@ -1258,13 +1775,15 @@ export async function buildVideoStills(epInput, opts = {}) {
  *    (or `end`-only with `--no-mid`) PNG stills into `out/stills/`; Tab 2 renders `contact-sheet.png`.
  */
 export async function verifyVideoEpisode(epInput, opts = {}) {
+  const effEnv = opts.env || process.env;
+  validateVideoBrowserCapOpts({ maxBrowsers: opts.maxBrowsers, env: effEnv });
   const profile = loadProfile();
   const look = opts.look || profile.look || 'plate';
   const pal = opts.pal || profile.pal || 'rose';
   if (!ALLOWED_LOOKS.includes(look)) throw new Error(`Invalid --look ${JSON.stringify(look)}`);
   if (!ALLOWED_PALS.includes(pal)) throw new Error(`Invalid --pal ${JSON.stringify(pal)}`);
 
-  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs(opts);
+  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs(opts, effEnv);
   const draft = Boolean(opts.draft);
   const checkGate6 = Boolean(opts.checkGate6 ?? opts['check-gate6']);
   const forceVisual = Boolean(opts.forceVisual ?? opts['force-visual']);
@@ -1320,7 +1839,7 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-verify-'));
   try {
-    await withBrowserFn(async (browser) => {
+    await withVideoBrowser(withBrowserFn, async (browser) => {
       const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
       try {
         visualRes = await runLint(page, {
@@ -1401,7 +1920,7 @@ export async function verifyVideoEpisode(epInput, opts = {}) {
       } finally {
         await sheetPage.close();
       }
-    }, { cdpTimeoutMs: effCdpTimeoutMs });
+    }, { ...opts, env: effEnv, cdpTimeoutMs: effCdpTimeoutMs });
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
   }
@@ -1565,6 +2084,174 @@ export function readLinuxMemAvailableMb({ platform = process.platform, meminfoTe
   return match ? Math.floor(Number(match[1]) / 1024) : null;
 }
 
+function validateVideoBrowserCapOpts({ maxBrowsers = null, env = process.env } = {}) {
+  if (maxBrowsers !== undefined && maxBrowsers !== null) {
+    if (typeof maxBrowsers === 'boolean' || String(maxBrowsers).trim() === '') {
+      throw new Error(`Invalid maxBrowsers value: ${JSON.stringify(maxBrowsers)}`);
+    }
+    const parsed = Number(maxBrowsers);
+    if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 1) {
+      throw new Error(`Invalid maxBrowsers value: ${JSON.stringify(maxBrowsers)} (expected integer >= 1)`);
+    }
+    return { explicitOverride: true, value: parsed };
+  }
+  if (env && env.INKPRESS_MAX_BROWSERS != null && String(env.INKPRESS_MAX_BROWSERS).trim() !== '') {
+    const rawEnv = env.INKPRESS_MAX_BROWSERS;
+    if (typeof rawEnv === 'boolean') {
+      throw new Error(`Invalid INKPRESS_MAX_BROWSERS value: ${JSON.stringify(rawEnv)}`);
+    }
+    const parsedEnv = Number(rawEnv);
+    if (!Number.isFinite(parsedEnv) || !Number.isInteger(parsedEnv) || parsedEnv < 1) {
+      throw new Error(`Invalid INKPRESS_MAX_BROWSERS value: ${JSON.stringify(rawEnv)} (expected integer >= 1)`);
+    }
+    return { explicitOverride: true, value: parsedEnv };
+  }
+  return { explicitOverride: false, value: null };
+}
+
+function readLiveMemAvailableMb({ memAvailableMb = undefined, platform = process.platform } = {}) {
+  const raw = typeof memAvailableMb === 'function' ? memAvailableMb() : memAvailableMb;
+  if (raw === undefined) {
+    return readLinuxMemAvailableMb({ platform });
+  }
+  if (raw == null || typeof raw === 'boolean' || String(raw).trim() === '') {
+    return null;
+  }
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
+/** Resolve RAM-safe Chrome browser lock slot cap (explicit > INKPRESS_MAX_BROWSERS > min(3, cpus, ramSlots), 0 if < floor). */
+export function resolveVideoMaxBrowsers({
+  maxBrowsers = null,
+  env = process.env,
+  memAvailableMb = undefined,
+  cpus = undefined,
+  platform = process.platform,
+} = {}) {
+  const { explicitOverride, value } = validateVideoBrowserCapOpts({ maxBrowsers, env });
+  if (explicitOverride) return value;
+
+  const availMb = readLiveMemAvailableMb({ memAvailableMb, platform });
+  if (availMb == null) {
+    return defaultMaxBrowsers({ platform, env });
+  }
+
+  const cpuRaw = cpus ?? (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length);
+  const cpuCount = Math.max(1, Math.floor(Number(cpuRaw) || 1));
+  const ramSlots = Math.floor(Math.max(0, availMb - RENDER_RAM_FLOOR_MB) / RENDER_PER_WORKER_RAM_MB);
+  if (ramSlots < 1) return 0;
+  return Math.min(RENDER_DEFAULT_WORKERS, cpuCount, ramSlots);
+}
+
+function buildVideoBrowserOpts(opts = {}, effCdpTimeoutMs = RENDER_DEFAULT_CDP_TIMEOUT_MS) {
+  const effEnv = opts.env || process.env;
+  const effMaxBrowsers = resolveVideoMaxBrowsers({
+    maxBrowsers: opts.maxBrowsers,
+    env: effEnv,
+    memAvailableMb: opts.memAvailableMb,
+    cpus: opts.cpus,
+    platform: opts.platform,
+  });
+  return {
+    cdpTimeoutMs: effCdpTimeoutMs,
+    maxBrowsers: effMaxBrowsers,
+    env: effEnv,
+    ...(opts.lockDir ? { lockDir: opts.lockDir } : {}),
+    ...(opts.lockTimeoutMs != null ? { lockTimeoutMs: opts.lockTimeoutMs } : {}),
+  };
+}
+
+async function withVideoBrowser(withBrowserFn, fn, opts = {}) {
+  const effEnv = opts.env || process.env;
+  const effPlatform = opts.platform || process.platform;
+  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs(opts, effEnv);
+  const { explicitOverride, value: explicitCap } = validateVideoBrowserCapOpts({
+    maxBrowsers: opts.maxBrowsers,
+    env: effEnv,
+  });
+  const preMemMb = readLiveMemAvailableMb({ memAvailableMb: opts.memAvailableMb, platform: effPlatform });
+  const effMaxBrowsers = explicitOverride
+    ? explicitCap
+    : resolveVideoMaxBrowsers({
+        env: effEnv,
+        memAvailableMb: preMemMb,
+        cpus: opts.cpus,
+        platform: effPlatform,
+      });
+  if (!explicitOverride && effMaxBrowsers < 1) {
+    const err = new Error(
+      `Insufficient free RAM to launch Chrome (${preMemMb} MiB available; requires >= ${RENDER_RAM_FLOOR_MB + RENDER_PER_WORKER_RAM_MB} MiB to keep >= ${RENDER_RAM_FLOOR_MB} MiB / 2 GiB RAM floor free; set INKPRESS_MAX_BROWSERS=1 to override)`,
+    );
+    err.nonRecoverable = true;
+    throw err;
+  }
+
+  const wrappedFn = async (browser, preMemForCallback) => {
+    const postMemMb = readLiveMemAvailableMb({ memAvailableMb: opts.memAvailableMb, platform: effPlatform });
+    if (!explicitOverride && postMemMb != null && postMemMb < RENDER_RAM_FLOOR_MB) {
+      const err = new Error(
+        `Insufficient free RAM after Chrome lock/launch (${postMemMb} MiB available < ${RENDER_RAM_FLOOR_MB} MiB / 2 GiB RAM floor; closing Chrome before opening stage tabs; set INKPRESS_MAX_BROWSERS=1 to override)`,
+      );
+      err.nonRecoverable = true;
+      throw err;
+    }
+    return fn(browser, { preMemMb: preMemForCallback, postMemMb, maxBrowsers: effMaxBrowsers });
+  };
+
+  const useTwoPhaseLock = !explicitOverride && (withBrowserFn === withBrowser || typeof opts.acquireLockFn === 'function');
+  if (!useTwoPhaseLock) {
+    const browserOpts = {
+      cdpTimeoutMs: effCdpTimeoutMs,
+      maxBrowsers: effMaxBrowsers,
+      env: effEnv,
+      ...(opts.lockDir ? { lockDir: opts.lockDir } : {}),
+      ...(opts.lockTimeoutMs != null ? { lockTimeoutMs: opts.lockTimeoutMs } : {}),
+    };
+    return withBrowserFn((browser) => wrappedFn(browser, preMemMb), browserOpts);
+  }
+
+  const lockFn = typeof opts.acquireLockFn === 'function' ? opts.acquireLockFn : acquireBrowserLock;
+  const hostLock = await lockFn({
+    maxBrowsers: effMaxBrowsers,
+    lockDir: opts.lockDir,
+    lockTimeoutMs: opts.lockTimeoutMs,
+    env: effEnv,
+  });
+  let innerLockDir = null;
+  try {
+    const postLockMemMb = readLiveMemAvailableMb({ memAvailableMb: opts.memAvailableMb, platform: effPlatform });
+    const postLockMax = resolveVideoMaxBrowsers({
+      env: effEnv,
+      memAvailableMb: postLockMemMb,
+      cpus: opts.cpus,
+      platform: effPlatform,
+    });
+    if (postLockMax < 1) {
+      const err = new Error(
+        `Insufficient free RAM after acquiring Chrome lock slot (${postLockMemMb} MiB available; requires >= ${RENDER_RAM_FLOOR_MB + RENDER_PER_WORKER_RAM_MB} MiB to keep >= ${RENDER_RAM_FLOOR_MB} MiB / 2 GiB RAM floor free; aborting before Chrome launch; set INKPRESS_MAX_BROWSERS=1 to override)`,
+      );
+      err.nonRecoverable = true;
+      throw err;
+    }
+    innerLockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-inner-lock-'));
+    const innerBrowserOpts = {
+      cdpTimeoutMs: effCdpTimeoutMs,
+      maxBrowsers: 1,
+      lockDir: innerLockDir,
+      env: effEnv,
+      ...(opts.lockTimeoutMs != null ? { lockTimeoutMs: opts.lockTimeoutMs } : {}),
+    };
+    const effectivePreMemMb = postLockMemMb !== undefined ? postLockMemMb : preMemMb;
+    return await withBrowserFn((browser) => wrappedFn(browser, effectivePreMemMb), innerBrowserOpts);
+  } finally {
+    if (innerLockDir) {
+      try { fs.rmSync(innerLockDir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
+    }
+    await hostLock.release();
+  }
+}
+
 /** Plan safe headless Chrome worker count, batch size, and browser lock limit while enforcing >= 2 GiB free RAM. */
 export function planRenderWorkers({
   totalFrames,
@@ -1623,9 +2310,7 @@ export function planRenderWorkers({
     workers = 1;
     reason = 'explicit-1';
   } else if (explicit != null) {
-    let w = explicit;
-    if (envMaxBrowsers != null) w = Math.min(w, envMaxBrowsers);
-    w = Math.min(w, ramMaxWorkers, frames);
+    const w = Math.min(explicit, ramMaxWorkers, frames);
     workers = Math.max(1, w);
     reason = 'explicit';
   } else if (frames < RENDER_SMALL_CLIP_MIN_FRAMES) {
@@ -1639,7 +2324,6 @@ export function planRenderWorkers({
       && burstAvailMb >= RENDER_BURST_RAM_THRESHOLD_MB
       && cpuCount >= RENDER_BURST_WORKERS;
     let autoTarget = burstEligible ? RENDER_BURST_WORKERS : Math.min(RENDER_DEFAULT_WORKERS, cpuCount);
-    if (envMaxBrowsers != null) autoTarget = Math.min(autoTarget, envMaxBrowsers);
     autoTarget = Math.min(autoTarget, ramMaxWorkers, Math.max(1, Math.floor(frames / 8)));
     workers = Math.max(1, autoTarget);
     reason = burstEligible && workers === RENDER_BURST_WORKERS ? 'auto-burst' : 'auto';
@@ -1811,7 +2495,7 @@ export function createRenderCoordinator({
   const claimNextBatch = (workerId) => {
     if (aborted || !hasUnclaimedWork()) return null;
     if (workerId > 0) {
-      const liveMb = memAvailableMb !== undefined ? memAvailableMb : readLinuxMemAvailableMb();
+      const liveMb = readLiveMemAvailableMb({ memAvailableMb });
       const now = Date.now();
       if (
         liveMb != null
@@ -1921,6 +2605,7 @@ export async function renderFramesAndMux({
   cues,
   numbers,
   sceneId = null,
+  fullEpisode = null,
   look,
   pal,
   fps,
@@ -1933,14 +2618,22 @@ export async function renderFramesAndMux({
   workerStaggerMs = RENDER_WORKER_STAGGER_MS,
   withBrowserFn = withBrowser,
   memAvailableMb = undefined,
+  cpus = undefined,
+  platform = process.platform,
+  maxBrowsers = null,
+  lockDir = null,
+  lockTimeoutMs = null,
+  acquireLockFn = undefined,
+  env = process.env,
 }) {
+  validateVideoBrowserCapOpts({ maxBrowsers, env });
+  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs({ cdpTimeoutMs }, env);
   resolveFfmpegOrThrow();
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-video-render-'));
   const stageHtmlPath = path.join(tmpDir, 'video-stage.html');
   const rawVideoPath = path.join(tmpDir, 'raw-video.mp4');
   const useDedup = dedup !== false;
-  const effCdpTimeoutMs = resolveRenderCdpTimeoutMs({ cdpTimeoutMs });
   const capLimit = (maxBytes != null && Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0)
     ? Math.min(VIDEO_MAX_BYTES, Number(maxBytes))
     : VIDEO_MAX_BYTES;
@@ -1956,12 +2649,11 @@ export async function renderFramesAndMux({
       cues,
       numbers,
       sceneId,
+      fullEpisode,
       look,
       pal,
       fps,
     }), 'utf8');
-
-    const preMemAvailableMb = memAvailableMb !== undefined ? memAvailableMb : readLinuxMemAvailableMb();
 
     let initialized = false;
     let dur = 0;
@@ -2148,7 +2840,7 @@ export async function renderFramesAndMux({
             await coord.sleepAbortable(workerId * effStaggerMs, isSessionEnded);
           }
           if (coord.isAborted() || isSessionEnded() || !coord.hasRemainingWork()) return false;
-          const liveMb = memAvailableMb !== undefined ? memAvailableMb : readLinuxMemAvailableMb();
+          const liveMb = readLiveMemAvailableMb({ memAvailableMb, platform });
           if (liveMb != null && liveMb < RENDER_RAM_FLOOR_MB + workerId * RENDER_PER_TAB_RAM_MB) {
             return false;
           }
@@ -2234,7 +2926,7 @@ export async function renderFramesAndMux({
     for (;;) {
       let w0Result = 'done';
       try {
-        w0Result = await withBrowserFn(async (browser) => {
+        w0Result = await withVideoBrowser(withBrowserFn, async (browser, memInfo) => {
           let page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
           let sessionEnded = false;
           const sessionExtraPromises = [];
@@ -2247,12 +2939,14 @@ export async function renderFramesAndMux({
               totalFrames = computeTotalFrames(dur, fps);
               dedupStats.total = totalFrames;
 
-              const postMemAvailableMb = memAvailableMb !== undefined ? memAvailableMb : readLinuxMemAvailableMb();
               plan = planRenderWorkers({
                 totalFrames,
                 requestedWorkers: workers,
-                memAvailableMb: postMemAvailableMb,
-                burstMemAvailableMb: preMemAvailableMb,
+                env,
+                cpus,
+                platform,
+                memAvailableMb: memInfo.postMemMb,
+                burstMemAvailableMb: memInfo.preMemMb,
                 alreadyRunningWorkers: 1,
               });
 
@@ -2415,7 +3109,7 @@ export async function renderFramesAndMux({
               extraWorkerSettled.push(...settled);
             }
           }
-        }, { cdpTimeoutMs: effCdpTimeoutMs });
+        }, { maxBrowsers, lockDir, lockTimeoutMs, acquireLockFn, memAvailableMb, cpus, platform, env, cdpTimeoutMs: effCdpTimeoutMs });
       } catch (outerErr) {
         if ((!multi || !multi.isAborted()) && isRecoverableCdpError(outerErr) && worker0Recoveries < RENDER_MAX_WORKER0_RECOVERIES) {
           worker0Recoveries++;
@@ -2577,6 +3271,7 @@ export function stageCloudRenderDir({
   cues = null,
   numbers = {},
   sceneId = null,
+  fullEpisode = null,
   look = 'plate',
   pal = 'rose',
   fps = 30,
@@ -2599,6 +3294,7 @@ export function stageCloudRenderDir({
       cues,
       numbers,
       sceneId,
+      fullEpisode,
       look,
       pal,
       fps: effFps,
@@ -2668,6 +3364,7 @@ export async function renderFramesViaCloud({
   cues = null,
   numbers = {},
   sceneId = null,
+  fullEpisode = null,
   look = 'plate',
   pal = 'rose',
   fps = 30,
@@ -2684,6 +3381,11 @@ export async function renderFramesViaCloud({
   maxBytes = null,
   directMuxMaxBytes = null,
   cdpTimeoutMs = null,
+  maxBrowsers = null,
+  lockDir = null,
+  lockTimeoutMs = null,
+  memAvailableMb = undefined,
+  cpus = undefined,
   renderMode = 'cloud',
   env = process.env,
   localFallback = renderFramesAndMux,
@@ -2719,6 +3421,7 @@ export async function renderFramesViaCloud({
     cues,
     numbers,
     sceneId,
+    fullEpisode,
     look,
     pal,
     fps: effFps,
@@ -2974,6 +3677,7 @@ export async function renderFramesViaCloud({
     cues,
     numbers,
     sceneId,
+    ...(fullEpisode ? { fullEpisode } : {}),
     look,
     pal,
     fps: effFps,
@@ -2982,6 +3686,12 @@ export async function renderFramesViaCloud({
     workers,
     dedup,
     cdpTimeoutMs,
+    ...(maxBrowsers != null ? { maxBrowsers } : {}),
+    ...(lockDir ? { lockDir } : {}),
+    ...(lockTimeoutMs != null ? { lockTimeoutMs } : {}),
+    ...(memAvailableMb !== undefined ? { memAvailableMb } : {}),
+    ...(cpus !== undefined ? { cpus } : {}),
+    env,
   });
   return {
     ...localRes,
@@ -3006,15 +3716,31 @@ function resolveRenderMode(opts = {}) {
   return toBoolFlag(opts.cloud) ? 'cloud' : 'local';
 }
 
-async function dispatchRenderTarget(params, opts = {}) {
+export async function dispatchRenderTarget(params, opts = {}) {
   const renderMode = resolveRenderMode(opts);
   const dedup = opts.dedup !== undefined ? Boolean(opts.dedup) : !toBoolFlag(opts.noDedup ?? opts['no-dedup']);
   const cdpTimeoutMs = opts.cdpTimeoutMs ?? opts['cdp-timeout'];
+  const effEnv = opts.env || process.env;
+  const browserPassThrough = {
+    ...(opts.maxBrowsers != null ? { maxBrowsers: opts.maxBrowsers } : {}),
+    ...(opts.lockDir ? { lockDir: opts.lockDir } : {}),
+    ...(opts.lockTimeoutMs != null ? { lockTimeoutMs: opts.lockTimeoutMs } : {}),
+    ...(opts.memAvailableMb !== undefined ? { memAvailableMb: opts.memAvailableMb } : {}),
+    ...(opts.cpus !== undefined ? { cpus: opts.cpus } : {}),
+    ...(typeof opts.withBrowserFn === 'function' ? { withBrowserFn: opts.withBrowserFn } : {}),
+  };
   if (renderMode === 'local') {
     if (toBoolFlag(opts.dryRun ?? opts['dry-run'])) {
       throw new Error('--dry-run requires --cloud or --render cloud|colab|auto');
     }
-    const localRes = await renderFramesAndMux({ ...params, dedup, cdpTimeoutMs });
+    const localRes = await renderFramesAndMux({
+      ...params,
+      dedup,
+      cdpTimeoutMs,
+      ...(opts.workerStaggerMs !== undefined ? { workerStaggerMs: opts.workerStaggerMs } : {}),
+      ...browserPassThrough,
+      env: effEnv,
+    });
     return { ...localRes, renderBackend: 'local' };
   }
   const directMux = opts.directMux !== undefined
@@ -3033,7 +3759,8 @@ async function dispatchRenderTarget(params, opts = {}) {
     maxBytes: opts.maxBytes,
     directMuxMaxBytes: opts.directMuxMaxBytes,
     cdpTimeoutMs,
-    env: opts.env || process.env,
+    ...browserPassThrough,
+    env: effEnv,
   });
 }
 
@@ -3089,6 +3816,7 @@ export async function buildVideoClip(epInput, opts = {}) {
 
     const res = await dispatchRenderTarget({
       episode: subsetEpisode,
+      fullEpisode: bundle.episode,
       assetsSrc: bundle.assetsSrc,
       cues: opts.draft ? null : bundle.cues,
       numbers: bundle.numbers,
@@ -3572,7 +4300,7 @@ const VIDEO_USAGE = [
   '  ink video init <slug> [--part 1] [--shape build-by-hand|follow-the-data|ground-up] [--style side-by-side|trace-one|break-first|zoom|build-and-break] [--out DIR] [--force]',
   '  ink video lint <ep-dir> [--draft] [--visual] [--look plate|poster] [--pal rose|night] [--scene s01] [--cdp-timeout MS] [--json] [--compact] [--check-gate6]',
   '  ink video verify <ep-dir> [--draft] [--look plate|poster] [--pal rose|night] [--scene s01] [--mid] [--no-mid] [--force-visual] [--check-gate6] [--cdp-timeout MS] [--json] [--compact]',
-  '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--point-pause SEC] [--adaptive-wpm] [--offline]',
+  '  ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--point-pause SEC] [--adaptive-wpm[=true|false]] [--offline]',
   '  ink video build <ep-dir> --format stills|clip|video|class|all [--scene s01] [--first 1] [--workers N] [--cloud] [--render local|cloud|colab|auto] [--tasks N|auto] [--task-timeout DUR] [--cloud-format png|jpeg] [--cloud-workers N] [--dry-run] [--no-dedup] [--no-direct-mux] [--cdp-timeout MS] [--draft] [--skip-audit] [--look plate|poster] [--pal rose|night] [--out DIR|FILE]',
   '  ink video audit <ep-dir> [--check-gate6] [--json]',
 ].join('\n');
@@ -3679,7 +4407,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         pal,
       });
       writeFileIfChanged(stageHtmlPath, stageHtml);
-      const visualRes = await withBrowser(async (browser) => {
+      const visualRes = await withVideoBrowser(withBrowser, async (browser) => {
         const page = await browser.page(pathToFileURL(stageHtmlPath), { cdpTimeoutMs: effCdpTimeoutMs });
         try {
           return await runLint(page, {
@@ -3692,7 +4420,7 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         } finally {
           await page.close();
         }
-      }, { cdpTimeoutMs: effCdpTimeoutMs });
+      }, { cdpTimeoutMs: effCdpTimeoutMs, env: process.env });
 
       const combinedOk = Boolean(staticRes.ok && visualRes && visualRes.pass);
       if (flags.json || flags.compact) {
@@ -3749,17 +4477,19 @@ export async function runVideo(posOrArgv = [], maybeFlags = null) {
         emitVideoError(
           flags,
           'missing <ep-dir> for ink video narrate',
-          'usage: ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--point-pause SEC] [--adaptive-wpm] [--offline]',
+          'usage: ink video narrate <ep-dir> [--preset calm-tutor] [--engine kokoro] [--voice tutor] [--rate 0.87] [--point-pause SEC] [--adaptive-wpm[=true|false]] [--offline]',
         );
         return 1;
       }
+      const rawAdaptive = flags['adaptive-wpm'] !== undefined ? flags['adaptive-wpm'] : flags.adaptiveWpm;
+      const adaptiveWpmOpt = parseTriStateBoolFlag(rawAdaptive, '--adaptive-wpm');
       const res = await narrateVideoEpisode(epDir, {
         preset: flags.preset,
         engine: flags.engine,
         voice: flags.voice,
         rate: flags.rate,
         pointPauseSec: flags['point-pause'] ?? flags.pointPause ?? flags.pointPauseSec,
-        adaptiveWpm: flags['adaptive-wpm'] ? true : undefined,
+        adaptiveWpm: adaptiveWpmOpt,
         offline: Boolean(flags.offline),
       });
       for (const w of res.wpmWarnings || []) {

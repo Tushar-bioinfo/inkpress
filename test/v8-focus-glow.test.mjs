@@ -12,12 +12,17 @@ import {
   checkFocusRules,
   checkMotionLiveness,
   checkNoContainerGlow,
+  checkNoCrossOrStrike,
+  checkRejectBracketClear,
   checkRestingContrast,
   checkRoseHueKept,
   checkRoseNoFlip,
   checkRosePensOnly,
   checkTextBackdrop,
+  checkThinkCardUnfocused,
+  checkEqAccentTable,
   evaluate,
+  findRawLatexInText,
   isAllowedLightFilter,
   isAllowedNightGlowFilter,
   runLint,
@@ -291,7 +296,7 @@ function makeDomStub() {
   return { document, window, root, makeEl };
 }
 
-function loadV8Env() {
+function loadV8Env(opts = {}) {
   const dom = makeDomStub();
   const ctxObj = {
     Ink: {},
@@ -306,15 +311,17 @@ function loadV8Env() {
   dom.window.Ink = ctxObj.Ink;
   ctxObj.globalThis = ctxObj;
   const ctx = vm.createContext(ctxObj);
-  vm.runInContext(read('engine/vendor/katex/katex.min.js'), ctx, { filename: 'engine/vendor/katex/katex.min.js' });
-  dom.window.katex = ctx.katex;
+  if (!opts.noKatex) {
+    vm.runInContext(read('engine/vendor/katex/katex.min.js'), ctx, { filename: 'engine/vendor/katex/katex.min.js' });
+    dom.window.katex = ctx.katex;
+  }
   for (const rel of ['engine/tokens.js', 'engine/riso.js', 'engine/looks.js', 'engine/ink.js', 'engine/cue.js', 'engine/parts.js']) {
     vm.runInContext(read(rel), ctx, { filename: rel });
   }
   return { Ink: ctx.Ink, dom, ctx };
 }
 
-test('1. W1 / Focus Look v2: Single-source ROSE_FOCUS (4 pens, 0.85/1.00, 0.30 dim, 2.5px blur, 0 breathe), resting hue preservation, zero URL flags', () => {
+test('1. W1 / Focus Look v2: Single-source ROSE_FOCUS (4 pens, 0.85/1.00, 0.35 dim, 1.2px blur, 0 breathe), resting hue preservation, zero URL flags', () => {
   const tokensJson = JSON.parse(read('engine/tokens.json'));
   assert.equal(DEFAULT_LIMITS.focusMaxScale, 1.0, 'DEFAULT_LIMITS.focusMaxScale === 1.0');
   assert.equal(tokensJson.limits.focusMaxScale, 1.0, 'tokens.json focusMaxScale === 1.0');
@@ -359,8 +366,8 @@ test('1. W1 / Focus Look v2: Single-source ROSE_FOCUS (4 pens, 0.85/1.00, 0.30 d
   ]);
   assert.deepEqual({ ...rf.rest }, { op: 0.85, inkUnder: '#2B1A4F', inkOp: 0.85 });
   assert.equal(rf.breathe, undefined, 'W1 retires Rose breathing');
-  assert.equal(rf.dim, 0.30);
-  assert.equal(rf.blurPx, 2.5);
+  assert.equal(rf.dim, 0.35);
+  assert.equal(rf.blurPx, 1.2);
   assert.equal(rf.inSec, 1.8);
   assert.equal(rf.outSec, 2.4);
   assert.equal(rf.handoffSec, 1.4);
@@ -410,7 +417,7 @@ test('1. W1 / Focus Look v2: Single-source ROSE_FOCUS (4 pens, 0.85/1.00, 0.30 d
   assert.equal(inkRest.underOp, 0.85);
   ctrlRest.destroy();
 
-  // Active frame (t = 1.1): focus NEVER shifts hue; siblings dim to 0.30 + S2 blur; Night N1 untouched
+  // Active frame (t = 1.1): focus NEVER shifts hue; siblings dim to 0.35 + S2 blur; Night N1 untouched
   const rootR = dom.makeEl('div');
   const ctrlR = Ink.mount(rootR, { scene: 'v8-default-focus', look: 'plate', pal: 'rose', t: 1.1 });
   const prR = ctrlR.probe(1.1);
@@ -418,10 +425,10 @@ test('1. W1 / Focus Look v2: Single-source ROSE_FOCUS (4 pens, 0.85/1.00, 0.30 d
   assert.equal(prR.duotoneActive, true);
   assert.equal(prR.roseBreatheCount, 0, 'Rose emits zero breathing nodes while active');
   assert.equal(prR.focusBlurs.length, 0, 'Rose active S2 blur triggers zero focusBlurs violations');
-  assert.ok(prR.blurFilters.length >= 1 && prR.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 2.5), 'Rose S2 fixed-2.5 blur applied only to dimmed non-structure items');
+  assert.ok(prR.blurFilters.length >= 1 && prR.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === rf.blurPx), `Rose S2 fixed-${rf.blurPx} blur applied only to dimmed non-structure items`);
   assert.ok(fgR.includes('data-focus-scale="1.000"') && !fgR.includes('scale(1.0800)'));
   assert.ok(/#c9a0ff/i.test(fgR) && /#3d1e7a/i.test(fgR), 'Rose live c3 item stays P3 #C9A0FF / #3D1E7A (no hue shift)');
-  assert.ok(fgR.includes('opacity="0.300"'), 'Rose unfocused siblings dim to 0.300');
+  assert.ok(fgR.includes('opacity="0.350"'), 'Rose unfocused siblings dim to 0.350');
   const c4Live = prR.items.find((it) => it.str.includes('resting eta'));
   assert.equal(c4Live.color.toLowerCase(), '#d9c2ff', 'resting c4 NEVER shifts color when siblings focus');
   const c3Live = prR.items.find((it) => it.str.includes('Balanced'));
@@ -467,8 +474,8 @@ test('2. W1 Rose Zero Breathing (Constant 1.00 Under-Print), Own-Pen Hue Preserv
   const eq1Rest = fxPeak.children.find((c) => c.classList.contains('ink-duotone-clone') && c.classList.contains('ink-nonlvonly'));
   assert.ok(eq1LvPeak && eq1Rest, '\\lv splits live vs resting under-pass clones');
   assert.ok(Math.abs(parseFloat(eq1LvPeak.style.opacity) - 1.0) <= 0.02, `Focused under-print holds constant 1.00 at t=1.1, got ${eq1LvPeak.style.opacity}`);
-  // Resting clone inside \lv: 0.85 * 0.30 = 0.255
-  assert.ok(Math.abs(parseFloat(eq1Rest.style.opacity) - 0.255) <= 0.02, `resting non-lv clone attenuates cleanly (0.85 * 0.30 = 0.255), got ${eq1Rest.style.opacity}`);
+  // Resting clone inside \lv: 0.85 * 0.35 = 0.2975
+  assert.ok(Math.abs(parseFloat(eq1Rest.style.opacity) - 0.2975) <= 0.02, `resting non-lv clone attenuates cleanly (0.85 * 0.35 = 0.2975), got ${eq1Rest.style.opacity}`);
 
   // Check t = 2.2 holds constant 1.00 (no breathing trough)
   const pr22 = ctrl.probe(2.2);
@@ -557,8 +564,8 @@ test('3. 0.75x Misprint Offsets, Structure Exempt from Fade & Duotone, and Night
   const prR = ctrlR.probe(0.5);
   assert.ok(fgR.includes('transform="translate(5.25 4.5)"') || fgR.includes('x="625.25"'), '0.75x card offset (5.25, 4.5)');
   assert.ok(fgR.includes('transform="translate(2.25 1.88)"'), '0.75x small dot offset (2.25, 1.88)');
-  const hackMatch = new RegExp(`<g[^>]*opacity="0.300"[^>]*>[\\s\\S]*?size-hack resting`).test(fgR);
-  assert.ok(hackMatch, 'resting text fades to 0.300 without flipping');
+  const hackMatch = new RegExp(`<g[^>]*opacity="0.350"[^>]*>[\\s\\S]*?size-hack resting`).test(fgR);
+  assert.ok(hackMatch, 'resting text fades to 0.350 without flipping');
   const axisStep = prR.items.find((it) => it.isAxis && it.str.toLowerCase() === 'step');
   assert.ok(axisStep && Math.abs(axisStep.effA - 1) < 1e-4, `axis title keeps effA=1.0, got ${axisStep && axisStep.effA}`);
   assert.ok(!/data-riso="duotone"[^>]*>[^<]*<text[^>]*>step</i.test(fgR), 'axis title gets zero duotone');
@@ -637,7 +644,8 @@ test('4. Headless Chrome Engine-Only Parity Renders (Rose Rest, Rose Focus H, Ro
   function frameGD(S, t) {
     var focusActive = t >= 0.5;
     var lv = focusActive ? 1 : 0;
-    var slowDim = focusActive ? (1 - 0.70 * smoothstep(0.5, 2.6, t)) : 1.0;
+    var targetDim = PAL === 'night' ? 0.42 : (Ink.riso && Ink.riso.ROSE_FOCUS ? Ink.riso.ROSE_FOCUS.dim : 0.35);
+    var slowDim = focusActive ? (1 - (1 - targetDim) * smoothstep(0.5, 2.6, t)) : 1.0;
     S.focus({ dim: Number(slowDim.toFixed(4)) });
 
     // Top row hero numerals & tags: balanced items share id prefix 'bal:' -> P1; equation gets P2
@@ -823,11 +831,12 @@ test('4. Headless Chrome Engine-Only Parity Renders (Rose Rest, Rose Focus H, Ro
                   lvColors: Array.from(new Set([...cl.querySelectorAll('.ink-math-lv, .ink-math-lv *')].map((n) => getComputedStyle(n).color))),
                 }));
                 const fgHtml = document.querySelector('.ink-layer-fg .ink-fg').innerHTML;
-                return { lvClones, fgHtml };
+                return { lvClones, fgHtml, blurPx: Ink.riso.ROSE_FOCUS.blurPx };
               })()`);
               assert.ok(domCheck.lvClones.length >= 1, 'Chrome Rose focus H: lv duotone clone present');
-              assert.ok(domCheck.fgHtml.includes('data-focus-scale="1.000"') && domCheck.fgHtml.includes('opacity="0.300"'), 'Chrome Rose focus H: scale 1.000 & 0.300 dim');
-              assert.ok(pr.blurFilters.length >= 1 && pr.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 2.5), 'Chrome Rose focus H: S2 fixed-2.5 blur on dimmed siblings');
+              assert.ok(domCheck.fgHtml.includes('data-focus-scale="1.000"') && domCheck.fgHtml.includes('opacity="0.350"'), 'Chrome Rose focus H: scale 1.000 & 0.350 dim');
+              assert.equal(domCheck.blurPx, 1.2);
+              assert.ok(pr.blurFilters.length >= 1 && pr.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === domCheck.blurPx), `Chrome Rose focus H: S2 fixed-${domCheck.blurPx} blur on dimmed siblings`);
             }
           } finally {
             await page.close();
@@ -1029,7 +1038,7 @@ test('5. Universal Live Asset Coverage (table, sticker, card, part, motion, math
           if (!palObj.dark) {
             assert.equal(settledP.roseBreatheCount, 0, 'Rose emits zero breathing nodes');
             assert.equal(settledP.focusBlurs.length, 0, 'Rose S2 blur produces zero focusBlurs violations');
-            assert.ok(settledP.blurFilters.length >= 1 && settledP.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 2.5), 'Rose S2 blur applied only to dimmed siblings at sigma=2.5');
+            assert.ok(settledP.blurFilters.length >= 1 && settledP.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 1.2), 'Rose S2 blur applied only to dimmed siblings at sigma=1.2');
             const rowCells = ['1.00', '0.20', '0.14'].map((s) => settledP.items.find((it) => it.kind === 'cell' && it.str === s));
             assert.ok(rowCells.every((c) => c && c.live > 0.99 && c.underOp === 1.0), 'Rose focused table row cells reach live=1 & underOp=1.00');
             const focusCell = settledP.items.find((it) => it.kind === 'cell' && it.str === '1.10');
@@ -1235,7 +1244,7 @@ test('6. Sprint 4 R2 Chromium Engine Parity: F1 Seek/Moving/Scoped/Scene2/Cue Ra
           S.focusGlow('M 200 200 L 400 200 L 400 300 Z', { tok: 'c3', live: 1 });
           S.num(300, 250, 42, { dec: 0, size: 120, c: 'c3', live: 1 });
         } else if (MODE === 'frozen') {
-          S.focus({ dim: S.pal.dark ? 0.42 : 0.30 });
+          S.focus({ dim: S.pal.dark ? 0.42 : 0.35 });
           S.num(540, 420, 3.14, { dec: 2, size: 160, c: 'c3', live: 1 });
           S.label(1120, 420, 'Static resting label', { size: 48, c: 'ink', live: 0 });
         }
@@ -1280,13 +1289,13 @@ test('6. Sprint 4 R2 Chromium Engine Parity: F1 Seek/Moving/Scoped/Scene2/Cue Ra
           const s2Num = randS2Probe.items.find((it) => it.kind === 'num' && it.str === '77');
           assert.equal(s2Num?.rank, 0, 'F1d: Scene 2 focused item gets fresh P1 rank 0');
 
-          // F2 (Rose): Sibling axes/plotBox solid (1.0) and label/math (~0.30, never 0.09/0.008)
+          // F2 (Rose): Sibling axes/plotBox solid (1.0) and label/math (~0.35, never 0.09/0.008)
           const sibLbl = seqProbe.items.find((it) => it.kind === 'label' && it.str === 'Sibling Label');
           const sibMath = seqProbe.items.find((it) => it.kind === 'math' && String(it.str || '').includes('y ='));
           const sibAxis = seqProbe.items.find((it) => it.isAxis === true && Math.abs((it.effA ?? 1) - 1.0) < 0.02);
           assert.ok(sibAxis, 'F2: sibling S.axes stays solid ~1.0');
-          assert.ok(sibLbl && Math.abs(sibLbl.effA - 0.30) < 0.04, `F2 Rose: sibling label effA ~0.30 (got ${sibLbl?.effA})`);
-          assert.ok(sibMath && Math.abs(sibMath.effA - 0.30) < 0.04, `F2 Rose: sibling \\focus math effA ~0.30 (got ${sibMath?.effA})`);
+          assert.ok(sibLbl && Math.abs(sibLbl.effA - 0.35) < 0.04, `F2 Rose: sibling label effA ~0.35 (got ${sibLbl?.effA})`);
+          assert.ok(sibMath && Math.abs(sibMath.effA - 0.35) < 0.04, `F2 Rose: sibling \\focus math effA ~0.35 (got ${sibMath?.effA})`);
 
           // F8: 34px Rose c1 (P1 #6A4BA8 / #2B1A4F) keeps own pen & passes restingContrast
           const step34 = seqProbe.items.find((it) => it.kind === 'label' && it.str === 'Step');
@@ -2051,7 +2060,7 @@ test('11. Sprint 5 W2: Headless Chrome Proof Renders (N1 Night, Rose S.crayon Po
             assert.equal(lintRep.checks.focusNoBlur, 0, `${job.out}: 0 focusNoBlur`);
             assert.equal(lintRep.checks.lightFilter, 0, `${job.out}: 0 lightFilter`);
           } else {
-            assert.ok(pr.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 2.5), 'Chrome r3-rose: S2 blur only on dimmed siblings');
+            assert.ok(pr.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 1.2), 'Chrome r3-rose: S2 blur only on dimmed siblings');
           }
           if (job.pal === 'night') {
             assert.equal(lintRep.checks.rosePensOnly, 0, `${job.out}: 0 rosePensOnly`);
@@ -2269,7 +2278,7 @@ test('12. Sprint 5 W1 Unit Contracts (§§1, 2, 4, 6 & POINT_PAUSE_SEC=1.3): Cut
   const relMid = Ink.video.evaluateFrame(tl, relStart + 1.2, resolvedAssets, false, null);
   assert.equal(relMid.releasing, true);
   assert.equal(relMid.partStates.k1.dim, 1, '§4: releasing focused part k1 keeps dim=1.0 (no dip)');
-  assert.ok(Math.abs(relMid.dimOthers - 0.65) < 0.03, `§2/§4: kept release mid-point (t+1.2s of 2.4s) ~0.65, got ${relMid.dimOthers}`);
+  assert.ok(Math.abs(relMid.dimOthers - 0.675) < 0.03, `§2/§4: kept release mid-point (t+1.2s of 2.4s) ~0.675, got ${relMid.dimOthers}`);
 });
 
 test('13. Sprint 5 W1 §§3, 5 & Source Purity: 4-Pen Raw Hex Snap, Smootherstep Equation (0.002) Without Unlit Blur, S2 Blur Guard & Telemetry', () => {
@@ -2298,7 +2307,7 @@ test('13. Sprint 5 W1 §§3, 5 & Source Purity: 4-Pen Raw Hex Snap, Smootherstep
     id: 'w1-math-s2-check',
     dur: 3,
     draw(S, t) {
-      S.focus({ dim: 0.30, spotActive: true, spotAny: true, weights: { a: t >= 1 ? 0.01 : 0, b: t >= 1 ? 0.65 : 0 }, t });
+      S.focus({ dim: Ink.riso.ROSE_FOCUS.dim, spotActive: true, spotAny: true, weights: { a: t >= 1 ? 0.01 : 0, b: t >= 1 ? 0.65 : 0 }, t });
       S.plotBox(120, 120, 1680, 840);
       S.axes({ x: 200, y: 240, w: 460, h: 360, xr: [0, 4], yr: [0, 4], xt: [0, 2, 4], yt: [0, 2, 4], xl: 'x', yl: 'y' });
       S.math(1200, 320, '\\focus{a}{\\alpha} + \\focus{b}{\\beta} + z', {
@@ -2319,8 +2328,9 @@ test('13. Sprint 5 W1 §§3, 5 & Source Purity: 4-Pen Raw Hex Snap, Smootherstep
   assert.equal(pr.roseBreatheCount, 0, 'roseBreatheCount === 0');
   assert.equal(pr.nightBreatheCount, 0, 'nightBreatheCount === 0');
   assert.equal(pr.focusBlurs.length, 0, 'zero focusBlurs violations');
-  // Dimmed sibling blurred at sigma=2.5, NOT focused item, NOT structure, NOT eqSmooth internal unlit symbol 'z'
-  assert.ok(pr.blurFilters.some((b) => b.itemId === 'sibItem' && b.stdDeviation === 2.5 && b.dimmed), 'dimmed sibling gets fixed 2.5px arithmetic blur');
+  // Dimmed sibling blurred at ROSE_FOCUS.blurPx (1.2), NOT focused item, NOT structure, NOT eqSmooth internal unlit symbol 'z'
+  const expectedBlurPx = Ink.riso.ROSE_FOCUS.blurPx;
+  assert.ok(pr.blurFilters.some((b) => b.itemId === 'sibItem' && b.stdDeviation === expectedBlurPx && b.dimmed), `dimmed sibling gets fixed ${expectedBlurPx}px arithmetic blur`);
   assert.equal(pr.blurFilters.some((b) => b.itemId === 'liveItem'), false, 'focused item receives zero S2 blur');
   assert.equal(pr.blurFilters.some((b) => b.onStructure), false, 'structure receives zero S2 blur');
 
@@ -2432,8 +2442,8 @@ test('14. Sprint 5 W1 Proof PNGs (Real Headless Chromium 1920x1080): rose-4pens-
           });
           S.label(960, 895, 'Structure: P1 Indigo #2B1A4F · Mute: #7B6E88 · Zero breathe · Zero blur', { size: 34, c: 'mute', preserveCase: true });
         } else {
-          S.focus({ dim: 0.30, spotActive: true, spotAny: true, weights: { eta: 1 }, t: t });
-          S.text(960, 115, 'S2 Focus Dim (0.30) + Fixed 2.5px Blur on Siblings Only', { size: 48, c: 'ink', isTitle: true });
+          S.focus({ dim: Ink.riso.ROSE_FOCUS.dim, spotActive: true, spotAny: true, weights: { eta: 1 }, t: t });
+          S.text(960, 115, 'S2 Focus Dim (0.35) + Fixed 1.2px Blur on Siblings Only', { size: 48, c: 'ink', isTitle: true });
           S.plotBox(140, 185, 620, 620, { seed: 41 });
           var Ax = S.axes({ x: 190, y: 235, w: 520, h: 520, xr: [0, 4], yr: [0, 4], xt: [0, 2, 4], yt: [0, 2, 4], xl: 'step', yl: 'loss' });
           Ax.curve(function (v) { return 0.35 * (v - 2.2) * (v - 2.2) + 0.6; }, { c: 'c3', w: 6, live: 1 }, [0.2, 3.8]);
@@ -2443,7 +2453,7 @@ test('14. Sprint 5 W1 Proof PNGs (Real Headless Chromium 1920x1080): rose-4pens-
           S.num(990, 620, 2.18, { dec: 2, size: 150, c: 'c3', live: 1 });
           S.text(990, 745, 'Focused P3 Lilac (1.00)', { size: 36, c: 'c3', live: 1 });
           S.num(1545, 620, -6, { dec: 0, size: 130, c: 'c2', live: 0 });
-          S.text(1545, 745, 'Sibling (0.30 + 2.5px)', { size: 36, c: 'c2', live: 0 });
+          S.text(1545, 745, 'Sibling (0.35 + 1.2px)', { size: 36, c: 'c2', live: 0 });
         }
       }
     });
@@ -2485,7 +2495,7 @@ test('14. Sprint 5 W1 Proof PNGs (Real Headless Chromium 1920x1080): rose-4pens-
           if (job.scene === 'rest') {
             assert.equal(pr.blurFilters.length, 0, `${job.out}: zero blur filters at rest`);
           } else if (job.scene === 's2') {
-            assert.ok(pr.blurFilters.length >= 1 && pr.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 2.5), `${job.out}: S2 fixed-2.5 blur only on dimmed siblings`);
+            assert.ok(pr.blurFilters.length >= 1 && pr.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 1.2), `${job.out}: S2 fixed-1.2 blur only on dimmed siblings`);
           } else if (job.scene === 'cut') {
             const heldLbl = pr.items.find((it) => it.str && it.str.includes('HELD STATE'));
             assert.ok(heldLbl && heldLbl.live > 0.99, `${job.out}: leaving panel retains held clock (clause:1) & live focus while fading`);
@@ -2554,7 +2564,7 @@ test('15. Final Batch A Regressions: Focused Eq S2 Blur Guard, Rose duotone:fals
       `t=${probeT}: focused \\focus{...} equation receives ZERO S2 blur filters`
     );
     const sibBlur = prEq.blurFilters.find((bf) => bf.itemId === 'sibHandoff');
-    assert.ok(sibBlur && sibBlur.stdDeviation === 2.5 && sibBlur.dimmed && !sibBlur.onFocused && !sibBlur.inFocusedEquation, `t=${probeT}: sibling still gets 2.5px S2 blur`);
+    assert.ok(sibBlur && sibBlur.stdDeviation === Ink.riso.ROSE_FOCUS.blurPx && sibBlur.dimmed && !sibBlur.onFocused && !sibBlur.inFocusedEquation, `t=${probeT}: sibling still gets ${Ink.riso.ROSE_FOCUS.blurPx}px S2 blur`);
     const mathLayer = rEq.children[0].children[2].children[1].children[1];
     const eqNode = mathLayer.children.find((n) => n.dataset && n.dataset.id === 'eqHandoff');
     assert.ok(eqNode && !String(eqNode.style.filter || '').includes('ink-s2-blur'), `t=${probeT}: eqNode DOM style.filter has zero ink-s2-blur`);
@@ -2617,5 +2627,1645 @@ test('15. Final Batch A Regressions: Focused Eq S2 Blur Guard, Rose duotone:fals
   const cssSrc = read('engine/class-shell.css');
   for (const tokHex of ['#2B1A4F', '#7B6E88', '#6A4BA8', '#FF5FA2', '#C9A0FF', '#D9C2FF']) {
     assert.ok(cssSrc.toUpperCase().includes(tokHex), `engine/class-shell.css uses W1 Rose token ${tokHex}`);
+  }
+});
+
+test('16. Sprint 6 Track A Unit Regressions: Ink.looksLikeLatex + S.label KaTeX Islands, Thin c3 Stroke Duotone Scaling, & Tall R3 Margin Brackets', () => {
+  const { Ink, dom } = loadV8Env();
+  const rose = Ink.palette('rose');
+
+  // 1. Ink.looksLikeLatex, unwrapMathDelimiters & isWholeMathExpression coverage (including $...$ and paths)
+  for (const s of ['\\tfrac{1}{2}', '\\dfrac{a}{b}', 'C_0', 'C_{0}', 'x^2', '\\sqrt{n}', 'keep \\tfrac{1}{2} each step', '$\\frac{1}{2}$']) {
+    assert.equal(Ink.looksLikeLatex(s), true, `looksLikeLatex(${JSON.stringify(s)}) must be true`);
+  }
+  for (const s of ['foo_bar', 'my_var_1', 'Cubic y = x^3', 'Linear guess y = 2x', 'C:\\Users\\alice\\frac\\notes.txt', '\\\\server\\share\\alpha\\file.png', '']) {
+    assert.equal(Ink.looksLikeLatex(s), false, `looksLikeLatex(${JSON.stringify(s)}) must be false`);
+  }
+  assert.equal(Ink.unwrapMathDelimiters('$\\frac{1}{2}$'), '\\frac{1}{2}');
+  assert.equal(Ink.isWholeMathExpression('$\\frac{1}{2}$'), true);
+  assert.equal(Ink.isWholeMathExpression('keep \\tfrac{1}{2} each step'), false);
+  assert.equal(Ink.isWholeMathExpression('C:\\Users\\alice\\frac.txt'), false);
+
+  // 2. S.label auto-routes bare LaTeX & $...$ to KaTeX islands while preserving Windows paths and flagging KaTeX errors
+  Ink.scene({
+    id: 's6-d1-label-latex',
+    dur: 1,
+    draw(S) {
+      S.label(480, 260, '\\tfrac{1}{2}', { id: 'lbl-tex', size: 46, c: 'c2' });
+      S.label(960, 260, 'keep \\tfrac{1}{2} each step', { id: 'lbl-mixed', size: 46, c: 'c3' });
+      S.label(1440, 260, 'C_0', { id: 'lbl-sub', size: 46, c: 'c1' });
+      S.label(420, 420, 'Use $\\frac{a}{b}$ here', { id: 'lbl-dollar', size: 44, c: 'ink' });
+      S.label(960, 420, 'Keep \\frac {1} {2} of it', { id: 'lbl-spaced', size: 44, c: 'ink' });
+      S.label(1440, 420, 'C:\\temp\\notes.txt', { id: 'lbl-winpath', size: 36, c: 'ink' });
+      S.label(1440, 500, 'C:\\alpha\\file.txt', { id: 'lbl-winpath-alpha', size: 36, c: 'ink' });
+    },
+  });
+  const rD1 = dom.makeEl('div');
+  const cD1 = Ink.mount(rD1, { scene: 's6-d1-label-latex', look: 'plate', pal: 'rose', t: 0.5 });
+  const prD1 = cD1.probe(0.5);
+  assert.equal(prD1.rawLatexInText.length, 0, `auto-routed KaTeX + path labels emit zero rawLatexInText: ${JSON.stringify(prD1.rawLatexInText)}`);
+  assert.equal(findRawLatexInText(prD1).pass, true);
+  const mlD1 = rD1.children[0].children[2].children[1].children[1];
+  const texLab = mlD1.children.find((n) => n.dataset && n.dataset.id === 'lbl-tex');
+  const dolLab = mlD1.children.find((n) => n.dataset && n.dataset.id === 'lbl-dollar');
+  const spLab = mlD1.children.find((n) => n.dataset && n.dataset.id === 'lbl-spaced');
+  assert.ok(texLab && texLab.innerHTML.includes('class="katex"') && !texLab.innerHTML.includes('TFRAC'), 'capsLabel preserves \\tfrac lowercase and renders KaTeX');
+  assert.ok(dolLab && dolLab.innerHTML.includes('class="katex"') && !dolLab.innerHTML.includes('$'), 'Use $\\frac{a}{b}$ here splits KaTeX island without literal $');
+  assert.ok(spLab && spLab.innerHTML.includes('class="katex"') && !spLab.innerHTML.includes('katex-error'), 'Keep \\frac {1} {2} of it renders KaTeX cleanly');
+  const alphaPathItem = prD1.items.find((it) => it.id === 'lbl-winpath-alpha');
+  assert.ok(alphaPathItem && !String(alphaPathItem.str || '').includes('\u03b1') && !alphaPathItem.hasKatexIslands, 'C:\\alpha\\file.txt stays literal path without Greek rewrite');
+  cD1.destroy();
+
+  Ink.scene({
+    id: 's6-d1-label-raw-optout',
+    dur: 1,
+    draw(S) {
+      S.label(480, 260, '\\tfrac{1}{2}', { id: 'lbl-raw', size: 46, c: 'c2', islands: false });
+      S.math(1120, 260, '\\frac{\\badcmd}{2}', { id: 'math-badcmd', size: 46, c: 'ink' });
+    },
+  });
+  const rD1Bad = dom.makeEl('div');
+  const cD1Bad = Ink.mount(rD1Bad, { scene: 's6-d1-label-raw-optout', look: 'plate', pal: 'rose', t: 0.5 });
+  const prD1Bad = cD1Bad.probe(0.5);
+  assert.ok(prD1Bad.rawLatexInText.some((e) => e.reason === 'raw-latex-text'), 'islands:false raw LaTeX caught by probe().rawLatexInText');
+  assert.ok(prD1Bad.rawLatexInText.some((e) => e.reason === 'katex-error'), '\\frac{\\badcmd}{2} KaTeX error caught by probe().rawLatexInText');
+  assert.equal(findRawLatexInText(prD1Bad).pass, false);
+  cD1Bad.destroy();
+
+  // No-KaTeX fallback detection (escaped span with data-ink-katex-fallback="1" fails lint)
+  const noK = loadV8Env({ noKatex: true });
+  noK.Ink.scene({
+    id: 's6-d1-nokatex-fallback',
+    dur: 1,
+    draw(S) {
+      S.math(480, 260, '\\tfrac{1}{2} < 1', { id: 'math-nok', size: 46, c: 'ink' });
+    },
+  });
+  const rNoK = noK.dom.makeEl('div');
+  const cNoK = noK.Ink.mount(rNoK, { scene: 's6-d1-nokatex-fallback', look: 'plate', pal: 'rose', t: 0.5 });
+  const prNoK = cNoK.probe(0.5);
+  const mlNoK = rNoK.children[0].children[2].children[1].children[1];
+  const fbNode = mlNoK.children.find((n) => n.dataset && n.dataset.id === 'math-nok');
+  assert.ok(fbNode && fbNode.innerHTML.includes('data-ink-katex-fallback="1"') && fbNode.innerHTML.includes('&lt;'), 'no-KaTeX fallback stays XML-escaped and tagged');
+  assert.ok(prNoK.rawLatexInText.some((e) => e.reason === 'katex-fallback'), 'no-KaTeX fallback caught by probe().rawLatexInText');
+  assert.equal(findRawLatexInText(prNoK).pass, false);
+  cNoK.destroy();
+
+  // 3. Thin open c3 stroke on Rose scales duotone offset proportionally and restrains pastel underOp
+  Ink.scene({
+    id: 's6-d2-thin-c3',
+    dur: 1,
+    draw(S) {
+      S.path([[240, 470], [880, 470]], { id: 'thin-c3', c: 'c3', pen: '4b', w: 5, live: 1 });
+    },
+  });
+  const rD2 = dom.makeEl('div');
+  const cD2 = Ink.mount(rD2, { scene: 's6-d2-thin-c3', look: 'plate', pal: 'rose', t: 0.5 });
+  const prD2 = cD2.probe(0.5);
+  const fgD2 = rD2.children[0].children[2].children[1].children[0]._fgGroup.innerHTML;
+  const duoM = /data-riso="duotone"[^>]*opacity="([0-9.]+)"[^>]*transform="translate\(([-\d.]+)\s+([-\d.]+)\)"/.exec(fgD2);
+  assert.ok(duoM, `thin c3 stroke emits duotone group: ${fgD2}`);
+  const underOpD2 = Number(duoM[1]);
+  const dxD2 = Number(duoM[2]);
+  const dyD2 = Number(duoM[3]);
+  assert.ok(dxD2 <= 1.5 && dyD2 <= 1.2, `thin w=5 duotone offset scaled cleanly (${dxD2}x${dyD2} <= 1.5x1.2)`);
+  assert.ok(underOpD2 <= 0.52, `pastel c3 thin underOp restrained (${underOpD2} <= 0.52)`);
+  assert.equal(checkRosePensOnly(prD2).pass, true, 'locked Rose 4-pen hexes remain valid');
+  const paintedThin = prD2.paintedItems.find((p) => p.id === 'thin-c3');
+  assert.ok(paintedThin && paintedThin.color.toLowerCase() === rose.c3.toLowerCase() && paintedThin.underColor.toLowerCase() === '#3d1e7a');
+  cD2.destroy();
+
+  // 4. Single-line label rejection & shallow card above close bottom obstacle produce tall >= 104px margin brackets + non-inline note
+  Ink.scene({
+    id: 's6-d3-tall-brackets',
+    dur: 1,
+    draw(S) {
+      // Single-line label (O-Bloom s04.a style)
+      S.label(1480, 296, 'ant is in?', { id: 'bloom-guess', size: 48, c: 'ink', font: 'labelVideo', preserveCase: true, rejected: 1, rejectNote: 'never added' });
+      // Shallow card above close bottom obstacle bar (O-Simpson s04.b pooledCard style)
+      S.rect(300, 294, 800, 48, { id: 'beams-bar', c: 'ink', fc: 'c4', fill: 'crayon', w: 3 });
+      S.rejectMark({ x: 400, y: 217, w: 600, h: 73 }, { id: 'pooledCard', p: 1, a: 1, rejectNote: 'different mixes', minBracketH: 140, stageCoords: true });
+      S.label(700, 245, 'pooled 78 vs 83', { id: 'pooled-lbl', size: 56, c: 'ink', a: 0.5 });
+      S.line(400, 290, 1000, 290, { c: 'ink', pen: '4b', w: 4, a: 0.5 });
+    },
+  });
+  const rD3 = dom.makeEl('div');
+  const cD3 = Ink.mount(rD3, { scene: 's6-d3-tall-brackets', look: 'plate', pal: 'rose', t: 0.5 });
+  const prD3 = cD3.probe(0.5);
+  const bloomRej = prD3.rejectedItems.find((r) => r.id === 'bloom-guess');
+  assert.ok(bloomRej && bloomRej.bracketBox.h >= 104, `single-line label gets >= 104px tall bracket (got ${bloomRej?.bracketBox?.h})`);
+  assert.ok(bloomRej.bracketBox.h / Math.max(1, bloomRej.bracketBox.w) >= 6.0, `tall bracket aspect >= 6.0`);
+  assert.ok(bloomRej.placement === 'below' || bloomRej.placement === 'above', `single-line label note avoids inline left, got ${bloomRej.placement}`);
+  assert.ok(Math.abs((bloomRej.bracketBox.y + bloomRej.bracketBox.h * 0.5) - (bloomRej.itemBox.y + bloomRej.itemBox.h * 0.5)) <= 1, 'unobstructed single-line label bracket is centered on label');
+
+  const pooledRej = prD3.rejectedItems.find((r) => r.id === 'pooledCard');
+  assert.ok(pooledRej && pooledRej.bracketBox.h >= 104, `shallow card above bottom obstacle expands upward to >= 104px (got ${pooledRej?.bracketBox?.h})`);
+  assert.ok(pooledRej.bracketBox.h / Math.max(1, pooledRej.bracketBox.w) >= 6.0, `pooledCard bracket aspect >= 6.0`);
+  assert.ok(pooledRej.bracketBox.y + pooledRej.bracketBox.h < 294, `pooledCard bracket clears bottom beams bar at y=294 (brY1=${pooledRej.bracketBox.y + pooledRej.bracketBox.h})`);
+  assert.equal(pooledRej.placement, 'above', `shallow card above bottom obstacle places reject note compactly above item (got ${pooledRej.placement})`);
+  assert.ok(pooledRej.noteBox && pooledRej.noteBox.y + pooledRej.noteBox.h >= 217 - 36, `shallow card note anchors near item top y=217 rather than bracket top ${pooledRej.bracketBox.y}`);
+  assert.equal(checkRejectBracketClear(prD3).pass, true, `tall R3 brackets pass checkRejectBracketClear: ${JSON.stringify(checkRejectBracketClear(prD3).violations)}`);
+  cD3.destroy();
+
+  // 5. Light-mode Rose S.crayon/S.pip/S.cell pass checkRosePensOnly while off-palette crayon hex fails, and S.path(d) checks straight lines while keeping curves clear
+  Ink.scene({
+    id: 's6-riso-and-path',
+    dur: 1,
+    draw(S) {
+      S.crayon([[220, 220], [420, 220], [420, 320], [220, 320]], { c: 'c2' });
+      S.pip(560, 270, 26, { c: 'c3' });
+      S.cell([[680, 220], [820, 220], [820, 320], [680, 320]], { c: 'c1' });
+      S.circle(400, 580, 42, { id: 'stone-1', c: 'ink', fc: 'c1', fill: 'crayon', w: 3 });
+      S.g({ x: 400, y: 580 }, () => {
+        S.path('M -70 0 L 70 0 M 0 -70 L 0 70', { c: 'c3', w: 4 });
+      });
+      S.circle(820, 580, 42, { id: 'stone-2', c: 'ink', fc: 'c1', fill: 'crayon', w: 3 });
+      S.path('M 740 580 C 780 510 860 510 900 580', { c: 'c3', w: 4 });
+    },
+  });
+  const rRisoOk = dom.makeEl('div');
+  const cRisoOk = Ink.mount(rRisoOk, { scene: 's6-riso-and-path', look: 'plate', pal: 'rose', t: 0.5 });
+  const prRisoOk = cRisoOk.probe(0.5);
+  assert.equal(checkRosePensOnly(prRisoOk).pass, true, `Rose crayon/pip/cell pass checkRosePensOnly: ${JSON.stringify(checkRosePensOnly(prRisoOk).violations)}`);
+  const csRiso = checkNoCrossOrStrike(prRisoOk);
+  assert.equal(csRiso.pass, false, 'S.path(string) transformed straight crosshair bisecting circle triggers checkNoCrossOrStrike Part 2b');
+  assert.ok(!csRiso.violations.some((v) => Math.abs((v.target?.x || 0) - 778) < 25), 'curved C S.path(string) over stone-2 stays exempt');
+  cRisoOk.destroy();
+
+  Ink.scene({
+    id: 's6-riso-offpal-bad',
+    dur: 1,
+    draw(S) {
+      S.crayon([[220, 220], [420, 220], [420, 320], [220, 320]], { c: 'true:fluo.dapi', duotone: false });
+    },
+  });
+  const rRisoBad = dom.makeEl('div');
+  const cRisoBad = Ink.mount(rRisoBad, { scene: 's6-riso-offpal-bad', look: 'plate', pal: 'rose', t: 0.5 });
+  const prRisoBad = cRisoBad.probe(0.5);
+  assert.ok(prRisoBad.svgColors.includes('#4d6bff'), 'clipped/visible off-palette S.crayon hex #4d6bff extracted into probe().svgColors');
+  assert.equal(checkRosePensOnly(prRisoBad).pass, false, 'off-palette hex on Rose S.crayon fails checkRosePensOnly via SVG audit');
+  cRisoBad.destroy();
+
+  // 6. Top safe-edge target extends downward to >=104px instead of clipping to 76px short bracket
+  Ink.scene({
+    id: 's6-top-safe-edge',
+    dur: 1,
+    draw(S) {
+      S.rejectMark({ x: 1280, y: 78, w: 160, h: 28 }, { id: 'top-safe-edge', p: 1, a: 1, minBracketH: 104, stageCoords: true });
+    },
+  });
+  const rTopSafe = dom.makeEl('div');
+  const cTopSafe = Ink.mount(rTopSafe, { scene: 's6-top-safe-edge', look: 'plate', pal: 'rose', t: 0.5 });
+  const prTopSafe = cTopSafe.probe(0.5);
+  const topRej = prTopSafe.rejectedItems.find((r) => r.id === 'top-safe-edge');
+  assert.ok(topRej && topRej.bracketBox && topRej.bracketBox.h >= 104, `top-safe-edge extends downward cleanly to >=104px (got ${topRej?.bracketBox?.h})`);
+  assert.equal(checkRejectBracketClear(prTopSafe).pass, true, `top-safe-edge bracket passes checkRejectBracketClear: ${JSON.stringify(checkRejectBracketClear(prTopSafe).violations)}`);
+  cTopSafe.destroy();
+});
+
+test('17. Sprint 6 Track A Headless Chrome Verification PNGs (D1 Provenance LaTeX, D2 Thin c3 Stroke, D3 Tall R3 Brackets)', async () => {
+  const memLine = fs.readFileSync('/proc/meminfo', 'utf8').match(/^MemAvailable:\s*(\d+)\s*kB/m);
+  const availMb = memLine ? Number(memLine[1]) / 1024 : 0;
+  assert.ok(availMb >= 2048, `MemAvailable must be >= 2048 MB for Chrome renders, got ${availMb.toFixed(0)} MB`);
+
+  const VERIFY_DIR = '/tmp/inkpress-s6-track-a';
+  fs.mkdirSync(VERIFY_DIR, { recursive: true });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-s6-verify-'));
+
+  try {
+    const engineUrls = {
+      fontsCss: pathToFileURL(path.join(ROOT, 'engine/vendor/fonts.css')).toString(),
+      katexCss: pathToFileURL(path.join(ROOT, 'engine/vendor/katex/katex.min.css')).toString(),
+      typeCss: pathToFileURL(path.join(ROOT, 'engine/type.css')).toString(),
+      katexJs: pathToFileURL(path.join(ROOT, 'engine/vendor/katex/katex.min.js')).toString(),
+      tokensJs: pathToFileURL(path.join(ROOT, 'engine/tokens.js')).toString(),
+      risoJs: pathToFileURL(path.join(ROOT, 'engine/riso.js')).toString(),
+      inkJs: pathToFileURL(path.join(ROOT, 'engine/ink.js')).toString(),
+      looksJs: pathToFileURL(path.join(ROOT, 'engine/looks.js')).toString(),
+      microJs: pathToFileURL(path.join(ROOT, 'engine/micro.js')).toString(),
+      fxJs: pathToFileURL(path.join(ROOT, 'engine/fx.js')).toString(),
+      cueJs: pathToFileURL(path.join(ROOT, 'engine/cue.js')).toString(),
+      partsJs: pathToFileURL(path.join(ROOT, 'engine/parts.js')).toString(),
+      videoStageJs: pathToFileURL(path.join(ROOT, 'engine/video-stage.js')).toString(),
+    };
+
+    const htmlPath = path.join(tmpDir, 's6-verify.html');
+    fs.writeFileSync(htmlPath, `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sprint 6 Track A Verification Renders</title>
+<link rel="stylesheet" href="${engineUrls.fontsCss}">
+<link rel="stylesheet" href="${engineUrls.katexCss}">
+<link rel="stylesheet" href="${engineUrls.typeCss}">
+<style>
+  html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  #stage-root { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+</style>
+<script src="${engineUrls.katexJs}"></script>
+<script src="${engineUrls.tokensJs}"></script>
+<script src="${engineUrls.risoJs}"></script>
+<script src="${engineUrls.inkJs}"></script>
+<script src="${engineUrls.looksJs}"></script>
+<script src="${engineUrls.microJs}"></script>
+<script src="${engineUrls.fxJs}"></script>
+<script src="${engineUrls.cueJs}"></script>
+<script src="${engineUrls.partsJs}"></script>
+<script src="${engineUrls.videoStageJs}"></script>
+</head>
+<body>
+<div id="stage-root"></div>
+<script>
+(function () {
+  var SCENE = new URLSearchParams(location.search).get('scene') || 'd1';
+  if (SCENE === 'd1') {
+    var ep = {
+      id: 's6-verify-d1',
+      autoLean: false,
+      scenes: [{
+        id: 's01',
+        initialParts: ['g1', 'eq'],
+        beats: [{
+          id: 'b0',
+          durSec: 4.0,
+          subCues: [
+            { at: 0.2, focus: 'eq:half', provenance: { from: 'g1', to: 'eq:half', symbol: '\\\\tfrac{1}{2}', color: 'c2', dur: 1.2 } }
+          ]
+        }]
+      }]
+    };
+    var assets = {
+      order: ['g1', 'eq'],
+      anchors: {
+        g1: { x: 220, y: 420, w: 360, h: 300 },
+        eq: { x: 960, y: 260, w: 720, h: 260 },
+        'eq:half': { x: 1370, y: 330, w: 130, h: 120 }
+      },
+      parts: {
+        g1: {
+          box: { x: 220, y: 420, w: 360, h: 300 },
+          draw: function (S, pState) {
+            S.rect(220, 420, 360, 300, { c: 'ink', fc: 'c4', fill: 'crayon', w: 4, a: pState.effA });
+            S.label(400, 765, 'Step 1 glass', { size: 40, c: 'ink', a: pState.effA });
+          }
+        },
+        eq: {
+          box: { x: 960, y: 260, w: 720, h: 260 },
+          draw: function (S, pState) {
+            S.math(1320, 390, 'C_1 = C_0 \\\\cdot \\\\lv{\\\\tfrac{1}{2}}', { size: 78, c: 'mathInk', live: pState.live, a: pState.effA });
+          }
+        }
+      }
+    };
+    Ink.video.register(ep, assets, null);
+    window.__ctrl = Ink.mount(document.getElementById('stage-root'), {
+      scene: 's6-verify-d1', look: 'plate', pal: 'rose', t: 0.8, ui: false, clipToPlate: true
+    });
+  } else if (SCENE === 'd2') {
+    Ink.scene({
+      id: 's6-verify-d2',
+      dur: 2,
+      static: true,
+      draw: function (S) {
+        S.text(960, 120, 'Thin Rose c3 Stroke vs Reference c3 Label', { size: 50, c: 'ink', isTitle: true });
+        S.plotBox(140, 180, 1640, 740);
+        for (var col = 0; col < 4; col++) {
+          S.circle(320 + col * 130, 360, 42, { c: 'ink', fc: 'c1', fill: 'crayon', w: 3, live: 0, a: 0.30 });
+        }
+        // Focused thin w=5 open c3 stroke clearly below the circles (not bisecting)
+        S.path([[240, 540], [880, 540]], { id: 'thin-c3', c: 'c3', pen: '4b', w: 5, live: 1 });
+        S.label(560, 615, 'Focused w=5 c3 open stroke', { size: 42, c: 'c3', live: 1 });
+        S.label(1360, 420, 'Reference P3 Lilac', { size: 50, c: 'c3', live: 1 });
+        S.bar(1120, 520, 480, 46, 0.72, { c: 'c3', ticks: false, live: 1 });
+      }
+    });
+    window.__ctrl = Ink.mount(document.getElementById('stage-root'), {
+      scene: 's6-verify-d2', look: 'plate', pal: 'rose', t: 0.5, ui: false, clipToPlate: true
+    });
+  } else {
+    Ink.scene({
+      id: 's6-verify-d3',
+      dur: 2,
+      static: true,
+      draw: function (S) {
+        S.text(960, 115, 'Tall Architectural R3 Margin Brackets', { size: 50, c: 'ink', isTitle: true });
+        S.plotBox(140, 175, 1640, 760);
+        // Case A: single-line label rejection (O-Bloom s04.a)
+        S.label(1440, 310, 'ant is in?', {
+          id: 'bloom-guess', size: 48, c: 'ink', font: 'labelVideo', preserveCase: true,
+          rejected: 1, rejectNote: 'never added'
+        });
+        // Case B: shallow card above close bottom obstacle bar (O-Simpson s04.b)
+        S.bar(260, 560, 740, 48, 0.78, { id: 'beams-bar', c: 'c4', ticks: false, live: 1 });
+        S.label(630, 650, 'Share bar beams (close obstacle below)', { size: 38, c: 'ink', live: 1 });
+        S.rejectMark({ x: 320, y: 472, w: 620, h: 74 }, {
+          id: 'pooledCard', p: 1, a: 1, rejectNote: 'different mixes', minBracketH: 140, stageCoords: true
+        });
+        S.label(630, 502, 'pooled 78 vs 83', { size: 54, c: 'ink', a: 0.85, dimExempt: true });
+        S.line(320, 546, 940, 546, { c: 'ink', pen: '4b', w: 4, a: 0.85, dimExempt: true });
+      }
+    });
+    window.__ctrl = Ink.mount(document.getElementById('stage-root'), {
+      scene: 's6-verify-d3', look: 'plate', pal: 'rose', t: 0.5, ui: false, clipToPlate: true
+    });
+  }
+})();
+</script>
+</body>
+</html>
+`, 'utf8');
+
+    const jobs = [
+      { scene: 'd1', t: 0.8, out: 'verify-d1-provenance-latex.png' },
+      { scene: 'd2', t: 0.5, out: 'verify-d2-thin-c3-stroke.png' },
+      { scene: 'd3', t: 0.5, out: 'verify-d3-tall-r3-brackets.png' },
+    ];
+
+    await withBrowser(async (browser) => {
+      for (const job of jobs) {
+        const u = pathToFileURL(htmlPath);
+        u.searchParams.set('scene', job.scene);
+        const page = await browser.page(u.toString());
+        try {
+          await page.seek(job.t);
+          const buf = await page.png();
+          assert.equal(buf.subarray(0, 4).toString('hex'), '89504e47', `${job.out}: valid PNG`);
+          assert.equal(buf.readUInt32BE(16), 1920, `${job.out}: 1920px wide`);
+          assert.equal(buf.readUInt32BE(20), 1080, `${job.out}: 1080px tall`);
+          fs.writeFileSync(path.join(VERIFY_DIR, job.out), buf);
+          assert.deepEqual(page.errors, [], `${job.out}: zero page/console errors`);
+
+          const pr = await page.probe(job.t);
+          const lintRep = await runLint(page, { comp: 'static', t: job.t, enforceGraphicFill: false });
+          assert.equal(lintRep.checks.rawLatexInText, 0, `${job.out}: 0 rawLatexInText (${JSON.stringify(lintRep.fails)})`);
+          assert.equal(lintRep.checks.rosePensOnly, 0, `${job.out}: 0 rosePensOnly (${JSON.stringify(lintRep.fails)})`);
+          assert.equal(lintRep.checks.noCrossOrStrike, 0, `${job.out}: 0 noCrossOrStrike (${JSON.stringify(lintRep.fails)})`);
+          assert.equal(lintRep.checks.rejectBracketClear, 0, `${job.out}: 0 rejectBracketClear (${JSON.stringify(lintRep.fails)})`);
+          assert.equal(lintRep.checks.textOverlap, 0, `${job.out}: 0 textOverlap`);
+
+          if (job.scene === 'd1') {
+            assert.equal(pr.rawLatexInText.length, 0);
+            const katexCount = await page.eval('document.querySelectorAll(".ink-layer-math .katex .mfrac").length');
+            assert.ok(katexCount >= 2, `D1: stacked KaTeX fractions rendered in DOM (got ${katexCount})`);
+            const d1GapOk = await page.eval(`(() => {
+              const m = Array.from(document.querySelectorAll('.ink-layer-math .ink-math-item')).find((n) => n.textContent && n.textContent.includes('1') && n.textContent.includes('2') && !n.textContent.includes('='));
+              const paths = Array.from(document.querySelectorAll('path[stroke-dasharray]'));
+              if (!m || !paths.length) return { ok: false, reason: 'missing math or dashed path' };
+              const r = m.getBoundingClientRect();
+              const cx = r.left + r.width * 0.5, cy = r.top + r.height * 0.5;
+              const last = paths[paths.length - 1];
+              const pt = last.getPointAtLength(last.getTotalLength());
+              return { ok: Math.hypot(pt.x - cx, pt.y - cy) >= 28, dist: Math.hypot(pt.x - cx, pt.y - cy) };
+            })()`);
+            assert.ok(d1GapOk && d1GapOk.ok, `D1: provenance dashed arc clears flying math token (${JSON.stringify(d1GapOk)})`);
+          } else if (job.scene === 'd2') {
+            const thinInfo = await page.eval(`(() => {
+              const g = Array.from(document.querySelectorAll('[data-riso="duotone"]')).find((n) => Array.from(n.querySelectorAll('g[stroke], path[stroke]')).some((el) => (el.getAttribute('stroke') || '').toLowerCase() === '#3d1e7a'));
+              const tr = g ? (g.getAttribute('transform') || '') : '';
+              const m = /translate\\(([-\\d.]+)\\s+([-\\d.]+)\\)/.exec(tr);
+              return { op: g ? Number(g.getAttribute('opacity')) : NaN, dx: m ? Number(m[1]) : NaN, dy: m ? Number(m[2]) : NaN };
+            })()`);
+            assert.ok(
+              thinInfo && Number.isFinite(thinInfo.dx) && Number.isFinite(thinInfo.dy) && Number.isFinite(thinInfo.op)
+              && thinInfo.dx > 0 && thinInfo.dy > 0 && thinInfo.op > 0
+              && thinInfo.dx <= 1.5 && thinInfo.dy <= 1.2,
+              `D2 Chrome: thin duotone offset scaled (${JSON.stringify(thinInfo)})`
+            );
+            assert.ok(thinInfo && thinInfo.op <= 0.52, `D2 Chrome: pastel c3 thin underOp restrained (${thinInfo.op})`);
+            const paintedThin = pr.paintedItems.find((p) => p.id === 'thin-c3');
+            assert.ok(paintedThin && paintedThin.underOp <= 0.52 && paintedThin.underColor.toLowerCase() === '#3d1e7a');
+          } else if (job.scene === 'd3') {
+            const b1 = pr.rejectedItems.find((r) => r.id === 'bloom-guess');
+            const b2 = pr.rejectedItems.find((r) => r.id === 'pooledCard');
+            assert.ok(b1 && b1.bracketBox.h >= 104 && b1.bracketBox.h / Math.max(1, b1.bracketBox.w) >= 6.0 && b1.placement !== 'left', `D3 bloom-guess tall & non-inline: ${JSON.stringify(b1)}`);
+            assert.ok(b2 && b2.bracketBox.h >= 104 && b2.bracketBox.h / Math.max(1, b2.bracketBox.w) >= 6.0, `D3 pooledCard tall: ${JSON.stringify(b2)}`);
+            assert.ok(b2.bracketBox.y + b2.bracketBox.h < 560, `D3 pooledCard bracket clears beams-bar at y=560 (got ${b2.bracketBox.y + b2.bracketBox.h})`);
+            assert.equal(b2.placement, 'above', `D3 pooledCard note placed above card (got ${b2.placement})`);
+            assert.ok(b2.noteBox && (b2.noteBox.y + b2.noteBox.h) <= b2.itemBox.y - 16, `D3 pooledCard note clears card/bar (${JSON.stringify(b2.noteBox)})`);
+          }
+        } finally {
+          await page.close();
+        }
+      }
+    }, { maxBrowsers: 3 });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Sprint 6 Track B B1: Q-B Index Card (wrap/fit ladder/no overlap), F-C orphan adoption (pos/neg/spine/no-chain), and E-B2 Rose hue + checkEqAccentTable', async () => {
+  const { Ink, dom, ctx } = loadV8Env();
+  vm.runInContext(read('engine/micro.js'), ctx, { filename: 'engine/micro.js' });
+  vm.runInContext(read('engine/fx.js'), ctx, { filename: 'engine/fx.js' });
+  vm.runInContext(read('engine/video-stage.js'), ctx, { filename: 'engine/video-stage.js' });
+
+  // 1. Q-B Index Card: balanced DP wrap, 23-word prompt >= 45px in <= 4 lines, zero truncation, ? non-overlap
+  const longPrompt23 = 'When the sample size grows four times larger while the population spread stays fixed, what happens to the standard error of the mean?';
+  assert.equal(longPrompt23.split(/\s+/).length, 23);
+
+  function captureFxCalls(dark) {
+    const calls = [];
+    const S = {
+      pal: Ink.palette(dark ? 'night' : 'rose'),
+      g(o, fn) {
+        if (typeof o === 'function') { fn = o; o = {}; }
+        calls.push({ m: 'g', opts: { ...(o || {}) } });
+        if (fn) fn(S);
+      },
+      focus(cfg) { calls.push({ m: 'focus', cfg: { ...(cfg || {}) } }); },
+      poly(pts, opts) { calls.push({ m: 'poly', pts, opts: { ...(opts || {}) } }); },
+      path(pts, opts) { calls.push({ m: 'path', pts, opts: { ...(opts || {}) } }); },
+      dot(x, y, r, opts) { calls.push({ m: 'dot', x, y, r, opts: { ...(opts || {}) } }); },
+      circle(x, y, r, opts) { calls.push({ m: 'circle', x, y, r, opts: { ...(opts || {}) } }); },
+      label(x, y, str, opts) {
+        const w = String(str).length * (opts?.size || 40) * 0.52;
+        const h = (opts?.size || 40) * 1.1;
+        const box = { x: opts?.anchor === 'start' ? x : x - w * 0.5, y: y - h * 0.5, w, h };
+        calls.push({ m: 'label', x, y, str, opts: { ...(opts || {}) }, box });
+        return box;
+      },
+    };
+    return { S, calls };
+  }
+
+  for (const dark of [false, true]) {
+    const rec = captureFxCalls(dark);
+    const res23 = Ink.fx.ponder(rec.S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+      prompt: longPrompt23,
+      u: 1.9,
+      hold: 4.5,
+      badgeC: 'c3',
+    });
+    assert.ok(res23.lines.length >= 2 && res23.lines.length <= 4, `23-word prompt fits in <=4 lines (${res23.lines.length})`);
+    assert.ok(res23.fitSize >= 45, `23-word prompt renders at >= 45 px (got ${res23.fitSize})`);
+    assert.equal(res23.lines.join(' '), longPrompt23, '23-word prompt never truncated');
+    assert.ok(res23.A >= 0.999);
+    const lbls = rec.calls.filter((c) => c.m === 'label');
+    assert.equal(lbls.length, res23.lines.length);
+    for (const lb of lbls) {
+      assert.ok(lb.box.w <= res23.maxW + 1e-3, `line "${lb.str}" fits maxW=${res23.maxW}`);
+      const qBox = res23.mark.box;
+      const overlapsQ = qBox.x < lb.box.x + lb.box.w && qBox.x + qBox.w > lb.box.x
+        && qBox.y < lb.box.y + lb.box.h && qBox.y + qBox.h > lb.box.y;
+      assert.equal(overlapsQ, false, '? gutter mark never overlaps prompt line box');
+    }
+    const shadowPoly = rec.calls.find((c) => c.m === 'poly' && c.opts.w === 0 && c.opts.fc === (dark ? 'paper' : 'ink'));
+    const cardPoly = rec.calls.find((c) => c.m === 'poly' && c.opts.w === 4 && c.opts.c === 'c1');
+    assert.ok(shadowPoly && shadowPoly.pts.length > 6, 'L-shaped shadow sliver follows ragged card seam vertices');
+    assert.ok(cardPoly && cardPoly.pts.length >= 36, 'card polygon has 36 ragged vertices');
+    const thUn = (1.0 * Math.PI) / 180;
+    const cu = Math.cos(thUn), su = Math.sin(thUn);
+    const unrot = (pt) => [
+      res23.cx + (pt[0] - res23.cx) * cu - (pt[1] - res23.cy) * su,
+      res23.cy + (pt[0] - res23.cx) * su + (pt[1] - res23.cy) * cu,
+    ];
+    const distSeg = (p, a, b) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const l2 = dx * dx + dy * dy;
+      const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+      return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+    };
+    const minDistBoundary = (p, poly) => {
+      let best = Infinity;
+      for (let i = 0; i < poly.length; i++) {
+        best = Math.min(best, distSeg(p, poly[i], poly[(i + 1) % poly.length]));
+      }
+      return best;
+    };
+    const pip = (p, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if (((yi > p[1]) !== (yj > p[1])) && (p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi)) inside = !inside;
+      }
+      return inside;
+    };
+    const shUn = shadowPoly.pts.map(unrot);
+    const cdUn = cardPoly.pts.map(unrot);
+    for (const v of cdUn) {
+      assert.equal(minDistBoundary(v, shUn) > 0.05 && pip(v, shUn), false, 'zero ragged card vertices poke inside shadow polygon');
+    }
+    for (const v of shUn) {
+      assert.equal(minDistBoundary(v, cdUn) > 0.05 && pip(v, cdUn), false, 'zero shadow vertices lie strictly inside card polygon');
+    }
+    const dots = rec.calls.filter((c) => c.m === 'circle' && c.opts.c === (dark ? 'c4' : 'c1'));
+    assert.equal(dots.length, 3, '3 dwell dots rendered');
+    assert.equal(dots.filter((d) => d.opts.fill === 'solid').length, 1, 'at u=1.9/dwell~0.36, 1st dwell dot filled');
+
+    const recShort = captureFxCalls(dark);
+    const resShort = Ink.fx.ponder(recShort.S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+      prompt: 'Which side wins?',
+    });
+    assert.deepEqual(Array.from(resShort.lines), ['Which side wins?']);
+    assert.equal(resShort.fitSize, dark ? 58 : 60);
+    assert.equal(resShort.A, 1, 'standalone Ink.fx.ponder(..., p=1) renders at peak A=1');
+    const shShort = recShort.calls.find((c) => c.m === 'poly' && c.opts.w === 0 && c.opts.fc === (dark ? 'paper' : 'ink'));
+    const cdShort = recShort.calls.find((c) => c.m === 'poly' && c.opts.w === 4 && c.opts.c === 'c1');
+    const shShortUn = shShort.pts.map((pt) => [
+      resShort.cx + (pt[0] - resShort.cx) * cu - (pt[1] - resShort.cy) * su,
+      resShort.cy + (pt[0] - resShort.cx) * su + (pt[1] - resShort.cy) * cu,
+    ]);
+    const cdShortUn = cdShort.pts.map((pt) => [
+      resShort.cx + (pt[0] - resShort.cx) * cu - (pt[1] - resShort.cy) * su,
+      resShort.cy + (pt[0] - resShort.cx) * su + (pt[1] - resShort.cy) * cu,
+    ]);
+    for (const v of cdShortUn) {
+      assert.equal(minDistBoundary(v, shShortUn) > 0.05 && pip(v, shShortUn), false, 'short card: zero bottom/right vertices poke into shadow polygon');
+    }
+  }
+
+  // 1b. L1-M3: Tight target (<520px), unbreakable long word, and 1-word prompt never overflow maxW
+  {
+    const recTight = captureFxCalls(false);
+    const resLong = Ink.fx.ponder(recTight.S, { box: { x: 200, y: 200, w: 540, h: 420 } }, 1.0, {
+      prompt: 'What is the antidisestablishmentarianism example?',
+    });
+    assert.equal(resLong.maxW, 260, '540px target computes maxW=260');
+    const lblsLong = recTight.calls.filter((c) => c.m === 'label');
+    assert.ok(lblsLong.length >= 2, 'long word wraps across multiple lines');
+    for (const lb of lblsLong) {
+      assert.ok(lb.box.w <= resLong.maxW + 1e-3, `line "${lb.str}" (${lb.box.w.toFixed(1)}) <= maxW (${resLong.maxW})`);
+    }
+    assert.ok(resLong.card.w <= 540, `card width ${resLong.card.w} fits within 540px target`);
+
+    const recOne = captureFxCalls(false);
+    const resOne = Ink.fx.ponder(recOne.S, { box: { x: 200, y: 200, w: 540, h: 420 } }, 1.0, {
+      prompt: 'antidisestablishmentarianism',
+    });
+    for (const lb of recOne.calls.filter((c) => c.m === 'label')) {
+      assert.ok(lb.box.w <= resOne.maxW + 1e-3, `1-word prompt line "${lb.str}" <= maxW (${resOne.maxW})`);
+    }
+
+    const recSub520 = captureFxCalls(false);
+    const resSub520 = Ink.fx.ponder(recSub520.S, { box: { x: 200, y: 200, w: 440, h: 320 } }, 1.0, {
+      prompt: 'Short tight card?',
+    });
+    assert.equal(resSub520.maxW, 160, '440px target honors locked maxW formula (440 - 80 - 200 = 160) without 240px floor');
+    for (const lb of recSub520.calls.filter((c) => c.m === 'label')) {
+      assert.ok(lb.box.w <= resSub520.maxW + 1e-3, `narrow <520px line "${lb.str}" <= 160`);
+    }
+    assert.ok(resSub520.card.w <= 440, `narrow <520px card (${resSub520.card.w}) fits within target 440`);
+  }
+
+  // 2. F-C per-part orphan-label adoption (positive + negative cases)
+  Ink.scene({
+    id: 's6-fc-adoption',
+    dur: 2,
+    draw(S) {
+      // Part A: live rect + unkeyed text & island labels within reach, plus unlit neighbour & cross-part & spine & chained label
+      S.g({ _partTag: 'partA' }, () => {
+        S.rect(200, 260, 120, 80, { c: 'c3', fc: 'c3', fill: 'crayon', live: 1, _focusGroup: 'sw:on' });
+        S.label(260, 380, 'on', { size: 40, c: 'ink' });
+        S.label(260, 210, 'bit α', { size: 40, c: 'ink' }); // KaTeX island orphan (type:'math', isLab:true)
+        // Chained second orphan near "on" label (y=380), far from rect (y=260..340, gap to 475 is 135 > 1.5*40=60, aligned ext 2.5*40=100 < 135)
+        S.label(260, 480, 'chained-should-stay-dim', { size: 40, c: 'ink' });
+
+        // Unlit keyed mark in same part -> its orphan stays dim ("3" / "off")
+        S.rect(620, 260, 120, 80, { c: 'c1', fc: 'c1', fill: 'crayon', live: 0, _focusGroup: 'sw:off' });
+        S.label(680, 380, 'off', { size: 40, c: 'ink' });
+        S.label(680, 215, '3', { size: 40, c: 'ink' });
+
+        // Spine exclusion: long thin live rail (h <= 14, w >= 3*max(labelW,60)) must NOT adopt nearby orphan
+        S.rect(200, 680, 1400, 10, { c: 'c2', fc: 'c2', fill: 'solid', live: 1, _focusGroup: 'rail:main' });
+        S.label(500, 725, 'spine-orphan', { size: 40, c: 'ink' });
+      });
+      // Part B: orphan sitting close to Part A's live mark but tagged with different _partTag -> stays dim
+      S.g({ _partTag: 'partB' }, () => {
+        S.label(380, 300, 'cross-part-80%', { size: 40, c: 'ink' });
+      });
+    },
+  });
+  const fcRoot = dom.makeEl('div');
+  const fcCtrl = Ink.mount(fcRoot, { scene: 's6-fc-adoption', look: 'plate', pal: 'rose', t: 0.5 });
+  const fcProbe = fcCtrl.probe(0.5);
+  const byLowerStr = (s) => fcProbe.items.find((it) => String(it.str || '').toLowerCase() === s);
+  const fcOn = byLowerStr('on');
+  const fcIsland = byLowerStr('bit α');
+  const fcChain = byLowerStr('chained-should-stay-dim');
+  const fcOff = byLowerStr('off');
+  const fcThree = byLowerStr('3');
+  const fcSpine = byLowerStr('spine-orphan');
+  const fcCross = byLowerStr('cross-part-80%');
+  assert.ok(fcOn && fcOn.live > 0.9 && fcOn.fcAdopted === true && !fcOn.spotDimmed, '"on" label adopts live keyed mark');
+  assert.ok(fcIsland && fcIsland.live > 0.9 && fcIsland.fcAdopted === true && fcIsland.hasKatexIslands, 'KaTeX island label "bit α" adopts live keyed mark');
+  assert.ok(fcChain && (fcChain.live || 0) <= 0.05 && fcChain.spotDimmed === true && !fcChain.fcAdopted, 'never chains from adopted label');
+  assert.ok(fcOff && (fcOff.live || 0) <= 0.05 && fcOff.spotDimmed === true, 'unlit mark neighbour "off" stays dim');
+  assert.ok(fcThree && (fcThree.live || 0) <= 0.05 && fcThree.spotDimmed === true, 'unlit mark neighbour "3" stays dim');
+  assert.ok(fcSpine && (fcSpine.live || 0) <= 0.05 && fcSpine.spotDimmed === true, 'long thin spine rail does not adopt orphan');
+  assert.ok(fcCross && (fcCross.live || 0) <= 0.05 && fcCross.spotDimmed === true, 'cross-_partTag orphan stays dim');
+  fcCtrl.destroy();
+
+  // 3. E-B2 Rose table + checkEqAccentTable pass/fail assertions
+  assert.deepEqual({ ...Ink.riso.ROSE_EQ_ACCENTS }, {
+    c1: '#6A4BA8',
+    c2: '#C2187E',
+    c3: '#6A4BA8',
+    c4: '#C2187E',
+    none: '#6A4BA8',
+  });
+  const rosePal = Ink.palette('rose');
+  const nightPal = Ink.palette('night');
+  assert.equal(Ink.riso.eqAccentFor(rosePal, 'c1'), '#6A4BA8');
+  assert.equal(Ink.riso.eqAccentFor(rosePal, 'c2'), '#C2187E');
+  assert.equal(Ink.riso.eqAccentFor(rosePal, 'c3'), '#6A4BA8');
+  assert.equal(Ink.riso.eqAccentFor(rosePal, 'c4'), '#C2187E');
+  assert.equal(Ink.riso.eqAccentFor(rosePal, 'none'), '#6A4BA8');
+  assert.equal(Ink.riso.eqAccentFor(nightPal, 'c2'), null);
+
+  const okTable = checkEqAccentTable();
+  assert.equal(okTable.pass, true, `default Rose eqAccents passes checkEqAccentTable (${JSON.stringify(okTable.violations)})`);
+  const badHotPink = checkEqAccentTable({ rose: { ...rosePal, eqAccents: { c2: '#FF5FA2' } } });
+  assert.equal(badHotPink.pass, false, '#FF5FA2 fails paper contrast < 3.0');
+  assert.ok(badHotPink.violations.some((v) => v.hex === '#ff5fa2' && v.paperContrast < 3.0));
+  const badDeepViolet = checkEqAccentTable({ rose: { ...rosePal, eqAccents: { c3: '#3D1E7A' } } });
+  assert.equal(badDeepViolet.pass, false, '#3D1E7A fails mathInk contrast < 2.0');
+  assert.ok(badDeepViolet.violations.some((v) => v.hex === '#3d1e7a' && v.mathInkContrast < 2.0));
+  const badOffPal = checkEqAccentTable({ rose: { ...rosePal, eqAccents: { c1: '#00AA55' } } });
+  assert.equal(badOffPal.pass, false, 'off-palette hex rejected');
+  assert.ok(badOffPal.violations.some((v) => v.inPalette === false));
+
+  // 4. Headless Chromium verification of E-B2 computed CSS colors + F-C real-DOM adoption + Q-B card lint
+  const memLine = fs.readFileSync('/proc/meminfo', 'utf8').match(/^MemAvailable:\s*(\d+)\s*kB/m);
+  const availMb = memLine ? Number(memLine[1]) / 1024 : 0;
+  assert.ok(availMb >= 2048, `MemAvailable must be >= 2048 MB for Chrome renders, got ${availMb.toFixed(0)} MB`);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-s6-b1-'));
+  try {
+    const readUrl = (rel) => pathToFileURL(path.join(ROOT, rel)).href;
+    const htmlPath = path.join(tmpDir, 's6-b1-verify.html');
+    fs.writeFileSync(htmlPath, `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="${readUrl('engine/vendor/fonts.css')}">
+<link rel="stylesheet" href="${readUrl('engine/vendor/katex/katex.min.css')}">
+<link rel="stylesheet" href="${readUrl('engine/type.css')}">
+<style>html,body,#stage-root{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;position:relative;}</style>
+<script src="${readUrl('engine/vendor/katex/katex.min.js')}"></script>
+<script src="${readUrl('engine/tokens.js')}"></script>
+<script src="${readUrl('engine/riso.js')}"></script>
+<script src="${readUrl('engine/looks.js')}"></script>
+<script src="${readUrl('engine/ink.js')}"></script>
+</head>
+<body>
+<div id="stage-root"></div>
+<script>
+(function () {
+  var Q = new URLSearchParams(location.search);
+  var pal = Q.get('pal') || 'rose';
+  var twin = Q.get('twin') || 'c3';
+  Ink.scene({
+    id: 's6-eb2-chrome',
+    dur: 2,
+    static: true,
+    draw: function (S) {
+      S.plotBox(140, 140, 1640, 800);
+      if (twin !== 'none') {
+        S.g({ _partTag: 'glasses' }, function () {
+          S.rect(240, 280, 260, 200, { c: twin, fc: twin, fill: 'crayon', live: 1, _focusGroup: 'glasses:hops' });
+          S.label(370, 540, 'half-life', { size: 42, c: 'ink' });
+          S.rect(240, 620, 260, 160, { c: 'c1', fc: 'c1', fill: 'crayon', live: 0, _focusGroup: 'glasses:rest' });
+          S.label(370, 830, '80%', { size: 42, c: 'ink' });
+        });
+      }
+      S.g({ _partTag: 'eq' }, function () {
+        S.math(1120, 440, 'C_1 = C_0 \\\\cdot \\\\focus{half}{\\\\tfrac{1}{2}}', {
+          size: 84,
+          c: 'mathInk',
+          focusWeights: { half: 1 },
+          live: 1,
+        });
+      });
+    },
+  });
+  window.__ctrl = Ink.mount(document.getElementById('stage-root'), {
+    scene: 's6-eb2-chrome', look: 'plate', pal: pal, t: 0.5, ui: false, clipToPlate: true,
+  });
+})();
+</script>
+</body>
+</html>`, 'utf8');
+
+    await withBrowser(async (browser) => {
+      const cases = [
+        { pal: 'rose', twin: 'c3', expHex: '#6a4ba8', expRgb: 'rgb(106, 75, 168)' },
+        { pal: 'rose', twin: 'c2', expHex: '#c2187e', expRgb: 'rgb(194, 24, 126)' },
+        { pal: 'rose', twin: 'none', expHex: '#6a4ba8', expRgb: 'rgb(106, 75, 168)' },
+        { pal: 'night', twin: 'c2', expHex: null, expRgb: null },
+      ];
+      for (const cs of cases) {
+        const u = pathToFileURL(htmlPath);
+        u.searchParams.set('pal', cs.pal);
+        u.searchParams.set('twin', cs.twin);
+        const page = await browser.page(u.toString());
+        try {
+          await page.seek(0.5);
+          const info = await page.eval(`(() => {
+            const m = document.querySelector('.ink-layer-math > .ink-math-item:not(.ink-lab-item)');
+            const lv = m ? m.querySelector('.ink-math-lv.ink-lvw-1000') : null;
+            const inner = lv ? (lv.querySelector('.mord') || lv) : null;
+            return {
+              attr: m ? m.getAttribute('data-eq-accent') : null,
+              lvColor: lv ? getComputedStyle(lv).color : null,
+              innerColor: inner ? getComputedStyle(inner).color : null,
+              probe: Ink.probe(0.5),
+            };
+          })()`);
+          assert.deepEqual(page.errors, [], `${cs.pal}/${cs.twin}: zero console errors`);
+          assert.equal(info.probe.twinTok, cs.twin);
+          assert.equal(info.probe.eqAccentHex ? info.probe.eqAccentHex.toLowerCase() : null, cs.expHex);
+          if (cs.expHex) {
+            assert.equal(info.attr && info.attr.toLowerCase(), cs.expHex, `${cs.pal}/${cs.twin}: data-eq-accent matches`);
+            assert.equal(info.lvColor, cs.expRgb, `${cs.pal}/${cs.twin}: lit span computes to ${cs.expRgb}`);
+            assert.equal(info.innerColor, cs.expRgb, `${cs.pal}/${cs.twin}: lit descendant computes to ${cs.expRgb}`);
+            if (cs.twin !== 'none') {
+              const adopted = info.probe.items.find((it) => String(it.str || '').toLowerCase() === 'half-life');
+              const dimNeighbour = info.probe.items.find((it) => String(it.str || '').toLowerCase() === '80%');
+              assert.ok(adopted && adopted.live > 0.9 && adopted.fcAdopted === true, 'Chrome F-C adopted half-life');
+              assert.ok(dimNeighbour && (dimNeighbour.live || 0) <= 0.05 && dimNeighbour.spotDimmed === true, 'Chrome F-C kept 80% dim');
+            }
+          } else {
+            assert.equal(info.attr, null, 'Night: no data-eq-accent set');
+            assert.notEqual(info.lvColor, 'rgb(194, 24, 126)', 'Night: unchanged from Rose accent');
+          }
+          const rep = await runLint(page, { comp: 'static', t: 0.5, enforceGraphicFill: false });
+          assert.equal(rep.checks.rosePensOnly, 0, `${cs.pal}/${cs.twin}: rosePensOnly=0 (${JSON.stringify(rep.fails)})`);
+          assert.equal(rep.checks.eqAccentTable, 0, `${cs.pal}/${cs.twin}: eqAccentTable=0`);
+        } finally {
+          await page.close();
+        }
+      }
+    }, { maxBrowsers: 3 });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Sprint 6 Final R2 Regressions: F-C 2px fixed tie-break, E-B2 large-area twin vote & Rose-only scope, mixed SVG path Part 2b, and Bloom Night s04.a R3 layout', () => {
+  const { Ink, dom } = loadV8Env();
+
+  // 1. L1-M4: Exact 3-mark 2px tie-break (20, 21.5, 23 px) must NOT transitively drift to 23px lit mark
+  Ink.scene({
+    id: 's6-fc-no-drift',
+    dur: 1,
+    draw(S) {
+      S.g({ _partTag: 'p1' }, () => {
+        S.label(400, 300, 'ok', { size: 40, anchor: 'start', preserveCase: true, c: 'ink' }); // box y: 281.6..318.4, x: 400..~448
+        S.rect(360, 338.4, 200, 100, { c: 'c1', fc: 'c1', fill: 'crayon', live: 0, _focusGroup: 'g:m1' }); // gap=20.0, area=20000
+        S.rect(360, 339.9, 150, 60, { c: 'c1', fc: 'c1', fill: 'crayon', live: 0, _focusGroup: 'g:m2' });  // gap=21.5, area=9000
+        S.rect(360, 341.4, 120, 40, { c: 'c2', fc: 'c2', fill: 'crayon', live: 1, _focusGroup: 'g:m3' });  // gap=23.0, area=4800
+      });
+    },
+  });
+  const rTie = dom.makeEl('div');
+  const cTie = Ink.mount(rTie, { scene: 's6-fc-no-drift', look: 'plate', pal: 'rose', t: 0.5 });
+  const prTie = cTie.probe(0.5);
+  const okLbl = prTie.items.find((it) => String(it.str || '').toLowerCase() === 'ok');
+  assert.ok(okLbl && (okLbl.live || 0) <= 0.05 && okLbl.spotDimmed === true && !okLbl.fcAdopted, '23px lit mark does NOT transitively hijack from 20px unlit mark');
+  cTie.destroy();
+
+  // 2. L1-M5: E-B2 large-area (>MAX_GLOW_BOX_AREA) live c2 crayon beats small live c3 circle; custom light palette does NOT inherit Rose accents
+  Ink.scene({
+    id: 's6-eb2-large-area',
+    dur: 1,
+    draw(S) {
+      S.g({ _partTag: 'fig' }, () => {
+        S.rect(180, 180, 520, 360, { c: 'c2', fc: 'c2', fill: 'crayon', live: 1, _focusGroup: 'fig:big' }); // 187,200 px^2 > MAX_GLOW_BOX_AREA
+        S.circle(1300, 620, 12, { c: 'c3', fc: 'c3', fill: 'solid', live: 1, _focusGroup: 'fig:dot' });     // 576 px^2
+      });
+      S.g({ _partTag: 'eq' }, () => {
+        S.math(1120, 340, 'C_1 = \\lv{\\tfrac{1}{2}}', { size: 72, c: 'mathInk', live: 1 });
+      });
+    },
+  });
+  const rLarge = dom.makeEl('div');
+  const cLarge = Ink.mount(rLarge, { scene: 's6-eb2-large-area', look: 'plate', pal: 'rose', t: 0.5 });
+  const prLarge = cLarge.probe(0.5);
+  assert.equal(prLarge.twinTok, 'c2', 'large >MAX_GLOW_BOX_AREA c2 rect wins E-B2 twin vote over small c3 circle');
+  assert.equal(prLarge.eqAccentHex?.toLowerCase(), '#c2187e');
+  cLarge.destroy();
+
+  const customLightPal = {
+    id: 'custom-light',
+    name: 'custom-light',
+    dark: false,
+    paper: '#FFFFFF',
+    paper2: '#F2F4F8',
+    ink: '#111111',
+    mathInk: '#6A4BA8',
+    mute: '#666666',
+    c1: '#0055AA',
+    c2: '#CC3300',
+    c3: '#008855',
+    c4: '#AA6600',
+  };
+  assert.equal(Ink.riso.eqAccentFor(customLightPal, 'c2'), null, 'eqAccentFor returns null for unrelated custom light palette');
+  Ink.palette(customLightPal);
+  const rCust = dom.makeEl('div');
+  const cCust = Ink.mount(rCust, { scene: 's6-eb2-large-area', look: 'plate', pal: 'custom-light', t: 0.5 });
+  const prCust = cCust.probe(0.5);
+  assert.equal(prCust.eqAccentHex, null, 'custom light palette scene has eqAccentHex=null (never leaks Rose accents)');
+  const mlCust = rCust.children[0].children[2].children[1].children[1];
+  const eqNodeCust = mlCust.children.find((n) => n.classList && n.classList.contains('ink-has-lv'));
+  assert.equal(eqNodeCust?.getAttribute('data-eq-accent'), null, 'custom light palette math node omits data-eq-accent');
+  cCust.destroy();
+
+  // 3. L1-M7: Mixed curved + straight SVG path string retains provably straight bisecting segment for Part 2b
+  Ink.scene({
+    id: 's6-mixed-path-part2b',
+    dur: 1,
+    draw(S) {
+      S.circle(300, 470, 42, { id: 'stone-mixed', c: 'ink', fc: 'c1', fill: 'crayon', w: 3 });
+      S.path('M230 470 L370 470 M500 500 Q530 520 560 500', { c: 'c3', w: 4 });
+    },
+  });
+  const rMix = dom.makeEl('div');
+  const cMix = Ink.mount(rMix, { scene: 's6-mixed-path-part2b', look: 'plate', pal: 'rose', t: 0.5 });
+  const prMix = cMix.probe(0.5);
+  const csMix = checkNoCrossOrStrike(prMix);
+  assert.equal(csMix.pass, false, 'mixed straight + curved SVG path still catches straight bisection over circle at (300, 470)');
+  assert.ok(csMix.violations.some((v) => v.kind === 'hand-drawn-strike-shape'));
+  cMix.destroy();
+
+  // 4. L2-M1: Bloom Night s04.a exact geometry places "never added" non-inline below "ant is in?" and centers >=104px bracket
+  Ink.scene({
+    id: 's6-bloom-night-s04a-layout',
+    dur: 1,
+    draw(S) {
+      S.label(1520, 196, 'maybe', { size: 72, c: 'c2', font: 'labelVideo', preserveCase: true });
+      S.label(1690, 296, 'ant is in?', {
+        id: 'guess', size: 48, c: 'mathInk', font: 'labelVideo', preserveCase: true,
+        rejected: 1, rejectNote: 'never added',
+      });
+      S.label(1640, 432, '3 of 8 lit', { size: 52, c: 'c2', font: 'labelVideo', preserveCase: true });
+    },
+  });
+  const rBloom = dom.makeEl('div');
+  const cBloom = Ink.mount(rBloom, { scene: 's6-bloom-night-s04a-layout', look: 'plate', pal: 'night', t: 0.5 });
+  const prBloom = cBloom.probe(0.5);
+  const guessRej = prBloom.rejectedItems.find((r) => r.id === 'guess');
+  assert.ok(guessRej, 'Bloom Night guess rejection recorded');
+  assert.equal(guessRej.placement, 'below', `never added sits cleanly below ant is in?, not inline left (got ${guessRej.placement})`);
+  assert.ok(guessRej.bracketBox.h >= 104, `bracket height >= 104px (got ${guessRej.bracketBox.h})`);
+  const brMidY = guessRej.bracketBox.y + guessRej.bracketBox.h * 0.5;
+  const ibMidY = guessRej.itemBox.y + guessRej.itemBox.h * 0.5;
+  assert.ok(Math.abs(brMidY - ibMidY) <= 22, `bracket centered within obstacle-free band near ant is in? center (drift=${Math.abs(brMidY - ibMidY).toFixed(1)}px)`);
+  assert.equal(checkRejectBracketClear(prBloom).pass, true, `Bloom Night R3 layout passes checkRejectBracketClear: ${JSON.stringify(checkRejectBracketClear(prBloom).violations)}`);
+  cBloom.destroy();
+});
+
+test('Sprint 6 Q-B Safe-Plate Clamping: low-bottom & edge targets clamp card + (12, 16) shadow & dwell dots inside [96..1824] x [92..984], centered targets unchanged', () => {
+  const { Ink, ctx } = loadV8Env();
+  vm.runInContext(read('engine/micro.js'), ctx, { filename: 'engine/micro.js' });
+  vm.runInContext(read('engine/fx.js'), ctx, { filename: 'engine/fx.js' });
+
+  function captureFxCalls(dark, dims) {
+    const calls = [];
+    const S = {
+      pal: Ink.palette(dark ? 'night' : 'rose'),
+      ...(dims ? { W: dims.W, H: dims.H } : {}),
+      g(o, fn) {
+        if (typeof o === 'function') { fn = o; o = {}; }
+        calls.push({ m: 'g', opts: { ...(o || {}) } });
+        if (fn) fn(S);
+      },
+      focus(cfg) { calls.push({ m: 'focus', cfg: { ...(cfg || {}) } }); },
+      poly(pts, opts) { calls.push({ m: 'poly', pts, opts: { ...(opts || {}) } }); },
+      path(pts, opts) { calls.push({ m: 'path', pts, opts: { ...(opts || {}) } }); },
+      dot(x, y, r, opts) { calls.push({ m: 'dot', x, y, r, opts: { ...(opts || {}) } }); },
+      circle(x, y, r, opts) { calls.push({ m: 'circle', x, y, r, opts: { ...(opts || {}) } }); },
+      label(x, y, str, opts) {
+        const w = String(str).length * (opts?.size || 40) * 0.52;
+        const h = (opts?.size || 40) * 1.1;
+        const box = { x: opts?.anchor === 'start' ? x : x - w * 0.5, y: y - h * 0.5, w, h };
+        calls.push({ m: 'label', x, y, str, opts: { ...(opts || {}) }, box });
+        return box;
+      },
+    };
+    return { S, calls };
+  }
+
+  const thUn = (1.0 * Math.PI) / 180;
+  const cu = Math.cos(thUn);
+  const su = Math.sin(thUn);
+  const unrot = (pt, cx, cy) => [
+    cx + (pt[0] - cx) * cu - (pt[1] - cy) * su,
+    cy + (pt[0] - cx) * su + (pt[1] - cy) * cu,
+  ];
+
+  const edgeCases = [
+    {
+      name: 'low-bottom banner multi-line',
+      box: { x: 260, y: 840, w: 1400, h: 120 },
+      prompt: 'If Alice and Bob only shout their mixes in public, how can they end up with the same secret?',
+      check: (res) => {
+        assert.ok(res.cy < 900, `low-bottom multi-line clamped upward (cy=${res.cy})`);
+        assert.equal(res.cx, 960, 'low-bottom banner stays horizontally centered at 960');
+      },
+    },
+    {
+      name: 'low-bottom banner short 1-line',
+      box: { x: 260, y: 840, w: 1400, h: 120 },
+      prompt: 'What stays hidden?',
+      check: (res) => {
+        assert.ok(res.cy < 900, `low-bottom short clamped upward (cy=${res.cy})`);
+        assert.equal(res.cx, 960, 'low-bottom short banner stays horizontally centered at 960');
+      },
+    },
+    {
+      name: 'top edge target',
+      box: { x: 260, y: 20, w: 1400, h: 100 },
+      prompt: 'Why does this top rule hold?',
+      check: (res) => {
+        assert.equal(res.card.y, 92, 'top edge card clamps cleanly to safeY0=92');
+        assert.ok(res.cy > 70, `top edge center shifts down (cy=${res.cy})`);
+      },
+    },
+    {
+      name: 'left edge target',
+      box: { x: 20, y: 420, w: 540, h: 200 },
+      prompt: 'What shifts on the left?',
+      check: (res) => {
+        assert.equal(res.card.x, 96, 'left edge card clamps cleanly to safeX0=96');
+        assert.ok(res.cx > 290, `left edge center shifts right (cx=${res.cx})`);
+      },
+    },
+    {
+      name: 'right edge target',
+      box: { x: 1420, y: 420, w: 480, h: 200 },
+      prompt: 'What shifts on the right?',
+      check: (res) => {
+        assert.ok(Math.abs((res.card.x + res.card.w + 16) - 1824) < 1e-9, `right edge shadow margin clamps to 1824 (got ${res.card.x + res.card.w + 16})`);
+        assert.ok(res.cx < 1660, `right edge center shifts left (cx=${res.cx})`);
+      },
+    },
+    {
+      name: 'bottom-right corner target',
+      box: { x: 1380, y: 840, w: 520, h: 140 },
+      prompt: 'Can both edges clamp cleanly together?',
+      check: (res) => {
+        assert.ok(res.cx < 1640, `bottom-right corner X clamped left (cx=${res.cx})`);
+        assert.ok(res.cy < 910, `bottom-right corner Y clamped up (cy=${res.cy})`);
+      },
+    },
+  ];
+
+  for (const dark of [false, true]) {
+    for (const tc of edgeCases) {
+      const rec = captureFxCalls(dark);
+      const res = Ink.fx.ponder(rec.S, { box: tc.box }, 1.0, {
+        prompt: tc.prompt,
+        u: 1.9,
+        hold: 4.5,
+      });
+      tc.check(res);
+
+      assert.ok(res.card.x >= 96, `${tc.name} (${dark ? 'night' : 'rose'}): card.x >= 96 (got ${res.card.x})`);
+      assert.ok(res.card.y >= 92, `${tc.name} (${dark ? 'night' : 'rose'}): card.y >= 92 (got ${res.card.y})`);
+      assert.ok(res.card.x + res.card.w + 12 <= 1824, `${tc.name} (${dark ? 'night' : 'rose'}): card + 12 shadow <= 1824 (got ${res.card.x + res.card.w + 12})`);
+      assert.ok(res.card.y + res.card.h + 16 <= 984, `${tc.name} (${dark ? 'night' : 'rose'}): card + 16 shadow <= 984 (got ${res.card.y + res.card.h + 16})`);
+      assert.ok(Math.abs(res.cx - (res.card.x + res.card.w * 0.5)) < 1e-9, `${tc.name}: cx matches clamped card center`);
+      assert.ok(Math.abs(res.cy - (res.card.y + res.card.h * 0.5)) < 1e-9, `${tc.name}: cy matches clamped card center`);
+
+      const cardPoly = rec.calls.find((c) => c.m === 'poly' && c.opts.w === 4 && c.opts.c === 'c1');
+      const shadowPoly = rec.calls.find((c) => c.m === 'poly' && c.opts.w === 0 && c.opts.fc === (dark ? 'paper' : 'ink'));
+      assert.ok(cardPoly && shadowPoly, `${tc.name}: card and shadow polygons rendered`);
+
+      const cardXs = cardPoly.pts.map((pt) => pt[0]);
+      const cardYs = cardPoly.pts.map((pt) => pt[1]);
+      assert.ok(Math.abs((Math.min(...cardXs) + Math.max(...cardXs)) * 0.5 - res.cx) < 4, `${tc.name}: rotated card X center aligns with clamped cx`);
+      assert.ok(Math.abs((Math.min(...cardYs) + Math.max(...cardYs)) * 0.5 - res.cy) < 4, `${tc.name}: rotated card Y center aligns with clamped cy`);
+
+      for (const poly of [cardPoly.pts, shadowPoly.pts]) {
+        for (const pt of poly) {
+          assert.ok(pt[0] >= 68 && pt[0] <= 1852, `${tc.name}: rotated vertex x=${pt[0].toFixed(2)} inside lint safe [68..1852]`);
+          assert.ok(pt[1] >= 68 && pt[1] <= 1012, `${tc.name}: rotated vertex y=${pt[1].toFixed(2)} inside lint safe [68..1012]`);
+          assert.ok(pt[0] >= 56 && pt[0] <= 1864 && pt[1] >= 56 && pt[1] <= 1024, `${tc.name}: rotated vertex inside plate [56..1864] x [56..1024]`);
+        }
+      }
+
+      const shUn = shadowPoly.pts.map((pt) => unrot(pt, res.cx, res.cy));
+      const shMaxX = Math.max(...shUn.map((pt) => pt[0]));
+      const shMaxY = Math.max(...shUn.map((pt) => pt[1]));
+      assert.ok(Math.abs(shMaxX - (res.card.x + res.card.w + 12)) < 1e-6, `${tc.name}: unrotated shadow right matches card+12`);
+      assert.ok(Math.abs(shMaxY - (res.card.y + res.card.h + 16)) < 1e-6, `${tc.name}: unrotated shadow bottom matches card+16`);
+      assert.ok(shMaxX <= 1824 + 1e-6 && shMaxY <= 984 + 1e-6, `${tc.name}: unrotated shadow within safeX1=1824, safeY1=984`);
+
+      const dots = rec.calls.filter((c) => c.m === 'circle' && c.opts.c === (dark ? 'c4' : 'c1'));
+      assert.equal(dots.length, 3, `${tc.name}: 3 dwell dots rendered`);
+      for (const d of dots) {
+        assert.ok(d.x - d.r >= res.card.x && d.x + d.r <= res.card.x + res.card.w, `${tc.name}: dwell dot X inside card`);
+        assert.ok(d.y - d.r >= res.card.y && d.y + d.r <= res.card.y + res.card.h, `${tc.name}: dwell dot Y inside card`);
+        assert.ok(d.x - d.r >= 96 && d.x + d.r <= 1824 && d.y - d.r >= 92 && d.y + d.r <= 984, `${tc.name}: dwell dot inside safe plate [96..1824] x [92..984]`);
+      }
+
+      const lbls = rec.calls.filter((c) => c.m === 'label');
+      assert.ok(lbls.length >= 1, `${tc.name}: prompt labels rendered`);
+      for (const lb of lbls) {
+        assert.ok(lb.box.x >= res.card.x && lb.box.x + lb.box.w <= res.card.x + res.card.w, `${tc.name}: label X inside card`);
+        assert.ok(lb.box.y >= res.card.y && lb.box.y + lb.box.h <= res.card.y + res.card.h, `${tc.name}: label Y inside card`);
+        assert.ok(lb.box.x >= 96 && lb.box.x + lb.box.w <= 1824 && lb.box.y >= 92 && lb.box.y + lb.box.h <= 984, `${tc.name}: label inside safe plate`);
+      }
+    }
+
+    const longPrompt23 = 'When the sample size grows four times larger while the population spread stays fixed, what happens to the standard error of the mean?';
+    for (const pText of ['Which side wins?', longPrompt23]) {
+      const recCentered = captureFxCalls(dark);
+      const resCentered = Ink.fx.ponder(recCentered.S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+        prompt: pText,
+        u: 1.9,
+        hold: 4.5,
+      });
+      assert.equal(resCentered.cx, 960, `centered target keeps exact cx=960 (${dark ? 'night' : 'rose'})`);
+      assert.equal(resCentered.cy, 540, `centered target keeps exact cy=540 (${dark ? 'night' : 'rose'})`);
+      assert.equal(resCentered.card.x, 960 - resCentered.card.w * 0.5, 'centered card.x unchanged');
+      assert.equal(resCentered.card.y, 540 - resCentered.card.h * 0.5, 'centered card.y unchanged');
+    }
+  }
+
+  const recCustom = captureFxCalls(false, { W: 1280, H: 720 });
+  const resCustom = Ink.fx.ponder(recCustom.S, { box: { x: 100, y: 600, w: 1080, h: 100 } }, 1.0, {
+    prompt: 'Does custom stage height clamp cleanly?',
+    u: 1.9,
+    hold: 4.5,
+  });
+  assert.ok(resCustom.card.x >= 96 && resCustom.card.y >= 92, 'custom stage: card top-left >= safeX0/safeY0');
+  assert.ok(resCustom.card.x + resCustom.card.w + 12 <= 1280 - 96, 'custom stage: card + 12 shadow <= 1280 - 96');
+  assert.ok(resCustom.card.y + resCustom.card.h + 16 <= 720 - 96, 'custom stage: card + 16 shadow <= 720 - 96');
+});
+
+test('Sprint 6 Q-B Exclusive Focus (VM DOM + Real Chromium Rose & Night): dims live/dim:false/KaTeX/siblings without double-dim, S2-blurs Rose bg, keeps card crisp on top & passes runLint', async () => {
+  // 1. VM DOM verification across Rose & Night (previously live:1 circle, dim:false label, KaTeX \lv eq, already-dimmed sibling)
+  const { Ink, dom, ctx } = loadV8Env();
+  vm.runInContext(read('engine/micro.js'), ctx, { filename: 'engine/micro.js' });
+  vm.runInContext(read('engine/fx.js'), ctx, { filename: 'engine/fx.js' });
+
+  Ink.scene({
+    id: 'qb-exclusive-vm',
+    dur: 4.5,
+    draw(S, t) {
+      S.plotBox(140, 140, 1640, 800);
+      S.circle(320, 320, 72, { id: 'liveCirc', c: 'c2', fill: 'crayon', live: 1 });
+      S.bar(220, 480, 260, 44, 0.72, { id: 'liveBar', c: 'c3', live: 1 });
+      S.text(350, 560, 'Exempt label', { id: 'exemptLbl', size: 46, c: 'c1', dim: false });
+      S.text(1240, 420, 'Already dim', { id: 'dimSib', size: 44, c: 'c4', live: 0 });
+      S.math(1240, 290, 'L(w) = \\lv{\\eta} + x', { id: 'eqBg', size: 78, live: 1 });
+      Ink.fx.ponder(S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+        prompt: 'Which term stays lit?',
+        u: t,
+        hold: 4.5,
+      });
+    },
+  });
+
+  for (const pal of ['rose', 'night']) {
+    const expectedDim = pal === 'night' ? 0.42 : Ink.riso.ROSE_FOCUS.dim;
+    const root = dom.makeEl('div');
+    const ctrl = Ink.mount(root, { scene: 'qb-exclusive-vm', look: 'plate', pal, t: 1.9 });
+    const pr = ctrl.probe(1.9);
+
+    assert.ok(pr.thinkCard && pr.thinkCard.active === true, `${pal}: probe.thinkCard active`);
+    assert.equal(pr.thinkCard.A, 1, `${pal}: thinkCard.A === 1 at u=1.9`);
+    assert.equal(pr.thinkCard.dimK, 1, `${pal}: thinkCard.dimK === 1 at u=1.9`);
+    assert.equal(pr.focusBlurs.length, 0, `${pal}: zero disallowed focusBlurs`);
+    assert.equal(checkThinkCardUnfocused(pr).pass, true, `${pal}: checkThinkCardUnfocused passes (${JSON.stringify(checkThinkCardUnfocused(pr).violations)})`);
+
+    const exemptItem = pr.items.find((it) => it.id === 'exemptLbl');
+    const dimSibItem = pr.items.find((it) => it.id === 'dimSib');
+    const eqItem = pr.items.find((it) => it.id === 'eqBg');
+    const liveCircItem = pr.paintedItems.find((it) => it.id === 'liveCirc');
+    const liveBarItem = pr.paintedItems.find((it) => it.id === 'liveBar');
+    const cardLbl = pr.items.find((it) => it.isThinkCard === true);
+
+    for (const [nm, it] of [['exemptLbl', exemptItem], ['dimSib', dimSibItem], ['eqBg', eqItem], ['liveCirc', liveCircItem], ['liveBar', liveBarItem]]) {
+      assert.ok(it, `${pal}: missing bg item ${nm}`);
+      assert.equal(it.live || 0, 0, `${pal}: ${nm} dampened to live=0`);
+      assert.equal(it.spotDimmed, true, `${pal}: ${nm} spotDimmed=true`);
+      assert.ok(Math.abs(it.effA - expectedDim) <= 0.015, `${pal}: ${nm} effA=${it.effA} matches ${expectedDim} (no double-dim)`);
+      if (pal === 'rose') assert.equal(it.s2Blurred, true, `rose: ${nm} has s2Blurred=true`);
+    }
+    assert.ok(cardLbl && cardLbl.effA >= 0.99 && !cardLbl.spotDimmed && !cardLbl.s2Blurred, `${pal}: Q-B card prompt stays crisp & unblurred`);
+
+    const paneEl = root.children[0].children[2].children[1];
+    assert.equal(paneEl.children[0].style.zIndex, '2', `${pal}: fgSvg raised to zIndex=2 above bg math`);
+    const mathNodes = paneEl.children[1].children.filter((n) => n.classList.contains('ink-math-item') && !n.classList.contains('ink-duotone-clone'));
+    const eqNode = mathNodes.find((n) => n.dataset && n.dataset.id === 'eqBg');
+    assert.ok(eqNode && eqNode.style.zIndex === '1', `${pal}: background KaTeX equation sits at zIndex=1 behind Q-B card`);
+    if (pal === 'rose') {
+      assert.ok(/#ink-s2-blur-50/.test(eqNode.style.filter), `rose: KaTeX equation receives S2 blur filter (${eqNode.style.filter})`);
+    }
+    ctrl.destroy();
+  }
+
+  // 2. Real Headless Chromium Verification (Rose + Night) + full runLint
+  const memLine = fs.readFileSync('/proc/meminfo', 'utf8').match(/^MemAvailable:\s*(\d+)\s*kB/m);
+  const availMb = memLine ? Number(memLine[1]) / 1024 : 0;
+  assert.ok(availMb >= 2048, `MemAvailable must be >= 2048 MB for Chrome renders, got ${availMb.toFixed(0)} MB`);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-s6-qb-focus-'));
+  try {
+    const readUrl = (rel) => pathToFileURL(path.join(ROOT, rel)).href;
+    const htmlPath = path.join(tmpDir, 'qb-focus-verify.html');
+    fs.writeFileSync(htmlPath, `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="${readUrl('engine/vendor/fonts.css')}">
+<link rel="stylesheet" href="${readUrl('engine/vendor/katex/katex.min.css')}">
+<link rel="stylesheet" href="${readUrl('engine/type.css')}">
+<style>html,body,#stage-root{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;position:relative;}</style>
+<script src="${readUrl('engine/vendor/katex/katex.min.js')}"></script>
+<script src="${readUrl('engine/tokens.js')}"></script>
+<script src="${readUrl('engine/riso.js')}"></script>
+<script src="${readUrl('engine/looks.js')}"></script>
+<script src="${readUrl('engine/ink.js')}"></script>
+<script src="${readUrl('engine/micro.js')}"></script>
+<script src="${readUrl('engine/fx.js')}"></script>
+</head>
+<body>
+<div id="stage-root"></div>
+<script>
+(function () {
+  var Q = new URLSearchParams(location.search);
+  var pal = Q.get('pal') || 'rose';
+  Ink.scene({
+    id: 'qb-focus-chrome',
+    dur: 4.5,
+    draw: function (S, t) {
+      S.plotBox(140, 140, 1640, 800);
+      S.circle(380, 320, 76, { id: 'liveCirc', c: 'c2', fill: 'crayon', live: 1 });
+      S.bar(260, 560, 420, 48, 0.72, { id: 'liveBar', c: 'c3', live: 1 });
+      S.text(470, 660, 'Exempt label', { id: 'exemptLbl', size: 46, c: 'c1', dim: false });
+      S.text(1240, 430, 'Already dim', { id: 'dimSib', size: 44, c: 'c4', live: 0 });
+      S.text(1240, 770, 'Lower point', { id: 'lowLbl', size: 46, c: 'ink', live: 1 });
+      S.circle(1240, 680, 42, { id: 'lowDot', c: 'c1', fill: 'crayon', live: 1 });
+      S.math(1240, 290, 'L(w) = \\\\lv{\\\\eta} + x', { id: 'eqBg', size: 78, live: 1 });
+      Ink.fx.ponder(S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+        prompt: 'Which term stays lit?',
+        u: t,
+        hold: 4.5,
+      });
+    },
+  });
+  window.__ctrl = Ink.mount(document.getElementById('stage-root'), {
+    scene: 'qb-focus-chrome', look: 'plate', pal: pal, t: 1.9, ui: false, clipToPlate: true,
+  });
+})();
+</script>
+</body>
+</html>`, 'utf8');
+
+    await withBrowser(async (browser) => {
+      for (const pal of ['rose', 'night']) {
+        const expectedDim = pal === 'night' ? 0.42 : 0.35;
+        const u = pathToFileURL(htmlPath);
+        u.searchParams.set('pal', pal);
+        const page = await browser.page(u.toString());
+        try {
+          await page.seek(1.9);
+          const info = await page.eval(`(() => {
+            const p = Ink.probe(1.9);
+            const activePane = Array.from(document.querySelectorAll('.ink-layer-pane')).find((el) => getComputedStyle(el).display !== 'none') || document;
+            const fg = activePane.querySelector('.ink-layer-fg');
+            const eq = activePane.querySelector('.ink-layer-math > .ink-math-item[data-id="eqBg"]');
+            const fgZ = fg ? getComputedStyle(fg).zIndex : null;
+            const eqZ = eq ? getComputedStyle(eq).zIndex : null;
+            const eqFilter = eq ? getComputedStyle(eq).filter : null;
+            const eqOp = eq ? Number(getComputedStyle(eq).opacity) : null;
+            return { probe: p, fgZ, eqZ, eqFilter, eqOp };
+          })()`);
+          assert.deepEqual(page.errors, [], `${pal}: zero Chromium errors`);
+          assert.equal(info.fgZ, '2', `${pal}: fgSvg computed z-index=2`);
+          assert.equal(info.eqZ, '1', `${pal}: background KaTeX equation computed z-index=1`);
+          assert.ok(Math.abs(info.eqOp - expectedDim) <= 0.02, `${pal}: KaTeX computed opacity=${info.eqOp} matches ${expectedDim}`);
+          if (pal === 'rose') {
+            assert.ok(/#ink-s2-blur-50/.test(String(info.eqFilter)), `${pal}: KaTeX computed filter has S2 blur (${info.eqFilter})`);
+          }
+          assert.equal(checkThinkCardUnfocused(info.probe).pass, true, `${pal}: Chromium probe passes checkThinkCardUnfocused`);
+
+          const rep = await runLint(page, { comp: 'static', t: 1.9, enforceGraphicFill: false });
+          assert.equal(rep.pass, true, `${pal}: runLint passes cleanly (${JSON.stringify(rep.fails)})`);
+          assert.equal(rep.checks.thinkCardUnfocused, 0);
+          assert.equal(rep.checks.focusBlurOnlyDimmed, 0);
+          assert.equal(rep.checks.restingContrast, 0);
+          assert.equal(rep.checks.rosePensOnly, 0);
+        } finally {
+          await page.close();
+        }
+      }
+    }, { maxBrowsers: 3 });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Sprint 6 Q-B L1 Regressions (VM DOM): R3 bracket stability, full-stage paper wipe + stale spotLevel, MAJOR-3 cross-layer lint, and \\lv ramp polish', () => {
+  const { Ink, dom, ctx } = loadV8Env();
+  vm.runInContext(read('engine/micro.js'), ctx, { filename: 'engine/micro.js' });
+  vm.runInContext(read('engine/fx.js'), ctx, { filename: 'engine/fx.js' });
+
+  // 1. BLOCKING-1: Q-B overlapping rejected background part keeps R3 bracket/note identical & passes checkRejectBracketClear
+  Ink.scene({
+    id: 'qb-l1-blocking1-vm',
+    dur: 6.0,
+    draw(S, t) {
+      S.plotBox(140, 140, 1640, 800);
+      S.rect(820, 420, 340, 140, { id: 'trap', c: 'c2', fc: 'c2', fill: 'crayon', rejected: 1, rejectNote: 'wrong guess' });
+      if (t >= 1.0) {
+        Ink.fx.ponder(S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+          prompt: 'Why is the guess rejected?',
+          u: t - 1.0,
+          hold: 4.5,
+        });
+      }
+    },
+  });
+  for (const pal of ['rose', 'night']) {
+    const r = dom.makeEl('div');
+    const c = Ink.mount(r, { scene: 'qb-l1-blocking1-vm', look: 'plate', pal, t: 0.5 });
+    const prBase = c.probe(0.5);
+    const prPeak = c.probe(2.9);
+    const baseRej = prBase.rejectedItems.find((x) => x.id === 'trap');
+    const peakRej = prPeak.rejectedItems.find((x) => x.id === 'trap');
+    assert.ok(baseRej && peakRej, `${pal}: rejected item trap present before and during Q-B`);
+    assert.deepEqual(peakRej.bracketBox, baseRej.bracketBox, `${pal}: R3 bracketBox unchanged under overlapping Q-B card`);
+    assert.deepEqual(peakRej.noteBox, baseRej.noteBox, `${pal}: R3 noteBox unchanged under overlapping Q-B card`);
+    assert.equal(peakRej.placement, baseRej.placement, `${pal}: R3 placement unchanged under overlapping Q-B card`);
+    const thinkGraphics = prPeak.graphicBoxes.filter((g) => g.isThinkCard === true);
+    assert.ok(thinkGraphics.some((g) => g.kind === 'poly'), `${pal}: Q-B card poly tagged isThinkCard in graphicBoxes`);
+    assert.ok(thinkGraphics.some((g) => g.kind === 'cell'), `${pal}: Q-B ? cloud cell tagged isThinkCard in graphicBoxes`);
+    assert.ok(thinkGraphics.some((g) => g.kind === 'circle'), `${pal}: Q-B dwell dot tagged isThinkCard in graphicBoxes`);
+    assert.equal(checkRejectBracketClear(prPeak).pass, true, `${pal}: checkRejectBracketClear passes (${JSON.stringify(checkRejectBracketClear(prPeak).violations)})`);
+    assert.equal(evaluate([{ t: 2.9, probe: prPeak }], { comp: 'static', enforceGraphicFill: false }).checks.rejectBracketClear, 0);
+    c.destroy();
+  }
+
+  // 2. BLOCKING-2: Full-stage unstroked paper wipe (w: 0) with both resting and live:1 background items
+  for (const hasLive of [false, true]) {
+    Ink.scene({
+      id: `qb-l1-blocking2-vm-${hasLive ? 'live' : 'rest'}`,
+      dur: 4.5,
+      draw(S, t) {
+        S.rect(0, 0, 1920, 1080, { id: 'bgWipe', fc: 'paper', fill: 'solid', w: 0 });
+        S.circle(320, 320, 72, { id: 'bgCirc', c: 'c2', fill: 'crayon', live: hasLive ? 1 : 0 });
+        S.text(420, 620, 'Background label', { id: 'bgLbl', size: 44, c: 'c1', live: hasLive ? 1 : 0 });
+        Ink.fx.ponder(S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+          prompt: 'Which side wins?',
+          u: t,
+          hold: 4.5,
+        });
+      },
+    });
+    for (const pal of ['rose', 'night']) {
+      const expectedDim = pal === 'night' ? 0.42 : Ink.riso.ROSE_FOCUS.dim;
+      const r = dom.makeEl('div');
+      const c = Ink.mount(r, { scene: `qb-l1-blocking2-vm-${hasLive ? 'live' : 'rest'}`, look: 'plate', pal, t: 1.9 });
+      for (const sampleT of [0.22, 1.9]) {
+        const pr = c.probe(sampleT);
+        const wipe = pr.paintedItems.find((it) => it.id === 'bgWipe');
+        assert.ok(wipe, `${pal} live=${hasLive} t=${sampleT}: bgWipe in paintedItems`);
+        assert.equal(wipe.strokeC, null, `${pal} live=${hasLive} t=${sampleT}: unstroked wipe has strokeC: null`);
+        assert.equal(wipe.strokeColor, null, `${pal} live=${hasLive} t=${sampleT}: unstroked wipe has strokeColor: null`);
+        assert.equal(wipe.effA, 1, `${pal} live=${hasLive} t=${sampleT}: unstroked wipe keeps effA === 1`);
+        assert.equal(wipe.s2Blurred, false, `${pal} live=${hasLive} t=${sampleT}: unstroked wipe has s2Blurred: false`);
+        assert.equal(wipe.spotDimmed, false, `${pal} live=${hasLive} t=${sampleT}: unstroked wipe has spotDimmed: false`);
+        if (sampleT === 1.9) {
+          assert.equal(checkThinkCardUnfocused(pr).pass, true, `${pal} live=${hasLive}: checkThinkCardUnfocused passes (${JSON.stringify(checkThinkCardUnfocused(pr).violations)})`);
+          const circ = pr.paintedItems.find((it) => it.id === 'bgCirc');
+          const lbl = pr.items.find((it) => it.id === 'bgLbl');
+          assert.ok(circ && Math.abs(circ.effA - expectedDim) <= 0.015, `${pal} live=${hasLive}: bgCirc dimmed to ${expectedDim}`);
+          assert.ok(lbl && Math.abs(lbl.effA - expectedDim) <= 0.015, `${pal} live=${hasLive}: bgLbl dimmed to ${expectedDim}`);
+          if (pal === 'rose') {
+            assert.equal(circ.s2Blurred, true);
+            assert.equal(lbl.s2Blurred, true);
+          }
+        }
+      }
+      c.destroy();
+    }
+  }
+
+  // 3. MAJOR-3: boxedText, toneBehindText, wireframeTextBoxes, and noCrossOrStrike during Q-B enter/peak/exit
+  Ink.scene({
+    id: 'qb-l1-major3-vm',
+    dur: 4.5,
+    draw(S, t) {
+      // Surrounds both VM DOM stub text rect [200,200,120,32] and real Q-B prompt/cloud footprint
+      S.rect(140, 140, 1520, 620, { c: 'c1', w: 3 });
+      S.rect(140, 140, 1520, 620, { fc: 'c3', fill: 'tone2', w: 0 });
+      S.line(120, 216, 1520, 216, { c: 'c2', w: 4 });
+      Ink.fx.ponder(S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+        prompt: 'Does the curve stay crisp?',
+        u: t,
+        hold: 4.5,
+      });
+    },
+  });
+  for (const pal of ['rose', 'night']) {
+    const r = dom.makeEl('div');
+    const c = Ink.mount(r, { scene: 'qb-l1-major3-vm', look: 'plate', pal, t: 0.20 });
+    for (const [phase, sampleT] of [['enter', 0.20], ['peak', 1.9], ['exit', 4.30]]) {
+      const pr = c.probe(sampleT);
+      if (phase === 'enter' || phase === 'exit') {
+        assert.ok(pr.thinkCard && pr.thinkCard.A > 0.05 && pr.thinkCard.A < 0.85, `${pal} ${phase}: ramp A=${pr.thinkCard?.A}`);
+      }
+      assert.equal(pr.boxedText, 0, `${pal} ${phase}: boxedText === 0`);
+      assert.equal(pr.toneBehindText.length, 0, `${pal} ${phase}: toneBehindText === 0`);
+      assert.equal(pr.wireframeTextBoxes.length, 0, `${pal} ${phase}: wireframeTextBoxes === 0`);
+      assert.equal(checkNoCrossOrStrike(pr).pass, true, `${pal} ${phase}: checkNoCrossOrStrike passes (${JSON.stringify(checkNoCrossOrStrike(pr).violations)})`);
+    }
+    c.destroy();
+  }
+
+  // 4. MINOR: \lv equation ramp double-dim polish (Rose & Night)
+  Ink.scene({
+    id: 'qb-l1-minor-lv-ramp',
+    dur: 4.5,
+    draw(S, t) {
+      S.circle(320, 320, 60, { c: 'c2', fill: 'crayon', live: 1 });
+      S.math(1240, 290, 'L(w) = \\lv{\\eta} + x', { id: 'eqBg', size: 78, live: 1 });
+      Ink.fx.ponder(S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+        prompt: 'Which term stays lit?',
+        u: t,
+        hold: 4.5,
+      });
+    },
+  });
+  for (const pal of ['rose', 'night']) {
+    const r = dom.makeEl('div');
+    const c = Ink.mount(r, { scene: 'qb-l1-minor-lv-ramp', look: 'plate', pal, t: 0.10 });
+    for (const sampleT of [0.10, 0.20, 0.35, 1.9]) {
+      c.probe(sampleT);
+      const paneEl = r.children[0].children[2].children[1];
+      const mathLayer = paneEl.children[1];
+      const eqNode = mathLayer.children.find((n) => n.dataset && n.dataset.id === 'eqBg' && !n.classList.contains('ink-duotone-clone') && !n.classList.contains('ink-glow-clone'));
+      assert.ok(eqNode, `${pal} t=${sampleT}: eqBg node found`);
+      const nodeOp = parseFloat(eqNode.style.opacity);
+      const eqLive = Number(eqNode.dataset.live || 0);
+      if (pal === 'rose') {
+        const drest = eqNode.style.getPropertyValue('--ink-drest');
+        if (eqLive > 0.002) {
+          const am = /rgba\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/.exec(drest);
+          assert.ok(am, `${pal} t=${sampleT}: --ink-drest rgba found (${drest})`);
+          const effUnlit = nodeOp * Number(am[1]);
+          assert.ok(effUnlit >= 0.33 && effUnlit <= 0.37, `${pal} t=${sampleT}: unlit alpha=${effUnlit.toFixed(3)} stays near 0.35 (no double-dim)`);
+          const fxLayer = mathLayer.children.find((ch) => ch.classList && ch.classList.contains('ink-math-fx'));
+          const clRest = fxLayer.children.find((ch) => ch.classList && ch.classList.contains('ink-nonlvonly'));
+          assert.ok(clRest, `${pal} t=${sampleT}: clRest clone present`);
+          const clOp = parseFloat(clRest.style.opacity);
+          assert.ok(clOp >= 0.28 && clOp <= 0.32, `${pal} t=${sampleT}: clRest opacity=${clOp.toFixed(3)} stays near 0.298`);
+        } else {
+          assert.equal(drest, '', `${pal} t=${sampleT}: --ink-drest cleared at settled peak`);
+          assert.ok(nodeOp >= 0.33 && nodeOp <= 0.37, `${pal} t=${sampleT}: settled unlit opacity=${nodeOp.toFixed(3)} matches 0.35`);
+        }
+      } else {
+        const dimqOp = parseFloat(eqNode.style.getPropertyValue('--ink-dimq-op'));
+        if (eqLive > 0.002) {
+          const effUnlit = nodeOp * dimqOp;
+          assert.ok(effUnlit >= 0.40 && effUnlit <= 0.44, `${pal} t=${sampleT}: Night dimq alpha=${effUnlit.toFixed(3)} stays near 0.42 (no double-dim)`);
+        } else {
+          assert.ok(nodeOp >= 0.40 && nodeOp <= 0.44, `${pal} t=${sampleT}: Night settled opacity=${nodeOp.toFixed(3)} matches 0.42`);
+          assert.ok(Math.abs(dimqOp - 1) <= 0.01, `${pal} t=${sampleT}: Night dimq-op reaches 1.000 at settled peak`);
+        }
+      }
+    }
+    c.destroy();
+  }
+});
+
+test('Sprint 6 Q-B L1 Regressions (Real Headless Chromium Rose & Night): R3 stability, paper wipe, cross-layer runLint, and \\lv ramp opacity', async () => {
+  const memLine = fs.readFileSync('/proc/meminfo', 'utf8').match(/^MemAvailable:\s*(\d+)\s*kB/m);
+  const availMb = memLine ? Number(memLine[1]) / 1024 : 0;
+  assert.ok(availMb >= 2048, `MemAvailable must be >= 2048 MB for Chrome renders, got ${availMb.toFixed(0)} MB`);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-s6-qb-l1-'));
+  try {
+    const readUrl = (rel) => pathToFileURL(path.join(ROOT, rel)).href;
+    const htmlPath = path.join(tmpDir, 'qb-l1-regressions.html');
+    fs.writeFileSync(htmlPath, `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="${readUrl('engine/vendor/fonts.css')}">
+<link rel="stylesheet" href="${readUrl('engine/vendor/katex/katex.min.css')}">
+<link rel="stylesheet" href="${readUrl('engine/type.css')}">
+<style>html,body,#stage-root{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;position:relative;}</style>
+<script src="${readUrl('engine/vendor/katex/katex.min.js')}"></script>
+<script src="${readUrl('engine/tokens.js')}"></script>
+<script src="${readUrl('engine/riso.js')}"></script>
+<script src="${readUrl('engine/looks.js')}"></script>
+<script src="${readUrl('engine/ink.js')}"></script>
+<script src="${readUrl('engine/micro.js')}"></script>
+<script src="${readUrl('engine/fx.js')}"></script>
+</head>
+<body>
+<div id="stage-root"></div>
+<script>
+(function () {
+  var Q = new URLSearchParams(location.search);
+  var pal = Q.get('pal') || 'rose';
+  Ink.scene({
+    id: 'qb-l1-chrome',
+    dur: 6.0,
+    draw: function (S, t) {
+      S.rect(0, 0, 1920, 1080, { id: 'bgWipe', fc: 'paper', fill: 'solid', w: 0 });
+      S.plotBox(140, 140, 1640, 800);
+      S.circle(260, 260, 68, { id: 'liveCirc', c: 'c2', fill: 'crayon', live: 1 });
+      S.math(1340, 240, 'L(w) = \\\\lv{\\\\eta} + x', { id: 'eqBg', size: 78, live: 1 });
+      // Background frameRect + tone2 + horizontal line under left/center Q-B card prompt & ? cloud
+      S.rect(480, 460, 460, 160, { c: 'c1', w: 3 });
+      S.rect(480, 460, 460, 160, { fc: 'c3', fill: 'tone2', w: 0 });
+      S.line(480, 532, 960, 532, { c: 'c2', w: 4 });
+      // Background rejected part under right side of Q-B card footprint
+      S.rect(1160, 470, 220, 120, { id: 'trap', c: 'c2', fc: 'c2', fill: 'crayon', rejected: 1, rejectNote: 'wrong' });
+      if (t >= 1.0) {
+        Ink.fx.ponder(S, { box: { x: 140, y: 120, w: 1640, h: 840 } }, 1.0, {
+          prompt: 'Why is the guess rejected?',
+          u: t - 1.0,
+          hold: 4.5,
+        });
+      }
+    },
+  });
+  window.__ctrl = Ink.mount(document.getElementById('stage-root'), {
+    scene: 'qb-l1-chrome', look: 'plate', pal: pal, t: 0.5, ui: false, clipToPlate: true,
+  });
+})();
+</script>
+</body>
+</html>`, 'utf8');
+
+    await withBrowser(async (browser) => {
+      for (const pal of ['rose', 'night']) {
+        const u = pathToFileURL(htmlPath);
+        u.searchParams.set('pal', pal);
+        const page = await browser.page(u.toString());
+        try {
+          await page.seek(0.5);
+          const prBase = await page.probe(0.5);
+          const baseTrap = prBase.rejectedItems.find((x) => x.id === 'trap');
+          assert.ok(baseTrap && baseTrap.bracketBox && baseTrap.noteBox, `${pal}: baseline trap R3 present`);
+
+          // Enter ramp check (t=1.20 => u=0.20)
+          await page.seek(1.20);
+          const enterInfo = await page.eval(`(() => {
+            const p = Ink.probe(1.20);
+            const activePane = Array.from(document.querySelectorAll('.ink-layer-pane')).find((el) => getComputedStyle(el).display !== 'none') || document;
+            const eq = activePane.querySelector('.ink-layer-math > .ink-math-item[data-id="eqBg"]');
+            const dimq = eq ? eq.querySelector('.ink-math-dimq') : null;
+            const eqOp = eq ? Number(getComputedStyle(eq).opacity) : null;
+            const dimqOp = dimq ? Number(getComputedStyle(dimq).opacity) : null;
+            const dimqCol = dimq ? getComputedStyle(dimq).color : null;
+            return { probe: p, eqOp, dimqOp, dimqCol };
+          })()`);
+          assert.equal(enterInfo.probe.boxedText, 0, `${pal} enter: boxedText === 0`);
+          assert.equal(enterInfo.probe.toneBehindText.length, 0, `${pal} enter: toneBehindText === 0`);
+          if (pal === 'night' && enterInfo.eqOp != null && enterInfo.dimqOp != null) {
+            const effNightUnlit = enterInfo.eqOp * enterInfo.dimqOp;
+            assert.ok(effNightUnlit >= 0.40 && effNightUnlit <= 0.44, `${pal} enter: Night unlit dimq opacity=${effNightUnlit.toFixed(3)} stays near 0.42`);
+          } else if (pal === 'rose' && enterInfo.eqOp != null && enterInfo.dimqCol) {
+            const mRgba = /rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([0-9.]+)\s*\)/.exec(enterInfo.dimqCol);
+            if (mRgba) {
+              const effRoseUnlit = enterInfo.eqOp * Number(mRgba[1]);
+              assert.ok(effRoseUnlit >= 0.33 && effRoseUnlit <= 0.37, `${pal} enter: Rose unlit text alpha=${effRoseUnlit.toFixed(3)} stays near 0.35`);
+            }
+          }
+
+          // Peak check (t=2.9 => u=1.9)
+          await page.seek(2.9);
+          const prPeak = await page.probe(2.9);
+          const peakTrap = prPeak.rejectedItems.find((x) => x.id === 'trap');
+          assert.ok(peakTrap && peakTrap.bracketBox && peakTrap.noteBox, `${pal}: peak trap R3 present`);
+          for (const k of ['x', 'y', 'w', 'h']) {
+            assert.ok(Math.abs(peakTrap.bracketBox[k] - baseTrap.bracketBox[k]) <= 1, `${pal}: bracketBox.${k} stable (${peakTrap.bracketBox[k]} vs ${baseTrap.bracketBox[k]})`);
+            assert.ok(Math.abs(peakTrap.noteBox[k] - baseTrap.noteBox[k]) <= 1, `${pal}: noteBox.${k} stable (${peakTrap.noteBox[k]} vs ${baseTrap.noteBox[k]})`);
+          }
+          assert.equal(peakTrap.placement, baseTrap.placement, `${pal}: R3 placement unchanged`);
+          const wipePeak = prPeak.paintedItems.find((it) => it.id === 'bgWipe');
+          assert.ok(wipePeak && wipePeak.strokeC === null && wipePeak.effA === 1 && wipePeak.s2Blurred === false, `${pal}: full-stage paper wipe unstroked/unblurred at peak`);
+
+          for (const lintT of [1.20, 2.9, 5.30]) {
+            await page.seek(lintT);
+            const rep = await runLint(page, { comp: 'static', t: lintT, enforceGraphicFill: false });
+            assert.equal(rep.checks.rejectBracketClear, 0, `${pal} t=${lintT}: rejectBracketClear=0 (${JSON.stringify(rep.fails)})`);
+            assert.equal(rep.checks.thinkCardUnfocused, 0, `${pal} t=${lintT}: thinkCardUnfocused=0 (${JSON.stringify(rep.fails)})`);
+            assert.equal(rep.checks.boxedText, 0, `${pal} t=${lintT}: boxedText=0 (${JSON.stringify(rep.fails)})`);
+            assert.equal(rep.checks.toneBehindText, 0, `${pal} t=${lintT}: toneBehindText=0 (${JSON.stringify(rep.fails)})`);
+            assert.equal(rep.checks.noCrossOrStrike, 0, `${pal} t=${lintT}: noCrossOrStrike=0 (${JSON.stringify(rep.fails)})`);
+            assert.equal(rep.checks.focusBlurOnlyDimmed, 0, `${pal} t=${lintT}: focusBlurOnlyDimmed=0 (${JSON.stringify(rep.fails)})`);
+            assert.equal(rep.checks.restingContrast, 0, `${pal} t=${lintT}: restingContrast=0 (${JSON.stringify(rep.fails)})`);
+            assert.equal(rep.checks.rosePensOnly, 0, `${pal} t=${lintT}: rosePensOnly=0 (${JSON.stringify(rep.fails)})`);
+          }
+          assert.deepEqual(page.errors, [], `${pal}: zero Chromium errors`);
+        } finally {
+          await page.close();
+        }
+      }
+    }, { maxBrowsers: 3 });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// ---------- Sprint 6 probe-perf: probe().svgColors parser (string reference + live-DOM fast path) ----------
+const SVG_PAINT_FIXTURES = [
+  { name: 'stroke/fill attrs, 3-digit hex, inline style', fg: '<path fill="#ABC" stroke="#123456"></path><rect style="fill:#444444;stroke: #555"></rect><text fill=\'#0a0a0a\'><tspan fill="#0b0b0b">x</tspan></text>', defs: '', want: ['#aabbcc', '#123456', '#444444', '#555555', '#0a0a0a', '#0b0b0b'] },
+  { name: 'excluded: data-riso shadow/plate, display/visibility none, fleck, unknown', fg: '<g data-riso="shadow"><path fill="#111111"></path></g><path fill="#222222" display="none"></path><g style="display: none"><path fill="#333333"></path></g><path fill="#666666" data-fleck="grain"></path><g visibility="hidden"><path fill="#777777"></path></g><path data-ink-unknown="1" fill="#888888"></path><text display="none"><tspan fill="#999999">kept</tspan></text><path fill="#121212"></path>', defs: '', want: ['#999999', '#121212'] },
+  { name: 'nested defs, gradients, unreferenced symbol, use + symbol, xlink:href, cycle', fg: '<defs><g id="d1"><path fill="#aa0000"></path></g><linearGradient id="lg"><stop stop-color="#00ff00"></stop></linearGradient><defs><path id="d2" stroke="#ab0000"></path></defs></defs><symbol id="sy"><path fill="#bb0000"></path></symbol><symbol id="unused"><path fill="#cc0000"></path></symbol><use href="#sy" stroke="#dd0000"></use><use xlink:href="#d1"></use><use href="#d2"></use><g id="cyc"><use href="#cyc"></use><path fill="#ee0000"></path></g>', defs: '', want: ['#dd0000', '#bb0000', '#aa0000', '#ab0000', '#ee0000'] },
+  { name: 'use resolved from the outer defs, hidden use dropped', fg: '<use href="#ext" fill="#010101"></use><use href="#ext2" data-riso="plate"></use>', defs: '<g id="ext"><path fill="#0000aa"></path></g><g id="ext2"><path fill="#0000bb"></path></g><clipPath id="cp"><path id="inclip" fill="#0000cc"></path></clipPath>', want: ['#010101', '#0000aa'] },
+  { name: 'no ids anywhere: a bare <use> paint is not read', fg: '<use fill="#abcdef"></use><path fill="#fedcba"></path>', defs: '', want: ['#fedcba'] },
+  { name: 'use chain deeper than 8 stops expanding', fg: '<use href="#u0"></use>', defs: Array.from({ length: 12 }, (_, i) => `<g id="u${i}"><path fill="#0000${(16 + i).toString(16)}"></path>${i < 11 ? `<use href="#u${i + 1}"></use>` : ''}</g>`).join(''), want: null },
+];
+
+test('Sprint 6 probe-perf: svgColors string parser (VM / mock DOM reference) — defs, <use>, <symbol>, exclusions, inline style; fromDom declines a mock DOM', () => {
+  const { Ink, dom } = loadV8Env({ noKatex: true });
+  assert.equal(typeof Ink._svgPaintHexes.fromString, 'function');
+  for (const fx of SVG_PAINT_FIXTURES) {
+    const got = Ink._svgPaintHexes.fromString(fx.fg, fx.defs);
+    if (fx.want) assert.deepEqual(Array.from(got), fx.want, fx.name);
+  }
+  const deep = Array.from(Ink._svgPaintHexes.fromString(SVG_PAINT_FIXTURES[5].fg, SVG_PAINT_FIXTURES[5].defs));
+  assert.deepEqual(deep, Array.from({ length: 9 }, (_, i) => `#0000${(16 + i).toString(16)}`), 'depth 0..8 expanded, depth 9+ not');
+  assert.deepEqual(Array.from(Ink._svgPaintHexes.fromString('', '<g id="x"></g>')), []);
+  // Linear parser: a 2 MB, 20k-tag stage parses well under a second (the old slice-per-tag parser was O(N^2)).
+  const big = Array.from({ length: 20000 }, (_, i) => `<path d="M${i} 0 L ${i} 9 ${'L 1 2 '.repeat(8)}" fill="#${(i % 4096).toString(16).padStart(3, '0')}" stroke-width="2"></path>`).join('');
+  const t0 = Date.now();
+  const bigOut = Ink._svgPaintHexes.fromString(`<g>${big}</g>`, '');
+  assert.equal(bigOut.length, 4096);
+  assert.ok(Date.now() - t0 < 1500, `20k-tag parse took ${Date.now() - t0} ms`);
+  // Mock (VM) DOM elements are not live DOM: the fast path declines, so probe() keeps the string parser.
+  const el = dom.document.createElement('g');
+  assert.equal(Ink._svgPaintHexes.fromDom(el, null, ''), null);
+});
+
+test('Sprint 6 probe-perf: svgColors live-DOM path equals the string parser in real Chromium, bails to it on unsafe markup, and is fast on a large stage', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-svgpaint-'));
+  try {
+    const src = (rel) => pathToFileURL(path.join(ROOT, rel)).toString();
+    const htmlPath = path.join(tmpDir, 'svg-paint.html');
+    fs.writeFileSync(htmlPath, `<!DOCTYPE html><html><head><meta charset="utf-8">
+<script src="${src('engine/tokens.js')}"></script><script src="${src('engine/riso.js')}"></script><script src="${src('engine/ink.js')}"></script>
+</head><body><div id="host"></div><script>window.__ink = { ready: Promise.resolve(true) };</script></body></html>`);
+    await withBrowser(async (browser) => {
+      const page = await browser.page(pathToFileURL(htmlPath).toString());
+      try {
+        const res = await page.eval(`((fixtures) => {
+          const host = document.getElementById('host');
+          const P = Ink._svgPaintHexes;
+          const mount = (fg, defs) => {
+            host.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg"><defs>' + defs + '</defs><g class="fg">' + fg + '</g></svg>';
+            return { g: host.querySelector('g.fg'), d: host.querySelector('svg > defs') };
+          };
+          const out = [];
+          for (const fx of fixtures) {
+            for (const tracked of ['', ['<g id="ext"><path fill="#00aa00"></path></g>', '<g id="sy"><path fill="#00bb00"></path></g>']]) {
+              const { g, d } = mount(fx.fg, fx.defs);
+              const ref = P.fromString(g.innerHTML, (Array.isArray(tracked) ? tracked.join('') : tracked) + d.innerHTML);
+              const viaCss = P.fromDom(g, d, tracked);
+              const viaMarkup = P.fromDom(g, d, () => tracked, () => g.innerHTML);
+              out.push({ name: fx.name + (tracked ? ' +tracked' : ''), ref, viaCss, viaMarkup });
+            }
+          }
+          // Markup the string parser reads differently: the DOM path must decline (null), never disagree.
+          const bail = {};
+          for (const [k, fg, tracked] of [
+            ['comment', '<g><!-- <path fill="#ff0000"></path> --><path fill="#00ff00"></path></g>', ''],
+            ['svg style', '<style>path { fill: red }</style><path fill="#00ff00"></path>', ''],
+            ['cut tracked defs', '<use href="#q"></use>', ['<g id="q"><path fill="#0f0f0f"></path>']],
+          ]) {
+            const { g, d } = mount(fg, '');
+            bail[k] = { dom: P.fromDom(g, d, tracked), ref: P.fromString(g.innerHTML, (Array.isArray(tracked) ? tracked.join('') : tracked) + d.innerHTML) };
+          }
+          // '=' inside a non-keyword attribute value with single quotes can still match: both paths agree.
+          const eq = mount('<path data-x="fill=\\'#13579b\\'" fill="#246800"></path>', '');
+          const eqRes = { ref: P.fromString(eq.g.innerHTML, ''), viaCss: P.fromDom(eq.g, eq.d, ''), viaMarkup: P.fromDom(eq.g, eq.d, '', eq.g.innerHTML) };
+          // Large stage: 6000 painted paths with long d, 200 defs sprites, 60 uses.
+          const defsBig = Array.from({ length: 200 }, (_, i) => '<g id="sp' + i + '"><path d="M0 0 L 9 9" fill="#' + (0x100000 + i * 97).toString(16) + '"></path></g>').join('');
+          const fgBig = Array.from({ length: 6000 }, (_, i) => '<path d="M' + i + ' 0' + ' L 1 2 3 4'.repeat(12) + '" fill="#' + (i % 4096).toString(16).padStart(3, '0') + '" stroke="#202020" stroke-width="2"' + (i % 50 === 0 ? ' data-riso="shadow"' : '') + '></path>' + (i % 100 === 0 ? '<use href="#sp' + (i / 100) + '"></use>' : '')).join('');
+          const big = mount(fgBig, defsBig);
+          const tm = (f) => { f(); const t0 = performance.now(); let r; for (let i = 0; i < 5; i++) r = f(); return { ms: (performance.now() - t0) / 5, r }; };
+          const html = big.g.innerHTML;
+          const sRef = tm(() => P.fromString(big.g.innerHTML, big.d.innerHTML));
+          const sDom = tm(() => P.fromDom(big.g, big.d, '', html));
+          return { out, bail, eqRes, big: { same: JSON.stringify(sRef.r) === JSON.stringify(sDom.r), n: sRef.r.length, refMs: sRef.ms, domMs: sDom.ms } };
+        })(${JSON.stringify(SVG_PAINT_FIXTURES)})`);
+        for (const r of res.out) {
+          assert.ok(Array.isArray(r.viaCss) && Array.isArray(r.viaMarkup), `${r.name}: DOM path taken`);
+          assert.deepEqual(r.viaCss, r.ref, `${r.name}: DOM (selector guard) == string parser`);
+          assert.deepEqual(r.viaMarkup, r.ref, `${r.name}: DOM (markup guard) == string parser`);
+        }
+        for (const [k, v] of Object.entries(res.bail)) assert.equal(v.dom, null, `${k}: DOM path declines (ref ${JSON.stringify(v.ref)})`);
+        assert.deepEqual(res.eqRes.viaCss, res.eqRes.ref, "'=' value: selector guard parity");
+        assert.deepEqual(res.eqRes.viaMarkup, res.eqRes.ref, "'=' value: markup guard parity");
+        assert.ok(res.eqRes.ref.includes('#13579b'), 'string parser reads the quoted fill= inside data-x (kept as reference behaviour)');
+        assert.equal(res.big.same, true, 'large stage: DOM path == string parser');
+        assert.ok(res.big.n > 100, `large stage colours ${res.big.n}`);
+        assert.ok(res.big.domMs < 250 && res.big.refMs < 500, `large stage timings dom=${res.big.domMs.toFixed(1)} ms ref=${res.big.refMs.toFixed(1)} ms`);
+      } finally {
+        await page.close();
+      }
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

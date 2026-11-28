@@ -6,7 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withBrowser } from '../tools/chrome.mjs';
-import { checkFocusPaletteOnlyLive, checkMotionLiveness, checkNoContainerGlow, checkRestingContrast, checkRoseHueKept, checkRoseNoFlip, evaluate, runLint } from '../tools/lint.mjs';
+import { checkFocusPaletteOnlyLive, checkMotionLiveness, checkNoContainerGlow, checkRestingContrast, checkRoseHueKept, checkRoseNoFlip, checkThinkCardUnfocused, evaluate, runLint } from '../tools/lint.mjs';
 import { buildVideoStageHtml } from '../cli/video.mjs';
 import { PAUSE_BREATH_SEC, PAUSE_DEFAULT_SEC, parsePauseSegments as cliParsePauseSegments } from '../cli/audio-text.mjs';
 
@@ -279,14 +279,17 @@ test('source purity: engine/cue.js and engine/video-stage.js contain zero Math.r
   }
 });
 
-test('Ink.stage preserved & Ink.cue unified focus dim constants (0.30 rose / 0.42 night over 2.1 s smoothstep, spotlight 0.45, ponder 0.30)', () => {
+test('Ink.stage preserved & Ink.cue unified focus dim constants (0.35 rose / 0.42 night over 2.1 s smoothstep, spotlight 0.45, ponder 0.30)', () => {
   const { Ink } = loadVideoEnv();
   assert.equal(typeof Ink.stage?.compile, 'function', 'Ink.stage.compile must remain intact');
 
-  // Unified focus dim applies across all modes (W1 Rose 0.30 / Night 0.42 over 2.1 s smoothstep)
+  // Unified focus dim applies across all modes (Rose 0.35 / Night 0.42 over 2.1 s smoothstep)
+  const roseDim = Ink.riso.ROSE_FOCUS.dim;
+  const roseMid = (1 + roseDim) / 2;
+  assert.equal(roseDim, 0.35);
   assert.ok(Math.abs(Ink.cue.verbs().focus.dur - 2.1) < 1e-6);
   assert.equal(Ink.cue.verbs().focus.ease, 'smoothstep');
-  assert.equal(Ink.cue.FOCUS_DIM.rose, 0.30);
+  assert.equal(Ink.cue.FOCUS_DIM.rose, roseDim);
   assert.equal(Ink.cue.FOCUS_DIM.night, 0.42);
   assert.equal(Ink.cue.FOCUS_DIM.spotlight, 0.45);
   assert.equal(Ink.cue.FOCUS_DIM.ponder, 0.30);
@@ -294,16 +297,16 @@ test('Ink.stage preserved & Ink.cue unified focus dim constants (0.30 rose / 0.4
   assert.equal(Ink.cue.FOCUS_DIM.legacyNight, undefined);
 
   const defaultPlan = Ink.cue.compile([['focus', 'a', { at: 0, until: 6 }]]);
-  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 1.05, 'b', { dark: false }).a - 0.65) < 1e-6, 'mid-ramp smoothstep at 1.05s on Rose');
+  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 1.05, 'b', { dark: false }).a - roseMid) < 1e-6, 'mid-ramp smoothstep at 1.05s on Rose');
   assert.ok(Math.abs(Ink.cue.state(defaultPlan, 1.05, 'b', { dark: true }).a - 0.71) < 1e-6, 'mid-ramp smoothstep at 1.05s on Night');
-  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 2.5, 'b', { dark: false }).a - 0.30) < 1e-6);
+  assert.ok(Math.abs(Ink.cue.state(defaultPlan, 2.5, 'b', { dark: false }).a - roseDim) < 1e-6);
   assert.ok(Math.abs(Ink.cue.state(defaultPlan, 2.5, 'b', { dark: true }).a - 0.42) < 1e-6);
 
   const overridePlan = Ink.cue.compile([['focus', 'a', { at: 0, dim: 0.25, until: 6 }]], { mode: 'video' });
   assert.ok(Math.abs(Ink.cue.state(overridePlan, 2.5, 'b', { dark: false }).a - 0.25) < 1e-6);
 
   const v5Plan = Ink.cue.compile([['focus', 'a', { at: 0, until: 6 }]], { mode: 'video' });
-  assert.ok(Math.abs(Ink.cue.state(v5Plan, 2.5, 'b', { dark: false }).a - 0.30) < 1e-6);
+  assert.ok(Math.abs(Ink.cue.state(v5Plan, 2.5, 'b', { dark: false }).a - roseDim) < 1e-6);
   assert.ok(Math.abs(Ink.cue.state(v5Plan, 2.5, 'b', { dark: true }).a - 0.42) < 1e-6);
 
   const rankPlan = Ink.cue.compile([
@@ -640,11 +643,13 @@ test('Clause-synced attention (cuesData + 124 WPM draft fallback), release, unkn
   let fr = Ink.video.evaluateFrame(tl, 0.59, resolved, false, {});
   assert.ok(fr.partStates.dots.live > 0, '0.12s attention lead activates before clause:0');
 
-  // Dim ramps: W1 Rose (0.30) and Night (0.42) fade over 2.1 s smootherstep
+  // Dim ramps: Rose (0.35) and Night (0.42) fade over 2.1 s smootherstep
+  const roseDim = Ink.riso.ROSE_FOCUS.dim;
+  const roseMid = (1 + roseDim) / 2;
   fr = Ink.video.evaluateFrame(tl, 1.53, resolved, false, {});
-  assert.ok(fr.partStates.ans.a > 0.58 && fr.partStates.ans.a < 0.72, `rose mid-ramp at t=1.53 (~0.65), got ${fr.partStates.ans.a}`);
+  assert.ok(fr.partStates.ans.a > roseMid - 0.07 && fr.partStates.ans.a < roseMid + 0.07, `rose mid-ramp at t=1.53 (~${roseMid}), got ${fr.partStates.ans.a}`);
   const frRoseEnd = Ink.video.evaluateFrame(tl, 2.65, resolved, false, {});
-  assert.ok(Math.abs(frRoseEnd.partStates.ans.a - 0.30) < 0.02, `rose finished ramp to 0.30 by t=2.65, got ${frRoseEnd.partStates.ans.a}`);
+  assert.ok(Math.abs(frRoseEnd.partStates.ans.a - roseDim) < 0.02, `rose finished ramp to ${roseDim} by t=2.65, got ${frRoseEnd.partStates.ans.a}`);
   const frNightMid = Ink.video.evaluateFrame(tl, 1.53, resolved, true, {});
   assert.ok(frNightMid.partStates.ans.a > 0.65 && frNightMid.partStates.ans.a < 0.78, `night mid-ramp at t=1.53 (~0.71), got ${frNightMid.partStates.ans.a}`);
   const frNight = Ink.video.evaluateFrame(tl, 2.65, resolved, true, {});
@@ -1375,9 +1380,10 @@ test('Sprint 4 W2: headless Chromium verifies \\focus math + ctx.spot twins + Ro
             assert.equal(lintRep.checks.focusNoBlur, 0, `${pal}: focusNoBlur = 0`);
             assert.equal(lintRep.checks.lightFilter, 0, `${pal}: lightFilter = 0`);
           } else {
-            const blurProbe = await page.eval('Ink.probe()');
+            const blurCheck = await page.eval('({ probe: Ink.probe(), blurPx: Ink.riso.ROSE_FOCUS.blurPx })');
+            const blurProbe = blurCheck.probe;
             assert.equal(blurProbe.focusBlurs.length, 0, 'rose: zero disallowed focusBlurs');
-            assert.ok(blurProbe.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === 2.5), 'rose: W1 S2 blur strictly on dimmed siblings at 2.5px');
+            assert.ok(blurProbe.blurFilters.every((bf) => bf.dimmed && !bf.onFocused && !bf.onStructure && bf.stdDeviation === blurCheck.blurPx), `rose: W1 S2 blur strictly on dimmed siblings at ${blurCheck.blurPx}px`);
           }
         } finally {
           await page.close();
@@ -1691,7 +1697,8 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
   }
   const frDual = Ink.video.evaluateFrame(tl, cs[1].end - 0.1, resolved, false, {});
   assert.ok(frDual.partStates.groupA.focusWeights['gA'] >= 0.99 && frDual.partStates.groupB.focusWeights['gB'] >= 0.99, 'both groups simultaneously live in dual-rank clause');
-  assert.ok(Math.abs(frDual.partStates.sib.effA - 0.30) < 0.02, `sibling settles cleanly to 0.30 while struct holds 1.0, got ${frDual.partStates.sib.effA}`);
+  const roseDim = Ink.riso.ROSE_FOCUS.dim;
+  assert.ok(Math.abs(frDual.partStates.sib.effA - roseDim) < 0.02, `sibling settles cleanly to ${roseDim} while struct holds 1.0, got ${frDual.partStates.sib.effA}`);
 
   // Across hand-off (clause:2 onset), groupB stays live===1 while groupA fades out smoothly without dark flash
   const frHandMid = Ink.video.evaluateFrame(tl, cs[2].start - 0.02, resolved, false, {});
@@ -1826,7 +1833,7 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
             assert.equal(lblB.rank, 1, 'Group B holds P2 (rank 1)');
             assert.equal(lblA.color.toLowerCase(), '#6a4ba8');
             assert.equal(lblB.color.toLowerCase(), '#ff5fa2');
-            assert.ok(Math.abs(lblSib.effA - 0.30) < 0.03, `Rose sibling fades to ~0.30, got ${lblSib.effA}`);
+            assert.ok(Math.abs(lblSib.effA - roseDim) < 0.03, `Rose sibling fades to ~${roseDim}, got ${lblSib.effA}`);
           } else {
             assert.ok(Math.abs(lblSib.effA - 0.42) < 0.03, `Night sibling fades to ~0.42, got ${lblSib.effA}`);
           }
@@ -1848,7 +1855,7 @@ test('Team 3 BLOCKING #4 pause-tag parity (cli/audio-text.mjs) + Addendum 1 Item
   }
 });
 
-test('N2 Single-Dim Guarantee: ctx.alpha, ctx.dim, ctx.spot, defObj.*, and pState.effA never double-dim (0.30 Rose / 0.42 Night)', () => {
+test('N2 Single-Dim Guarantee: ctx.alpha, ctx.dim, ctx.spot, defObj.*, and pState.effA never double-dim (0.35 Rose / 0.42 Night)', () => {
   const { Ink, dom } = loadVideoEnv({ withDom: true, withKatex: true });
   const ep = {
     id: 'n2-single-dim',
@@ -1902,7 +1909,7 @@ test('N2 Single-Dim Guarantee: ctx.alpha, ctx.dim, ctx.spot, defObj.*, and pStat
     },
   };
 
-  for (const [pal, expectedDim] of [['rose', 0.30], ['night', 0.42]]) {
+  for (const [pal, expectedDim] of [['rose', Ink.riso.ROSE_FOCUS.dim], ['night', 0.42]]) {
     const reg = Ink.video.register(ep, assets, null);
     const root = dom.document.createElement('div');
     const ctrl = Ink.mount(root, { scene: reg.scene, look: 'plate', pal, t: 3.0, clipToPlate: false });
@@ -2735,10 +2742,15 @@ test('Fix Pass 1 MAJOR #8: centered parts align frame.camAnchors, Layer 6 R3 bra
   assert.deepEqual({ ...rejCall.box }, { x: 660, y: 460, w: 600, h: 160 });
   const strikeLines = rec.calls.filter((c) => c.m === 'line' && c.opts && c.opts.role === 'strike');
   assert.equal(strikeLines.length, 0, 'legacy strike lines purged in W2');
-  const ponderScrim = rec.calls.find((c) => c.m === 'poly' && c.opts && c.opts.fc === 'paper' && c.pts && c.pts[0][0] === 660 && c.pts[0][1] === 460);
-  assert.ok(ponderScrim, 'think/ponder veil aligns with centered camAnchors.eq');
-  const ponderLabel = rec.calls.find((c) => c.m === 'label' && c.str === 'Check centered?');
-  assert.ok(ponderLabel && Math.abs(ponderLabel.x - 980) < 1e-3, 'think/ponder prompt centers around stage center 960');
+  const ponderCard = rec.calls.find((c) => c.m === 'poly' && c.opts && c.opts.c === 'c1' && c.opts.fc === 'paper' && c.opts.pen === '4b');
+  assert.ok(ponderCard && Array.isArray(ponderCard.pts) && ponderCard.pts.length >= 10, 'Q-B index card rendered for centered camAnchors.eq');
+  const cardXs = ponderCard.pts.map((pt) => pt[0]);
+  const cardYs = ponderCard.pts.map((pt) => pt[1]);
+  assert.ok(Math.abs((Math.min(...cardXs) + Math.max(...cardXs)) * 0.5 - 960) < 3, 'Q-B index card X aligns with centered camAnchors.eq');
+  assert.ok(Math.abs((Math.min(...cardYs) + Math.max(...cardYs)) * 0.5 - 540) < 3, 'Q-B index card Y aligns with centered camAnchors.eq');
+  const ponderLabels = rec.calls.filter((c) => c.m === 'label' && c.opts && c.opts.font === 'hand' && c.opts.anchor === 'start');
+  assert.equal(ponderLabels.map((c) => c.str).join(' '), 'Check centered?', 'Q-B prompt renders untruncated across wrapped lines');
+  assert.ok(ponderLabels.every((l) => l.x >= Math.min(...cardXs) && l.x <= Math.max(...cardXs)), 'Q-B prompt lines sit inside centered card');
   const markPath = rec.calls.find((c) => c.m === 'path' && c.opts && c.opts.c === 'c3' && c.opts.closed === true && Array.isArray(c.pts) && c.pts.length > 4);
   assert.ok(markPath, 'Ink.cue.overlay mark emits closed c3 path');
   const markXs = markPath.pts.map((pt) => pt[0]);
@@ -3773,8 +3785,814 @@ test('Final Batch A Regressions: Short Spotlight Split, 1.4s Hand-off Ramp, Auto
   const sample50 = tlRose.find((r) => Math.abs(r.t - 2.2) < 1e-4);
   const eval50 = Ink.video.evaluateFrame(regAttn.timeline, 2.2, splitAssets, false, {});
   assert.ok(sample50 && Math.abs(sample50.dimOthers - eval50.dimOthers) < 1e-4 && sample50.spotlightActive === eval50.spotlightActive);
-  assert.ok(Math.abs(sample50.dimOthers - 0.30) < 0.01, `Rose dimOthers settles to 0.30 (got ${sample50.dimOthers})`);
+  const roseDim = Ink.riso.ROSE_FOCUS.dim;
+  assert.ok(Math.abs(sample50.dimOthers - roseDim) < 0.01, `Rose dimOthers settles to ${roseDim} (got ${sample50.dimOthers})`);
   const night50 = tlNight.find((r) => Math.abs(r.t - 2.2) < 1e-4);
   assert.ok(night50 && Math.abs(night50.dimOthers - 0.42) < 0.01, `Night mount defaults evalFocusTimeline to dark=true (0.42, got ${night50.dimOthers})`);
   ctrlAttn.destroy();
+});
+
+test('Sprint 6 Track A: provenance LaTeX S.math dispatch + provenance-mid keyframe, and shallow rejected part minBracketH', () => {
+  const { Ink } = loadVideoEnv();
+
+  // 1. Provenance with \tfrac{1}{2}, C_0, and explicit pr.tex compiles isMath=true, emits provenance-mid keyframes, and dispatches to S.math
+  const provAssets = {
+    order: ['g1', 'eq'],
+    anchors: {
+      g1: { x: 240, y: 520, w: 180, h: 160 },
+      eq: { x: 1120, y: 260, w: 460, h: 180 },
+      'eq:half': { x: 1260, y: 300, w: 120, h: 80 },
+    },
+    parts: {
+      g1: { draw(S) { S.rect(240, 520, 180, 160, { c: 'c1' }); } },
+      eq: { draw(S) { S.rect(1120, 260, 460, 180, { c: 'c3' }); } },
+    },
+  };
+  const provEp = {
+    id: 's6-prov-latex',
+    scenes: [{
+      id: 's01',
+      initialParts: ['g1', 'eq'],
+      beats: [{
+        id: 'b0',
+        durSec: 6.0,
+        provenance: [
+          { from: 'g1', to: 'eq:half', symbol: '\\tfrac{1}{2}', color: 'c2', at: 0.4, dur: 1.0 },
+          { from: 'g1', to: 'eq:half', symbol: 'C_0', color: 'c1', at: 1.8, dur: 0.8 },
+          { from: 'g1', to: 'eq:half', tex: '\\sqrt{n}', color: 'c3', at: 3.0, dur: 0.8 },
+          { from: 'g1', to: 'eq:half', label: 'done', color: 'c1', at: 4.2, dur: 0.8 },
+          { from: 'g1', to: 'eq:half', symbol: '$\\frac{1}{2}$', color: 'c2', at: 5.1, dur: 0.8 },
+          { from: 'g1', to: 'eq:half', label: 'keep \\tfrac{1}{2} step', color: 'c3', at: 6.0, dur: 0.8 },
+        ],
+      }],
+    }],
+  };
+  provEp.scenes[0].beats[0].durSec = 7.5;
+  const regProv = Ink.video.register(provEp, provAssets, null);
+  const tl = regProv.timeline;
+  assert.equal(tl.provenanceOps.length, 6);
+  assert.deepEqual(
+    Array.from(tl.provenanceOps, (o) => o.isMath),
+    [true, true, true, false, true, false],
+    'whole TeX/delimited math marks isMath=true while plain/mixed prose keeps isMath=false'
+  );
+  const provKfs = tl.keyframes.filter((k) => k.kind === 'provenance-mid');
+  assert.deepEqual(
+    Array.from(provKfs, (k) => k.t),
+    [0.9, 2.2, 3.4, 4.6, 5.5, 6.4],
+    'compileChores emits provenance-mid keyframe at midpoint of every provenance travel window'
+  );
+  assert.ok(
+    provKfs.every((k) => Number.isFinite(k.t0) && Number.isFinite(k.t1) && k.t >= k.t0 && k.t <= k.t1),
+    'provenance-mid keyframes carry t0/t1 travel bounds'
+  );
+
+  for (const [tCheck, renderedTex, origTex] of [[0.9, '\\dfrac{1}{2}', '\\tfrac{1}{2}'], [2.2, 'C_0', 'C_0'], [3.4, '\\sqrt{n}', '\\sqrt{n}'], [5.5, '\\frac{1}{2}', '$\\frac{1}{2}$']]) {
+    const fr = Ink.video.evaluateFrame(tl, tCheck, provAssets, false, null);
+    assert.equal(fr.activeProvenance.length, 1);
+    assert.equal(fr.activeProvenance[0].isMath, true);
+    const rec = makeCallRecorder();
+    regProv.scene.draw(rec.S, tCheck);
+    const mathCall = rec.calls.find((c) => c.m === 'math' && c.tex === renderedTex);
+    const lblCall = rec.calls.find((c) => c.m === 'label' && (c.str === renderedTex || c.str === origTex));
+    assert.ok(mathCall && mathCall.opts.size >= 52 && mathCall.opts.live === 1 && mathCall.opts.dimExempt === true && mathCall.opts.focus === false, `t=${tCheck}: dispatches ${renderedTex} to S.math at >=52px`);
+    assert.equal(lblCall, undefined, `t=${tCheck}: never dispatches ${origTex} to S.label`);
+    const arcCall = rec.calls.find((c) => c.m === 'path' && Array.isArray(c.pts) && c.pts.length >= 2);
+    if (arcCall) {
+      const endPt = arcCall.pts[arcCall.pts.length - 1];
+      const tokDist = Math.hypot(endPt[0] - fr.activeProvenance[0].x, endPt[1] - fr.activeProvenance[0].y);
+      assert.ok(tokDist >= 30, `t=${tCheck}: provenance dashed arc trims >=30px short of token center (got ${tokDist.toFixed(1)}px)`);
+    }
+  }
+  const recPlain = makeCallRecorder();
+  regProv.scene.draw(recPlain.S, 4.6);
+  assert.ok(recPlain.calls.find((c) => c.m === 'label' && c.str === 'done'), 'plain label provenance still renders via S.label');
+  assert.equal(recPlain.calls.find((c) => c.m === 'math' && c.tex === 'done'), undefined);
+
+  const recMixed = makeCallRecorder();
+  regProv.scene.draw(recMixed.S, 6.4);
+  assert.ok(recMixed.calls.find((c) => c.m === 'label' && c.str === 'keep \\tfrac{1}{2} step'), 'mixed prose+TeX provenance dispatches via S.label (KaTeX island split)');
+  assert.equal(recMixed.calls.find((c) => c.m === 'math' && c.tex === 'keep \\tfrac{1}{2} step'), undefined);
+
+  // 2. Shallow rejected part passes minBracketH floor >= 104 (up to 140) to S.rejectMark
+  const rejAssets = {
+    order: ['pooledCard', 'tinyCard'],
+    anchors: {
+      pooledCard: { x: 300, y: 170, w: 800, h: 150 },
+      tinyCard: { x: 300, y: 500, w: 400, h: 60 },
+    },
+    parts: {
+      pooledCard: {
+        box: { x: 300, y: 170, w: 800, h: 150 },
+        draw(S, pState) {
+          S.label(700, 245, 'pooled 78 vs 83', { size: 56, a: pState.effA });
+        },
+      },
+      tinyCard: {
+        box: { x: 300, y: 500, w: 400, h: 60 },
+        draw(S, pState) {
+          S.label(500, 530, 'tiny', { size: 44, a: pState.effA });
+        },
+      },
+    },
+  };
+  const rejEp = {
+    id: 's6-shallow-rej',
+    scenes: [{
+      id: 's01',
+      initialParts: ['pooledCard', 'tinyCard'],
+      beats: [{
+        id: 'b0',
+        durSec: 3.0,
+        subCues: [{ at: 'start', rejected: [{ id: 'pooledCard', note: 'different mixes' }, { id: 'tinyCard', note: 'too small' }] }],
+      }],
+    }],
+  };
+  const regRej = Ink.video.register(rejEp, rejAssets, null);
+  const recRej = makeCallRecorder();
+  regRej.scene.draw(recRej.S, 1.0);
+  const rmPooled = recRej.calls.find((c) => c.m === 'rejectMark' && c.opts.id === 'pooledCard');
+  const rmTiny = recRej.calls.find((c) => c.m === 'rejectMark' && c.opts.id === 'tinyCard');
+  assert.ok(rmPooled && rmPooled.opts.minBracketH === 140, `pooledCard (box.h=150) passes minBracketH=140, got ${rmPooled?.opts?.minBracketH}`);
+  assert.ok(rmTiny && rmTiny.opts.minBracketH === 104, `tinyCard (box.h=60) passes minBracketH=104, got ${rmTiny?.opts?.minBracketH}`);
+});
+
+test('Sprint 6 Track B B1: Q-B timing envelope (0.6/0.5/3.5s min hold, 4.5s predict, lastClause start, smooth exit) and _partTag forwarding', () => {
+  const { Ink } = loadVideoEnv();
+  assert.equal(Ink.video.Q_ENTER_SEC, 0.6);
+  assert.equal(Ink.video.Q_EXIT_SEC, 0.5);
+  assert.equal(Ink.video.Q_HOLD_MIN_SEC, 3.5);
+  assert.equal(Ink.video.DEFAULTS.predictHoldSec, 4.5);
+  assert.equal(Ink.video.DEFAULTS.computeHoldSec, 6.5);
+
+  const qbEp = {
+    id: 's6-qb-timing',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [
+        {
+          id: 'b_short_clamp',
+          narration: 'Look closely now. [pause breath]',
+          predict: { prompt: 'What should happen after this short explicit hold?' },
+          holds: { leadSec: 0.4, postSec: 1.0 },
+        },
+        {
+          id: 'b_default_predict',
+          narration: 'Now predict the next step. [pause breath]',
+          think: { prompt: 'Which side grows faster here?' },
+        },
+        {
+          id: 'b_compute',
+          narration: 'Compute the ratio.',
+          stop: 'compute',
+          think: { prompt: 'What is 12 divided by 3?' },
+        },
+      ],
+    }],
+  };
+  const qbAssets = {
+    order: ['fig'],
+    anchors: { fig: { x: 200, y: 180, w: 1200, h: 640 } },
+    parts: {
+      fig: {
+        box: { x: 200, y: 180, w: 1200, h: 640 },
+        draw(S, pState) {
+          S.rect(200, 180, 1200, 640, { c: 'c1', a: pState.effA });
+        },
+      },
+    },
+  };
+
+  const reg = Ink.video.register(qbEp, qbAssets, null);
+  const tl = reg.timeline;
+  assert.equal(tl.beats[0].holdSec, 3.5, 'postSec: 1.0 on predict beat is clamped up to Q_HOLD_MIN_SEC=3.5');
+  assert.equal(tl.beats[1].holdSec, 4.5, 'default predict/think beat uses predictHoldSec=4.5');
+  assert.equal(tl.beats[2].holdSec, 6.5, 'default compute stop uses computeHoldSec=6.5');
+
+  // b_short_clamp: t0 starts at lastClause.end (< voiceEnd because of trailing [pause breath])
+  const b0 = tl.beats[0];
+  const th0 = tl.thinkOps[0];
+  assert.ok(th0.t0 < b0.voiceEnd - 1.0, `th0.t0 (${th0.t0}) starts at lastClause.end before trailing [pause breath] (voiceEnd=${b0.voiceEnd})`);
+  assert.equal(th0.t0, b0.clauses[b0.clauses.length - 1].end);
+  assert.ok(th0.t1 - th0.t0 >= 3.5 + 1.5, 'trailing [pause breath] adds to stop window while preserving >= 3.5s postSec');
+
+  // Verify A >= 0.99 dwell duration >= 2.4s on minimum 3.5s hold via direct evalThinkAt or subCue-free 3.5s beat
+  const minEp = {
+    id: 's6-qb-min',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [{
+        id: 'b_min',
+        narration: 'Check.',
+        think: { prompt: 'Hold for minimum window?' },
+        holds: { leadSec: 0.4, postSec: 1.0 },
+      }],
+    }],
+  };
+  const minReg = Ink.video.register(minEp, qbAssets, null);
+  const minTh = minReg.timeline.thinkOps[0];
+  assert.ok(Math.abs((minTh.t1 - minTh.t0) - 3.5) < 1e-4);
+  let fullReadableSec = 0;
+  for (let u = 0; u <= 3.5; u += 0.05) {
+    const fr = Ink.video.evaluateFrame(minReg.timeline, minTh.t0 + u, qbAssets, false, {});
+    if (fr.think.active && fr.think.A >= 0.99) fullReadableSec += 0.05;
+  }
+  assert.ok(fullReadableSec >= 2.35, `A >= 0.99 dwell >= 2.4s on 3.5s hold (got ${fullReadableSec.toFixed(2)}s)`);
+
+  // Probe b_default_predict (predictHoldSec=4.5) at enter 0.3s, read 1.9s, and exit 4.2s
+  const th1 = tl.thinkOps[1];
+  const th1NoBreathEp = {
+    id: 's6-qb-default-45',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [{
+        id: 'b1',
+        narration: 'Predict now.',
+        think: { prompt: 'What happens next?' },
+      }],
+    }],
+  };
+  const reg45 = Ink.video.register(th1NoBreathEp, qbAssets, null);
+  const op45 = reg45.timeline.thinkOps[0];
+  assert.ok(Math.abs((op45.t1 - op45.t0) - 4.5) < 1e-4);
+
+  const frEnter = Ink.video.evaluateFrame(reg45.timeline, op45.t0 + 0.3, qbAssets, false, {});
+  assert.equal(frEnter.think.active, true);
+  assert.ok(frEnter.think.A > 0.7 && frEnter.think.A < 0.95, `enter u=0.3s ramps A cleanly (${frEnter.think.A})`);
+  assert.ok(frEnter.think.dy > 0, `enter u=0.3s rises in (dy=${frEnter.think.dy})`);
+  assert.ok(frEnter.think.dimK > 0.5 && frEnter.think.dimK < 1.0);
+
+  const frRead = Ink.video.evaluateFrame(reg45.timeline, op45.t0 + 1.9, qbAssets, false, {});
+  assert.equal(frRead.think.active, true);
+  assert.ok(frRead.think.A >= 0.999, `read u=1.9s holds peak A (${frRead.think.A})`);
+  assert.equal(frRead.think.exit, 0);
+  assert.ok(frRead.think.dwell > 0.3 && frRead.think.dwell < 0.45);
+  assert.ok(Math.abs(frRead.think.dimK - 1) < 1e-6);
+
+  const frExit = Ink.video.evaluateFrame(reg45.timeline, op45.t0 + 4.2, qbAssets, false, {});
+  assert.equal(frExit.think.active, true, 'active across [t0, t1] during exit');
+  assert.ok(frExit.think.exit > 0.2 && frExit.think.exit < 0.8, `exit u=4.2s runs 0.5s curve (${frExit.think.exit})`);
+  assert.ok(frExit.think.A > 0.2 && frExit.think.A < 0.8);
+  assert.ok(frExit.think.dy < 0, `exit lifts out (dy=${frExit.think.dy})`);
+  assert.ok(frExit.think.dimK > 0.2 && frExit.think.dimK < 0.8);
+
+  const frNearEnd = Ink.video.evaluateFrame(reg45.timeline, op45.t1 - 0.02, qbAssets, false, {});
+  assert.equal(frNearEnd.think.active, true);
+  assert.ok(frNearEnd.think.A < 0.02, `smoothly approaches 0 before t1 (zero snap-off, got ${frNearEnd.think.A})`);
+
+  // Verify _partTag forwarded by withPartTransform
+  const rec = makeCallRecorder();
+  reg.scene.draw(rec.S, th1.t0 - 0.2);
+  const partGroupCall = rec.calls.find((c) => c.m === 'g' && c.opts && c.opts._partTag === 'fig');
+  assert.ok(partGroupCall, 'withPartTransform forwards _partTag: pState.id on S.g');
+});
+
+test('Sprint 6 Final R2: beat.compute/string predict stops, short recorded & late subCue exit without bleed, provenance interval dedup, and 0.35 fallback dim', () => {
+  // 1. L1-M1: standalone beat.compute object, string beat.predict, string beat.compute
+  const { Ink } = loadVideoEnv();
+  const stopAssets = {
+    order: ['fig'],
+    anchors: { fig: { x: 200, y: 180, w: 1200, h: 640 } },
+    parts: {
+      fig: {
+        box: { x: 200, y: 180, w: 1200, h: 640 },
+        draw(S, pState) { S.rect(200, 180, 1200, 640, { c: 'c1', a: pState.effA }); },
+      },
+    },
+  };
+  const computeEp = {
+    id: 's6-compute-str-stops',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [
+        { id: 'b_comp_obj', narration: 'Compute.', compute: { prompt: 'How many?' } },
+        { id: 'b_pred_str', narration: 'Predict.', predict: 'Which wins?' },
+        { id: 'b_comp_str', narration: 'Calculate.', compute: 'Add 2 and 3' },
+      ],
+    }],
+  };
+  const compReg = Ink.video.register(computeEp, stopAssets, null);
+  const compTl = compReg.timeline;
+  assert.equal(compTl.beats[0].holdSec, 6.5, 'standalone beat.compute object gets 6.5s computeHoldSec');
+  assert.equal(compTl.beats[1].holdSec, 4.5, 'standalone string beat.predict gets 4.5s predictHoldSec');
+  assert.equal(compTl.beats[2].holdSec, 6.5, 'standalone string beat.compute gets 6.5s computeHoldSec');
+  assert.equal(compTl.thinkOps.length, 3);
+  assert.equal(compTl.thinkOps[0].prompt, 'How many?');
+  assert.equal(compTl.thinkOps[1].prompt, 'Which wins?');
+  assert.equal(compTl.thinkOps[2].prompt, 'Add 2 and 3');
+  assert.equal(compTl.holds.filter((h) => h.kind === 'predict').length, 3, 'all 3 stops classify as predict holdKind');
+
+  // 2. L1-M2: short 2s recorded beat (non-final & final) never extends t1 past bt.end and exits cleanly
+  const shortRecEp = {
+    id: 's6-short-recorded',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [
+        { id: 'b_rec_short', narration: 'Look.', think: { prompt: 'Fast beat?' } },
+        { id: 'b_next', narration: 'Next beat continues here without card bleed.' },
+      ],
+    }],
+  };
+  const shortCues = {
+    beats: {
+      b_rec_short: {
+        durSec: 2.0,
+        leadSec: 0.2,
+        holdSec: 0.37,
+        clauses: [{ index: 0, text: 'Look.', beatStartSec: 0, beatEndSec: 1.43 }],
+        pauses: [],
+      },
+      b_next: {
+        durSec: 3.0,
+        leadSec: 0.2,
+        holdSec: 0.8,
+        clauses: [{ index: 0, text: 'Next beat continues here without card bleed.', beatStartSec: 0, beatEndSec: 2.0 }],
+        pauses: [],
+      },
+    },
+  };
+  const shortReg = Ink.video.register(shortRecEp, stopAssets, shortCues);
+  const shortTh = shortReg.timeline.thinkOps[0];
+  assert.ok(shortTh && Math.abs(shortTh.t0 - 1.63) < 1e-4, `short recorded stop starts at voiceEnd 1.63s (got ${shortTh?.t0})`);
+  assert.ok(Math.abs(shortTh.t1 - 2.0) < 1e-4, `short recorded stop clamps t1 to bt.end=2.0 (got ${shortTh?.t1})`);
+  const frMidShort = Ink.video.evaluateFrame(shortReg.timeline, 1.815, stopAssets, false, {});
+  assert.ok(frMidShort.think.active && frMidShort.think.A >= 0.99, `short recorded card reaches full A=1 mid-hold (got ${frMidShort.think.A})`);
+  const frEndShort = Ink.video.evaluateFrame(shortReg.timeline, 2.0, stopAssets, false, {});
+  assert.ok(frEndShort.think.exit >= 0.99 && frEndShort.think.A <= 0.001 && frEndShort.think.dimK <= 0.001, `short recorded card exits smoothly to A=0 at t1=2.0 (exit=${frEndShort.think.exit}, A=${frEndShort.think.A})`);
+  const frNextBeat = Ink.video.evaluateFrame(shortReg.timeline, 2.1, stopAssets, false, {});
+  assert.equal(frNextBeat.think.active, false, 'short recorded stop NEVER bleeds into following beat');
+
+  // Late draft subCue at voiceEnd (2.4s available hold < 3.5s) exits cleanly at bt.end
+  const lateSubEp = {
+    id: 's6-late-subcue',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [{
+        id: 'b_late',
+        narration: 'Watch the change.',
+        subCues: [{ at: 'voiceEnd', think: 'How many?' }],
+      }],
+    }],
+  };
+  const lateReg = Ink.video.register(lateSubEp, stopAssets, null);
+  const lateBt = lateReg.timeline.beats[0];
+  const lateTh = lateReg.timeline.thinkOps[0];
+  assert.ok(Math.abs(lateTh.t1 - lateBt.end) < 1e-4, `late subCue clamps t1 to bt.end=${lateBt.end} (got ${lateTh.t1})`);
+  const frLateMid = Ink.video.evaluateFrame(lateReg.timeline, (lateTh.t0 + lateTh.t1) * 0.5, stopAssets, false, {});
+  assert.ok(frLateMid.think.active && frLateMid.think.A >= 0.99);
+  const frLateEnd = Ink.video.evaluateFrame(lateReg.timeline, lateTh.t1, stopAssets, false, {});
+  assert.ok(frLateEnd.think.exit >= 0.99 && frLateEnd.think.A <= 0.001, `late subCue completes exit=1, A=0 at t1 (got exit=${frLateEnd.think.exit}, A=${frLateEnd.think.A})`);
+
+  // 3. L1-m2: compileTimeline preserves two provenance-mid keyframes with distinct [t0, t1] intervals within 0.02s
+  const provCloseEp = {
+    id: 's6-prov-close',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [{
+        id: 'b0',
+        durSec: 3.4839,
+        provenance: [
+          { from: 'fig', to: 'fig', symbol: 'a', at: 3.4639, dur: 0.05 },
+          { from: 'fig', to: 'fig', symbol: 'b', at: 3.4739, dur: 0.05 },
+        ],
+      }],
+    }],
+  };
+  const provCloseReg = Ink.video.register(provCloseEp, stopAssets, null);
+  const closeKfs = provCloseReg.timeline.keyframes.filter((k) => k.kind === 'provenance-mid');
+  assert.equal(closeKfs.length, 2, 'both provenance-mid keyframes preserved when [t0, t1] intervals differ');
+  assert.deepEqual(Array.from(closeKfs, (k) => k.t), [3.4739, 3.4789]);
+  const frFirstMid = Ink.video.evaluateFrame(provCloseReg.timeline, 3.4739, stopAssets, false, {});
+  const f2AtFirstMid = frFirstMid.activeProvenance.find((p) => Math.abs(p.t0 - 3.4739) < 1e-4);
+  assert.ok(!f2AtFirstMid || f2AtFirstMid.a === 0, 'second flight is at alpha=0 at 3.4739 (so 3.4789 midpoint is essential)');
+  for (const kf of closeKfs) {
+    const fr = Ink.video.evaluateFrame(provCloseReg.timeline, kf.t, stopAssets, false, {});
+    const op = fr.activeProvenance.find((p) => Math.abs(p.t0 - kf.t0) < 1e-4 && Math.abs(p.t1 - kf.t1) < 1e-4);
+    assert.ok(op && op.a > 0.5, `flight [${kf.t0}, ${kf.t1}] is visible at its midpoint ${kf.t}`);
+  }
+
+  // 4. L1-m3: standalone video-stage without Ink.cue / Ink.riso agrees with ROSE_FOCUS.dim (0.35)
+  const standaloneCtx = vm.createContext({
+    Ink: { clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), mix: (a, b, t) => a + (b - a) * t },
+    Math, Number, String, Array, Object, Boolean, JSON, Set, Map, Promise, Error, RegExp, parseFloat, parseInt, isFinite, isNaN,
+    console: { log() {}, warn() {}, error() {} },
+  });
+  standaloneCtx.globalThis = standaloneCtx;
+  vm.runInContext(read('engine/video-stage.js'), standaloneCtx, { filename: 'engine/video-stage.js' });
+  const standaloneEp = {
+    id: 's6-standalone-dim',
+    scenes: [{
+      id: 's01',
+      initialParts: ['a', 'b'],
+      beats: [{ id: 'b0', durSec: 4.0, subCues: [{ at: 'start', focus: ['a'] }] }],
+    }],
+  };
+  const standaloneAssets = {
+    order: ['a', 'b'],
+    anchors: { a: { x: 200, y: 200, w: 300, h: 200 }, b: { x: 800, y: 200, w: 300, h: 200 } },
+    parts: { a: { draw() {} }, b: { draw() {} } },
+  };
+  const stTl = standaloneCtx.Ink.video.compileTimeline(standaloneEp, null, {});
+  const stFr = standaloneCtx.Ink.video.evaluateFrame(stTl, 2.5, standaloneAssets, false, {});
+  assert.ok(Math.abs(stFr.partStates.b.effA - 0.35) < 1e-4, `standalone fallback Rose dim must be 0.35 (got ${stFr.partStates.b.effA})`);
+});
+
+test('Sprint 6 Q-B think-mid keyframes & transientFade probe metadata during enter/peak/exit', () => {
+  const { Ink, dom } = loadVideoEnv({ withDom: true, withKatex: true });
+  const mkAssets = () => ({
+    order: ['fig'],
+    anchors: { fig: { x: 200, y: 180, w: 1200, h: 640 } },
+    parts: {
+      fig: {
+        box: { x: 200, y: 180, w: 1200, h: 640 },
+        draw(S, pState) { S.rect(200, 180, 1200, 640, { c: 'c1', a: pState.effA }); },
+      },
+    },
+  });
+
+  // 1. Beat-level think stop (4.5s) + subCue think stop emit think-mid keyframes at (t0 + t1) / 2
+  const ep = {
+    id: 's6-qb-think-mid-fade',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [
+        {
+          id: 'b_beat_think',
+          narration: 'Predict.',
+          think: { prompt: 'What share of people need immunity?' },
+        },
+        {
+          id: 'b_sub_think',
+          narration: 'Now pause to check the term.',
+          subCues: [{ at: 'clause:0', think: 'Which term wins?' }],
+        },
+      ],
+    }],
+  };
+  const assets = mkAssets();
+  const reg = Ink.video.register(ep, assets, null);
+  const tl = reg.timeline;
+  assert.equal(tl.thinkOps.length, 2);
+
+  const th0 = tl.thinkOps[0];
+  const expectedMid0 = Number(((th0.t0 + th0.t1) * 0.5).toFixed(4));
+  const kf0 = tl.keyframes.find((k) => k.kind === 'think-mid' && k.beatId === 'b_beat_think');
+  assert.ok(kf0, 'beat-level think stop emits think-mid keyframe');
+  assert.equal(kf0.t, expectedMid0, `think-mid t equals (t0 + t1) / 2 (${expectedMid0})`);
+  const frMid0 = Ink.video.evaluateFrame(tl, kf0.t, assets, false, {});
+  assert.equal(frMid0.think.active, true);
+  assert.ok(frMid0.think.A >= 0.999, `think-mid samples peak A=1.0 (got ${frMid0.think.A})`);
+
+  const th1 = tl.thinkOps[1];
+  const expectedMid1 = Number(((th1.t0 + th1.t1) * 0.5).toFixed(4));
+  const kf1 = tl.keyframes.find((k) => k.kind === 'think-mid' && k.beatId === 'b_sub_think');
+  assert.ok(kf1, 'subCue think stop emits think-mid keyframe');
+  assert.equal(kf1.t, expectedMid1, `subCue think-mid t equals (t0 + t1) / 2 (${expectedMid1})`);
+
+  // 2. Mount and verify probe().items carries transientFade: true on enter/exit and falsy at peak
+  const ctrl = Ink.mount(dom.root, { scene: reg.scene, look: 'plate', pal: 'rose', clipToPlate: false });
+  const getPromptItems = (pr) => (pr.items || []).filter((it) => it.kind === 'label' && /What share|immunity/i.test(it.str || ''));
+
+  const prEnter = ctrl.probe(th0.t0 + 0.3);
+  const enterItems = getPromptItems(prEnter);
+  assert.ok(enterItems.length >= 1, 'Q-B prompt rendered at enter u=0.3s');
+  assert.ok(enterItems.every((it) => it.effA < 0.99 && it.transientFade === true), `enter items tagged transientFade:true (${JSON.stringify(enterItems)})`);
+
+  const prPeak = ctrl.probe(th0.t0 + 1.9);
+  const peakItems = getPromptItems(prPeak);
+  assert.ok(peakItems.length >= 1, 'Q-B prompt rendered at peak u=1.9s');
+  assert.ok(peakItems.every((it) => it.effA >= 0.99 && !it.transientFade), `peak u=1.9s items have falsy transientFade (${JSON.stringify(peakItems)})`);
+
+  const prThinkMid = ctrl.probe(kf0.t);
+  const midItems = getPromptItems(prThinkMid);
+  assert.ok(midItems.length >= 1, 'Q-B prompt rendered at think-mid');
+  assert.ok(midItems.every((it) => it.effA >= 0.99 && !it.transientFade), 'think-mid items have effA>=0.99 and falsy transientFade');
+
+  const prExit = ctrl.probe(th0.t0 + 4.2);
+  const exitItems = getPromptItems(prExit);
+  assert.ok(exitItems.length >= 1, 'Q-B prompt rendered at exit u=4.2s');
+  assert.ok(exitItems.every((it) => it.effA < 0.99 && it.transientFade === true), `exit u=4.2s items tagged transientFade:true (${JSON.stringify(exitItems)})`);
+
+  const b0EndT = Number((tl.beats[0].end - 0.12).toFixed(4));
+  const prBeatEnd = ctrl.probe(b0EndT);
+  const endItems = getPromptItems(prBeatEnd);
+  assert.ok(endItems.length >= 1, 'Q-B prompt rendered in smooth exit tail at beat-end');
+  assert.ok(endItems.every((it) => it.effA < 0.99 && it.transientFade === true), `beat-end tail items tagged transientFade:true (${JSON.stringify(endItems)})`);
+
+  const rc = checkRestingContrast([
+    { t: kf0.t, kind: 'think-mid', beatId: 'b_beat_think', settled: false, probe: prThinkMid },
+    { t: b0EndT, kind: 'beat-end', beatId: 'b_beat_think', settled: true, probe: prBeatEnd },
+  ]);
+  assert.equal(rc.pass, true, `checkRestingContrast passes on think-mid + settled beat-end (${JSON.stringify(rc.violations)})`);
+  ctrl.destroy();
+
+  // 3. Greek-containing Q-B prompt routes through KaTeX islands (useIslands) and also propagates transientFade
+  const greekEp = {
+    id: 's6-qb-greek-fade',
+    scenes: [{
+      id: 's01',
+      initialParts: ['fig'],
+      beats: [{ id: 'bg', narration: 'Think.', think: { prompt: 'What share of \u03c3?' } }],
+    }],
+  };
+  const greekReg = Ink.video.register(greekEp, mkAssets(), null);
+  const greekTh = greekReg.timeline.thinkOps[0];
+  const greekHost = dom.document.createElement('div');
+  const greekCtrl = Ink.mount(greekHost, { scene: greekReg.scene, look: 'plate', pal: 'rose', clipToPlate: false });
+  const getGreekItems = (pr) => (pr.items || []).filter((it) => it.kind === 'label' && /\u03c3|What share/.test(it.str || ''));
+
+  const gEnter = getGreekItems(greekCtrl.probe(greekTh.t0 + 0.3));
+  assert.ok(gEnter.length >= 1 && gEnter.every((it) => it.effA < 0.99 && it.transientFade === true), 'KaTeX-island Q-B prompt sets transientFade:true at enter');
+  const gPeak = getGreekItems(greekCtrl.probe(greekTh.t0 + 1.9));
+  assert.ok(gPeak.length >= 1 && gPeak.every((it) => it.effA >= 0.99 && !it.transientFade), 'KaTeX-island Q-B prompt has falsy transientFade at peak');
+  const gExit = getGreekItems(greekCtrl.probe(greekTh.t0 + 4.2));
+  assert.ok(gExit.length >= 1 && gExit.every((it) => it.effA < 0.99 && it.transientFade === true), 'KaTeX-island Q-B prompt sets transientFade:true at exit');
+  greekCtrl.destroy();
+});
+
+test('Sprint 6 draftBeatTiming trailing-pause absorption 1:1 parity with cli/audio.mjs', () => {
+  const { Ink } = loadVideoEnv();
+
+  // 1. Non-stop beat ending in [pause breath] (1.70 s) absorbs into post-hold without double-stacking
+  const bBreath = {
+    id: 'b_breath',
+    narration: 'Look at the curve now. [pause breath]',
+    holds: { leadSec: 0.3, postSec: 1.5 },
+  };
+  const dBreath = Ink.video.draftBeatTiming(bBreath);
+  const breathSpeechDur = Number((dBreath.clauses[0].beatEndSec - dBreath.clauses[0].beatStartSec).toFixed(4));
+  assert.equal(dBreath.holdSec, 0, '1.70s trailing [pause breath] fully absorbs 1.50s rawHoldSec to 0');
+  assert.equal(dBreath.durSec, Number((0.3 + breathSpeechDur + 1.7).toFixed(4)), 'durSec does not double-stack 1.50s holdSec');
+
+  const tlBreath = Ink.video.compileTimeline({
+    id: 's6-trailing-pause-gap',
+    scenes: [{
+      id: 's01',
+      beats: [
+        bBreath,
+        { id: 'b2', narration: 'Next sentence.', holds: { leadSec: 0.3, postSec: 1.5 } },
+      ],
+    }],
+  }, null);
+  assert.equal(tlBreath.beats[0].holdSec, 0);
+  const interBeatGap = Number((tlBreath.beats[1].voiceStart - tlBreath.beats[0].clauses[0].end).toFixed(4));
+  assert.equal(interBeatGap, 2.0, 'total inter-beat gap (1.70s breath + 0s hold + 0.30s next lead) equals 2.00s, not 3.50s');
+
+  const dBreathDefault = Ink.video.draftBeatTiming({ id: 'b_breath_def', narration: 'Look at the curve now. [pause breath]' });
+  assert.equal(dBreathDefault.holdSec, 0.7, 'default DEFAULTS.holdSec=2.4 minus 1.70s breath equals 0.7s');
+
+  // 2. Non-stop beat ending in [pause 0.7] (0.70 s) -> effectiveHoldSec = 0.80 s (1.50 - 0.70)
+  const d07 = Ink.video.draftBeatTiming({
+    id: 'b_07',
+    narration: 'Check the slope. [pause 0.7]',
+    holds: { leadSec: 0.3, postSec: 1.5 },
+  });
+  const d07Speech = Number((d07.clauses[0].beatEndSec - d07.clauses[0].beatStartSec).toFixed(4));
+  assert.equal(d07.holdSec, 0.8, '0.70s trailing pause leaves 0.80s effective holdSec (1.50 - 0.70)');
+  assert.equal(d07.durSec, Number((0.3 + d07Speech + 0.7 + 0.8).toFixed(4)));
+
+  // Mid-beat pause untouched; only trailing pause absorbed
+  const dMidAndTrail = Ink.video.draftBeatTiming({
+    id: 'b_mid_trail',
+    narration: 'Part one [pause 1.0] part two [pause 0.7]',
+    holds: { leadSec: 0.3, postSec: 1.5 },
+  });
+  assert.equal(dMidAndTrail.holdSec, 0.8, 'only trailing 0.70s absorbed; mid-beat 1.0s untouched');
+
+  // Beat ending in speech after a mid-beat pause -> trailingPauseSec = 0
+  const dMidOnly = Ink.video.draftBeatTiming({
+    id: 'b_mid_only',
+    narration: 'Part one [pause breath] part two.',
+    holds: { leadSec: 0.3, postSec: 1.5 },
+  });
+  assert.equal(dMidOnly.holdSec, 1.5, 'mid-beat [pause breath] followed by speech leaves holdSec=1.5 unchanged');
+
+  // 3. Two consecutive trailing pauses ([pause 0.7] [pause 0.5]) -> subtracts 1.20 s; clamps at 0 if larger
+  const dTwoTrail = Ink.video.draftBeatTiming({
+    id: 'b_two_trail',
+    narration: 'Two pauses follow. [pause 0.7] [pause 0.5]',
+    holds: { leadSec: 0.3, postSec: 1.5 },
+  });
+  assert.equal(dTwoTrail.holdSec, 0.3, 'two consecutive trailing pauses (0.7 + 0.5 = 1.2s) leave 0.3s (1.5 - 1.2)');
+
+  const dTwoTrailDefault = Ink.video.draftBeatTiming({
+    id: 'b_two_trail_def',
+    narration: 'Two pauses follow. [pause 0.7] [pause 0.5]',
+  });
+  assert.equal(dTwoTrailDefault.holdSec, 1.2, 'default 2.4s minus 1.20s consecutive trailing pauses equals 1.2s');
+
+  const dOverClamp = Ink.video.draftBeatTiming({
+    id: 'b_over_clamp',
+    narration: 'Long tail. [pause 1.0] [pause 0.8]',
+    holds: { leadSec: 0.3, postSec: 1.5 },
+  });
+  assert.equal(dOverClamp.holdSec, 0, 'trailing pauses exceeding rawHoldSec clamp holdSec to 0 (never negative)');
+
+  // 4. Pause-only beat (hasSpeech === false) -> trailingPauseSec = 0, rawHoldSec unchanged
+  const dPauseOnly = Ink.video.draftBeatTiming({
+    id: 'b_pause_only',
+    narration: '[pause breath]',
+    holds: { leadSec: 0.3, postSec: 1.5 },
+  });
+  assert.equal(dPauseOnly.clauses.length, 0);
+  assert.equal(dPauseOnly.holdSec, 1.5, 'pause-only beat preserves rawHoldSec=1.5 unchanged');
+  assert.equal(dPauseOnly.durSec, 3.5, 'pause-only beat durSec equals 0.3 + 1.7 + 1.5 = 3.5');
+
+  const dPauseOnlyDefault = Ink.video.draftBeatTiming({
+    id: 'b_pause_only_def',
+    narration: '[pause 0.7] [pause 0.5]',
+  });
+  assert.equal(dPauseOnlyDefault.clauses.length, 0);
+  assert.equal(dPauseOnlyDefault.holdSec, 2.4, 'pause-only beat preserves default DEFAULTS.holdSec=2.4 unchanged');
+
+  // 5. Question-stop beats (think / predict / compute) ending in [pause breath] keep rawHoldSec unchanged
+  const dThink = Ink.video.draftBeatTiming({
+    id: 'b_q_think',
+    narration: 'Think carefully. [pause breath]',
+    think: { prompt: 'Which side increases?' },
+  });
+  assert.equal(dThink.holdSec, 4.5, 'think beat ending in [pause breath] keeps predictHoldSec=4.5 unchanged');
+
+  const dPredClamp = Ink.video.draftBeatTiming({
+    id: 'b_q_pred_clamp',
+    narration: 'Look closely. [pause breath]',
+    predict: { prompt: 'What changes?' },
+    holds: { leadSec: 0.3, postSec: 1.0 },
+  });
+  assert.equal(dPredClamp.holdSec, 3.5, 'predict beat ending in [pause breath] keeps Q_HOLD_MIN_SEC=3.5 unchanged');
+
+  const dCompute = Ink.video.draftBeatTiming({
+    id: 'b_q_compute',
+    narration: 'Work it out. [pause breath]',
+    compute: { prompt: 'What is 3 * 7?' },
+  });
+  assert.equal(dCompute.holdSec, 6.5, 'compute beat ending in [pause breath] keeps computeHoldSec=6.5 unchanged');
+
+  const dStopExplicit = Ink.video.draftBeatTiming({
+    id: 'b_q_stop_explicit',
+    narration: 'Pause and check. [pause breath]',
+    stop: 'predict',
+    holds: { postSec: 5.0 },
+  });
+  assert.equal(dStopExplicit.holdSec, 5.0, 'explicit postSec=5.0 on question-stop beat stays 5.0 unchanged');
+
+  const tlStop = Ink.video.compileTimeline({
+    id: 's6-qstop-breath-window',
+    scenes: [{
+      id: 's01',
+      beats: [
+        {
+          id: 'b_stop',
+          narration: 'Predict the value. [pause breath]',
+          think: { prompt: 'What is next?' },
+          holds: { leadSec: 0.3, postSec: 4.5 },
+        },
+      ],
+    }],
+  }, null);
+  const btStop = tlStop.beats[0];
+  const thStop = tlStop.thinkOps[0];
+  assert.equal(btStop.holdSec, 4.5);
+  assert.equal(thStop.t0, btStop.clauses[0].end, 'thinkOps starts at lastClause.end');
+  assert.equal(thStop.t1, btStop.end, 'thinkOps ends at bt.end');
+  assert.equal(Number((thStop.t1 - thStop.t0).toFixed(4)), 6.2, 'thinkOps preserves full 1.70s breath + 4.50s hold window');
+});
+
+test('Sprint 6 Q-B Exclusive Focus in Ink.video: renders above Layer 5/6, dims & S2-blurs all background layers across hold, preserves 4.5s/6.5s default dwell', () => {
+  const { Ink, dom } = loadVideoEnv({ withDom: true, withKatex: true });
+
+  // 1. Default dwell constants and compiled timelines
+  assert.equal(Ink.video.DEFAULTS.predictHoldSec, 4.5);
+  assert.equal(Ink.video.DEFAULTS.computeHoldSec, 6.5);
+  assert.equal(Ink.video.Q_HOLD_MIN_SEC, 3.5);
+
+  const dwellEp = {
+    id: 'qb-dwell-defaults',
+    scenes: [{
+      id: 's01',
+      beats: [
+        { id: 'b_think', narration: 'Look here.', think: { prompt: 'What happens next?' } },
+        { id: 'b_predict', narration: 'Look here.', predict: { prompt: 'Predict the output.' } },
+        { id: 'b_compute', narration: 'Look here.', compute: { prompt: 'Compute the sum.' } },
+      ],
+    }],
+  };
+  const dwellTl = Ink.video.compileTimeline(dwellEp, null);
+  assert.equal(dwellTl.beats[0].holdSec, 4.5);
+  assert.equal(dwellTl.beats[1].holdSec, 4.5);
+  assert.equal(dwellTl.beats[2].holdSec, 6.5);
+  assert.ok(Math.abs((dwellTl.thinkOps[0].t1 - dwellTl.thinkOps[0].t0) - 4.5) < 1e-4);
+  assert.ok(Math.abs((dwellTl.thinkOps[1].t1 - dwellTl.thinkOps[1].t0) - 4.5) < 1e-4);
+  assert.ok(Math.abs((dwellTl.thinkOps[2].t1 - dwellTl.thinkOps[2].t0) - 6.5) < 1e-4);
+
+  // 2. Z-order & exclusive focus across Layer 1..6 + ponder (Layer 7)
+  const drawEvents = [];
+  const ep = {
+    id: 'qb-video-layers',
+    scenes: [{
+      id: 's01',
+      beats: [{
+        id: 'b1',
+        narration: 'Check the sample against the rejected guess.',
+        subCues: [
+          {
+            at: 'start',
+            reveal: ['main', 'trap'],
+            focus: ['main'],
+            rejected: [{ id: 'trap', tag: 'wrong' }],
+            cues: [['mark', 'main', 'box']],
+            provenance: { from: 'main', to: 'trap', text: 'move 1', dur: 12 },
+          },
+        ],
+        think: { prompt: 'Why is the guess rejected?' },
+      }],
+    }],
+  };
+  const assets = {
+    order: ['main', 'trap'],
+    anchors: {
+      main: { x: 260, y: 260, w: 360, h: 200 },
+      trap: { x: 1120, y: 260, w: 360, h: 200 },
+    },
+    parts: {
+      main: {
+        box: { x: 260, y: 260, w: 360, h: 200 },
+        layers: {
+          content(S, pState) {
+            drawEvents.push('layer3-content-main');
+            S.circle(440, 360, 68, { id: 'mainCirc', c: 'c3', fill: 'crayon', a: pState.effA });
+            S.label(440, 500, 'Lit main', { id: 'mainLbl', size: 46, c: 'c3', a: pState.effA });
+          },
+          over(S) {
+            drawEvents.push('layer5-over-main');
+            S.label(440, 210, 'Layer 5 over', { id: 'overLbl', size: 42, c: 'c1', dim: false });
+          },
+        },
+      },
+      trap: {
+        box: { x: 1120, y: 260, w: 360, h: 200 },
+        layers: {
+          content(S, pState) {
+            drawEvents.push('layer3-content-trap');
+            S.label(1300, 360, 'Old guess', { id: 'trapLbl', size: 46, c: 'c2', a: pState.effA });
+          },
+          reject() {
+            drawEvents.push('layer6-reject-trap');
+          },
+        },
+      },
+    },
+  };
+
+  const reg = Ink.video.register(ep, assets, null);
+  const th = reg.timeline.thinkOps[0];
+  const tMid = th.t0 + 1.9;
+  const rec = makeCallRecorder();
+  drawEvents.length = 0;
+  reg.scene.draw(rec.S, tMid);
+
+  const idxOver = drawEvents.indexOf('layer5-over-main');
+  const idxReject = drawEvents.indexOf('layer6-reject-trap');
+  const idxRejCall = rec.calls.findIndex((c) => c.m === 'rejectMark');
+  const idxCueMark = rec.calls.findIndex((c) => c.m === 'path' && c.opts && c.opts.c === 'c3');
+  const idxPonderFocus = rec.calls.findIndex((c) => c.m === 'focus' && c.cfg && c.cfg.thinkFocus === true);
+  assert.ok(idxOver >= 0 && idxReject > idxOver, 'Layer 6 executes after Layer 5');
+  assert.ok(idxRejCall >= 0 && idxCueMark >= 0 && idxPonderFocus > idxRejCall && idxPonderFocus > idxCueMark,
+    'ponder Q-B executes strictly AFTER Layer 5 cues/over/provenance and Layer 6 rejectMark');
+
+  // 3. Full mounted Rose & Night probe verification across hold (u=1.9 and u=3.6)
+  for (const pal of ['rose', 'night']) {
+    const expectedDim = pal === 'night' ? 0.42 : Ink.riso.ROSE_FOCUS.dim;
+    const ctrl = Ink.mount(dom.root, { scene: reg.scene, look: 'plate', pal, t: tMid });
+    for (const uCheck of [1.9, 2.9, 3.6]) {
+      const pr = ctrl.probe(th.t0 + uCheck);
+      assert.ok(pr.thinkCard && pr.thinkCard.active && pr.thinkCard.A === 1, `${pal} u=${uCheck}: Q-B card active at peak`);
+      assert.equal(pr.focusBlurs.length, 0, `${pal} u=${uCheck}: zero disallowed focusBlurs`);
+      assert.equal(checkThinkCardUnfocused(pr).pass, true, `${pal} u=${uCheck}: checkThinkCardUnfocused passes (${JSON.stringify(checkThinkCardUnfocused(pr).violations)})`);
+      const mainLbl = pr.items.find((it) => it.id === 'mainLbl');
+      const overLbl = pr.items.find((it) => it.id === 'overLbl');
+      const rejNote = pr.items.find((it) => it.kind === 'reject-note');
+      const provLbl = pr.items.find((it) => it.str === 'move 1');
+      for (const [nm, it] of [['mainLbl', mainLbl], ['overLbl', overLbl], ['rejNote', rejNote], ['provLbl', provLbl]]) {
+        assert.ok(it, `${pal} u=${uCheck}: missing ${nm}`);
+        if (nm === 'provLbl' && uCheck > 3.0) {
+          assert.ok(it.effA <= expectedDim + 0.02, `${pal} u=${uCheck}: ${nm} effA=${it.effA} <= ${expectedDim}`);
+        } else {
+          assert.ok(Math.abs(it.effA - expectedDim) <= 0.02, `${pal} u=${uCheck}: ${nm} effA=${it.effA} matches ${expectedDim}`);
+        }
+        if (pal === 'rose') assert.equal(it.s2Blurred, true, `rose u=${uCheck}: ${nm} has s2Blurred=true`);
+      }
+      const cardLbl = pr.items.find((it) => it.isThinkCard === true);
+      assert.ok(cardLbl && cardLbl.effA >= 0.99 && !cardLbl.s2Blurred, `${pal} u=${uCheck}: Q-B card prompt crisp`);
+    }
+    ctrl.destroy();
+  }
 });

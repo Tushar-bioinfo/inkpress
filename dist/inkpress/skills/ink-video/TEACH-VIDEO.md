@@ -1,12 +1,12 @@
 # Inkpress Video Teaching Guide (`TEACH-VIDEO.md`)
 
-Read once with `SKILL.md` before writing `SPINE.md`, `assets.js` or `episode.json`. This guide holds judgment; lint fix messages carry every number limit and its fix.
+Read with `SKILL.md` first; guide holds judgment, lint gives exact limits.
 
-**Golden Rule:** little text on screen never means little information. Draw a real picture of what is happening (crisp, registered `S.g({ reg: true })`), move it while the voice explains it, and talk like a calm friend.
+**Golden Rule:** little screen text, rich drawn pictures (`S.g({ reg: true })`), moved by voice, like a calm friend.
 
 ## 1. Think First: the Teaching Brief
 
-`ink video init` opens `SPINE.md` with this Brief. Fill all 6 lines before any file, and show them at STOP 1.
+`ink video init` opens `SPINE.md` with this Brief. Fill all 6 lines before STOP 1.
 
 1. What is really happening, in my own words?
 2. What wrong guess does a beginner make?
@@ -15,40 +15,41 @@ Read once with `SKILL.md` before writing `SPINE.md`, `assets.js` or `episode.jso
 5. What real situation does this live in?
 6. The arc: question -> surprise -> payoff -> where it breaks.
 
-Then answer 5 yes/no checks honestly. Rework the plan until every answer is good:
+Answer 5 yes/no checks honestly; rework until every answer is good:
 - Would a tired viewer lean in at second 5?
 - Is there one drawn object they would remember tomorrow?
 - Does every number have a place on screen?
-- Is exactly one thing lit per sentence?
+- Does every changing number actually change in the drawn picture (sized for the max count), not just a text label?
 - Is any scene just a chart with labels? (must be no)
 
 ## 2. Voice: a Friend Over Coffee
 
-- **Who you talk to:** a half-tired friend who would rather not study right now. Open on a real tension ("this is the exact spot where most people grab the wrong number"), use full, slightly wordy human sentences, and never read bullet points aloud.
-- **Natural Flow rule:** explain each pointed piece in connected talk: what it means, its job, how it links to the last piece, and a bridge to the next ("so we have this, which does that, and right next to it sits..."). Between points, a calm `[pause point]` (`1.3 s`) lets the eye land without breaking voice flow.
-  - BAD (clipped fragments written to tick a box): *"First, the error: how far we miss. Then, a penalty. Lambda: how hard it pulls."*
-  - GOOD: *"The first part is the error, which is simply how far our line misses the dots, [pause point] and right next to it we add a penalty, a second charge for using big weights."*
-- **Check-ins by purpose:** vary them and never repeat one as a tic (at most one *right?* per episode).
-  - check: "does that match what you'd expect?"
-  - notice: "look at the right edge for a second"
-  - predict: "before I slide it, guess which way the fence goes"
-  - reassure: "if this feels slippery, that's normal; it gets clearer in a moment"
-  - reframe: "here's another way to see it"
-  - surprise: "and this is the part that caught me off guard"
-- **Real terms, earned:** terms under `ink learner show` `skip` (`knows >= 2`) are assumed. Every other term goes show a real toy amount -> say it in plain words -> name the real term and unpack it ("what I mean by that is...") -> write the symbol.
-- **Pace:** `calm-tutor` (`af_heart`, `rate: 0.87`). Beats of 3-5 sentences, split on `[pause 0.7]` (short), `[pause point]` (`1.3 s`, after each pointed piece) and `[pause breath]` (`1.7 s`, end of an idea). Play `--format clip --first 1` to feel it.
-- **No hype or roadmaps:** never "amazing", "powerful", "magic", "let's dive in", "in this video we will".
+- **Plain global English (V1/V2):** warm, patient talk non-natives follow on first listen; say "you" (not "a beginner"). Short sentences, one step each; no bullets, idioms, slang, hype, roadmaps ("amazing", "let's dive in"), or camera words ("lean into", "zoom", "cut to", "frame"). Vary openings; no repeat catchphrases.
+- **Natural Flow rule:** link each pointed piece in connected talk: meaning, job, link back, bridge ahead; `[pause point]` (`1.3 s`) lands the eye.
+  - BAD: *"First, the error: how far we miss. Then, a penalty. Lambda: how hard it pulls."*
+  - GOOD: *"First is the error: how far our line misses the dots. [pause point] Next, we add a penalty for large weights."*
+- **Check-ins by purpose:** vary them; max one *right?* per episode.
+  - check: "does that match what you expect?"
+  - notice: "look at the right side for a moment"
+  - predict: "before I move it, guess which way the line goes"
+  - reassure: "if this feels strange, that is normal; it clears up soon"
+  - reframe: "here is another way to see this"
+  - surprise: "here is the part that surprises most people"
+- **Show, don't assume (V3):** `knows >= 2` (`ink learner show` `skip`) assumed. Else show + speak every term/step before use (no unexplained jargon or unspoken sums): toy -> plain words -> term unpacked -> symbol; math readings ("one minus p"); spell symbols in `pronounce` (`χ²` -> "kai squared").
+- **Pace & pauses (P1-P4):** pace by ideas, never drop depth (no word cap; minute cap cuts scope, never middle steps; P4: 60-90 s clip teaches one turn, full single-idea episode can run longer). `calm-tutor` (`af_heart`, `rate: 0.87`). `[pause 0.7]` brief; `[pause point]` (`1.3 s`) + visual move on `clause:i`; `[pause breath]` (`1.7 s`) beat end only, max 1/beat. Check `--format clip --first 1`.
 
 ## 3. Teaching Discipline
 
-**5-move beat:** (1) hook a wrong guess -> (2) show a real toy amount in plain words -> (3) name and unpack the term -> (4) walk the logic or math -> (5) prove it on screen by moving the picture.
-
-**Point -> name -> explain naturally -> `[pause point]` -> move.** The voice points at one thing, focus and camera arrive with the words, and the pause lets the eye land.
-- **Equations, term by term:** light the whole equation first, then one term per sentence, saying what each term means and does.
-- **Axes before curves:** say what `x` measures, then what `y` measures, before reading any shape.
-- **Every plugged-in number** says what it is and where it came from on screen: `provenance: { symbol, meaning, from: "part:key" }` links the slot to its source key and flies the `symbol` from source to slot (`value: "{toy.a}"` flies the number). Reveal the source first and keep it in frame.
-- **Never jump input -> output:** show the step doing the work (`shows[]` with `cutaway: true`, or a `cut` to the mechanism and back).
-- **Scene 1 (`<= 45 s`):** a concrete situation and a question, no cold Greek, no spoilers. Before a hard turn, a predict stop: `think: { prompt, target }` or `stop: true`.
+**5-move beat & D1-D7:** (1) wrong guess -> (2) toy & why -> (3) name & unpack -> (4) middle steps -> (5) build/test rule.
+- **D1 One idea/beat (no word cap):** end beat when one idea lands; new beat for next stage/term.
+- **D2 Why before result:** speak every `SPINE.md` cause, constraint or invariant behind the result.
+- **D3 Every middle step (show, don't assume):** never jump input -> output; show + speak each step/sum/intermediate value; show mechanism (`shows[]` `cutaway: true` or `cut`/back).
+- **D4 Honour wrong guess:** state smart wrong guess, why via everyday picture, name failing assumption.
+- **D5 Build, then test formula:** build from worked numbers (light equation, then term/sentence), then test one case back in.
+- **D6 Missing blocks:** each `knows: 0` term/prereq gets its own beat, shown + spoken before use.
+- **D7 Exact numbers & provenance:** tiny `toy.mjs`/`numbers.json` values; plug via `provenance: { symbol, meaning, from: "part:key" }` (source shown first, kept in frame). **Axes & plot grounding:** name `x` then `y`; before reading a new plot, walk 1-2 concrete toy points onto axes aloud, showing how Y comes from the toy objects.
+- **Growth drawn, not written:** changing counts/amounts must change in the picture itself (marks multiply/grow/shrink across a field sized for max spoken count, pulling back—never text-only strips).
+- **Scene 1 (`<= 45 s`) & Q-B cards:** concrete setup/question, no cold Greek/spoilers. On `think`/`predict`/`compute` (`stop: true` or `think: { prompt, target }`), `prompt` `<= 14` words (max `18` words / `110` chars; auto-wraps), `holds.postSec >= 3.5 s` (defaults `4.5 s` think/predict, `6.5 s` compute). Engine auto-draws Q-B card (Rose `0.35` fade + `1.2 px` blur; Night `0.42`)—NEVER hand-draw question text/banner in `assets.js`; point `think.target` at a visual part.
 - **4 angles** (`meta.angles`): logical, mathematical, visual, geometrical, each mapped to a beat.
 
 ## 4. Camera & Attention
@@ -56,109 +57,142 @@ Then answer 5 yes/no checks honestly. Rework the plan until every answer is good
 | Verb | Meaning |
 |---|---|
 | `center` | one thing alone, centred |
-| `lean` | camera moves in on one part, one piece of it lit |
-| `walk` | the light moves piece to piece with the voice, same zoom |
-| `back` | pull out; the piece just discussed stays lit |
-| `cut` | switch to another picture (and later back), or move on |
+| `lean` | zoom on one part, one piece lit |
+| `walk` | light moves piece to piece, same zoom |
+| `back` | pull out; last piece stays lit |
+| `cut` | switch picture (and back), or move on |
 
-- **Default per idea:** `center -> lean -> walk -> back -> cut`.
-- **Zoomable parts:** give the equation, the hero picture and the context their own small parts, none near full page. A lean must reach `>= 1.08×`; a no-op zoom is a lint error ("give it its own smaller part"). For one piece of a big plot, frame by key: `frame: "plot:xAxis"`, with `anchors["plot:xAxis"] = { x, y, w, h }` in `assets.js` (else it frames the whole part).
-- **Lean crops:** a `lean` fades parts more than 20% outside its frame; stay wide (`back`, then `walk`) while a source is cited, an item rejected or a twin lit.
-- **One thing per sentence:** one focus key per clause. One key = one place (`spotOnePlace`): never reuse a key on a caption or arrow somewhere else; split it into its own key.
-- **Several targets:** list them in speech order; the engine lights them one at a time (`>= 1.5 s` slots). They light together only when each was already met alone in this scene, or when you declare `twins: ["eq:w2", "band:bead"]` for two views of one thing.
-- **Releases:** never author one at beat end; focus holds through cuts/end (engine drops pre-cut, pre-end or `< 4.2 s` releases).
-- **Layout:** one hero per scene, `<= 2` boxed panels, retire what is finished (`retire`, `replace`, `solo`, `dockChip`). Nothing behind text: no tape, patches, capsules or wireframe boxes (`S.plotBox` is invisible).
+- **Default:** `center -> lean -> walk -> back -> cut`.
+- **Zoomable parts:** keep equation, hero and context in small parts (none near full page); lean `>= 1.08×` (no-op zoom fails). Frame plot parts via `frame: "plot:xAxis"` + `anchors["plot:xAxis"]`.
+- **Lean crops:** `lean` fades parts > 20% outside frame; stay wide (`back`, then `walk`) while citing source, rejecting item, or lighting twin.
+- **One thing per sentence:** one focus key per clause; one key = one place (`spotOnePlace`, never reuse keys).
+- **Targets & equation twins:** list targets in speech order (`>= 1.5 s` slots); together only if each met alone earlier in this scene or declared `twins`. Every `shows[]` keyed target (`part:subKey`) and `fx.travel` `{ to: "part:subKey" }` spoken on a clause MUST be lit via `shot.focus` or `shot.twins` (or split with `[pause point]`). When focusing `eq:<k>` / `\focus{k}` while a picture part is visible and fully dimmed, declare `shot.twins: ["<part>:<key>"]` (or `twins: []` to opt out).
+- **Releases:** never author beat-end release (engine drops pre-cut/pre-end/`< 4.2 s` releases).
+- **Layout:** one hero/scene, `<= 2` panels, retire finished parts (`retire`, `replace`, `solo`, `dockChip`). Nothing behind text (no tape, patches, capsules, wireframes; `S.plotBox` invisible).
 
 ## 5. Pictures You Draw
 
-**Mechanism -> everyday picture** (plain everyday objects only; no physics or math-heavy comparisons):
+**Mechanism -> everyday picture** (plain everyday objects; no math/physics jargon):
 
 | Mechanism | Everyday picture |
 |---|---|
-| pull back toward zero | rubber bands tying beads to a post |
-| split into shares | cutting a paper strip; filling jars |
-| trade-off | a see-saw |
-| yes/no cutoff | a fence or a gate |
-| filtering | a crowd squeezing through a sieve |
-| step-by-step improvement | a ball rolling downhill |
-| exponential stretch | a ramp that launches values upward |
+| pull back to zero | rubber bands tying beads to post |
+| split into shares | cutting paper strip; filling jars |
+| trade-off | see-saw |
+| yes/no cutoff | fence or gate |
+| filtering | crowd through a sieve |
+| step improvement | ball rolling downhill |
+| exponential stretch | ramp launching values up |
 
-The Brief's everyday picture is **drawn for your topic** unless a library prop already fits. Charts stay as the measuring view that the picture maps onto.
+Draw Brief's everyday picture first; charts only measure it. **Small craft payoffs:** each scene plans >= 1 visual payoff shown rather than told (e.g. spread filling the field as counts rise, ~2 s settle hold).
 
-**Draw your own asset in 4 steps** (custom drawing is the default):
-1. **Shape:** in `assets.js`, a part's `draw(S, pState, ctx)` is plain JavaScript. Build shapes from point lists or an SVG path `d` string with `S.path` / `S.poly`, plus `S.circle`, `S.arc`, `S.wedge`, `S.brace`.
-2. **Colour:** `fill: 'crayon'` with pen tokens `c1`-`c4`; outlines get the 4B pencil automatically.
-3. **Focus:** spread `ctx.spot('key')` into each piece so it lights or dims with the voice; drive motion from `ctx.subSpeech`.
-4. **Reuse (optional):** `Ink.part('name', (S, params, size) => ...)` registers an episode-local prop. Props get `(S, params, size)` (`params` = options + `spot`, `prefix`), never `(S, pState, ctx)`; call inside `draw` (starter kit below), never as `draw`.
+**Draw your own asset in 4 steps** (custom default):
+1. **Shape:** `draw(S, pState, ctx)` builds via `S.path`/`S.poly`, `S.circle`, `S.arc`, `S.wedge`, `S.brace`.
+2. **Colour:** `fill: 'crayon'` with `c1`-`c4`; outlines get 4B pencil automatically.
+3. **Focus:** spread `ctx.spot('key')` into each piece; drive motion via `ctx.subSpeech`.
+4. **Reuse (optional):** `Ink.part('name', (S, params, size) => ...)` (`params` = opts + `spot`, `prefix`; never `(S, pState, ctx)`); call inside `draw`.
 
 ```js
-function drawBand(S, pState, ctx) {            // beads tied to a post by rubber bands
-  const pull = ctx.subSpeech(0.3, 0.9, 'io');    // the voice is the clock
-  const x = 1500 - 700 * pull;                   // bead slides home as the band tightens
+function drawBand(S, pState, ctx) { // beads on rubber bands
+  const pull = ctx.subSpeech(0.3, 0.9, 'io');
+  const x = 1500 - 700 * pull;
   S.path([[360, 520], [x, 540]], { c: 'c3', w: 7, ...ctx.spot('band') });
   S.poly([[330, 470], [390, 470], [390, 610], [330, 610]], { c: 'ink', fill: 'crayon', ...ctx.spot('post') });
   S.circle(x, 540, 46, { c: 'c2', fill: 'crayon', ...ctx.spot('bead') });
 }
 ```
 
-**Starter kit** (`S.part(name, x, y, size, { spot: ctx.spot, prefix })` inside `draw`): `rubberBand`/`spring`, `seesaw`/`balance`, `fence`/`gate`, `jar`, `tokenCards`, `peopleGrid`, `dial`, `gauge`, `lamp`, `photon`, `atom`, `cuvette`, `wheel`, `ladder`, `medallion`. Never drop in outside SVG or image files (`S.svg` and `S.image` do not exist).
+**Starter kit** (`S.part(name, x, y, size, { spot: ctx.spot, prefix })`): `rubberBand`/`spring`, `seesaw`/`balance`, `fence`/`gate`, `jar`, `tokenCards`, `peopleGrid`, `dial`, `gauge`, `lamp`, `photon`, `atom`, `cuvette`, `wheel`, `ladder`, `medallion` (no `S.svg`/`S.image`).
 
 ## 6. Look: Pens, Focus, Wrong Answers
 
-- **Rose = 4 duotone pens only** (`rosePensOnly`): `P1` old purple `#6A4BA8` over indigo `#2B1A4F` (ink, axes, frame), `P2` hot pink `#FF5FA2` / oxblood `#6B0F2E`, `P3` lilac `#C9A0FF` / deep violet `#3D1E7A`, `P4` lavender `#D9C2FF` / magenta `#C2187E`. Use `c1`-`c4`; a raw hex snaps to the nearest pen. Focus never changes a colour: the lit item's under-print rises `0.85 -> 1.00`, no breathing; everything else fades to `0.30` with a fixed `2.5 px` blur (`focusBlurOnlyDimmed`; the lit item and structure never blur).
-- **Night = N1 Quiet Halo:** text and equations get one soft halo in their own hue; shapes (curves, arrows, dots, bars, cards) get two own-hue layers around a lit core. No cream haze, no shimmer underline, no breathing (`nightNoShimmer`, `nightNoBreathe`). Keep crayon fills; hatching stays for blocked or negative areas.
-- **Wrong answers = margin bracket:** mark `rejected: 1` (optional `rejectNote: '...'`) on an `S.*` item in `assets.js`; a beat or subCue takes part ids, `"rejected": ["part"]` or `[{ "id": "part", "note": "..." }]`, never `1`. The engine draws a `c2` 4B bracket `34 px` to the left, steps the item back to half strength and unlit (`live: 0`). Leave left margin; at most 1 per scene. Never draw strikes, X marks or lines through text (`noCrossOrStrike` fails).
-- **Type:** labels `48 px` default, `S.math` `>= 60 px`, nothing under `34 px`; bare crayon labels with at most one short leader.
+- **Rose = 4 duotone pens only** (`rosePensOnly`): `P1` `#6A4BA8`/`#2B1A4F` (ink/axes/frame), `P2` `#FF5FA2`/`#6B0F2E`, `P3` `#C9A0FF`/`#3D1E7A`, `P4` `#D9C2FF`/`#C2187E`. Use `c1`-`c4` (raw hex snaps); pick toy metaphors mapping cleanly to these 4 pens + shape/pattern instead of 7-11 paint colors. Lit keeps hue (`0.85->1.00`, no breathe); rest fade `0.35` + `1.2 px` blur (`focusBlurOnlyDimmed`).
+- **Night = N1 Quiet Halo:** text and equations get one soft own-hue halo; shapes get two own-hue layers around lit core. No haze, shimmer, or breathe (`nightNoShimmer`, `nightNoBreathe`); keep crayon fills, hatch negatives.
+- **Wrong answers = margin bracket:** `rejected: 1` (+ `rejectNote`) on `S.*` in `assets.js`; cue takes `"rejected": ["part"]` or `[{ "id": "part", "note": "..." }]`, never `1`. Engine draws `c2` 4B bracket `34 px` left (0.5 alpha, `live: 0`), max 1/scene; no strikes/X (`noCrossOrStrike`).
+- **Type:** labels `48 px`, `S.math` `>= 60 px`, min `34 px`; bare crayon labels, `<= 1` leader.
 
 ## 7. Motion Cheat Sheet (`draw(S, pState, ctx)`)
 
-- `ctx`: `t`, `numbers`, `beat`, `beatT/Dur/P`, `speechP`, `clause`, `clauseIdx/T/Dur/P` (clauses split on every `[pause ...]`).
-- `ctx.sub(a, b, ease)` = 0->1 over beat fraction `a..b`; `ctx.subSpeech(a, b, ease)` = same over speech. Eases `'lin'|'io'|'out'|'in'|'back'|'spring'`.
-- `pState`: `t`, `age`, `prog`, `enteredAt`, `nextRetireAt`, `effA` (pass as `a`).
-- Never invent timing props (`ctx.progress`, `pState.progress`, `ctx.time`).
-- `ctx.motion` (`Ink.motion`): `subSpan`, `tweenValue` (numbers counting), `followCurve`, `morphPts`, `stepPath` + `drawStepPath` / `drawRollAlong` with `drawMarker(S, st)` (`st.x, st.y, st.angle, st.scaleX, st.scaleY`).
-- `Ink.fx` from a subCue, `"cues": [["fx", "travel", "<part>", { "to": "<part>" }]]` (run by `Ink.cue.compile`): `travel`, `trace`, `sweep`, `pulse`, `pop`, `morphShape`, `rollAlong`.
-- Attention: `ctx.spot(key, opts?)`, `ctx.live`, `isFocused`, `dim`, `focusKeys`, `hasSubFocus`; `\focus{key}{expr}` inside `S.math`.
+- `ctx`: `t`, `numbers`, `beat`, `beatT/Dur/P`, `speechP`, `clause`, `clauseIdx/T/Dur/P` (`[pause ...]`).
+- `ctx.sub(a, b, ease)` / `ctx.subSpeech(a, b, ease)` (`'lin'|'io'|'out'|'in'|'back'|'spring'`).
+- `pState`: `t`, `age`, `prog`, `enteredAt`, `nextRetireAt`, `effA` (as `a`). Never invent `ctx.progress`/`pState.progress`/`ctx.time`.
+- `ctx.motion` (`Ink.motion`): `subSpan`, `tweenValue`, `followCurve`, `morphPts`, `stepPath`, `drawStepPath`/`drawRollAlong` + `drawMarker(S, st)` (`x,y,angle,scaleX,scaleY`).
+- `Ink.fx` (`"cues": [["fx", "travel", "<from>", { "to": "<to>" }]]`, `Ink.cue.compile`): `travel`, `trace`, `sweep`, `pulse`, `pop`, `morphShape`, `rollAlong`.
+- Spot: `ctx.spot(key, opts?)`, `ctx.live`, `isFocused`, `dim`, `focusKeys`, `hasSubFocus`; `\focus{key}{expr}` in `S.math`.
 
 ## 8. Three Co-Written Examples (pattern, not template)
 
-They show depth, flow and camera rhythm. Build the picture native to your own topic.
+Patterns in plain global English, D1 beat splits, and middle steps. Draw a native picture.
 
 ### 8.1 Statistics: where the 5% goes (`t`-test tails)
-> "Before we open any table, let's slow down on one small choice, because this is where most people grab the wrong number. [pause 0.7] We want a ninety-five percent interval, so five percent is left over, and that leftover lives out in the thin ends of this curve, the tails, which are just the places our sample would land only rarely. [pause point] If we pushed all five percent into the right tail, that would be a one-sided cutoff, which means we only guard against missing in one direction, so the fence can sit close in."
+> "Before we open any table, let's pause on one choice. This is where many people pick the wrong number. [pause 0.7] We want a ninety-five percent interval, so one hundred minus ninety-five leaves five percent, or point zero five, outside. That slice sits in the thin ends of the curve, called the tails, where rare values land. [pause breath]"
 
-> "But think about our fourteen resting pulses: they average sixty-three point three, and the true average could sit above that or below it. [pause point] Because we can miss on either side, the interval has to be two-sided, which just means we split the five percent fairly, two and a half percent in each tail. [pause point] And watch the right fence as its slice thins: half the area only fits further out in the corner, so the fence slides outward."
+> "Putting all five percent in the right tail is a one-sided cutoff. It guards one side only, so the fence sits close in. [pause breath]"
 
-> "Now the table pays this off. [pause 0.7] Row thirteen is our degrees of freedom, which here is just our fourteen people minus one, and under five percent in one tail it reads one point seven seven one. [pause point] That is the one-sided number, and here it's a trap: use it on both sides and five percent sits in each tail, ten percent is gone, and the middle shrinks to ninety, not ninety-five. [pause point] So we set it aside and step to its neighbour, two point one six zero, under two and a half percent, our critical value, the fence that leaves exactly ninety-five percent in the middle."
+> "Now check our fourteen resting pulses. They average sixty-three point three, and the true average could sit higher or lower. [pause point] Because we can miss either way, the interval must be two-sided. We split five percent in half: two and a half percent in the left tail, and two and a half percent in the right tail. [pause point] Watch the right fence as its slice drops from five to two and a half. Half the area only fits farther out, so the fence slides outward. [pause breath]"
 
-Shots: `center` the `t(13)` curve, `95%` lit -> `lean` the right tail, all `0.05` lit, fence close in -> `back`. Beat 2: `center` `x̄ = 63.3`, `higher?` / `lower?` arrows -> `cut` to the curve: `walk` as half the wedge glides left (two `0.025` wedges) -> `lean` the fence sliding out -> `back`. Beat 3: `cut` to the table -> `lean` row 13, `1.771` lit -> `cut` to the curve with `0.05` shaded in both tails while the middle stamps `90%` -> `cut` back, `rejected` on `1.771` (`rejectNote: "only 90%"`) -> `walk` to `2.160` -> `back`.
+> "Next, open the table. [pause 0.7] Row thirteen is degrees of freedom, fourteen people minus one, and at the top sit two neighboring columns: point zero five and point zero two five in one upper tail. [pause breath]"
+
+> "Under five percent in one tail, it reads one point seven seven one. [pause point] That one-sided number is a trap here. Use five percent on each side and five plus five is ten percent gone, leaving ninety percent in the middle, not ninety-five. [pause point] So we set one point seven seven one aside. [pause breath]"
+
+> "Instead, step over to point zero two five per tail and lock in two point one six zero as our critical value. Both point zero two five tails add to five percent, leaving ninety-five percent in the middle. [pause breath]"
+
+Shots: `center` `t(13)` curve, `95%` lit. Beat 2: `lean` right tail `0.05` -> `back`. Beat 3: `center` `x̄ = 63.3`, `higher?`/`lower?` -> `cut` to curve: `walk` half wedge left (two `0.025` wedges) -> `lean` fence sliding out -> `back`. Beats 4–6: `cut` to table (`0.05`/`0.025` headers) -> `lean` row 13 `1.771` -> `cut` to curve (`0.05` both tails, `90%` middle) -> `cut` back, `rejected` on `1.771` (`rejectNote: "only 90%"`) -> `walk` to `2.160`, quick curve peek (`0.025`×2 = `5%`, `95%` middle) -> `back`.
 
 ### 8.2 Language models: word cards and a temperature dial (softmax)
-> "Picture a phone finishing the sentence 'the cat sat on the', with three word cards waiting: mat, roof and moon. [pause 0.7] Before it picks, the model gives each card a raw score, four for mat, two for roof and one for moon, [pause point] and these raw scores, called logits, are just points that don't add up to anything yet, so you can't roll a weighted die with them. [pause point] To turn them into chances, softmax sends each score up a ramp, e to the power of the score, which launches bigger scores much higher, so four lands at fifty-four point six, two at seven point four, and one barely leaves the ground at two point seven, [pause point] and when we share those out of their total, mat gets eighty-four percent, roof eleven and moon four."
+> "Picture a phone finishing 'the cat sat on the', with three word cards: mat, roof, and moon. [pause 0.7] The model scores each card first: four points for mat, two for roof, and one for moon. [pause point] These raw scores are called logits. They are plain points of any size, so they are not chances yet. [pause breath]"
 
-> "Now there's a dial on the side called temperature, and every score gets divided by it before the ramp. [pause 0.7] Turn it down to one half and the scores double to eight, four and two, so the ramp throws mat far ahead and it takes ninety-eight percent, [pause point] which is why low temperature feels safe and a bit robotic. [pause point] Turn it up to three and the scores squeeze down to one point three, point seven and point three, so the ramp can't separate them much, [pause point] and the chances even out to fifty-three, twenty-seven and twenty percent. [pause point] Entropy measures that spread, which just means how unpredictable the pick is, and with this much spread the phone now and then says the cat sat on the moon."
+> "To turn raw scores into chances, we first send each score up an exponential ramp, which means e to the power of the score. Since e is about two point seven two, bigger scores climb much faster. [pause point] Four climbs to fifty-four point six, two climbs to seven point four, and one climbs to two point seven. [pause breath]"
 
-Shots: `center` the word cards -> `lean` the card scores, one score lit per sentence -> `cut` to the drawn ramp, scores launching (`travel`) -> `cut` back to cards filling like jars (`84 / 11 / 4 %`) -> `back`. Second beat: `center` the dial -> `walk` dial `-> 0.5`, scores doubling -> `cut` to the ramp -> `cut` back, cards `98 / 1.8 / 0.2 %` -> `walk` dial `-> 3` -> cards `53 / 27 / 20 %` -> `back` to the dial and cards.
+> "Now add those heights: fifty-four point six plus seven point four plus two point seven equals sixty-four point seven. [pause point] Divide each height by sixty-four point seven to get shares adding to one hundred percent: mat gets eighty-four point four percent, roof eleven point four, and moon four point two. Turning raw scores into shares like this is called softmax. [pause breath]"
+
+> "Beside the cards sits a dial called temperature. We divide every score by this dial before the ramp. [pause breath]"
+
+> "Set temperature to zero point five. Dividing by one half doubles scores to eight, four, and two. [pause point] On the ramp, e to those powers gives two thousand nine hundred eighty-one, fifty-four point six, and seven point four. Add them: three thousand forty-three. [pause point] Divide by three thousand forty-three: mat gets ninety-eight percent, roof one point eight, and moon zero point two. [pause breath]"
+
+> "Now turn temperature to three. Scores shrink to one point three three, zero point six seven, and zero point three three. [pause point] On the ramp, e to those powers gives three point seven nine, one point nine five, and one point four zero. Their sum is seven point one four. [pause point] Divide by seven point one four: chances even out to fifty-three, twenty-seven and twenty percent. [pause breath]"
+
+> "Compare zero point five with three. That spread across choices is called entropy, measuring how unpredictable the next pick is. With wide spread, the phone sometimes picks moon. [pause breath]"
+
+Shots: `center` cards -> `lean` logits -> `cut` ramp (`travel`, `54.6/7.4/2.7`) -> `cut` back (`64.7`, `84.4 / 11.4 / 4.2 %`) -> `walk` dial -> `walk` `0.5`, `cut` ramp (`3043`, `98 / 1.8 / 0.2 %`) -> `walk` dial `3` (`7.14`, `53 / 27 / 20 %`) -> `walk` spread (`entropy`) -> `back`.
 
 ### 8.3 Medicine: 100 patients and a sliding fence (ROC curve)
-> "Suppose a clinic says its new blood test is ninety-five percent accurate. [pause 0.7] Here are a hundred patients, and only five of them are really sick, [pause point] so a lazy test that calls everyone healthy is also ninety-five percent accurate while catching nobody. [pause point] That's why we line the patients up by their blood score instead, healthy ones mostly on the left, sick ones mostly on the right, and look at where the two crowds overlap."
+> "Suppose a clinic calls its blood test ninety-five percent accurate. [pause 0.7] Look at these hundred patients: five of them are sick, and ninety-five are healthy. [pause point] A lazy test calling everyone healthy is right ninety-five times out of one hundred, scoring ninety-five percent while catching nobody. [pause point] Instead, we line all hundred patients up by blood score: healthy left, sick right, with an overlap in the middle. [pause breath]"
 
-> "To say yes or no we drop a fence, our decision threshold, and everyone right of it gets flagged. [pause 0.7] Slide the fence left and we catch more of the sick crowd, which we call sensitivity, the share of sick people we catch, [pause point] but the same slide flags healthy people too, the false alarms. [pause point] Now look at this second picture, the ROC curve, which is a map of every fence we could pick: along the bottom the false-alarm share, or false positive rate, and up the side the caught share, the true positive rate. [pause point] With the fence far right we flag nobody, so the dot starts at zero, zero, and each notch to the left moves it up and to the right, tracing an arch. [pause point] The area under that arch is the AUC; near one means the crowds barely overlap, and when the crowds sit right on top of each other the arch sags onto the diagonal, one half, which means the test is guessing."
+> "To decide yes or no, we drop a vertical line called a decision threshold, the cutoff fence where everyone right of it is flagged. [pause point] Far right flags nobody. Sliding the fence left flags more people. [pause breath]"
 
-Shots: `center` the `peopleGrid` (5 sick) -> `lean` the 5 sick pips -> `cut` to the two crowds -> `lean` the overlap. Second beat: `center` the fence -> `walk` the fence left in notches -> `cut` to the ROC axes beside the crowds (`to: ["crowds", "roc"]`, fence kept): `walk` `x` axis, then `y` axis -> `walk` the dot as it climbs (declared `twins` with the fence) -> `back` with the area washed in.
+> "Moving left catches more sick patients. That caught share is sensitivity, the true positive rate. [pause breath]"
+
+> "The same slide also flags healthy people in the middle. Of all healthy people, the share we flag by mistake is the false positive rate. [pause breath]"
+
+> "Beside the crowds sits the ROC curve, mapping every fence: false alarms along the bottom, sensitivity up the side. [pause point] Far right flags nobody, putting the dot at zero, zero. Slide left until it catches four of our five sick patients—eighty percent sensitivity—and flags nineteen of the ninety-five healthy people—twenty percent false alarms—placing a dot at twenty, eighty. [pause breath]"
+
+> "The area under that arch is the AUC, measuring how cleanly the crowds separate. [pause point] Near one means little overlap. When crowds sit right on top of each other, the test has no ranking signal—random guessing—so the arch hugs the diagonal at one half. [pause breath]"
+
+Shots: `center` `peopleGrid` (5 sick) -> `lean` 5 sick -> `cut` crowds -> `lean` overlap. `center` fence -> `walk` fence left -> `cut` `["crowds", "roc"]`: `walk` `x`, `y` -> `walk` dot (`twins` with fence) -> `walk` AUC -> `back`.
 
 ## 9. BAD -> GOOD: a Real Cold-Run Beat
 
-**BAD** (Sprint 4 L2 penalty scene, 0:20): six stacked text lines on one full-page part ("Before (λ = 0): w² = 31.81", a bar, "Penalty = 2 × 31.81 = 63.62", an arrow, "Penalty squeezes weights toward zero", "After (λ = 2): w² = 0.38"). The voice said *"To stop that, we add an L2 penalty: lambda times each squared weight"* in one breath; keys `lam` and `w` lit together, and `lam` was reused on the arrow and caption, so 4 things glowed. The part filled the page, so the zoom resolved to `1.00×`. It is a slide, not a picture.
+**BAD** (Sprint 4 L2, 0:20): six stacked text lines on one full-page part (`λ = 0 -> w² = 31.81`, bar, arrow, `After: w² = 0.38`). Voice packed *"lambda times each squared weight"* in one breath; `lam` and `w` lit together and `lam` reused 3 places (4 glowing items, zoom `1.00×`). A slide, not a picture.
 
-**GOOD** (two beats, everyday picture = beads on rubber bands):
-> "So here's the full cost we're trying to keep small. [pause point] The first part is the error, which is simply how far our curve misses the four dots, [pause point] and right next to it we add a penalty, a second charge for having big weights. [pause point] Inside the penalty sits lambda, the knob for how hard we pull, [pause point] and it multiplies w squared, each weight squared, so a big weight costs far more than a small one."
+**GOOD** (split by idea, picture = beads on rubber bands):
+> "First look at how far our curve misses the four dots. That miss is called the error, and making it tiny lets the curve wiggle too wildly. [pause breath]"
 
-> "Think of each weight as a bead tied to zero by a rubber band. [pause point] With lambda at zero the band is slack and charges nothing, so the beads drift out until their squares add up to thirty-one point eight one. [pause point] If we turned lambda up to two and left those beads where they are, the penalty would be two times that, sixty-three point six two. [pause point] Refitting lets the band pull them back in to point three eight, so the penalty drops to point seven six."
+> "To stop wild wiggles, we add a penalty, an extra charge for large weights. Total cost is the error plus the penalty. [pause breath]"
 
-Baseline: `63.62` = the old weights (`w² = 31.81`) **with `λ = 2` on**, before refitting (`w² = 0.38`, penalty `0.76`).
+> "Inside that penalty sits lambda, the knob for how hard we pull weights back. Lambda multiplies w squared, each weight times itself, so big weights cost far more than small ones. [pause breath]"
 
-Shots: `center` the equation (its own small part) -> `lean` with `eq:err` lit -> `walk` `eq:pen` -> `walk` `eq:lam` -> `walk` `eq:w2` -> `back` (w² stays lit). `cut` to the drawn band, `eq` kept small beside it (`to: ["band", "eq"]`) -> `lean` the slack band, beads far out -> `back`, then `walk` to the knob (`provenance: { from: "eq:lam", value: "λ = 2" }` flies it in, `eq` in frame; default flies `symbol`) -> `walk` the band as it tightens, beads close in.
+> "Think of each weight as a bead tied to zero by a rubber band. [pause point] With lambda at zero, the band is slack and adds zero cost, so the beads drift out until their squares add to thirty-one point eight one. [pause breath]"
+
+> "Turn lambda to two without moving the beads. Two times thirty-one point eight one equals sixty-three point six two. [pause breath]"
+
+> "Refitting pulls the beads in to zero point three eight. [pause point] Two times zero point three eight drops the penalty to zero point seven six. [pause breath]"
+
+**Two voice contrasts (BEFORE -> AFTER):**
+- **Why:** *"So elk is definitely not here."* -> *"The same word always hits the same switches. If elk had been added, this switch would be lit. It is dark, so elk was never added."*
+- **Middle step:** *"A quarter on 93 and three quarters on 73, so 78."* -> *"One quarter of 93 is 23.25. Three quarters of 73 is 54.75. Add them: 78."*
+
+Shots: `center` `eq` -> `lean` `eq:err` -> `walk` `eq:pen` -> `walk` `eq:lam` -> `walk` `eq:w2` -> `back`. `cut` `["band", "eq"]` -> `lean` slack band -> `back`, `walk` knob (`provenance: { from: "eq:lam", value: "λ = 2" }`) -> `walk` tight band.
 
 ## 10. Package & `episode.json` Skeleton
 
@@ -171,17 +205,17 @@ Shots: `center` the equation (its own small part) -> `lean` with `eq:err` lit ->
   "audio": { "preset": "calm-tutor", "engine": "kokoro", "voice": "tutor", "rate": 0.87, "adaptiveWpm": true },
   "scenes": [{ "id": "s02", "beats": [
     { "id": "s02.a", "concept": "core", "formulaPart": "eq",
-      "narration": "Here's the whole recipe we want to keep small. [pause point] The first part, {toy.a}, is what we measured on the toy, [pause point] and right next to it {toy.b}, read off its knob, tells us how hard we push back, [pause point] so together they land on {calc.y}.",
+      "narration": "Here's the whole recipe we want to keep small. [pause point] The first part, {toy.a}, is what we measured on the toy, [pause point] and right next to it {toy.b}, read off its knob, tells us how hard we push back, [pause point] so together they land on {calc.y}. [pause breath]",
       "shows": [{ "claim": "the whole recipe", "target": "eq", "at": "clause:0" }],
       "subCues": [
         { "at": "clause:0", "shot": { "verb": "center", "target": "eq", "focus": "eq" } },
         { "at": "pause:0:mid", "reveal": "toy" },
-        { "at": "clause:1", "shot": { "verb": "walk", "focus": "eq:a" }, "provenance": { "symbol": "a", "meaning": "what we measured", "from": "toy:a" } },
-        { "at": "clause:2", "shot": { "verb": "walk", "focus": "eq:b" }, "provenance": { "symbol": "b", "meaning": "how hard we push back", "from": "toy:b" } },
-        { "at": "clause:3", "shot": { "verb": "lean", "target": "eq", "focus": "eq:y" } }
+        { "at": "clause:1", "shot": { "verb": "walk", "focus": "eq:a", "twins": ["toy:a"] }, "provenance": { "symbol": "a", "meaning": "what we measured", "from": "toy:a" } },
+        { "at": "clause:2", "shot": { "verb": "walk", "focus": "eq:b", "twins": ["toy:b"] }, "provenance": { "symbol": "b", "meaning": "how hard we push back", "from": "toy:b" } },
+        { "at": "clause:3", "shot": { "verb": "lean", "target": "eq", "focus": "eq:y", "twins": [] } }
       ] },
     { "id": "s02.b",
-      "narration": "Now watch the picture do the same job. [pause point] The easy guess would be {calc.trap}, [pause point] but that leaves the bead far from home, [pause point] while {calc.y} pulls it right back in. [pause point]",
+      "narration": "Now watch the picture do the same job. [pause point] The easy guess would be {calc.trap}, [pause point] but that leaves the bead far from home, [pause point] while {calc.y} pulls the bead smoothly right back home. [pause breath]",
       "shows": [{ "claim": "mechanism", "target": "picture", "cutaway": true, "at": "clause:0" }],
       "subCues": [
         { "at": "clause:0", "shot": { "verb": "cut", "to": "picture" } },
@@ -196,27 +230,27 @@ Shots: `center` the equation (its own small part) -> `lean` with `eq:err` lit ->
 }
 ```
 
-It lights the whole `eq`, then one key per clause; reveals `toy` and `trapCard` before using them; stays wide while `toy` is cited, `trapCard` rejected and the twin lit; swaps the card for `eq` (`replace`) so `eq:y` is on screen; keeps `<= 2` panels. Keep `eq` symbolic (`toy` holds numbers); numeric re-entry needs operand `provenance` with `from` visible on screen.
+Lights `eq`, then one key/clause with `twins`; reveals `toy`/`trapCard` first; stays wide for `provenance`, `rejected`, `twins`; swaps `trapCard` for `eq` (`replace`); `<= 2` panels. Symbolic `eq` (`toy` = numbers); numeric re-entry needs `provenance`. TeX braces: `\dfrac{ {a.b} }{ {c.d} }` (spaces around `{key.path}`), never `\dfrac{{a.b}}`.
 
-Class page (`out/class.html`): 9 offline sections in `rose` + `night`, varied layouts, live knobs, `.mk` sync, mobile `>= 820 px`.
+Class (`out/class.html`): 9 offline sections (`rose`+`night`), varied layouts, live knobs, `.mk` sync, `>= 820 px`.
 
 ## 11. Gate 6 Audit & Final Checks
 
-`ink video audit <ep> --check-gate6` needs `<ep>/audit-gate6.json` from a fresh-eyes reviewer:
+`ink video audit <ep> --check-gate6` needs `<ep>/audit-gate6.json` (fresh-eyes reviewer):
 
 ```json
 { "schemaVersion": 2, "verdict": "PASS", "reviewer": { "model": "<model>", "role": "fresh-eyes critic" }, "unresolvedHigh": 0, "defects": [],
   "pillars": { "sayItShowIt": "PASS", "firstPrinciples": "PASS", "qualifiedNaming": "PASS", "calmPacing": "PASS", "fullPlateCraft": "PASS", "l3ClassFidelity": "PASS", "zeroImagination": "PASS", "fourAngleIntuition": "PASS" } }
 ```
-- `sayItShowIt`: picture moves with the words (`±0.25 s`), no spoilers, a rejected item reads clearly through its margin bracket.
-- `firstPrinciples`: toy -> provenance, `<= 3` ideas, shows where it breaks, `reachBack` on `part >= 2`.
-- `qualifiedNaming`: each term shown and unpacked before it is named ("of what?").
-- `calmPacing`: natural flow, point-pauses, the 1-minute clip, clean VTT.
-- `fullPlateCraft`: one hero, one thing lit per sentence, lean + back in every scene, drawn picture, nothing behind text.
-- `l3ClassFidelity`: 9 sections, live knobs, no stretched layouts.
-- `zeroImagination`: no static chart under a "watch it move" sentence; `>= 1` cutaway.
-- `fourAngleIntuition`: all 4 angles proven and mapped.
+- `sayItShowIt`: picture moves with words (`±0.25 s`), no spoilers/ghost chips, margin bracket on rejected part.
+- `firstPrinciples`: toy -> provenance, `<= 3` ideas, shows breaks, `reachBack` (`part >= 2`).
+- `qualifiedNaming`: term shown + unpacked before naming ("of what?").
+- `calmPacing`: natural flow, idea-paced beats, point-pauses, beat-end `[pause breath]`, 1-min clip, clean VTT.
+- `fullPlateCraft`: one hero, one lit/sentence, lean + back/scene, drawn picture, nothing behind text.
+- `l3ClassFidelity`: 9 sections, live knobs, zero stretch.
+- `zeroImagination`: no static chart under "watch it move"; `>= 1` cutaway.
+- `fourAngleIntuition`: all 4 angles proven & mapped.
 
-**Reject on sight:** clipped fragments; a check-in tic; a chart-with-labels scene; several things lit per sentence; a lean that does not zoom; input -> output jumps; a term named before it is shown; strikes or X marks; capsules, patches or wireframe boxes; hype, roadmaps, burned subtitles, `[pause]` leaks in VTT.
+**Reject on sight:** clipped fragments; check-in tics; chart-only scenes; multiple lit/sentence; no-op zooms; input->output jumps; unshown jargon/sums; strikes/X; capsules/patches/wireframes; hype/roadmaps, burned subs, `[pause]` VTT leaks.
 
-**Five-second frame test:** (1) can you find the one lit thing in under a second? (2) is the thing the voice describes moving now? (3) at 25% size, does the picture fill the plate? (4) Riso ink on pastel, no white boxes? (5) does every number have one source on screen?
+**5-s frame test:** (1) one lit `< 1 s`? (2) spoken item moving? (3) picture fills plate at 25%? (4) Riso ink on pastel, no white boxes? (5) every number has an on-screen source?

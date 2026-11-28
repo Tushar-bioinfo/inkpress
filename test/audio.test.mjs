@@ -24,8 +24,10 @@ import {
   AUDIO_PRESETS,
   CALM_TUTOR_HOLDS,
   CALM_TUTOR_WPM_BOUNDS,
+  Q_HOLD_MIN_SEC,
   buildLessonTimelineAudio,
   synthesizeLessonAudio,
+  synthesizeNarrationWithPauses,
 } from '../cli/audio.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -283,7 +285,7 @@ await check('locked calm-tutor cadence defaults (0.87x, 0.70s short / 1.70s brea
   assert(DEFAULT_PROFILE.wpmTarget === 135, `expected DEFAULT_PROFILE.wpmTarget 135, got ${DEFAULT_PROFILE.wpmTarget}`);
   assert(calm.rate === 0.87, `expected calm-tutor rate 0.87, got ${calm.rate}`);
   assert(calm.leadSec === 0.3 && calm.holdSec === 1.5 && calm.resultHoldSec === 1.7, `unexpected calm-tutor holds: ${JSON.stringify(CALM_TUTOR_HOLDS)}`);
-  assert(calm.predictHoldSec === 5.5 && calm.computeHoldSec === 6.5, `unexpected stop holds: ${JSON.stringify(CALM_TUTOR_HOLDS)}`);
+  assert(Q_HOLD_MIN_SEC === 3.5 && calm.predictHoldSec === 4.5 && calm.computeHoldSec === 6.5, `unexpected stop holds: ${JSON.stringify(CALM_TUTOR_HOLDS)}`);
   assert(
     CALM_TUTOR_WPM_BOUNDS.min === 112
       && CALM_TUTOR_WPM_BOUNDS.max === 155
@@ -542,6 +544,24 @@ await check('synthesizeBatch respects per-item rate overrides with espeak and ca
   assert(r1.items[0].wavPath !== r1.items[1].wavPath && r1.items.every((x) => x.cached === false), 'expected distinct uncached items');
   const r2 = await synthesizeBatch(items, { engine: 'espeak', rate: 0.87, cacheDir: rateCache, synth: () => { throw new Error('should hit cache'); } });
   assert(r2.items.every((x) => x.cached === true), 'expected cache hit on second per-item rate batch');
+});
+
+await check('offline espeak synthesizes decimals (23.25, 54.75) and χ² cleanly while preserving sayPlain', async () => {
+  const raw = 'One quarter of 93 is 23.25, three quarters of 73 is 54.75, and Compute χ².';
+  const spoken = normalizeForSpeech(raw);
+  assert(
+    spoken === 'One quarter of 93 is 23.25, three quarters of 73 is 54.75, and Compute kai squared.',
+    `unexpected decimal/χ² normalization: ${spoken}`,
+  );
+  const res = await synthesizeNarrationWithPauses(raw, {
+    engine: 'espeak',
+    preset: 'calm-tutor',
+    adaptiveWpm: false,
+    cacheDir: path.join(TMP, 'espeak-greek-decimal-cache'),
+  });
+  assert(res.engine === 'espeak', `expected espeak engine, got ${res.engine}`);
+  assert(res.durSec > 1.0 && res.wavBuffer.length > 44, `unexpected WAV output: durSec=${res.durSec}, len=${res.wavBuffer.length}`);
+  assert(res.sayPlain === raw && !res.sayPlain.includes('kai squared'), `sayPlain mutated: ${res.sayPlain}`);
 });
 
 fs.rmSync(TMP, { recursive: true, force: true });

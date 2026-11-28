@@ -2,6 +2,7 @@
 // Pure offline Node unit tests for Wave 1-B audio pacing, inline pauses, phonetic isolation,
 // adaptive WPM quantization, cues.json timestamps, and subtle earcon peak capping.
 import assert from 'node:assert/strict';
+import cp from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +25,7 @@ import {
   resolveEnginePointPauseSec,
   resolvePointPauseSec,
   stripPauseTags,
+  trailingPauseSecFromSegments,
 } from '../cli/audio-text.mjs';
 import {
   SUBTLE_EARCON_MAX_PEAK,
@@ -44,10 +46,15 @@ import {
   AUDIO_PRESETS,
   CALM_TUTOR_HOLDS,
   CALM_TUTOR_WPM_BOUNDS,
+  Q_HOLD_MIN_SEC,
   buildEpisodeNarration,
   quantizeAdaptiveRate,
+  resolveAdaptiveConfig,
   resolveAudioPreset,
+  resolveBeatHoldSec,
+  resolveEffectiveBeatHoldSec,
   splicePauseSegments,
+  synthesizeLessonAudio,
   synthesizeNarrationWithPauses,
 } from '../cli/audio.mjs';
 
@@ -94,7 +101,7 @@ describe('AUDIO_PRESETS and voice alias resolution', () => {
       leadSec: 0.3,
       holdSec: 1.5,
       resultHoldSec: 1.7,
-      predictHoldSec: 5.5,
+      predictHoldSec: 4.5,
       computeHoldSec: 6.5,
     });
 
@@ -113,7 +120,7 @@ describe('AUDIO_PRESETS and voice alias resolution', () => {
       leadSec: 0.3,
       holdSec: 1.5,
       resultHoldSec: 1.7,
-      predictHoldSec: 5.5,
+      predictHoldSec: 4.5,
       computeHoldSec: 6.5,
       sfx: 'subtle',
     });
@@ -641,17 +648,17 @@ describe('buildEpisodeNarration cues.json timestamps and disk artifacts', () => 
     assert.equal(b2a.sceneStartSec, cues.scenes.s02.startSec);
     assert.equal(b2a.beatStartSec, cues.scenes.s02.startSec);
 
-    // Locked holds from calm-tutor preset: normal 1.5 (1.8s gap), result 1.7 (2.0s gap), predict 5.5, compute 6.5; lead 0.3
+    // Locked holds from calm-tutor preset: normal 1.5 (1.8s gap), result 1.7 (2.0s gap), predict 4.5, compute 6.5; lead 0.3
     assert.equal(b1a.leadSec, 0.3);
     assert.equal(b1a.holdSec, 1.5);
     assert.equal(b1b.holdSec, 1.7);
-    assert.equal(b2a.holdSec, 5.5);
+    assert.equal(b2a.holdSec, 4.5);
     assert.equal(b2b.holdSec, 6.5);
     assert.equal(b1b.pauses[0].sec, 1.7);
     assert.equal(b2b.pauses[0].sec, 0.7);
     assert(Math.abs(b1a.durSec - (0.3 + b1a.spokenSec + 0.7 + 1.5)) < 1e-3);
     assert(Math.abs(b1b.durSec - (0.3 + b1b.spokenSec + 1.7 + 1.7)) < 1e-3);
-    assert(Math.abs(b2a.durSec - (0.3 + b2a.spokenSec + 1.4 + 5.5)) < 1e-3);
+    assert(Math.abs(b2a.durSec - (0.3 + b2a.spokenSec + 1.4 + 4.5)) < 1e-3);
     assert(Math.abs(b2b.durSec - (0.3 + b2b.spokenSec + 0.7 + 6.5)) < 1e-3);
 
     // Beat-local & scene-local clause/pause offsets
@@ -928,5 +935,1025 @@ describe('[pause point] & resolvePointPauseSec single-source engine contract', (
       assert.equal(tl.pointPauseSec, epRes.pointPauseSec);
       assert.equal(tl.pointPauseSec, expectedSec);
     }
+  });
+});
+
+describe('Phase 2 Bug 2: explicit --rate locking and proportional adaptiveWpm scaling', () => {
+  test('resolveAdaptiveConfig handles false/null/strings, preserves explicit bounds, keeps 0.87 identical, and scales non-default rates proportionally', () => {
+    for (const off of [false, null, 'false', '0', ' FALSE ']) {
+      assert.equal(resolveAdaptiveConfig(off, CALM_TUTOR_WPM_BOUNDS, { baseRate: 0.84, presetRate: 0.87 }), null);
+    }
+
+    const defCfg = resolveAdaptiveConfig(true, CALM_TUTOR_WPM_BOUNDS, { baseRate: 0.87, presetRate: 0.87 });
+    assert.deepEqual(defCfg, {
+      ...ADAPTIVE_WPM_RATE_CONFIG,
+      ...CALM_TUTOR_WPM_BOUNDS,
+    });
+    assert.deepEqual(
+      resolveAdaptiveConfig('true', CALM_TUTOR_WPM_BOUNDS, { baseRate: 0.87, presetRate: 0.87 }),
+      defCfg,
+    );
+    assert.deepEqual(
+      resolveAdaptiveConfig('1', CALM_TUTOR_WPM_BOUNDS, { baseRate: 0.87, presetRate: 0.87 }),
+      defCfg,
+    );
+
+    const explicitObj = { min: 100, max: 140, target: 120 };
+    const preserved = resolveAdaptiveConfig(explicitObj, CALM_TUTOR_WPM_BOUNDS, { baseRate: 0.84, presetRate: 0.87 });
+    assert.equal(preserved.min, 100);
+    assert.equal(preserved.max, 140);
+    assert.equal(preserved.target, 120);
+    assert.equal(preserved.minRate, 0.72);
+    assert.equal(preserved.maxRate, 1.04);
+
+    const scale = 0.84 / 0.87;
+    const scaled = resolveAdaptiveConfig(true, CALM_TUTOR_WPM_BOUNDS, { baseRate: 0.84, presetRate: 0.87 });
+    assert.equal(scaled.min, Number((112 * scale).toFixed(2)));
+    assert.equal(scaled.max, Number((155 * scale).toFixed(2)));
+    assert.equal(scaled.target, Number((135 * scale).toFixed(2)));
+    assert.equal(scaled.warnAbove, Number((158 * scale).toFixed(2)));
+    assert.equal(scaled.failAbove, Number((168 * scale).toFixed(2)));
+    assert.equal(scaled.minRate, Number((0.72 * scale).toFixed(4)));
+    assert.equal(scaled.maxRate, Number((1.04 * scale).toFixed(4)));
+    assert.ok(scaled.minRate >= 0.5 && scaled.minRate <= 0.84 && 0.84 <= scaled.maxRate && scaled.maxRate <= 1.8);
+
+    const extremeLow = resolveAdaptiveConfig(true, CALM_TUTOR_WPM_BOUNDS, { baseRate: 0.5, presetRate: 0.87 });
+    assert.ok(extremeLow.minRate >= 0.5 && extremeLow.minRate <= 0.5);
+    assert.ok(extremeLow.maxRate >= 0.5 && extremeLow.maxRate <= 1.8);
+
+    const extremeHigh = resolveAdaptiveConfig(true, CALM_TUTOR_WPM_BOUNDS, { baseRate: 1.7, presetRate: 0.87 });
+    assert.ok(extremeHigh.minRate >= 0.5 && extremeHigh.minRate <= 1.7);
+    assert.ok(extremeHigh.maxRate >= 1.7 && extremeHigh.maxRate <= 1.8);
+
+    // Valid partial and numeric-string adaptiveWpm objects resolve cleanly
+    const partialNumericStr = resolveAdaptiveConfig(
+      { min: '105', max: '145', step: 0.05 },
+      CALM_TUTOR_WPM_BOUNDS,
+      { baseRate: 0.84, presetRate: 0.87 },
+    );
+    assert.equal(partialNumericStr.min, 105);
+    assert.equal(partialNumericStr.max, 145);
+    assert.equal(partialNumericStr.step, 0.05);
+
+    const scaleStepOnly = resolveAdaptiveConfig(
+      { step: 0.05 },
+      CALM_TUTOR_WPM_BOUNDS,
+      { baseRate: 0.84, presetRate: 0.87 },
+    );
+    assert.equal(scaleStepOnly.min, Number((112 * scale).toFixed(2)));
+    assert.equal(scaleStepOnly.step, 0.05);
+
+    const emptyObj = resolveAdaptiveConfig({}, CALM_TUTOR_WPM_BOUNDS, { baseRate: 0.84, presetRate: 0.87 });
+    assert.deepEqual(emptyObj, scaled);
+
+    // Explicit target validation, inherited target clamping, and max-based warnAbove/failAbove derivation
+    assert.throws(() => resolveAdaptiveConfig({ target: 80 }, null), /target/);
+    assert.throws(() => resolveAdaptiveConfig({ max: 120, warnAbove: 110 }, null), /warnAbove/);
+    assert.throws(() => resolveAdaptiveConfig({ max: 120, failAbove: 115 }, null), /failAbove/);
+
+    const max120 = resolveAdaptiveConfig({ max: 120 }, null);
+    assert.equal(max120.min, 112);
+    assert.equal(max120.max, 120);
+    assert.equal(max120.target, 120);
+    assert.equal(max120.warnAbove, 123);
+    assert.equal(max120.failAbove, 133);
+
+    const min145 = resolveAdaptiveConfig({ min: 145 }, null);
+    assert.equal(min145.min, 145);
+    assert.equal(min145.max, 155);
+    assert.equal(min145.target, 145);
+    assert.equal(min145.warnAbove, 158);
+    assert.equal(min145.failAbove, 168);
+
+    const max120CustomWarn = resolveAdaptiveConfig({ max: 120, warnAbove: 125 }, null);
+    assert.equal(max120CustomWarn.target, 120);
+    assert.equal(max120CustomWarn.warnAbove, 125);
+    assert.equal(max120CustomWarn.failAbove, 133);
+
+    const max120TightFail = resolveAdaptiveConfig({ max: 120, failAbove: 122 }, null);
+    assert.equal(max120TightFail.target, 120);
+    assert.equal(max120TightFail.warnAbove, 122);
+    assert.equal(max120TightFail.failAbove, 122);
+
+    const target130 = resolveAdaptiveConfig({ target: 130 }, null);
+    assert.equal(target130.min, 112);
+    assert.equal(target130.max, 155);
+    assert.equal(target130.target, 130);
+    assert.equal(target130.warnAbove, 158);
+    assert.equal(target130.failAbove, 168);
+
+    // Malformed strings, invalid non-boolean/object values, and invalid config objects MUST throw instead of silently falling back
+    for (const bad of [
+      'foo', '', '   ', 'yes', 2, -1, Number.NaN, ['true'], new Date(),
+      { min: 'bogus' }, { step: 0 }, { max: -1 }, { min: null }, { target: true },
+      { min: '' }, { min: '   ' }, { min: Number.NaN }, { min: Number.POSITIVE_INFINITY },
+      { min: [120] }, { min: 160, max: 120 }, { minRate: 1.2, maxRate: 0.7 },
+      { warnAbove: 180, failAbove: 160 }, { min: 200 }, { minRate: 1.2 }, { unknownKey: 1 },
+      { target: 80 }, { target: 200 }, { max: 120, warnAbove: 110 }, { max: 120, failAbove: 115 },
+    ]) {
+      assert.throws(
+        () => resolveAdaptiveConfig(bad, CALM_TUTOR_WPM_BOUNDS, { baseRate: 0.84, presetRate: 0.87 }),
+        /Invalid .*adaptive/i,
+        `expected resolveAdaptiveConfig(${JSON.stringify(bad)}) to throw`,
+      );
+    }
+  });
+
+  test('synthesizeNarrationWithPauses locks explicit rate verbatim unless adaptiveWpm is explicitly enabled, then scales proportionally', async () => {
+    const text = 'One two three four five [pause 0.7] six seven eight nine ten.';
+    const fast = createMockSynth({ baseWpmAtRate1: 195 });
+    const lockedFast = await synthesizeNarrationWithPauses(text, {
+      preset: 'calm-tutor',
+      rate: 0.84,
+      cacheDir: path.join(TMP, 'cache-p2-lock-fast'),
+      synth: fast.synth,
+    });
+    assert.equal(lockedFast.passes, 1);
+    assert.equal(lockedFast.rateUsed, 0.84);
+
+    const slow = createMockSynth({ baseWpmAtRate1: 118 });
+    const lockedSlow = await synthesizeNarrationWithPauses(text, {
+      preset: 'calm-tutor',
+      rate: 0.84,
+      cacheDir: path.join(TMP, 'cache-p2-lock-slow'),
+      synth: slow.synth,
+    });
+    assert.equal(lockedSlow.passes, 1);
+    assert.equal(lockedSlow.rateUsed, 0.84);
+
+    // Paired with adaptiveWpm: true, non-default rate scales targets proportionally instead of canceling out
+    const defFast = await synthesizeNarrationWithPauses(text, {
+      preset: 'calm-tutor',
+      adaptiveWpm: true,
+      cacheDir: path.join(TMP, 'cache-p2-adapt-def-fast'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    const scaledFast = await synthesizeNarrationWithPauses(text, {
+      preset: 'calm-tutor',
+      rate: 0.84,
+      adaptiveWpm: true,
+      cacheDir: path.join(TMP, 'cache-p2-adapt-084-fast'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(defFast.passes, 2);
+    assert.equal(defFast.rateUsed, 0.72);
+    assert.equal(scaledFast.passes, 2);
+    assert.ok(scaledFast.rateUsed < defFast.rateUsed, `expected scaled fast rate (${scaledFast.rateUsed}) < default (${defFast.rateUsed})`);
+
+    const defSlow = await synthesizeNarrationWithPauses(text, {
+      preset: 'calm-tutor',
+      adaptiveWpm: true,
+      cacheDir: path.join(TMP, 'cache-p2-adapt-def-slow'),
+      synth: createMockSynth({ baseWpmAtRate1: 118 }).synth,
+    });
+    const scaledSlow = await synthesizeNarrationWithPauses(text, {
+      preset: 'calm-tutor',
+      rate: 0.84,
+      adaptiveWpm: true,
+      cacheDir: path.join(TMP, 'cache-p2-adapt-084-slow'),
+      synth: createMockSynth({ baseWpmAtRate1: 118 }).synth,
+    });
+    assert.equal(defSlow.passes, 2);
+    assert.equal(defSlow.rateUsed, 1.04);
+    assert.equal(scaledSlow.passes, 2);
+    assert.ok(scaledSlow.rateUsed < defSlow.rateUsed, `expected scaled slow rate (${scaledSlow.rateUsed}) < default (${defSlow.rateUsed})`);
+
+    for (const offVal of ['false', '0']) {
+      const dis = await synthesizeNarrationWithPauses(text, {
+        preset: 'calm-tutor',
+        adaptiveWpm: offVal,
+        cacheDir: path.join(TMP, `cache-p2-off-${offVal}`),
+        synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+      });
+      assert.equal(dis.passes, 1);
+      assert.equal(dis.rateUsed, 0.87);
+    }
+  });
+
+  test('buildEpisodeNarration and synthesizeLessonAudio lock explicit rate and scale episode-configured rate with adaptiveWpm', async () => {
+    const ep = {
+      id: 'rate-adapt-ep',
+      audio: { preset: 'calm-tutor', rate: 0.87, adaptiveWpm: true },
+      scenes: [{
+        id: 's01',
+        beats: [{ id: 's01.a', narration: 'One two three four five six seven eight nine ten.' }],
+      }],
+    };
+
+    const lockedEp = await buildEpisodeNarration(ep, {
+      rate: 0.84,
+      cacheDir: path.join(TMP, 'cache-ep-rate-lock'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(lockedEp.passes, 1);
+    assert.equal(lockedEp.cues.beats['s01.a'].rateUsed, 0.84);
+
+    const defEp = await buildEpisodeNarration(ep, {
+      cacheDir: path.join(TMP, 'cache-ep-rate-def'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    const epNonDef = { ...ep, audio: { preset: 'calm-tutor', rate: 0.84, adaptiveWpm: true } };
+    const scaledByEp = await buildEpisodeNarration(epNonDef, {
+      cacheDir: path.join(TMP, 'cache-ep-rate-scaled'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    const scaledByBoth = await buildEpisodeNarration(ep, {
+      rate: 0.84,
+      adaptiveWpm: true,
+      cacheDir: path.join(TMP, 'cache-ep-rate-both'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(defEp.cues.beats['s01.a'].rateUsed, 0.72);
+    assert.equal(scaledByEp.passes, 2);
+    assert.equal(scaledByBoth.passes, 2);
+    assert.ok(scaledByEp.cues.beats['s01.a'].rateUsed < 0.72);
+    assert.equal(scaledByBoth.cues.beats['s01.a'].rateUsed, scaledByEp.cues.beats['s01.a'].rateUsed);
+
+    const lessonSpec = {
+      id: 'lesson-rate-lock',
+      audio: { preset: 'calm-tutor', adaptiveWpm: true },
+      beats: [{ name: 'b1', say: 'One two three four five six seven eight nine ten.' }],
+    };
+    const lLocked = await synthesizeLessonAudio(lessonSpec, {
+      rate: '0.84',
+      cacheDir: path.join(TMP, 'cache-lesson-lock'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(lLocked.beatClips[0].rateUsed, 0.84);
+
+    const lOffFlag = await synthesizeLessonAudio(lessonSpec, {
+      'adaptive-wpm': 'false',
+      cacheDir: path.join(TMP, 'cache-lesson-off-str'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(lOffFlag.beatClips[0].rateUsed, 0.87);
+
+    const lOffZero = await synthesizeLessonAudio(lessonSpec, {
+      'adaptive-wpm': '0',
+      cacheDir: path.join(TMP, 'cache-lesson-off-zero'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(lOffZero.beatClips[0].rateUsed, 0.87);
+
+    const lOffBool = await synthesizeLessonAudio(lessonSpec, {
+      adaptiveWpm: false,
+      cacheDir: path.join(TMP, 'cache-lesson-off-bool'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(lOffBool.beatClips[0].rateUsed, 0.87);
+
+    const lScaled = await synthesizeLessonAudio(lessonSpec, {
+      rate: '0.84',
+      'adaptive-wpm': 'true',
+      cacheDir: path.join(TMP, 'cache-lesson-scaled'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.ok(lScaled.beatClips[0].rateUsed < 0.72);
+
+    const lScaledOne = await synthesizeLessonAudio(lessonSpec, {
+      rate: '0.84',
+      'adaptive-wpm': '1',
+      cacheDir: path.join(TMP, 'cache-lesson-scaled-one'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(lScaledOne.beatClips[0].rateUsed, lScaled.beatClips[0].rateUsed);
+
+    const lScaledBool = await synthesizeLessonAudio(lessonSpec, {
+      rate: '0.84',
+      adaptiveWpm: true,
+      cacheDir: path.join(TMP, 'cache-lesson-scaled-bool'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(lScaledBool.beatClips[0].rateUsed, lScaled.beatClips[0].rateUsed);
+
+    const lLockedFalse = await synthesizeLessonAudio(lessonSpec, {
+      rate: '0.84',
+      'adaptive-wpm': 'false',
+      cacheDir: path.join(TMP, 'cache-lesson-locked-false'),
+      synth: createMockSynth({ baseWpmAtRate1: 195 }).synth,
+    });
+    assert.equal(lLockedFalse.beatClips[0].rateUsed, 0.84);
+
+    // Malformed adaptive flags & config objects must throw and never unlock an explicit rate or invoke synth
+    const malformedInputs = [
+      ['str-foo', 'foo'],
+      ['str-empty', ''],
+      ['str-bogus', 'bogus'],
+      ['obj-min-bogus', { min: 'bogus' }],
+      ['obj-step-zero', { step: 0 }],
+      ['obj-max-neg', { max: -1 }],
+      ['obj-min-null', { min: null }],
+      ['obj-target-bool', { target: true }],
+      ['obj-min-gt-max', { min: 160, max: 120 }],
+      ['obj-minrate-gt-maxrate', { minRate: 1.2, maxRate: 0.7 }],
+      ['obj-warn-gt-fail', { warnAbove: 180, failAbove: 160 }],
+      ['obj-unknown-key', { unknownKey: 1 }],
+    ];
+    for (const [tag, badVal] of malformedInputs) {
+      let synthCalls = 0;
+      const failSynth = () => {
+        synthCalls++;
+        throw new Error('synth must not run when adaptive flag is malformed');
+      };
+      await assert.rejects(
+        () => synthesizeLessonAudio(lessonSpec, {
+          rate: '0.84',
+          'adaptive-wpm': badVal,
+          cacheDir: path.join(TMP, `cache-lesson-bad-kebab-${tag}`),
+          synth: failSynth,
+        }),
+        /Invalid .*adaptive/i,
+      );
+      await assert.rejects(
+        () => synthesizeLessonAudio(lessonSpec, {
+          rate: '0.84',
+          adaptiveWpm: badVal,
+          cacheDir: path.join(TMP, `cache-lesson-bad-camel-${tag}`),
+          synth: failSynth,
+        }),
+        /Invalid .*adaptive/i,
+      );
+      await assert.rejects(
+        () => buildEpisodeNarration(ep, {
+          rate: 0.84,
+          adaptiveWpm: badVal,
+          cacheDir: path.join(TMP, `cache-ep-bad-${tag}`),
+          synth: failSynth,
+        }),
+        /Invalid .*adaptive/i,
+      );
+      await assert.rejects(
+        () => synthesizeNarrationWithPauses('One two three four five.', {
+          preset: 'calm-tutor',
+          rate: 0.84,
+          adaptiveWpm: badVal,
+          cacheDir: path.join(TMP, `cache-single-bad-${tag}`),
+          synth: failSynth,
+        }),
+        /Invalid .*adaptive/i,
+      );
+      assert.equal(synthCalls, 0);
+    }
+
+    // End-to-end buildEpisodeNarration rejects contradictory target before synth and slows (not inflates) on { max: 120 }
+    {
+      let synthCalls = 0;
+      await assert.rejects(
+        () => buildEpisodeNarration(ep, {
+          rate: 0.84,
+          adaptiveWpm: { target: 80 },
+          cacheDir: path.join(TMP, 'cache-ep-bad-target80'),
+          synth: () => {
+            synthCalls++;
+            throw new Error('synth must not run when adaptiveWpm.target is out of band');
+          },
+        }),
+        /Invalid adaptiveWpm target/i,
+      );
+      assert.equal(synthCalls, 0);
+
+      // 155 WPM @ 1.0 * 0.84 = 130.2 WPM (> max 120): must slow down using clamped target 120, NOT speed up using 135
+      const slowedRes = await buildEpisodeNarration(ep, {
+        rate: 0.84,
+        adaptiveWpm: { max: 120 },
+        cacheDir: path.join(TMP, 'cache-ep-max120-clamp'),
+        synth: createMockSynth({ baseWpmAtRate1: 155 }).synth,
+      });
+      assert.equal(slowedRes.passes, 2);
+      assert.ok(slowedRes.cues.beats['s01.a'].rateUsed < 0.84, `expected rateUsed < 0.84, got ${slowedRes.cues.beats['s01.a'].rateUsed}`);
+      assert.equal(slowedRes.cues.beats['s01.a'].rateUsed, 0.76);
+    }
+  });
+});
+
+describe('Sprint 6 Q-B hold floor & P5 Greek/decimal speech normalization', () => {
+  test('Q_HOLD_MIN_SEC (3.5s) and default holds across resolveBeatHoldSec, buildEpisodeNarration, and synthesizeLessonAudio', async () => {
+    assert.equal(Q_HOLD_MIN_SEC, 3.5);
+    const calm = AUDIO_PRESETS['calm-tutor'];
+    const std = AUDIO_PRESETS['standard-clip'];
+
+    assert.equal(resolveBeatHoldSec({ think: { q: 'Why?' } }, calm), 4.5);
+    assert.equal(resolveBeatHoldSec({ predict: { q: 'Guess?' } }, calm), 4.5);
+    assert.equal(resolveBeatHoldSec({ stop: true }, calm), 4.5);
+    assert.equal(resolveBeatHoldSec({ stop: 'predict' }, calm), 4.5);
+    assert.equal(resolveBeatHoldSec({ stop: 'compute' }, calm), 6.5);
+    assert.equal(resolveBeatHoldSec({ compute: { q: 'Compute' } }, calm), 6.5);
+    assert.equal(resolveBeatHoldSec({ result: true }, calm), 1.7);
+    assert.equal(resolveBeatHoldSec({}, calm), 1.5);
+
+    // Even standard-clip or null preset clamps question stops up to Q_HOLD_MIN_SEC
+    assert.equal(resolveBeatHoldSec({ think: { q: 'Why?' } }, std), 3.5);
+    assert.equal(resolveBeatHoldSec({ stop: true }, null), 4.5);
+    assert.equal(resolveBeatHoldSec({ stop: 'compute' }, null), 6.5);
+    assert.equal(resolveBeatHoldSec({}, null), 0.65);
+
+    const { synth } = createMockSynth({ baseWpmAtRate1: 150 });
+    const ep = {
+      id: 'qb-defaults-ep',
+      scenes: [{
+        id: 's01',
+        beats: [
+          { id: 'b.norm', narration: 'Normal beat.' },
+          { id: 'b.res', result: true, narration: 'Result beat.' },
+          { id: 'b.think', think: { q: 'Think?' }, narration: 'Think beat.' },
+          { id: 'b.predict', predict: { q: 'Predict?' }, narration: 'Predict beat.' },
+          { id: 'b.stop', stop: true, narration: 'Stop true beat.' },
+          { id: 'b.compute', stop: 'compute', narration: 'Compute beat.' },
+        ],
+      }],
+    };
+    const epRes = await buildEpisodeNarration(ep, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      cacheDir: path.join(TMP, 'cache-qb-ep-defaults'),
+      synth,
+    });
+    assert.equal(epRes.cues.beats['b.norm'].holdSec, 1.5);
+    assert.equal(epRes.cues.beats['b.res'].holdSec, 1.7);
+    assert.equal(epRes.cues.beats['b.think'].holdSec, 4.5);
+    assert.equal(epRes.cues.beats['b.predict'].holdSec, 4.5);
+    assert.equal(epRes.cues.beats['b.stop'].holdSec, 4.5);
+    assert.equal(epRes.cues.beats['b.compute'].holdSec, 6.5);
+
+    const lessonCalm = await synthesizeLessonAudio({
+      id: 'qb-lesson-calm',
+      beats: [
+        { name: 'b1', say: 'Normal beat.' },
+        { name: 'b2', result: true, say: 'Result beat.' },
+        { name: 'b3', think: { q: 'Think?' }, say: 'Think beat.' },
+        { name: 'b4', predict: { q: 'Predict?' }, say: 'Predict beat.' },
+        { name: 'b5', stop: true, say: 'Stop beat.' },
+        { name: 'b6', stop: 'compute', say: 'Compute beat.' },
+      ],
+    }, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      cacheDir: path.join(TMP, 'cache-qb-lesson-calm'),
+      synth,
+    });
+    assert.deepEqual(lessonCalm.timings.map((t) => t.hold), [1.5, 1.7, 4.5, 4.5, 4.5, 6.5]);
+
+    const lessonDefault = await synthesizeLessonAudio({
+      id: 'qb-lesson-default',
+      beats: [
+        { name: 'b1', say: 'Normal beat.' },
+        { name: 'b2', think: { q: 'Think?' }, say: 'Think beat.' },
+        { name: 'b3', stop: 'compute', say: 'Compute beat.' },
+      ],
+    }, {
+      adaptiveWpm: false,
+      cacheDir: path.join(TMP, 'cache-qb-lesson-default'),
+      synth,
+    });
+    assert.deepEqual(lessonDefault.timings.map((t) => t.hold), [1.5, 4.5, 6.5]);
+
+    const lessonStd = await synthesizeLessonAudio({
+      id: 'qb-lesson-std',
+      beats: [
+        { name: 'b1', say: 'Normal beat.' },
+        { name: 'b2', think: { q: 'Think?' }, say: 'Think beat.' },
+        { name: 'b3', stop: 'compute', say: 'Compute beat.' },
+      ],
+    }, {
+      preset: 'standard-clip',
+      adaptiveWpm: false,
+      cacheDir: path.join(TMP, 'cache-qb-lesson-std'),
+      synth,
+    });
+    assert.deepEqual(lessonStd.timings.map((t) => t.hold), [0.65, 3.5, 3.5]);
+  });
+
+  test('holds.postSec and audioHold clamp UP to 3.5s on stops, allow lengthening, preserve non-stop, and reject invalid values', async () => {
+    const calm = AUDIO_PRESETS['calm-tutor'];
+
+    // Clamping UP short explicit holds on stops & preserving longer stops and normal beats
+    assert.equal(resolveBeatHoldSec({ think: true, holds: { postSec: 1.0 } }, calm), 3.5);
+    assert.equal(resolveBeatHoldSec({ predict: true, audioHold: 1.0 }, calm), 3.5);
+    assert.equal(resolveBeatHoldSec({ stop: true, holds: { postSec: 1.0 } }, calm), 3.5);
+    assert.equal(resolveBeatHoldSec({ stop: 'compute', holds: { postSec: 1.0 } }, calm), 3.5);
+    assert.equal(resolveBeatHoldSec({ think: true, holds: { postSec: 5.0 } }, calm), 5.0);
+    assert.equal(resolveBeatHoldSec({ predict: true, audioHold: 5.0 }, calm), 5.0);
+    assert.equal(resolveBeatHoldSec({ stop: 'compute', holds: { postSec: 7.5 } }, calm), 7.5);
+    assert.equal(resolveBeatHoldSec({ holds: { postSec: 0.9 } }, calm), 0.9);
+    assert.equal(resolveBeatHoldSec({ audioHold: 0.9 }, calm), 0.9);
+    assert.equal(resolveBeatHoldSec({ holds: { postSec: 0.05 } }, calm, { minExplicitSec: 0.15 }), 0.15);
+
+    // Non-finite / empty / boolean / object values must NOT coerce to 0 or NaN
+    for (const badHold of [null, undefined, '', '   ', false, true, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, [], {}]) {
+      assert.equal(resolveBeatHoldSec({ holds: { postSec: badHold } }, calm), 1.5, `bad holds.postSec ${JSON.stringify(badHold)} should fall back`);
+      assert.equal(resolveBeatHoldSec({ audioHold: badHold }, calm), 1.5, `bad audioHold ${JSON.stringify(badHold)} should fall back`);
+      assert.equal(resolveBeatHoldSec({ think: true, holds: { postSec: badHold } }, calm), 4.5, `bad think postSec ${JSON.stringify(badHold)} should fall back`);
+    }
+
+    const { synth } = createMockSynth({ baseWpmAtRate1: 150 });
+    const epRes = await buildEpisodeNarration({
+      id: 'qb-clamp-ep',
+      scenes: [{
+        id: 's01',
+        beats: [
+          { id: 'c.shortThink', think: { q: 'Think?' }, holds: { postSec: 1.0 }, narration: 'Short think hold.' },
+          { id: 'c.shortPredict', predict: { q: 'Predict?' }, audioHold: 1.0, narration: 'Short predict hold.' },
+          { id: 'c.shortStop', stop: true, holds: { postSec: 1.0 }, narration: 'Short stop hold.' },
+          { id: 'c.shortCompute', stop: 'compute', holds: { postSec: 1.0 }, narration: 'Short compute hold.' },
+          { id: 'c.longThink', think: { q: 'Think?' }, holds: { postSec: 5.0 }, narration: 'Long think hold.' },
+          { id: 'c.longCompute', stop: 'compute', holds: { postSec: 7.5 }, narration: 'Long compute hold.' },
+          { id: 'c.normShort', holds: { postSec: 0.9 }, narration: 'Normal short hold.' },
+          { id: 'c.badNull', holds: { postSec: null }, audioHold: '', narration: 'Invalid null/empty hold.' },
+          { id: 'c.badBool', holds: { postSec: false }, think: true, narration: 'Invalid boolean hold.' },
+        ],
+      }],
+    }, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      cacheDir: path.join(TMP, 'cache-qb-ep-clamp'),
+      synth,
+    });
+    assert.equal(epRes.cues.beats['c.shortThink'].holdSec, 3.5);
+    assert.equal(epRes.cues.beats['c.shortPredict'].holdSec, 3.5);
+    assert.equal(epRes.cues.beats['c.shortStop'].holdSec, 3.5);
+    assert.equal(epRes.cues.beats['c.shortCompute'].holdSec, 3.5);
+    assert.equal(epRes.cues.beats['c.longThink'].holdSec, 5.0);
+    assert.equal(epRes.cues.beats['c.longCompute'].holdSec, 7.5);
+    assert.equal(epRes.cues.beats['c.normShort'].holdSec, 0.9);
+    assert.equal(epRes.cues.beats['c.badNull'].holdSec, 1.5);
+    assert.equal(epRes.cues.beats['c.badBool'].holdSec, 4.5);
+
+    const lessonClamp = await synthesizeLessonAudio({
+      id: 'qb-clamp-lesson',
+      beats: [
+        { name: 'l1', think: { q: 'Think?' }, holds: { postSec: 1.0 }, say: 'Short think hold.' },
+        { name: 'l2', predict: { q: 'Predict?' }, audioHold: 1.0, say: 'Short predict hold.' },
+        { name: 'l3', stop: true, holds: { postSec: 1.0 }, say: 'Short stop hold.' },
+        { name: 'l4', stop: 'compute', holds: { postSec: 1.0 }, say: 'Short compute hold.' },
+        { name: 'l5', think: { q: 'Think?' }, holds: { postSec: 5.0 }, say: 'Long think hold.' },
+        { name: 'l6', stop: 'compute', holds: { postSec: 7.5 }, say: 'Long compute hold.' },
+        { name: 'l7', holds: { postSec: 0.9 }, say: 'Normal short hold.' },
+        { name: 'l8', audioHold: '', say: 'Empty audioHold falls back.' },
+      ],
+    }, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      cacheDir: path.join(TMP, 'cache-qb-lesson-clamp'),
+      synth,
+    });
+    assert.deepEqual(lessonClamp.timings.map((t) => t.hold), [3.5, 3.5, 3.5, 3.5, 5.0, 7.5, 0.9, 1.5]);
+  });
+
+  test('P5 decimals, Greek symbols, Unicode superscripts, trailing punctuation, pronounce precedence, and VTT isolation', async () => {
+    assert.equal(
+      normalizeForSpeech('One quarter of 93 is 23.25. Three quarters of 73 is 54.75.'),
+      'One quarter of 93 is 23.25. Three quarters of 73 is 54.75.',
+    );
+    assert.equal(normalizeForSpeech('Compute χ².'), 'Compute kai squared.');
+    assert.equal(normalizeForSpeech('Compare Χ², $\\chi^2$, and \\chi^2!'), 'Compare kai squared, kai squared, and kai squared!');
+    assert.equal(normalizeForSpeech('Check R² and x³; also η, ρ, κ, ν, ψ, Ψ, ζ.'), 'Check R squared and x cubed; also eta, rho, kappa, nu, psi, psi, zeta.');
+    assert.equal(normalizeForSpeech('Uppercase Δ, Σ, Ω, Π, Θ, Λ, Φ.'), 'Uppercase delta, sigma, omega, pi, theta, lambda, phi.');
+
+    assert.equal(
+      normalizeForSpeech('Compare Γ with \\Gamma.', {}),
+      'Compare gamma with gamma.',
+    );
+    assert.equal(
+      normalizeForSpeech('Compare Γ with γ.', {}),
+      'Compare gamma with gamma.',
+    );
+    assert.equal(
+      normalizeForSpeech('Ρ and Τ and Υ and Ξ and Ο and Ι', {}),
+      'rho and tau and upsilon and xi and omicron and iota',
+    );
+    assert.equal(
+      normalizeForSpeech('\\iota, \\xi, \\omicron, \\upsilon, \\Gamma, \\Xi, \\Upsilon.', {}),
+      'iota, xi, omicron, upsilon, gamma, xi, upsilon.',
+    );
+    assert.equal(
+      normalizeForSpeech('Α, Β, Ε, Ζ, Η, Κ, Μ, Ν, ι, ξ, ο, υ, ς.', {}),
+      'alpha, beta, epsilon, zeta, eta, kappa, mu, nu, iota, xi, omicron, upsilon, sigma.',
+    );
+    assert.equal(
+      normalizeForSpeech('The quick brown fox jumps over the lazy dog. ABC abc XYZ.', {}),
+      'The quick brown fox jumps over the lazy dog. ABC abc XYZ.',
+    );
+
+    // pronounceMap takes precedence before automatic expansion
+    assert.equal(normalizeForSpeech('Compute χ².', { 'χ²': 'kai squared' }), 'Compute kai squared.');
+    assert.equal(normalizeForSpeech('Compute χ².', { 'χ²': 'chi square statistic' }), 'Compute chi square statistic.');
+
+    const { synth, calls } = createMockSynth({ baseWpmAtRate1: 145 });
+    const raw = 'One quarter of 93 is 23.25 [pause 0.7] and three quarters of 73 is 54.75. Compute χ².';
+    const epRes = await buildEpisodeNarration({
+      id: 'p5-isolation-ep',
+      scenes: [{
+        id: 's01',
+        beats: [{ id: 's01.a', narration: raw }],
+      }],
+    }, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      cacheDir: path.join(TMP, 'cache-p5-isolation'),
+      synth,
+    });
+
+    const spokenSent = calls.map((c) => c.text).join(' ');
+    assert.ok(spokenSent.includes('23.25') && spokenSent.includes('54.75'), `decimals altered in TTS input: ${spokenSent}`);
+    assert.ok(spokenSent.includes('Compute kai squared.'), `expected normalized χ² in TTS input: ${spokenSent}`);
+
+    const plain = epRes.cues.beats['s01.a'].sayPlain;
+    assert.ok(plain.includes('23.25') && plain.includes('54.75') && plain.includes('χ²'), `sayPlain lost glyphs: ${plain}`);
+    assert.equal(plain.includes('kai squared'), false, `phonetic leak in sayPlain: ${plain}`);
+    assert.ok(epRes.vtt.includes('23.25') && epRes.vtt.includes('54.75') && epRes.vtt.includes('χ²'), `VTT lost glyphs: ${epRes.vtt}`);
+    assert.equal(epRes.vtt.includes('kai squared'), false, `phonetic leak in VTT: ${epRes.vtt}`);
+  });
+
+  test('synthesizeLessonAudio enforces Q_HOLD_MIN_SEC (3.5s) on silent question stops while keeping silent non-stops at 0', async () => {
+    const { synth, calls } = createMockSynth({ baseWpmAtRate1: 150 });
+    const silentLesson = await synthesizeLessonAudio({
+      id: 'qb-silent-lesson-stops',
+      beats: [
+        { name: 's.compute', stop: 'compute', holds: { postSec: 1.7 }, say: '' },
+        { name: 's.predictBreath', predict: true, say: '[pause breath]' },
+        { name: 's.silent', say: '' },
+        { name: 's.silentPauseOnly', say: '[pause breath]' },
+      ],
+    }, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      cacheDir: path.join(TMP, 'cache-qb-silent-lesson'),
+      synth,
+    });
+
+    assert.equal(calls.length, 0, 'silent lesson beats must not invoke TTS synth');
+    assert.equal(silentLesson.timings.length, 4);
+
+    // Silent compute stop with short explicit postSec=1.7 clamps UP to Q_HOLD_MIN_SEC (3.5s)
+    assert.equal(silentLesson.timings[0].hold, 3.5);
+    assert.equal(silentLesson.timings[0].lead, 0.3);
+    assert.equal(silentLesson.timings[0].audioDur, 0);
+    assert.ok(silentLesson.timings[0].minDur >= 3.5);
+    assert.equal(silentLesson.timings[0].minDur, 3.8);
+    assert.deepEqual(silentLesson.beatClips[0], {
+      k: 0, lead: 0.3, hold: 3.5, dur: 0, dataUri: null, text: '', sayPlain: '', spoken: '',
+    });
+
+    // [pause breath]-only predict beat includes 1.7s pause + 4.5s predict hold + 0.3s lead
+    assert.equal(silentLesson.timings[1].hold, 4.5);
+    assert.equal(silentLesson.timings[1].lead, 0.3);
+    assert.equal(silentLesson.timings[1].audioDur, 1.7);
+    assert.ok(silentLesson.timings[1].minDur >= 6.2);
+    assert.equal(silentLesson.timings[1].minDur, 6.5);
+    assert.deepEqual(silentLesson.beatClips[1], {
+      k: 1, lead: 0.3, hold: 4.5, dur: 0, dataUri: null, text: '', sayPlain: '', spoken: '',
+    });
+
+    // Silent non-stop beats remain exact zeroes
+    assert.deepEqual(silentLesson.timings[2], { k: 2, minDur: 0, audioDur: 0, lead: 0, hold: 0 });
+    assert.deepEqual(silentLesson.timings[3], { k: 3, minDur: 0, audioDur: 0, lead: 0, hold: 0 });
+  });
+
+  test('ink audio lesson CLI honors timings[k].minDur (>= 3.5s) on silent question-stop beats and keeps 1.5s on silent non-stops', () => {
+    const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const BIN = path.join(ROOT, 'bin', 'ink');
+    const cliEnv = {
+      ...process.env,
+      INKPRESS_STATE_DIR: path.join(TMP, 'cli-lesson-state'),
+      INKPRESS_PROFILE: path.join(TMP, 'cli-lesson-profile.json'),
+    };
+
+    const stopLessonPath = path.join(TMP, 'silent-stop-lesson.js');
+    const stopWavPath = path.join(TMP, 'silent-stop-lesson.wav');
+    fs.writeFileSync(
+      stopLessonPath,
+      `Ink.lesson({
+  id: 'silent-stop-cli',
+  data: { x: [[1], [2]] },
+  objects: { x: { kind: 'tensor', of: 'x', sym: 'x' } },
+  beats: [
+    {
+      name: 'overview',
+      stop: 'compute',
+      holds: { postSec: 1.7 },
+      layout: 'hero',
+      show: ['x'],
+      do: [['enter', 'x']],
+    },
+  ],
+});
+`,
+      'utf8',
+    );
+
+    const stopRes = cp.spawnSync(
+      process.execPath,
+      [BIN, 'audio', 'lesson', stopLessonPath, '--engine', 'espeak', '--sfx', 'off', '--format', 'wav', '--out', stopWavPath],
+      { cwd: ROOT, encoding: 'utf8', env: cliEnv },
+    );
+    assert.equal(stopRes.status, 0, `ink audio lesson stop failed:\n${stopRes.stdout}\n${stopRes.stderr}`);
+    assert.equal(fs.existsSync(stopWavPath), true, 'expected stop lesson WAV output to exist');
+    const stopWav = readWav(stopWavPath);
+    const stopDurSec = stopWav.samples.length / stopWav.sampleRate;
+    assert.ok(stopDurSec >= Q_HOLD_MIN_SEC, `expected silent stop WAV duration >= ${Q_HOLD_MIN_SEC}s, got ${stopDurSec}s`);
+    assert.ok(Math.abs(stopDurSec - 3.8) < 0.05, `expected silent stop WAV duration ~3.8s, got ${stopDurSec}s`);
+
+    const plainLessonPath = path.join(TMP, 'silent-plain-lesson.js');
+    const plainWavPath = path.join(TMP, 'silent-plain-lesson.wav');
+    fs.writeFileSync(
+      plainLessonPath,
+      `Ink.lesson({
+  id: 'silent-plain-cli',
+  data: { x: [[1], [2]] },
+  objects: { x: { kind: 'tensor', of: 'x', sym: 'x' } },
+  beats: [
+    {
+      name: 'overview',
+      layout: 'hero',
+      show: ['x'],
+      do: [['enter', 'x']],
+    },
+  ],
+});
+`,
+      'utf8',
+    );
+
+    const plainRes = cp.spawnSync(
+      process.execPath,
+      [BIN, 'audio', 'lesson', plainLessonPath, '--engine', 'espeak', '--sfx', 'off', '--format', 'wav', '--out', plainWavPath],
+      { cwd: ROOT, encoding: 'utf8', env: cliEnv },
+    );
+    assert.equal(plainRes.status, 0, `ink audio lesson plain failed:\n${plainRes.stdout}\n${plainRes.stderr}`);
+    assert.equal(fs.existsSync(plainWavPath), true, 'expected plain silent lesson WAV output to exist');
+    const plainWav = readWav(plainWavPath);
+    const plainDurSec = plainWav.samples.length / plainWav.sampleRate;
+    assert.ok(Math.abs(plainDurSec - 1.5) < 0.05, `expected silent non-stop WAV duration ~1.5s, got ${plainDurSec}s`);
+  });
+});
+
+describe('Sprint 6 trailing inline [pause ...] absorption into non-stop holdSec', () => {
+  test('trailingPauseSecFromSegments and resolveEffectiveBeatHoldSec absorb trailing pauses only on non-stop beats', () => {
+    assert.equal(trailingPauseSecFromSegments([]), 0);
+    assert.equal(trailingPauseSecFromSegments(null), 0);
+    assert.equal(trailingPauseSecFromSegments(parsePauseSegments('First [pause breath] second.')), 0);
+    assert.equal(trailingPauseSecFromSegments(parsePauseSegments('Reveal it. [pause breath]')), 1.7);
+    assert.equal(trailingPauseSecFromSegments(parsePauseSegments('Reveal it. [pause 0.7]')), 0.7);
+    assert.equal(trailingPauseSecFromSegments(parsePauseSegments('Reveal it. [pause 0.7] [pause 0.8]')), 1.5);
+    assert.equal(trailingPauseSecFromSegments(parsePauseSegments('[pause breath]')), 0);
+
+    const calm = AUDIO_PRESETS['calm-tutor'];
+    assert.deepEqual(
+      resolveEffectiveBeatHoldSec({ id: 'norm.breath' }, calm, parsePauseSegments('Reveal it. [pause breath]')),
+      { holdSec: 0, rawHoldSec: 1.5, trailingPauseSec: 1.7 },
+    );
+    assert.deepEqual(
+      resolveEffectiveBeatHoldSec({ id: 'norm.short' }, calm, parsePauseSegments('Check it. [pause 0.7]')),
+      { holdSec: 0.8, rawHoldSec: 1.5, trailingPauseSec: 0.7 },
+    );
+    assert.deepEqual(
+      resolveEffectiveBeatHoldSec({ id: 'res.breath', result: true }, calm, parsePauseSegments('Done. [pause breath]')),
+      { holdSec: 0, rawHoldSec: 1.7, trailingPauseSec: 1.7 },
+    );
+    assert.deepEqual(
+      resolveEffectiveBeatHoldSec({ id: 'explicit.long', holds: { postSec: 2.5 } }, calm, parsePauseSegments('Hold. [pause breath]')),
+      { holdSec: 0.8, rawHoldSec: 2.5, trailingPauseSec: 1.7 },
+    );
+    assert.deepEqual(
+      resolveEffectiveBeatHoldSec({ id: 'norm.none' }, calm, parsePauseSegments('No trailing pause.')),
+      { holdSec: 1.5, rawHoldSec: 1.5, trailingPauseSec: 0 },
+    );
+
+    // Question stops never absorb trailing pause below their hold / Q_HOLD_MIN_SEC
+    for (const [stopBeat, expectedHold] of [
+      [{ think: { q: 'Why?' } }, 4.5],
+      [{ predict: { q: 'Guess?' } }, 4.5],
+      [{ stop: 'compute' }, 6.5],
+    ]) {
+      const eff = resolveEffectiveBeatHoldSec(stopBeat, calm, parsePauseSegments('Think now. [pause breath]'));
+      assert.equal(eff.holdSec, expectedHold);
+      assert.equal(eff.rawHoldSec, expectedHold);
+      assert.equal(eff.trailingPauseSec, 1.7);
+      assert.ok(eff.holdSec >= Q_HOLD_MIN_SEC);
+    }
+  });
+
+  test('buildEpisodeNarration and synthesizeLessonAudio eliminate double-stacked trailing silence while keeping question stops intact', async () => {
+    const { synth } = createMockSynth({ baseWpmAtRate1: 150, sampleRate: 24000 });
+    const ep = {
+      id: 'trailing-pause-absorption-ep',
+      scenes: [{
+        id: 's01',
+        beats: [
+          { id: 's01.a', narration: 'First reveal lands cleanly. [pause breath]' },
+          { id: 's01.b', narration: 'Next beat starts after breath.' },
+          { id: 's01.c', narration: 'Short trailing tag here. [pause 0.7]' },
+          { id: 's01.d', result: true, narration: 'Result lands here. [pause breath]' },
+          { id: 's01.e', holds: { postSec: 2.5 }, narration: 'Explicit long hold. [pause breath]' },
+          { id: 's01.f', narration: 'No trailing pause here.' },
+          { id: 's01.g', think: { q: 'Think?' }, narration: 'Pause to think. [pause breath]' },
+          { id: 's01.h', predict: { q: 'Predict?' }, narration: 'Make a prediction. [pause breath]' },
+          { id: 's01.i', stop: 'compute', narration: 'Compute the value. [pause breath]' },
+        ],
+      }],
+    };
+
+    const res = await buildEpisodeNarration(ep, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      sampleRate: 24000,
+      cacheDir: path.join(TMP, 'cache-trailing-pause-ep'),
+      synth,
+    });
+
+    const bA = res.cues.beats['s01.a'];
+    const bB = res.cues.beats['s01.b'];
+    const bC = res.cues.beats['s01.c'];
+    const bD = res.cues.beats['s01.d'];
+    const bE = res.cues.beats['s01.e'];
+    const bF = res.cues.beats['s01.f'];
+    const bG = res.cues.beats['s01.g'];
+    const bH = res.cues.beats['s01.h'];
+    const bI = res.cues.beats['s01.i'];
+
+    assert.equal(bA.holdSec, 0);
+    assert.equal(bA.trailingPauseSec, 1.7);
+    const silenceAB = bB.voiceStartSec - bA.clauses[bA.clauses.length - 1].episodeEndSec;
+    assert.ok(Math.abs(silenceAB - 2.0) < 1e-4, `expected 2.00s silence from s01.a speech end to s01.b voice start, got ${silenceAB}`);
+
+    assert.equal(bC.holdSec, 0.8);
+    assert.equal(bC.trailingPauseSec, 0.7);
+    const silenceCD = bD.voiceStartSec - bC.clauses[bC.clauses.length - 1].episodeEndSec;
+    assert.ok(Math.abs(silenceCD - 1.8) < 1e-4, `expected 1.80s silence after [pause 0.7], got ${silenceCD}`);
+
+    assert.equal(bD.holdSec, 0);
+    assert.equal(bD.trailingPauseSec, 1.7);
+    const silenceDE = bE.voiceStartSec - bD.clauses[bD.clauses.length - 1].episodeEndSec;
+    assert.ok(Math.abs(silenceDE - 2.0) < 1e-4, `expected 2.00s silence after result+[pause breath], got ${silenceDE}`);
+
+    assert.equal(bE.holdSec, 0.8);
+    assert.equal(bE.trailingPauseSec, 1.7);
+    const postSpeechToBeatEnd = bE.beatEndSec - bE.clauses[bE.clauses.length - 1].episodeEndSec;
+    const silenceEF = bF.voiceStartSec - bE.clauses[bE.clauses.length - 1].episodeEndSec;
+    assert.ok(Math.abs(postSpeechToBeatEnd - 2.5) < 1e-4, `expected 2.50s post-speech beat tail, got ${postSpeechToBeatEnd}`);
+    assert.ok(Math.abs(silenceEF - 2.8) < 1e-4, `expected 2.80s silence to s01.f voice start, got ${silenceEF}`);
+
+    assert.equal(bF.holdSec, 1.5);
+    assert.equal(bF.trailingPauseSec, 0);
+
+    assert.equal(bG.holdSec, 4.5);
+    assert.equal(bG.trailingPauseSec, 1.7);
+    assert.ok(bG.holdSec >= Q_HOLD_MIN_SEC);
+
+    assert.equal(bH.holdSec, 4.5);
+    assert.equal(bH.trailingPauseSec, 1.7);
+    assert.ok(bH.holdSec >= Q_HOLD_MIN_SEC);
+
+    assert.equal(bI.holdSec, 6.5);
+    assert.equal(bI.trailingPauseSec, 1.7);
+    assert.ok(bI.holdSec >= Q_HOLD_MIN_SEC);
+
+    const lessonRes = await synthesizeLessonAudio({
+      id: 'trailing-pause-lesson',
+      beats: [
+        { name: 'l.normBreath', say: 'Watch this reveal. [pause breath]' },
+        { name: 'l.predictBreath', predict: { q: 'Guess?' }, say: 'What happens next? [pause breath]' },
+      ],
+    }, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      sampleRate: 24000,
+      cacheDir: path.join(TMP, 'cache-trailing-pause-lesson'),
+      synth,
+    });
+    assert.equal(lessonRes.timings[0].hold, 0);
+    assert.equal(lessonRes.beatClips[0].hold, 0);
+    assert.equal(lessonRes.timings[1].hold, 4.5);
+    assert.equal(lessonRes.beatClips[1].hold, 4.5);
+  });
+});
+
+describe('Sprint 6 M4 stop normalization & legacy beat.holdSec 1:1 parity with video-stage.js', () => {
+  test('resolveBeatHoldSec and resolveEffectiveBeatHoldSec match video-stage.js on padded/mixed-case stop, whitespace stop, and legacy holdSec', () => {
+    const enginePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine', 'video-stage.js');
+    const ctx = vm.createContext({
+      Ink: {},
+      console: { warn() {}, log() {}, error() {} },
+    });
+    vm.runInContext(fs.readFileSync(enginePath, 'utf8'), ctx, { filename: enginePath });
+    const { draftBeatTiming, compileTimeline } = ctx.Ink.video;
+
+    const calm = AUDIO_PRESETS['calm-tutor'];
+    const breathSegs = parsePauseSegments('Solve it. [pause breath]');
+    const revealBreathSegs = parsePauseSegments('Reveal it. [pause breath]');
+
+    // 1. Mixed-case / whitespace-padded stop: ' Compute ' -> 6.5s, 3.5s floor, and does not absorb trailing [pause breath]
+    assert.equal(resolveBeatHoldSec({ stop: ' Compute ' }, calm), 6.5);
+    assert.equal(draftBeatTiming({ stop: ' Compute ', narration: 'Solve it.' }).holdSec, 6.5);
+
+    assert.equal(resolveBeatHoldSec({ stop: ' Compute ', holds: { postSec: 1.0 } }, calm), 3.5);
+    assert.equal(draftBeatTiming({ stop: ' Compute ', holds: { postSec: 1.0 }, narration: 'Solve it.' }).holdSec, 3.5);
+
+    assert.deepEqual(
+      resolveEffectiveBeatHoldSec({ stop: ' Compute ' }, calm, breathSegs),
+      { holdSec: 6.5, rawHoldSec: 6.5, trailingPauseSec: 1.7 },
+    );
+    assert.equal(draftBeatTiming({ stop: ' Compute ', narration: 'Solve it. [pause breath]' }).holdSec, 6.5);
+
+    assert.equal(resolveBeatHoldSec({ stop: { prompt: 'Think?' } }, calm), 4.5);
+    assert.equal(resolveBeatHoldSec({ stop: [] }, calm), 1.5);
+
+    // 2. Whitespace-only stop: '   ' -> NOT a stop (1.5s normal hold, absorbs trailing [pause breath] to 0)
+    assert.equal(resolveBeatHoldSec({ stop: '   ' }, calm), 1.5);
+    assert.deepEqual(
+      resolveEffectiveBeatHoldSec({ stop: '   ' }, calm, revealBreathSegs),
+      { holdSec: 0, rawHoldSec: 1.5, trailingPauseSec: 1.7 },
+    );
+    assert.equal(draftBeatTiming({ stop: '   ', narration: 'Reveal it. [pause breath]' }).holdSec, 0.7);
+    const tlWhitespace = compileTimeline({
+      id: 'm4-whitespace-stop',
+      scenes: [{
+        id: 's01',
+        beats: [
+          { id: 's01.a', stop: '   ', narration: 'Reveal it. [pause breath]' },
+          { id: 's01.b', stop: ' Compute ', narration: 'Compute it. [pause breath]' },
+        ],
+      }],
+    }, null);
+    assert.equal(tlWhitespace.beats[0].holdSec, 0.7);
+    assert.equal(tlWhitespace.holds.find((h) => h.beatId === 's01.a' && h.kind !== 'pause')?.kind, 'inter-beat');
+    assert.equal(tlWhitespace.beats[1].holdSec, 6.5);
+    assert.equal(tlWhitespace.holds.find((h) => h.beatId === 's01.b' && h.kind !== 'pause')?.kind, 'predict');
+
+    // 3. Legacy beat.holdSec support, 3.5s stop floor, and precedence: holds.postSec > audioHold > holdSec
+    assert.equal(resolveBeatHoldSec({ holdSec: 4 }, calm), 4);
+    assert.equal(draftBeatTiming({ holdSec: 4, narration: 'Legacy.' }).holdSec, 4);
+
+    assert.equal(resolveBeatHoldSec({ think: true, holdSec: 1.0 }, calm), 3.5);
+    assert.equal(draftBeatTiming({ think: true, holdSec: 1.0, narration: 'Think.' }).holdSec, 3.5);
+
+    assert.equal(resolveBeatHoldSec({ holdSec: 4, audioHold: 2.2 }, calm), 2.2);
+    assert.equal(draftBeatTiming({ holdSec: 4, audioHold: 2.2, narration: 'Hold.' }).holdSec, 2.2);
+
+    assert.equal(resolveBeatHoldSec({ holdSec: 4, audioHold: 2.2, holds: { postSec: 3.1 } }, calm), 3.1);
+    assert.equal(draftBeatTiming({ holdSec: 4, audioHold: 2.2, holds: { postSec: 3.1 }, narration: 'Hold.' }).holdSec, 3.1);
+
+    assert.equal(resolveBeatHoldSec({ holdSec: 4, holds: { postSec: 3.1 } }, calm), 3.1);
+    assert.equal(draftBeatTiming({ holdSec: 4, holds: { postSec: 3.1 }, narration: 'Hold.' }).holdSec, 3.1);
+
+    for (const badHold of [null, '', '   ', false, Number.NaN, [], {}]) {
+      assert.equal(resolveBeatHoldSec({ holdSec: badHold }, calm), 1.5);
+      assert.equal(resolveBeatHoldSec({ think: true, holdSec: badHold }, calm), 4.5);
+    }
+  });
+
+  test('buildEpisodeNarration and synthesizeLessonAudio honor M4 stop normalization and legacy beat.holdSec end-to-end', async () => {
+    const { synth } = createMockSynth({ baseWpmAtRate1: 150, sampleRate: 24000 });
+    const ep = {
+      id: 'm4-parity-ep',
+      scenes: [{
+        id: 's01',
+        beats: [
+          { id: 'b.compTrim', stop: ' Compute ', narration: 'Compute value now. [pause breath]' },
+          { id: 'b.compFloor', stop: ' Compute ', holds: { postSec: 1.0 }, narration: 'Compute floor test.' },
+          { id: 'b.wsPlain', stop: '   ', narration: 'Whitespace stop plain.' },
+          { id: 'b.wsBreath', stop: '   ', narration: 'Whitespace stop breath. [pause breath]' },
+          { id: 'b.holdSec4', holdSec: 4, narration: 'Legacy holdSec four.' },
+          { id: 'b.thinkHoldSec1', think: true, holdSec: 1.0, narration: 'Think legacy clamp.' },
+          { id: 'b.precAudioHold', holdSec: 4, audioHold: 2.2, narration: 'AudioHold beats holdSec.' },
+          { id: 'b.precPostSec', holdSec: 4, audioHold: 2.2, holds: { postSec: 3.1 }, narration: 'PostSec beats all.' },
+        ],
+      }],
+    };
+
+    const epRes = await buildEpisodeNarration(ep, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      sampleRate: 24000,
+      cacheDir: path.join(TMP, 'cache-m4-ep'),
+      synth,
+    });
+
+    assert.equal(epRes.cues.beats['b.compTrim'].holdSec, 6.5);
+    assert.equal(epRes.cues.beats['b.compFloor'].holdSec, 3.5);
+    assert.equal(epRes.cues.beats['b.wsPlain'].holdSec, 1.5);
+    assert.equal(epRes.cues.beats['b.wsBreath'].holdSec, 0);
+    assert.equal(epRes.cues.beats['b.holdSec4'].holdSec, 4);
+    assert.equal(epRes.cues.beats['b.thinkHoldSec1'].holdSec, 3.5);
+    assert.equal(epRes.cues.beats['b.precAudioHold'].holdSec, 2.2);
+    assert.equal(epRes.cues.beats['b.precPostSec'].holdSec, 3.1);
+
+    const lessonRes = await synthesizeLessonAudio({
+      id: 'm4-parity-lesson',
+      beats: [
+        { name: 'l.compTrim', stop: ' Compute ', say: 'Compute value now. [pause breath]' },
+        { name: 'l.wsBreath', stop: '   ', say: 'Whitespace stop breath. [pause breath]' },
+        { name: 'l.holdSec4', holdSec: 4, say: 'Legacy holdSec four.' },
+        { name: 'l.thinkHoldSec1', think: true, holdSec: 1.0, say: 'Think legacy clamp.' },
+      ],
+    }, {
+      preset: 'calm-tutor',
+      adaptiveWpm: false,
+      sampleRate: 24000,
+      cacheDir: path.join(TMP, 'cache-m4-lesson'),
+      synth,
+    });
+
+    assert.deepEqual(lessonRes.timings.map((t) => t.hold), [6.5, 0, 4, 3.5]);
   });
 });

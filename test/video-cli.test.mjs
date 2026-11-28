@@ -289,7 +289,7 @@ if (isMain) {
               { at: 'clause:1', focus: ['formulaCard'], glowClass: 'container' },
             ],
             result: true,
-            holds: { leadSec: 0.3, postSec: 1.7 },
+            holds: { leadSec: 0.3, postSec: part >= 2 ? 4.5 : 1.7 },
           },
         ],
       },
@@ -606,6 +606,89 @@ describe('cli/main.mjs flag registration & command dispatch', () => {
     });
   });
 
+  test('tools/chrome.mjs: timed-out, closed, or detached sessions reject immediately with close reason instead of Session with given id not found', async () => {
+    // 1. Unit check on createCdpSender: Target.detachedFromTarget & Inspector.detached
+    const detached = [];
+    const fakeWs = { readyState: 1, send() {} };
+    const cdp = createCdpSender(fakeWs, {
+      timeoutMs: 5000,
+      onSessionDetached: (sessionId, reason) => {
+        detached.push({ sessionId, reason });
+      },
+    });
+    const pA = cdp.send('Runtime.evaluate', { expression: '1' }, 'sess-A', 5000);
+    const pB = cdp.send('Runtime.evaluate', { expression: '2' }, 'sess-B', 5000);
+    const pC = cdp.send('Runtime.evaluate', { expression: '3' }, 'sess-C', 5000);
+
+    fakeWs.onmessage({
+      data: JSON.stringify({
+        method: 'Target.detachedFromTarget',
+        params: { sessionId: 'sess-A', targetId: 't-A' },
+      }),
+    });
+    await assert.rejects(pA, /CDP session closed \(Target\.detachedFromTarget\)/);
+    assert.deepEqual(detached, [{ sessionId: 'sess-A', reason: 'CDP session closed (Target.detachedFromTarget)' }]);
+
+    fakeWs.onmessage({
+      data: JSON.stringify({
+        method: 'Inspector.detached',
+        sessionId: 'sess-C',
+        params: { reason: 'Render process gone.' },
+      }),
+    });
+    await assert.rejects(pC, /CDP session closed \(Inspector\.detached: Render process gone\.\)/);
+    assert.equal(detached.length, 2);
+    assert.equal(detached[1].sessionId, 'sess-C');
+
+    // Session B remains live and resolves cleanly for id=2
+    fakeWs.onmessage({ data: JSON.stringify({ id: 2, result: { ok: true } }) });
+    assert.deepEqual(await pB, { ok: true });
+    cdp.closePending('done');
+
+    // 2. Real Chromium check: timed-out & closed pages reject immediately with close reason
+    const dummyHtml = path.join(TMP, 'session-close-check.html');
+    fs.writeFileSync(dummyHtml, '<!doctype html><html><body><script>window.__ink={ready:Promise.resolve()};</script></body></html>', 'utf8');
+    await withBrowser(async (browser) => {
+      const p1 = await browser.page(pathToFileURL(dummyHtml), { width: 640, height: 360 });
+      try {
+        await assert.rejects(
+          () => p1.eval('new Promise(() => {})', { timeoutMs: 150 }),
+          /CDP command "Runtime\.evaluate" timed out after 150 ms/,
+        );
+        const t0 = Date.now();
+        await assert.rejects(
+          () => p1.eval('1 + 1'),
+          (err) => {
+            assert.match(err.message, /CDP session closed after timeout: CDP command "Runtime\.evaluate" timed out after 150 ms/);
+            assert.doesNotMatch(err.message, /Session with given id not found/);
+            return true;
+          },
+        );
+        assert.ok(Date.now() - t0 < 1000, 'subsequent eval on timed-out page must reject immediately');
+
+        const p2 = await browser.page(pathToFileURL(dummyHtml), { width: 640, height: 360 });
+        try {
+          assert.equal(await p2.eval('1 + 1'), 2, 'shared browser stays healthy after p1 timeout');
+          await p2.close();
+          const t1 = Date.now();
+          await assert.rejects(
+            () => p2.eval('1 + 1'),
+            (err) => {
+              assert.match(err.message, /CDP session closed: Page closed/);
+              assert.doesNotMatch(err.message, /Session with given id not found/);
+              return true;
+            },
+          );
+          assert.ok(Date.now() - t1 < 1000, 'subsequent eval on closed page must reject immediately');
+        } finally {
+          await p2.close();
+        }
+      } finally {
+        await p1.close();
+      }
+    });
+  });
+
   test('bin/ink dispatches learner, series, profile, lesson profile/series, and video --help', () => {
     assert.equal(runInk(['profile', '--json']).status, 0);
     assert.equal(runInk(['learner', 'show', '--topic', 't-interval', '--prereqs', 'mean,sd']).status, 0);
@@ -736,7 +819,7 @@ describe('Bitrate cap math & init scaffolding', () => {
     assert.equal(scaffoldEp.audio.preset, 'calm-tutor');
     assert.equal(scaffoldEp.audio.rate, 0.87);
     assert.deepEqual(scaffoldEp.scenes[0].beats[0].holds, { leadSec: 0.3, postSec: 1.5 });
-    assert.deepEqual(scaffoldEp.scenes[0].beats[1].holds, { leadSec: 0.3, postSec: 1.7 });
+    assert.deepEqual(scaffoldEp.scenes[0].beats[1].holds, { leadSec: 0.3, postSec: 4.5 });
     assert.ok(scaffoldEp.scenes[0].beats[0].narration.includes('[pause 0.7]'));
     assert.ok(scaffoldEp.scenes[0].beats[1].narration.includes('[pause 0.7]'));
 

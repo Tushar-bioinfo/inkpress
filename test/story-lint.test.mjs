@@ -10,8 +10,11 @@ import vm from 'node:vm';
 import {
   CALM_TUTOR_HOLDS as AUDIO_HOLDS,
   CALM_TUTOR_WPM_BOUNDS as AUDIO_WPM_BOUNDS,
+  resolveBeatHoldSec,
+  resolveEffectiveBeatHoldSec,
 } from '../cli/audio.mjs';
-import { normalizeForSpeech } from '../cli/audio-text.mjs';
+import { normalizeForSpeech, parsePauseSegments } from '../cli/audio-text.mjs';
+import { interpolateEpisodeWithNumbers } from '../cli/video.mjs';
 import {
   BEAT_PACING_BOUNDS,
   BUILTIN_PHONETIC_LEAKS,
@@ -730,14 +733,14 @@ test('6. calmPacing (W5 sync): passes [112, 155], warns [102..111] & [159..168],
     leadSec: 0.3,
     holdSec: 1.5,
     resultHoldSec: 1.7,
-    predictHoldSec: 5.5,
+    predictHoldSec: 4.5,
     computeHoldSec: 6.5,
   });
   assert.equal(CALM_PACING_BOUNDS.rate, 0.87);
   assert.equal(CALM_PACING_BOUNDS.leadSec, 0.30);
   assert.equal(CALM_PACING_BOUNDS.holdSec, 1.50);
   assert.equal(CALM_PACING_BOUNDS.resultHoldSec, 1.70);
-  assert.equal(CALM_PACING_BOUNDS.predictHoldSec, 5.50);
+  assert.equal(CALM_PACING_BOUNDS.predictHoldSec, 4.50);
   assert.equal(CALM_PACING_BOUNDS.computeHoldSec, 6.50);
   assert.equal(CALM_PACING_BOUNDS.passMin, 112);
   assert.equal(CALM_PACING_BOUNDS.passMax, 155);
@@ -2456,7 +2459,7 @@ test('16. W5 breath pauses ([pause breath], [pause 1.5]..[pause 2.0], [pause sho
         layout: 'solo',
         beats: [{
           id: 's01.a',
-          narration: 'Water molecules move steadily across the selective membrane [pause short] toward higher solute density [pause breath] raising hydrostatic column height until crossing rates match cleanly [pause 1.5] at balance.',
+          narration: 'Water molecules move steadily across the selective membrane [pause short] toward higher solute density [pause point] raising hydrostatic column height until crossing rates match cleanly [pause 1.5] at balance [pause breath].',
           shows: [
             { claim: 'membrane plot', target: 'membranePlot', at: 'clause:0' },
             { claim: 'flux balance tag', target: 'fluxOverlay', at: 'pause:1' },
@@ -2541,15 +2544,15 @@ test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pause
         {
           id: 's01.b',
           result: true,
-          // 27 words @ 135 WPM = 12.0s + 1.7s [pause breath] + 0.30 lead + 1.70 resultHold = 15.7s
-          narration: 'Notice how net solvent influx slows smoothly [pause breath] until rising fluid column pressure balances concentration push exactly at steady osmotic equilibrium inside the vertical glass tube chamber now.',
+          // 27 words @ 135 WPM = 12.0s + 1.7s [pause breath] + 0.30 lead + max(0, 1.70 - 1.70) hold = 14.0s
+          narration: 'Notice how net solvent influx slows smoothly until rising fluid column pressure balances concentration push exactly at steady osmotic equilibrium inside the vertical glass tube chamber now. [pause breath]',
           shows: [{ claim: 'equilibrium height', target: 'osmosisPlot', at: 'clause:0' }],
           subCues: [{ at: 'clause:0', solo: ['osmosisPlot'] }],
         },
         {
           id: 's01.c',
           stop: 'predict',
-          // 21 words @ 135 WPM = 9.3333..s (9.33) + 1.5s pause + 0.30 lead + 5.50 predictHold = 16.6333..s (16.63)
+          // 21 words @ 135 WPM = 9.3333..s (9.33) + 1.5s pause + 0.30 lead + 4.50 predictHold = 15.6333..s (15.63)
           narration: 'Before doubling external salt solute concentration outside [pause 1.5] predict whether equilibrium column height rises drops or stays completely unchanged right away here.',
           shows: [{ claim: 'predict height', target: 'osmosisPlot', at: 'clause:0' }],
           subCues: [{ at: 'clause:0', solo: ['osmosisPlot'] }],
@@ -2583,7 +2586,7 @@ test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pause
     assert.equal(draftRes.warns.length, 0, JSON.stringify(draftRes.warns));
     assert.equal(draftRes.estPreset, 'calm-tutor');
     assert.equal(draftRes.estTargetWpm, 135);
-    assert.equal(draftRes.estDurSec, 79.47);
+    assert.equal(draftRes.estDurSec, 76.77);
     assert.equal(draftRes.beatEstDurSec.length, 5);
 
     assert.deepEqual(draftRes.beatEstDurSec[0], {
@@ -2603,8 +2606,8 @@ test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pause
       spokenSec: 12,
       pauseSec: 1.7,
       leadSec: 0.3,
-      holdSec: 1.7,
-      estDurSec: 15.7,
+      holdSec: 0,
+      estDurSec: 14,
     });
     assert.deepEqual(draftRes.beatEstDurSec[2], {
       beatId: 's01.c',
@@ -2613,8 +2616,8 @@ test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pause
       spokenSec: 9.33,
       pauseSec: 1.5,
       leadSec: 0.3,
-      holdSec: 5.5,
-      estDurSec: 16.63,
+      holdSec: 4.5,
+      estDurSec: 15.63,
     });
     assert.deepEqual(draftRes.beatEstDurSec[3], {
       beatId: 's01.d',
@@ -2644,7 +2647,7 @@ test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pause
     assert.equal(lines[0], 'OK   osmosis-est (0 warns)');
     assert.equal(
       lines[1],
-      'EST  estDurSec=79.5s (135 WPM, calm-tutor) | s01.a=14.5s, s01.b=15.7s, s01.c=16.6s, s01.d=16.4s, s01.e=16.3s',
+      'EST  estDurSec=76.8s (135 WPM, calm-tutor) | s01.a=14.5s, s01.b=14.0s, s01.c=15.6s, s01.d=16.4s, s01.e=16.3s',
     );
 
     // runVideoLint --draft --json emits estDurSec + beatEstDurSec
@@ -2659,7 +2662,7 @@ test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pause
     }
     assert.equal(jsonExit, 0);
     const parsedJson = JSON.parse(logs.join('\n'));
-    assert.equal(parsedJson.estDurSec, 79.47);
+    assert.equal(parsedJson.estDurSec, 76.77);
     assert.equal(parsedJson.beatEstDurSec.length, 5);
 
     // Profile-derived targetWpm override and single-beat helper + standard-clip preset
@@ -2683,7 +2686,8 @@ test('17. W6 pre-TTS estDurSec: computes total & per-beat estDurSec across pause
     });
     assert.equal(singleBeatEst.words, 2);
     assert.equal(singleBeatEst.pauseSec, 1.7);
-    assert.equal(singleBeatEst.estDurSec, 4.39);
+    assert.equal(singleBeatEst.holdSec, 0);
+    assert.equal(singleBeatEst.estDurSec, 2.89);
   } finally {
     ep.cleanup();
   }
@@ -2777,6 +2781,7 @@ test('19. W2 attention choreography: accepts partId:subKey, @tag, spotlight (zoo
             id: 's01.c',
             narration: 'Keep the denominator steady across the beat [pause 0.7] while tagging the matching bar cells cleanly.',
             focus: 'eq:den',
+            twins: [],
             shows: [{ claim: 'denominator and bars match', target: 'bars', at: 'clause:0' }],
             subCues: [
               { at: 'clause:1', reveal: ['bars'], focus: '@tp' },
@@ -2883,11 +2888,14 @@ test('19. W2 attention choreography: accepts partId:subKey, @tag, spotlight (zoo
 });
 
 // ---------- 20. GATE6_RUBRICS W1/W2/W3 alignment ----------
-test('20. GATE6_RUBRICS: reflects W1 focus (4 Rose pens P1-P4, N1 Night quiet halo, 0.30+blur/0.42), W2 rejected: 1 margin bracket, and W3 custom assets/camera/one-thing', () => {
+test('20. GATE6_RUBRICS: reflects W1 focus (4 Rose pens P1-P4, N1 Night quiet halo, 0.35+blur/0.42), W2 rejected: 1 margin bracket, and W3 custom assets/camera/one-thing', () => {
   const rubric = GATE6_RUBRICS.fullPlateCraft;
   const sayRubric = GATE6_RUBRICS.sayItShowIt;
   assert.match(GATE6_RUBRICS.calmPacing, /Natural Flow/);
+  assert.match(GATE6_RUBRICS.calmPacing, /no word cap/);
   assert.match(GATE6_RUBRICS.calmPacing, /\[pause point\] \(1\.3s\)/);
+  assert.match(GATE6_RUBRICS.calmPacing, /\[pause breath\]/);
+  assert.equal(/30-65 words/.test(GATE6_RUBRICS.calmPacing), false, 'stale 30-65 beat word cap must be removed from calmPacing rubric');
   assert.ok(!/flipped duotone/i.test(rubric), `stale flipped duotone text must be removed: ${rubric}`);
   assert.ok(!rubric.includes('0.38/0.42'), `stale 0.38/0.42 dim must be removed: ${rubric}`);
   assert.ok(!/struck cleanly/i.test(sayRubric), `stale struck cleanly text must be removed: ${sayRubric}`);
@@ -2899,7 +2907,7 @@ test('20. GATE6_RUBRICS: reflects W1 focus (4 Rose pens P1-P4, N1 Night quiet ha
     'Rose 4 locked duotone pens P1-P4',
     'no glow',
     'Night N1 quiet halo',
-    '0.30+blur/0.42',
+    '0.35+blur/0.42',
     'zoom >= 1.08x',
     'attentionChoreography',
     'canvasUtilization',
@@ -3556,41 +3564,41 @@ test('24. multi-lit-sentence: rejects > 1 undeclared focus key per sentence/at-s
   // and 2 keys allowed when declared in twins on the SAME event (subCue, shot, spotlight, or beat)
   for (const [label, beatPatch, subCues] of [
     ['sequential single keys + back/cut/release', {}, [
-      { at: 'clause:0', shot: 'lean', target: 'eqBox', focus: 'eqBox:a' },
+      { at: 'clause:0', shot: 'lean', target: 'eqBox', focus: 'eqBox:a', twins: [] },
       { at: 'clause:0+0.3', shot: 'cut' },
-      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b', twins: [] },
       { at: 'clause:1:end', release: true },
-      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c', twins: [] },
       { at: 'clause:2:end', shot: 'back' },
     ]],
     ['subCue.twins', {}, [
       { at: 'clause:0', shot: 'lean', target: 'eqBox', focus: ['eqBox:a', 'springProp'], twins: ['springProp'] },
-      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
-      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b', twins: [] },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c', twins: [] },
       { at: 'clause:2:end', shot: 'back' },
     ]],
     ['shot.twins', {}, [
       { at: 'clause:0', shot: { verb: 'lean', target: 'eqBox', focus: ['eqBox:a', 'springProp'], twins: ['springProp'] } },
-      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
-      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b', twins: [] },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c', twins: [] },
       { at: 'clause:2:end', shot: 'back' },
     ]],
     ['shot.twins overrides outer empty twins', {}, [
       { at: 'clause:0', twins: [], shot: { verb: 'lean', target: 'eqBox', focus: ['eqBox:a', 'springProp'], twins: ['springProp'] } },
-      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
-      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b', twins: [] },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c', twins: [] },
       { at: 'clause:2:end', shot: 'back' },
     ]],
     ['spotlight.twins + beat.twins', { twins: ['springProp'] }, [
       { at: 'clause:0', shot: 'lean', target: 'eqBox', spotlight: { targets: ['eqBox:a', 'springProp'], twins: ['springProp'] } },
-      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
-      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b', twins: [] },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c', twins: [] },
       { at: 'clause:2:end', shot: 'back' },
     ]],
     ['beat.focus + beat.twins', { focus: ['eqBox:a', 'springProp'], twins: ['springProp'] }, [
       { at: 'clause:0', camera: 'eqBox' },
-      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b' },
-      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c' },
+      { at: 'clause:1', shot: 'walk', focus: 'eqBox:b', twins: [] },
+      { at: 'clause:2', shot: 'walk', focus: 'eqBox:c', twins: [] },
       { at: 'clause:2:end', shot: 'back' },
     ]],
   ]) {
@@ -4012,7 +4020,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
           shows: [{ claim: 'equation', target: 'eqThree', at: 'clause:0' }],
           subCues: [
             { at: 'clause:0', shot: 'lean', target: 'eqThree', focus: 'eqThree:y' },
-            { at: 'clause:1', shot: 'back' },
+            { at: 'clause:1', shot: 'back', twins: [] },
           ],
         }],
       }],
@@ -4045,7 +4053,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
           shows: [{ claim: 'equation', target: 'eqThree', at: 'clause:0' }],
           subCues: [
             { at: 'clause:0', shot: 'lean', target: 'eqThree', focus: ['eqThree:y', 'eqThree:m', 'eqThree:x'], twins: ['eqThree:m', 'eqThree:x'] },
-            { at: 'clause:1', shot: 'back' },
+            { at: 'clause:1', shot: 'back', twins: [] },
           ],
         }],
       }],
@@ -4086,7 +4094,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
           subCues: [
             { at: 'clause:0', shot: 'lean', target: 'eqTwo', focus: ['eqTwo:a', 'eqTwo:b'], twins: ['eqTwo:b'] },
             { at: 'clause:1', shot: 'walk', focus: 'eqTwo:a' },
-            { at: 'clause:2', shot: 'back' },
+            { at: 'clause:2', shot: 'back', twins: [] },
           ],
         }],
       }],
@@ -4174,8 +4182,8 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
       initialParts: ['pictureProp', 'eqTwo'],
       shows: [{ claim: 'eq', target: 'eqTwo', at: 'clause:0' }],
       subCues: [
-        { at: 'clause:0', focus: 'eqTwo:a' },
-        { at: 'clause:1', solo: false, focus: 'eqTwo:b' },
+        { at: 'clause:0', focus: 'eqTwo:a', twins: [] },
+        { at: 'clause:1', solo: false, focus: 'eqTwo:b', twins: [] },
       ],
     }, false, null],
   ]) {
@@ -4220,7 +4228,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
           shows: [{ claim: 'alpha value', target: 'eqOne', at: 'clause:0' }],
           subCues: [
             { at: 'clause:0', shot: 'lean', target: 'eqOne', focus: 'eqOne:alpha' },
-            { at: 'clause:1', shot: 'back' },
+            { at: 'clause:1', shot: 'back', twins: [] },
           ],
         }],
       }],
@@ -4242,7 +4250,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
             { at: 'clause:0', shot: 'lean', target: 'eqThree', focus: 'eqThree:y' },
             { at: 'clause:1', shot: 'walk', focus: 'eqThree:m' },
             { at: 'clause:2', shot: 'walk', focus: 'eqThree:x' },
-            { at: 'clause:3', shot: 'back' },
+            { at: 'clause:3', shot: 'back', twins: [] },
           ],
         }],
       }],
@@ -4265,7 +4273,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
             { at: 'clause:1', shot: 'walk', focus: 'eqSix:k2' },
             { at: 'clause:2', shot: 'walk', focus: 'eqSix:k3' },
             { at: 'clause:3', shot: 'walk', focus: 'eqSix:k4' },
-            { at: 'clause:4', shot: 'back' },
+            { at: 'clause:4', shot: 'back', twins: [] },
           ],
         }],
       }],
@@ -4313,7 +4321,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
           id: 's01.a',
           narration: 'Here our helper builds one complete symbolic spatial sum right below the clean physical diagram on stage [pause point] before pulling smoothly wide again.',
           shows: [{ claim: 'helper eq', target: 'eqHelper', at: 'clause:0' }],
-          subCues: [{ at: 'clause:0', shot: 'lean', target: 'eqHelper', focus: 'eqHelper:x' }, { at: 'clause:1', shot: 'back' }],
+          subCues: [{ at: 'clause:0', shot: 'lean', target: 'eqHelper', focus: 'eqHelper:x' }, { at: 'clause:1', shot: 'back', twins: [] }],
         }],
       }],
       class: { cover: {}, knobs: [], moves: [], l3: {} },
@@ -4334,7 +4342,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
             { at: 'clause:0', shot: 'lean', target: 'eqHelper', focus: 'eqHelper:x' },
             { at: 'clause:1', shot: 'walk', focus: 'eqHelper:y' },
             { at: 'clause:2', shot: 'walk', focus: 'eqHelper:z' },
-            { at: 'clause:3', shot: 'back' },
+            { at: 'clause:3', shot: 'back', twins: [] },
           ],
         }],
       }],
@@ -4372,7 +4380,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
             subCues: [
               { at: 'clause:0', shot: 'lean', target: 'eq', focus: 'eq:a' },
               { at: 'clause:1', shot: 'walk', focus: 'eq:b' },
-              { at: 'clause:2', shot: 'back' },
+              { at: 'clause:2', shot: 'back', twins: [] },
             ],
           }],
         },
@@ -4385,7 +4393,7 @@ test('26. equation-not-walked (warn only): warns on < min(N, 4) distinct-key foc
             shows: [{ claim: 'eq s2', target: 'eq', at: 'clause:0' }],
             subCues: [
               { at: 'clause:0', shot: 'lean', target: 'eq', focus: 'eq:c' },
-              { at: 'clause:1', shot: 'back' },
+              { at: 'clause:1', shot: 'back', twins: [] },
             ],
           }],
         },
@@ -5108,8 +5116,16 @@ test('31. T1-5 doc guard: enforces W3/W2/W1 byte budgets, restored examples, BAD
   assert.ok(frRej.partStates.trapCard.effA > 0, `rejected trapCard must stay visible (effA=${frRej.partStates.trapCard.effA})`);
   assert.equal(frRej.partStates.trapCard.state, 'rejected');
   assert.ok(frRej.cam.scale <= 1.001, `camera must stay wide during rejection (scale=${frRej.cam.scale})`);
-  const twinOp = tl.focusOps.find((o) => Array.isArray(o.twins) && o.twins.length > 0);
-  assert.ok(twinOp, '§10 skeleton must compile twin focus cue');
+  const toyTwinOp = tl.focusOps.find((o) => Array.isArray(o.twins) && o.twins.some((t) => String(t).startsWith('toy:')));
+  assert.ok(toyTwinOp, '§10 skeleton must compile toy twin focus cue in s02.a');
+  for (const evalT of [toyTwinOp.t, toyTwinOp.t + 0.5]) {
+    const frToy = stageCtx.Ink.video.evaluateFrame(tl, evalT, skeletonResolved, false, skeletonNumbers);
+    assert.ok(frToy.partStates.toy.effA > 0, `twin toy must stay visible at t=${evalT} (effA=${frToy.partStates.toy.effA})`);
+    assert.ok(frToy.partStates.eq.effA > 0, `twin eq must stay visible at t=${evalT} (effA=${frToy.partStates.eq.effA})`);
+    assert.ok(frToy.cam.scale <= 1.001, `camera must stay wide for toy twins at t=${evalT} (scale=${frToy.cam.scale})`);
+  }
+  const twinOp = tl.focusOps.find((o) => Array.isArray(o.twins) && o.twins.includes('picture:bead'));
+  assert.ok(twinOp, '§10 skeleton must compile picture:bead twin focus cue in s02.b');
   for (const evalT of [twinOp.t, twinOp.t + 0.5]) {
     const frTwin = stageCtx.Ink.video.evaluateFrame(tl, evalT, skeletonResolved, false, skeletonNumbers);
     assert.ok(frTwin.partStates.picture.effA > 0, `twin picture must stay visible at t=${evalT} (effA=${frTwin.partStates.picture.effA})`);
@@ -5120,6 +5136,8 @@ test('31. T1-5 doc guard: enforces W3/W2/W1 byte budgets, restored examples, BAD
   // 1. Exact byte budgets & frontmatter description length
   const skillBytes = Buffer.byteLength(skillText, 'utf8');
   const teachBytes = Buffer.byteLength(teachText, 'utf8');
+  assert.ok(skillBytes <= 4092, `plugin-video/SKILL.md must be <= 4092 B (Sprint 6 net <= 0 B), got ${skillBytes} B`);
+  assert.ok(teachBytes <= 24466, `plugin-video/TEACH-VIDEO.md must be <= 24466 B (Sprint 6 net <= 0 B), got ${teachBytes} B`);
   assert.ok(skillBytes <= 4096, `plugin-video/SKILL.md must be <= 4096 B, got ${skillBytes} B`);
   assert.ok(teachBytes <= 24576, `plugin-video/TEACH-VIDEO.md must be <= 24576 B, got ${teachBytes} B`);
   assert.ok(
@@ -5224,7 +5242,66 @@ test('31. T1-5 doc guard: enforces W3/W2/W1 byte budgets, restored examples, BAD
   assert.match(teachText, /Natural Flow rule/i);
   assert.match(teachText, /connected talk|connected sentences/i);
   assert.match(teachText, /\bBAD\b[\s\S]{0,160}\bGOOD\b/);
-  assert.match(skillText, /connected sentences,\s*never fragments/i);
+  assert.match(skillText, /plain global English,\s*one idea per beat \(no word cap\)/i);
+  assert.match(skillText, /say the why and every middle step/i);
+  assert.match(skillText, /`?\[pause breath\]`? only at beat end/i);
+  assert.match(skillText, /split beats by idea, never trim depth/i);
+  assert.match(skillText, /each met alone earlier in this scene/i);
+  assert.match(teachText, /each met alone earlier in this scene/i);
+  assert.match(teachText, /visible and fully dimmed/i);
+  assert.match(ex2, /(?:two thousand nine hundred eighty-one|2981)/i, '§8.2 must speak T=0.5 exponential value');
+  assert.match(ex2, /(?:three thousand forty-three|3043)/i, '§8.2 must speak T=0.5 sum');
+  assert.match(ex2, /(?:three point seven nine|3\.79)/i, '§8.2 must speak T=3 exponential value');
+  assert.match(ex2, /(?:seven point one four|7\.14)/i, '§8.2 must speak T=3 sum');
+  assert.equal(/logits[\s\S]{0,120}one hundred percent/i.test(ex2), false, '§8.2 must NOT describe logits in percent units');
+  assert.match(ex3, /\bdecision threshold\b/i, '§8.3 must include decision threshold');
+
+  // M8 R2: single-idea beat splits & exact 100.0% baseline softmax normalization
+  const beatBlocks = (text) => text.match(/^> ".*"$/gm) || [];
+  const ex1Beats = beatBlocks(ex1);
+  assert.ok(ex1Beats.some((b) => /\btails\b/i.test(b) && !/one-sided cutoff/i.test(b)), '§8.1 must put tails in its own beat');
+  assert.ok(ex1Beats.some((b) => /one-sided cutoff/i.test(b) && !/\btails\b/i.test(b)), '§8.1 must split one-sided cutoff into a separate beat');
+  assert.ok(ex1Beats.some((b) => /degrees of freedom/i.test(b) && !/one point seven seven one/i.test(b) && !/critical value/i.test(b)), '§8.1 must isolate degrees of freedom beat');
+  assert.ok(ex1Beats.some((b) => /one point seven seven one/i.test(b) && /five plus five/i.test(b) && !/critical value/i.test(b)), '§8.1 must isolate rejected 1.771 trap beat');
+  assert.ok(ex1Beats.some((b) => /two point one six zero/i.test(b) && /critical value/i.test(b) && !/degrees of freedom/i.test(b)), '§8.1 must isolate 2.160 critical value beat');
+  assert.match(ex1, /Beats 4–6:/, '§8.1 Shots must renumber Beat 4 to Beats 4–6');
+  const ex2Beats = beatBlocks(ex2);
+  assert.match(ex2, /eighty-four point four[^\n]*eleven point four[^\n]*four point two/i, '§8.2 baseline softmax must sum to 100.0% (84.4 / 11.4 / 4.2)');
+  assert.equal(/eighty-four percent,\s*roof eleven,\s*and moon four/i.test(ex2), false, '§8.2 must NOT use 99% rounded baseline sum');
+  assert.ok(ex2Beats.some((b) => /dial called temperature/i.test(b) && !/zero point five/i.test(b) && !/turn temperature to three/i.test(b)), '§8.2 must isolate temperature dial intro beat');
+  assert.ok(ex2Beats.some((b) => /zero point five/i.test(b) && /three thousand forty-three/i.test(b) && !/turn temperature to three/i.test(b)), '§8.2 must isolate T=0.5 worked case beat');
+  assert.ok(ex2Beats.some((b) => /turn temperature to three/i.test(b) && /seven point one four/i.test(b) && !/zero point five/i.test(b)), '§8.2 must isolate T=3 worked case beat');
+  const ex3Beats = beatBlocks(ex3);
+  assert.ok(ex3Beats.some((b) => /\bsensitivity\b/i.test(b) && !/false positive rate/i.test(b)), '§8.3 must split sensitivity into its own beat');
+  assert.ok(ex3Beats.some((b) => /Of all healthy people, the share we flag by mistake is the false positive rate\./i.test(b) && !/\bsensitivity\b/i.test(b)), '§8.3 must define false positive rate over all healthy people in its own beat');
+  const sec9Beats = beatBlocks(section9);
+  assert.ok(sec9Beats.some((b) => /lambda at zero/i.test(b) && /thirty-one point eight one/i.test(b) && !/lambda to two/i.test(b) && !/Refitting/i.test(b)), '§9 must isolate lambda=0 case');
+  assert.ok(sec9Beats.some((b) => /lambda to two/i.test(b) && /sixty-three point six two/i.test(b) && !/lambda at zero/i.test(b) && !/Refitting/i.test(b)), '§9 must isolate lambda=2 case');
+  assert.ok(sec9Beats.some((b) => /Refitting/i.test(b) && /zero point seven six/i.test(b) && !/lambda at zero/i.test(b) && !/lambda to two/i.test(b)), '§9 must isolate refitted case');
+  assert.equal(/2\.5\s*px/i.test(skillText), false, 'SKILL.md must not contain 2.5 px blur literal');
+  assert.equal(/2\.5\s*px/i.test(teachText), false, 'TEACH-VIDEO.md must not contain 2.5 px blur literal');
+  assert.equal(/blur[^\n]*2\.5/i.test(skillText), false, 'SKILL.md must not contain 2.5 blur literal');
+  assert.equal(/blur[^\n]*2\.5/i.test(teachText), false, 'TEACH-VIDEO.md must not contain 2.5 blur literal');
+  assert.match(teachText, /<=\s*14[^\n]*18[^\n]*110/);
+  assert.match(teachText, /3\.5`?\s*s/);
+  assert.match(teachText, /shot\.twins[^\n]*twins:\s*\[\]/);
+  assert.match(teachText, /\{\s*\{a\.b\}\s*\}/);
+
+  // Wave 2 doc guards (Show don't assume, plot grounding, growth drawn + toy capacity, small craft payoffs, Q-B card focus, 4-pen toy rule)
+  assert.equal(
+    briefChecks[3],
+    '- Does every changing number actually change in the drawn picture (sized for the max count), not just a text label?',
+    'Brief check #4 must ask about changing numbers changing in the drawn picture (sized for max count)',
+  );
+  assert.match(skillText, /max spoken count[^\n]*growth changes the picture/i, 'SKILL.md must require sizing for max spoken count');
+  assert.match(teachText, /minute cap cuts scope[^\n]*never middle steps/i, 'TEACH-VIDEO.md must state minute cap cuts scope, never middle steps');
+  assert.match(teachText, /walk 1-2 concrete toy points onto axes aloud/i, 'TEACH-VIDEO.md must document plot/axis grounding');
+  assert.match(teachText, /Growth drawn, not written/i, 'TEACH-VIDEO.md must include Growth drawn, not written');
+  assert.match(teachText, /Small craft payoffs[^\n]*~2 s settle hold/i, 'TEACH-VIDEO.md must include small craft payoffs (~2 s settle hold)');
+  assert.match(teachText, /0\.35[^\n]*1\.2 px[^\n]*NEVER hand-draw question text\/banner/i, 'TEACH-VIDEO.md must forbid hand-drawing Q-B question text/banner');
+  assert.match(teachText, /think\.target/i, 'TEACH-VIDEO.md must point think.target at visual scene part');
+  assert.match(teachText, /shows\[\][^\n]*fx\.travel[^\n]*shot\.focus[^\n]*shot\.twins/i, 'TEACH-VIDEO.md must require shows[] & fx.travel keyed targets to be lit');
+  assert.match(teachText, /4 locked pens \+ shape\/pattern|4 pens \+ shape\/pattern/i, 'TEACH-VIDEO.md must enforce 4-pen + shape/pattern toy rule');
   for (const purpose of ['check', 'notice', 'predict', 'reassure', 'reframe', 'surprise']) {
     assert.match(teachText, new RegExp(`^\\s*-\\s*${purpose}:`, 'm'), `TEACH-VIDEO.md must document check-in purpose "${purpose}"`);
   }
@@ -5273,4 +5350,1781 @@ test('31. T1-5 doc guard: enforces W3/W2/W1 byte budgets, restored examples, BAD
   assert.ok(firstReadLine.includes('SKILL.md') && firstReadLine.includes('TEACH-VIDEO.md'), `First read must list SKILL.md + TEACH-VIDEO.md: ${firstReadLine}`);
   assert.equal(firstReadLine.includes('ink-motion/SKILL.md'), false, `First read must NOT list ink-motion/SKILL.md: ${firstReadLine}`);
   assert.equal(skillText.includes('../ink-motion/SKILL.md'), false, 'plugin-video/SKILL.md must NOT include ../ink-motion/SKILL.md');
+});
+
+// ---------- 32. Sprint 6: Removed beat word cap (110-word single-idea beat passes cleanly) ----------
+test('32. Sprint 6: removes beat word cap — 110-word single-idea beat with pauses and subCues passes cleanly', () => {
+  const longSingleIdeaNarration = [
+    'Before we check any table or draw any line, let us look closely at the water tank sitting in front of us on the table right now.',
+    '[pause 0.7] Inside the lower pipe, a steady valve lets exactly one tenth of the remaining water flow out during every single minute of the experiment.',
+    '[pause point] At minute zero, the upper tank holds eighty liters, so during the first minute one tenth leaves, which is eight liters, leaving seventy-two liters in the tank.',
+    '[pause point] During the second minute, the valve still opens for one tenth of what remains, so it removes seven point two liters and leaves sixty-four point eight liters.',
+    '[pause point] That is why the drop shrinks every single minute, because less water stays above the pipe. [pause breath]',
+  ].join(' ');
+  const wordCount = longSingleIdeaNarration.replace(/\[[^\]]+\]/g, ' ').trim().split(/\s+/).length;
+  assert.ok(wordCount >= 110, `expected >= 110 words in fixture, got ${wordCount}`);
+
+  const ep = makeTempEpisode({
+    assets: {
+      anchors: { 'tankProp:valve': { x: 400, y: 380, w: 320, h: 200 } },
+      parts: {
+        tankProp: { kind: 'mechanism', box: { x: 200, y: 160, w: 1480, h: 720 }, customPicture: true },
+      },
+    },
+    drawnProps: ['tankProp'],
+    episode: {
+      meta: { id: 'sprint6-no-word-cap', title: 'Idea-paced long beat', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['tankProp'],
+        beats: [{
+          id: 's01.a',
+          narration: longSingleIdeaNarration,
+          shows: [{ claim: 'water tank valve', kind: 'cutaway', cutaway: true, target: 'tankProp', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: { verb: 'center', target: 'tankProp' } },
+            { at: 'clause:1', shot: { verb: 'lean', target: 'tankProp:valve', frame: 'tankProp:valve' } },
+            { at: 'clause:2', shot: { verb: 'walk', focus: 'tankProp:min1' } },
+            { at: 'clause:3', shot: { verb: 'walk', focus: 'tankProp:min2' } },
+            { at: 'clause:4', shot: { verb: 'back' } },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  try {
+    const res = lintVideoEpisode(ep.dir, { draft: false });
+    assert.equal(res.ok, true, `110-word beat must pass without word-cap error: ${JSON.stringify(res.fails)}`);
+    assert.deepEqual(res.warns, [], `110-word single-idea beat with pauses/subCues must emit 0 warns: ${JSON.stringify(res.warns)}`);
+  } finally {
+    ep.cleanup();
+  }
+});
+
+// ---------- 33. Sprint 6: breath-mid-beat warning ----------
+test('33. breath-mid-beat (warn only): warns on mid-beat or duplicate [pause breath]; passes on single beat-end [pause breath]', () => {
+  const mk = (narration) => makeTempEpisode({
+    assets: {
+      anchors: { 'pic:sub': { x: 300, y: 240, w: 320, h: 200 } },
+      parts: { pic: { kind: 'mechanism', box: { x: 200, y: 160, w: 1480, h: 720 }, customPicture: true } },
+    },
+    drawnProps: ['pic'],
+    episode: {
+      meta: { id: 'breath-check', title: 'Breath check', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pic'],
+        beats: [{
+          id: 's01.a',
+          narration,
+          shows: [{ claim: 'mechanism', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: { verb: 'lean', target: 'pic:sub', frame: 'pic:sub' } },
+            { at: 'clause:1', shot: { verb: 'back' } },
+          ],
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  const mid = mk('First part ends here. [pause breath] Second part continues after it.');
+  const dup = mk('First step finishes. [pause point] Second step finishes. [pause breath] [pause breath]');
+  const trailingPause = mk('A step. [pause breath]… [pause 0.7]');
+  const okEnd = mk('First step finishes clearly. [pause point] Second step settles cleanly. [pause breath]');
+  const okPunct = mk('First step finishes clearly. [pause point] Second step settles cleanly. [pause breath].');
+  const okUnicodePunct = mk('A step. [pause breath]…');
+  try {
+    for (const [label, ep] of [['mid-beat', mid], ['duplicate', dup], ['trailing-pause', trailingPause]]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: warn-only rule must not fail: ${JSON.stringify(res.fails)}`);
+      const w = res.warns.find((x) => x.rule === 'breath-mid-beat');
+      assert.ok(w, `${label}: expected breath-mid-beat warn, got ${JSON.stringify(res.warns)}`);
+      assert.ok(w.fix.includes('observed') && w.fix.includes('limit'), `${label}: self-contained fix expected: ${w.fix}`);
+    }
+    for (const [label, ep] of [['beat-end', okEnd], ['beat-end+punct', okPunct], ['beat-end+unicode-ellipsis', okUnicodePunct]]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: ${JSON.stringify(res.fails)}`);
+      assert.equal(res.warns.filter((x) => x.rule === 'breath-mid-beat').length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+    }
+  } finally {
+    mid.cleanup();
+    dup.cleanup();
+    trailingPause.cleanup();
+    okEnd.cleanup();
+    okPunct.cleanup();
+    okUnicodePunct.cleanup();
+  }
+});
+
+// ---------- 34. Sprint 6: static-long-beat warning ----------
+test('34. static-long-beat (warn only): warns on >= 3 clauses with < ceil(clauses/2) active subCue clauses; passes when active', () => {
+  const mk = (narration, subCues, extraParts = {}, initialParts = ['pic'], beatExtras = {}) => makeTempEpisode({
+    assets: {
+      anchors: { 'pic:a': { x: 300, y: 240, w: 320, h: 200 } },
+      parts: {
+        pic: { kind: 'mechanism', box: { x: 200, y: 160, w: 1480, h: 720 }, customPicture: true },
+        ...extraParts,
+      },
+    },
+    drawnProps: ['pic', ...Object.keys(extraParts)],
+    episode: {
+      meta: { id: 'static-long', title: 'Static long beat', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts,
+        beats: [{
+          id: 's01.a',
+          narration,
+          shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+          subCues,
+          ...beatExtras,
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  const threeClauses = 'One opens cleanly. [pause point] Two explains step. [pause point] Three wraps up. [pause breath]';
+  const fourClauses = 'First clause opens cleanly. [pause point] Second clause explains step one. [pause point] Third clause explains step two. [pause point] Fourth clause wraps up. [pause breath]';
+  const fiveClauses = 'One opens. [pause point] Two steps. [pause point] Three compares. [pause point] Four checks. [pause point] Five closes. [pause breath]';
+  const twoClauses = 'First clause opens cleanly. [pause point] Second clause closes cleanly. [pause breath]';
+  const leadingPauseThree = '[pause 0.7] One opens cleanly. [pause point] Two explains step. [pause point] Three wraps up. [pause breath]';
+  const twoWithEllipsisTail = 'First step opens cleanly. [pause point] Second step wraps up cleanly. [pause breath]…';
+
+  const bad4 = mk(fourClauses, [
+    { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+    { at: 'clause:0:end', shot: { verb: 'back' } },
+  ]);
+  const bad5 = mk(fiveClauses, [
+    { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+    { at: 'clause:2', shot: { verb: 'back' } },
+  ]);
+  const badNoopReveal = mk(threeClauses, [
+    { at: 'clause:0', reveal: [] },
+    { at: 'clause:1', reveal: [] },
+  ]);
+  const badNoopSettled = mk(
+    threeClauses,
+    [
+      { at: 'clause:1', settled: 'pic' },
+      { at: 'clause:2', settled: 'pic2' },
+    ],
+    { pic2: { kind: 'mechanism', box: { x: 240, y: 200, w: 320, h: 200 }, customPicture: true } },
+    ['pic', 'pic2'],
+  );
+  const badRepeatWalk = mk(threeClauses, [
+    { at: 'clause:0', shot: { verb: 'walk', focus: 'pic:a' } },
+    { at: 'clause:1', shot: { verb: 'walk', focus: 'pic:a' } },
+    { at: 'clause:2', shot: { verb: 'walk', focus: 'pic:a' } },
+  ]);
+  const badBeatRevealOneSubCue = mk(
+    threeClauses,
+    [{ at: 'clause:1', shot: { verb: 'walk', focus: 'pic:a' } }],
+    {},
+    [],
+    { reveal: 'pic' },
+  );
+  const badIdentityScaleCue = mk(threeClauses, [
+    { at: 'clause:0', cues: [['scale', 'pic', 1]] },
+    { at: 'clause:1', cues: [['scale', 'pic', 1]] },
+  ]);
+  const badIdentityFadeCue = mk(threeClauses, [
+    { at: 'clause:0', cues: [['fade', 'pic', 1]] },
+    { at: 'clause:1', cues: [['fade', 'pic', { to: 1 }]] },
+  ]);
+  const goodEffectiveScaleFadeCue = mk(threeClauses, [
+    { at: 'clause:0', cues: [['scale', 'pic', 1.2]] },
+    { at: 'clause:1', cues: [['fade', 'pic', { to: 0.4 }]] },
+  ]);
+  const goodRejectedThenSettled = mk(threeClauses, [
+    { at: 'clause:0', rejected: ['pic'] },
+    { at: 'clause:1', settled: 'pic' },
+  ]);
+  const goodBeatRevealTwoSubCues = mk(
+    threeClauses,
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+    {},
+    [],
+    { reveal: 'pic' },
+  );
+  const goodLeadingPause = mk(
+    leadingPauseThree,
+    [
+      { at: 'pause:1:mid', reveal: 'p2' },
+      { at: 'pause:2:mid', reveal: 'p3' },
+    ],
+    {
+      p2: { kind: 'mechanism', box: { x: 240, y: 200, w: 320, h: 200 }, customPicture: true },
+      p3: { kind: 'mechanism', box: { x: 640, y: 200, w: 320, h: 200 }, customPicture: true },
+    },
+  );
+  const goodEllipsisTail = mk(twoWithEllipsisTail, [
+    { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+    { at: 'clause:0:end', shot: { verb: 'back' } },
+  ]);
+  const good4 = mk(fourClauses, [
+    { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+    { at: 'clause:2', shot: { verb: 'back' } },
+  ]);
+  const good2 = mk(twoClauses, [
+    { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+    { at: 'clause:0:end', shot: { verb: 'back' } },
+  ]);
+  try {
+    const rBad4 = lintVideoEpisode(bad4.dir, { draft: false });
+    assert.equal(rBad4.ok, true);
+    const w4 = rBad4.warns.find((x) => x.rule === 'static-long-beat');
+    assert.ok(w4 && w4.fix.includes('1/4') && w4.fix.includes('>= 2'), JSON.stringify(rBad4.warns));
+
+    const rBad5 = lintVideoEpisode(bad5.dir, { draft: false });
+    assert.equal(rBad5.ok, true);
+    const w5 = rBad5.warns.find((x) => x.rule === 'static-long-beat');
+    assert.ok(w5 && w5.fix.includes('2/5') && w5.fix.includes('>= 3'), JSON.stringify(rBad5.warns));
+
+    const rNoop = lintVideoEpisode(badNoopReveal.dir, { draft: false });
+    assert.equal(rNoop.ok, true);
+    const wNoop = rNoop.warns.find((x) => x.rule === 'static-long-beat');
+    assert.ok(wNoop && wNoop.fix.includes('0/3'), `two reveal:[] must warn 0/3: ${JSON.stringify(rNoop.warns)}`);
+
+    const rNoopSettled = lintVideoEpisode(badNoopSettled.dir, { draft: false });
+    assert.equal(rNoopSettled.ok, true, JSON.stringify(rNoopSettled.fails));
+    const wNoopSettled = rNoopSettled.warns.find((x) => x.rule === 'static-long-beat');
+    assert.ok(wNoopSettled && wNoopSettled.fix.includes('0/3'), `two no-op settled must warn 0/3: ${JSON.stringify(rNoopSettled.warns)}`);
+
+    const rRepWalk = lintVideoEpisode(badRepeatWalk.dir, { draft: false });
+    assert.equal(rRepWalk.ok, true);
+    const wRepWalk = rRepWalk.warns.find((x) => x.rule === 'static-long-beat');
+    assert.ok(wRepWalk && wRepWalk.fix.includes('1/3'), `identical walk cues must warn 1/3: ${JSON.stringify(rRepWalk.warns)}`);
+
+    const rBeatInit = lintVideoEpisode(badBeatRevealOneSubCue.dir, { draft: false });
+    assert.equal(rBeatInit.ok, true);
+    const wBeatInit = rBeatInit.warns.find((x) => x.rule === 'static-long-beat');
+    assert.ok(wBeatInit && wBeatInit.fix.includes('1/3') && wBeatInit.fix.includes('>= 2'), `beat-level reveal must not supply a subCue change: ${JSON.stringify(rBeatInit.warns)}`);
+
+    for (const [label, ep] of [['identity-scale', badIdentityScaleCue], ['identity-fade', badIdentityFadeCue]]) {
+      const rId = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(rId.ok, true, `${label}: ${JSON.stringify(rId.fails)}`);
+      const wId = rId.warns.find((x) => x.rule === 'static-long-beat');
+      assert.ok(wId && wId.fix.includes('0/3'), `${label}: identity cue must still warn 0/3, got ${JSON.stringify(rId.warns)}`);
+    }
+
+    for (const [label, ep] of [
+      ['4-clause-2-active', good4],
+      ['2-clause-skips', good2],
+      ['leading-pause-2-reveals', goodLeadingPause],
+      ['ellipsis-tail-2-clauses', goodEllipsisTail],
+      ['beat-reveal-with-2-subcues', goodBeatRevealTwoSubCues],
+      ['rejected-then-settled', goodRejectedThenSettled],
+      ['effective-scale-fade-cues', goodEffectiveScaleFadeCue],
+    ]) {
+      const rOk = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(rOk.ok, true, `${label}: ${JSON.stringify(rOk.fails)}`);
+      assert.equal(rOk.warns.filter((x) => x.rule === 'static-long-beat').length, 0, `${label}: ${JSON.stringify(rOk.warns)}`);
+    }
+  } finally {
+    bad4.cleanup();
+    bad5.cleanup();
+    badNoopReveal.cleanup();
+    badNoopSettled.cleanup();
+    badRepeatWalk.cleanup();
+    badBeatRevealOneSubCue.cleanup();
+    badIdentityScaleCue.cleanup();
+    badIdentityFadeCue.cleanup();
+    goodEffectiveScaleFadeCue.cleanup();
+    goodRejectedThenSettled.cleanup();
+    goodBeatRevealTwoSubCues.cleanup();
+    goodLeadingPause.cleanup();
+    goodEllipsisTail.cleanup();
+    good4.cleanup();
+    good2.cleanup();
+  }
+});
+
+// ---------- 35. Sprint 6: multi-idea-beat soft warning ----------
+test('35. multi-idea-beat (warn only): warns with "split into two beats" on >= 2 new terms; skips repeated terms and common bold emphasis', () => {
+  const mk = (beats) => makeTempEpisode({
+    assets: {
+      anchors: { 'pic:a': { x: 300, y: 240, w: 320, h: 200 } },
+      parts: { pic: { kind: 'mechanism', box: { x: 200, y: 160, w: 1480, h: 720 }, customPicture: true } },
+    },
+    drawnProps: ['pic'],
+    episode: {
+      meta: { id: 'multi-idea', title: 'Multi-idea beat check', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{ id: 's01', initialParts: ['pic'], beats }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  const twoSpoken = mk([{
+    id: 's01.a',
+    narration: 'This waiting time is called the half-life. [pause point] Later, this falling shape is called exponential decay. [pause breath]',
+    shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  }]);
+  const twoBold = mk([{
+    id: 's01.a',
+    narration: 'Here **sensitivity** measures caught cases, [pause point] while **specificity** measures cleared healthy cases. [pause breath]',
+    shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  }]);
+  const shortMixedBold = mk([{
+    id: 's01.a',
+    narration: 'We measure **pH** first, [pause point] and then check **pKa** right beside it. [pause breath]',
+    shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  }]);
+  const personNamesOk = mk([{
+    id: 's01.a',
+    narration: 'She is called Alice. He is called Bob. [pause point] Watch their water glasses drain. [pause breath]',
+    shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  }]);
+  const singleCharBold = mk([{
+    id: 's01.a',
+    narration: 'We compare **x** and **y**. [pause point] Look closely at both. [pause breath]',
+    shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  }]);
+  const longDeclaredTerms = mk([{
+    id: 's01.a',
+    terms: ['average treatment effect on treated', 'average treatment effect on controls'],
+    narration: 'Look at how both groups compare here. [pause point] Keep both effects distinct. [pause breath]',
+    shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  }]);
+  const petNamesOk = mk([{
+    id: 's01.a',
+    narration: 'The first cat is called mittens. The second cat is called socks. [pause point] Watch them nap. [pause breath]',
+    shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  }]);
+  const cleanSplit = mk([
+    {
+      id: 's01.a',
+      narration: 'This four-hour wait is called the **half-life**, and it is **not** a fixed milligram amount. [pause point] Watch one full glass drain. [pause breath]',
+      shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+      subCues: [
+        { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+        { at: 'clause:1', shot: { verb: 'back' } },
+      ],
+    },
+    {
+      id: 's01.b',
+      narration: 'Remember that the half-life stays steady, [pause point] so this repeating drop is called **exponential decay** and it **never** hits zero. [pause breath]',
+      shows: [{ claim: 'pic', target: 'pic', at: 'clause:0' }],
+      subCues: [
+        { at: 'clause:0', shot: { verb: 'walk', focus: 'pic:a' } },
+        { at: 'clause:1', shot: { verb: 'back' } },
+      ],
+    },
+  ]);
+
+  try {
+    for (const [label, ep] of [
+      ['spoken-frames', twoSpoken],
+      ['bold-terms', twoBold],
+      ['mixed-case-bold-pH-pKa', shortMixedBold],
+      ['single-char-bold-x-y', singleCharBold],
+      ['long-declared-terms', longDeclaredTerms],
+    ]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: soft warn must not fail: ${JSON.stringify(res.fails)}`);
+      const w = res.warns.find((x) => x.rule === 'multi-idea-beat');
+      assert.ok(w, `${label}: expected multi-idea-beat warn, got ${JSON.stringify(res.warns)}`);
+      assert.ok(w.fix.includes('split into two beats'), `${label}: fix must say "split into two beats": ${w.fix}`);
+      if (label === 'mixed-case-bold-pH-pKa') {
+        assert.ok(w.msg.includes('pH') && w.msg.includes('pKa'), `must keep pH and pKa: ${w.msg}`);
+      } else if (label === 'single-char-bold-x-y') {
+        assert.ok(w.msg.includes('x') && w.msg.includes('y'), `must keep x and y: ${w.msg}`);
+      } else if (label === 'long-declared-terms') {
+        assert.ok(w.msg.includes('average treatment effect on treated') && w.msg.includes('average treatment effect on controls'), `must keep full declared terms: ${w.msg}`);
+      }
+    }
+    for (const [label, ep] of [['clean-split', cleanSplit], ['person-names', personNamesOk], ['pet-names', petNamesOk]]) {
+      const rOk = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(rOk.ok, true, `${label}: ${JSON.stringify(rOk.fails)}`);
+      assert.equal(rOk.warns.filter((x) => x.rule === 'multi-idea-beat').length, 0, `${label}: ${JSON.stringify(rOk.warns)}`);
+    }
+  } finally {
+    twoSpoken.cleanup();
+    twoBold.cleanup();
+    shortMixedBold.cleanup();
+    singleCharBold.cleanup();
+    longDeclaredTerms.cleanup();
+    personNamesOk.cleanup();
+    petNamesOk.cleanup();
+    cleanSplit.cleanup();
+  }
+});
+
+// ---------- 36. Sprint 6 Q-B: think-hold-too-short & think-prompt-length ----------
+test('36. Q-B think stops: enforces holds.postSec >= 3.5 (ERROR) and prompt length (>14 WARN, >18 words or >110 chars ERROR)', () => {
+  const mk = (beatPatch, numbers = null, cues = null) => makeTempEpisode({
+    numbers,
+    cues,
+    assets: {
+      anchors: { 'pic:a': { x: 300, y: 240, w: 320, h: 200 } },
+      parts: { pic: { kind: 'mechanism', box: { x: 200, y: 160, w: 1480, h: 720 }, customPicture: true } },
+    },
+    drawnProps: ['pic'],
+    episode: {
+      meta: { id: 'qb-think-check', title: 'Q-B checks', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pic'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Look at the first glass closely. [pause point] Now make a prediction before we open the tap. [pause breath]',
+          shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+            { at: 'clause:1', shot: { verb: 'back' } },
+          ],
+          ...beatPatch,
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  const stageCtx = vm.createContext({ Ink: {}, console: { log() {}, warn() {}, error() {} } });
+  stageCtx.window = stageCtx;
+  stageCtx.globalThis = stageCtx;
+  vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, 'engine', 'cue.js'), 'utf8'), stageCtx);
+  vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, 'engine', 'video-stage.js'), 'utf8'), stageCtx);
+  const compileStopBeat = (epObj, numbersObj = null, cuesObj = null) => {
+    const tl = stageCtx.Ink.video.compileTimeline(epObj, cuesObj);
+    const paintedPrompts = tl.thinkOps.map((op) => {
+      const interp = numbersObj ? stageCtx.Ink.video.interpolateString(op.prompt, numbersObj) : op.prompt;
+      return String(interp != null ? interp : 'What happens next?').trim() || 'What happens next?';
+    });
+    return { tl, beat0: tl.beats[0], rawBeat0: epObj.scenes[0].beats[0], paintedPrompts };
+  };
+
+  const shortHold = mk({ think: { prompt: 'How much medicine stays at hour eight?', target: 'pic' }, holds: { leadSec: 0.3, postSec: 2.0 } });
+  const activePostHoldShort = mk({ think: { prompt: 'What happens next?' }, holds: { leadSec: 0.3, postSec: 1.2 } });
+  const activeAudioHoldShort = mk({ think: { prompt: 'What happens next?' }, audioHold: 1.2 });
+  const activeBeatHoldSecShort = mk({ think: { prompt: 'What happens next?' }, holdSec: 1.2 });
+  const interpHoldShort = mk({ think: { prompt: 'What happens next?' }, holds: { postSec: '{toy.h}' } }, { toy: { h: 1.2 } });
+  const interpHoldOk = mk({ think: { prompt: 'What happens next?' }, holds: { postSec: '{toy.h}' } }, { toy: { h: 4.5 } });
+  const subCueEarlyLongOk = mk({
+    holds: { leadSec: 0.3, postSec: 1.2 },
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' }, think: { prompt: 'What happens next?' } },
+    ],
+  });
+  const subCueVoiceEndNoHold = mk({
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+      { at: 'voiceEnd', think: 'Which bin?' },
+    ],
+  });
+  const subCueLateShortHold = mk({
+    holds: { leadSec: 0.3, postSec: 0.2 },
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+      { at: 'voiceEnd', think: 'Which bin?' },
+    ],
+  });
+  const synthCuesShortSub = {
+    beats: {
+      's01.a': {
+        beatId: 's01.a',
+        durSec: 10.5,
+        leadSec: 0.3,
+        holdSec: 0.8,
+        clauses: [
+          { index: 0, text: 'Look at the first glass closely.', beatStartSec: 0, beatEndSec: 2.8 },
+          { index: 1, text: 'Now make a prediction before we open the tap.', beatStartSec: 4.1, beatEndSec: 7.7 },
+        ],
+        pauses: [
+          { index: 0, beatStartSec: 2.8, beatEndSec: 4.1 },
+          { index: 1, beatStartSec: 7.7, beatEndSec: 9.4 },
+        ],
+      },
+    },
+  };
+  const subCueWithCuesShort = mk({
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+      { at: 'voiceEnd', think: 'Which bin?' },
+    ],
+  }, null, synthCuesShortSub);
+  const subCueWithCuesEarlyOk = mk({
+    subCues: [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+      { at: 'clause:1', shot: { verb: 'back' }, think: 'Which bin?' },
+    ],
+  }, null, synthCuesShortSub);
+  const shadowedHoldOk = mk({ compute: { prompt: 'Compute remaining mg.' }, holds: { leadSec: 0.3, postSec: 4.5 }, audioHold: 1.2 });
+  const nestedThinkHoldsIgnored = mk({ think: { prompt: 'What happens next?', holds: { postSec: 1.2 } } });
+  const nestedComputeHoldSecIgnored = mk({ stop: 'compute', compute: { prompt: 'Compute remaining mg.', holdSec: 1.8 } });
+  const hold35 = mk({ stop: 'predict', predict: { prompt: 'How much stays at hour eight?' }, holds: { leadSec: 0.3, postSec: 3.5 } });
+  const hold45 = mk({ think: { prompt: 'How much stays at hour eight?', target: 'pic' }, holds: { leadSec: 0.3, postSec: 4.5 } });
+  const holdOmitted = mk({ stop: 'compute', compute: { prompt: 'Compute the remaining milligrams after two halvings.' } });
+
+  const warn15 = mk({
+    think: { prompt: 'One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen?', target: 'pic' },
+  });
+  const nineteenWords = 'One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen?';
+  const err19 = mk({ think: { prompt: nineteenWords, target: 'pic' } });
+  const err19Q = mk({ think: { q: nineteenWords, target: 'pic' } });
+  const err19Str = mk({ think: nineteenWords });
+  const strPredict19 = mk({ predict: nineteenWords });
+  const strCompute19 = mk({ compute: nineteenWords });
+  const objCompute19 = mk({ compute: { prompt: nineteenWords, target: 'pic' } });
+  const strPredictOk = mk({ predict: 'How much stays now?' });
+  const strComputeOk = mk({ compute: 'Compute half of eighty.' });
+  const emptyInterpPromptFallsBackToQ = mk(
+    { think: { prompt: '{toy.p}', q: nineteenWords, target: 'pic' } },
+    { toy: { p: '' } },
+  );
+  const spacePromptShadowsLongQ = mk({ think: { prompt: ' ', q: nineteenWords, target: 'pic' } });
+  const err115Chars = mk(
+    { think: { prompt: 'Predict {calc.desc} now?', target: 'pic' } },
+    { calc: { desc: 'supercalifragilisticexpialidocious measurement reading across calibration chamber number seventeen today' } },
+  );
+  const ok12Words68Chars = mk({
+    think: { prompt: 'If half clears every four hours, how much remains at eight hours?', target: 'pic' },
+  });
+  const badStopTarget = mk({ stop: { kind: 'predict', prompt: 'What stays at hour eight?', target: 'missingPart' } });
+  const okStopTarget = mk({ stop: { kind: 'predict', prompt: 'What stays at hour eight?', target: 'pic' } });
+
+  try {
+    const rShort = lintVideoEpisode(shortHold.dir, { draft: false });
+    assert.equal(rShort.ok, false);
+    const fHold = rShort.fails.find((f) => f.rule === 'think-hold-too-short');
+    assert.ok(fHold && fHold.msg.includes('2') && fHold.fix.includes('3.5'), JSON.stringify(rShort.fails));
+
+    // M3 runtime parity: active beat-level hold fields clamp to 3.5s in compileTimeline and error in lint
+    const activePostEp = JSON.parse(fs.readFileSync(path.join(activePostHoldShort.dir, 'episode.json'), 'utf8'));
+    const activePostRt = compileStopBeat(activePostEp);
+    assert.equal(activePostRt.beat0.holdSec, 3.5, 'stage runtime clamps active beat holds.postSec: 1.2 to 3.5s');
+    assert.equal(resolveBeatHoldSec(activePostRt.rawBeat0), 3.5, 'audio runtime clamps active beat holds.postSec: 1.2 to 3.5s');
+    for (const [label, ep, expectSuffix] of [
+      ['active-holds-postSec', activePostHoldShort, '.holds.postSec'],
+      ['active-audioHold', activeAudioHoldShort, '.audioHold'],
+      ['active-holdSec', activeBeatHoldSecShort, '.holdSec'],
+    ]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, false, `${label}: expected think-hold-too-short error`);
+      const f = res.fails.find((x) => x.rule === 'think-hold-too-short');
+      assert.ok(f && f.field.endsWith(expectSuffix) && f.fix.includes('3.5'), `${label}: ${JSON.stringify(res.fails)}`);
+    }
+
+    // M3 interpolated hold candidates + subCue-only hold severity (WARN, not ERROR)
+    const interpShortEp = JSON.parse(fs.readFileSync(path.join(interpHoldShort.dir, 'episode.json'), 'utf8'));
+    assert.equal(resolveBeatHoldSec(interpolateEpisodeWithNumbers(interpShortEp, { toy: { h: 1.2 } }).scenes[0].beats[0]), 3.5, 'audio interpolates {toy.h}=1.2 and clamps to 3.5s');
+    const rInterpShort = lintVideoEpisode(interpHoldShort.dir, { draft: false });
+    assert.equal(rInterpShort.ok, false, 'interpolated {toy.h}=1.2 on beat-level think must error');
+    const fInterpShort = rInterpShort.fails.find((x) => x.rule === 'think-hold-too-short');
+    assert.ok(fInterpShort && fInterpShort.field.endsWith('.holds.postSec') && fInterpShort.msg.includes('1.2'), JSON.stringify(rInterpShort.fails));
+
+    // Sol M3: subCue clamped card duration vs 3.5s minimum (parity with Ink.video.compileTimeline)
+    const earlySubEp = JSON.parse(fs.readFileSync(path.join(subCueEarlyLongOk.dir, 'episode.json'), 'utf8'));
+    const earlySubRt = compileStopBeat(earlySubEp);
+    assert.ok(earlySubRt.tl.thinkOps[0].t1 - earlySubRt.tl.thinkOps[0].t0 >= 3.5, 'stage compiles early subCue >= 3.5s');
+    const rEarlySub = lintVideoEpisode(subCueEarlyLongOk.dir, { draft: false });
+    assert.equal(rEarlySub.ok, true, `early subCue with >= 3.5s card duration must pass: ${JSON.stringify(rEarlySub.fails)}`);
+    assert.equal(rEarlySub.warns.length, 0);
+
+    for (const [label, ep, cuesObj] of [
+      ['subcue-voiceEnd-no-hold', subCueVoiceEndNoHold, null],
+      ['subcue-late-short-hold', subCueLateShortHold, null],
+      ['subcue-cues-short', subCueWithCuesShort, synthCuesShortSub],
+    ]) {
+      const epJson = JSON.parse(fs.readFileSync(path.join(ep.dir, 'episode.json'), 'utf8'));
+      const rt = compileStopBeat(epJson, null, cuesObj);
+      const cardDur = rt.tl.thinkOps[0] ? (rt.tl.thinkOps[0].t1 - rt.tl.thinkOps[0].t0) : 0;
+      assert.ok(cardDur < 3.5, `${label}: expected stage card duration < 3.5s, got ${cardDur}`);
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, false, `${label}: expected ERROR think-hold-too-short`);
+      const f = res.fails.find((x) => x.rule === 'think-hold-too-short');
+      assert.ok(
+        f && f.msg.includes('3.5') && f.fix.includes('holds.postSec >= 3.5'),
+        `${label}: ${JSON.stringify(res.fails)}`,
+      );
+    }
+
+    const cuesEarlyEp = JSON.parse(fs.readFileSync(path.join(subCueWithCuesEarlyOk.dir, 'episode.json'), 'utf8'));
+    const cuesEarlyRt = compileStopBeat(cuesEarlyEp, null, synthCuesShortSub);
+    assert.ok(cuesEarlyRt.tl.thinkOps[0].t1 - cuesEarlyRt.tl.thinkOps[0].t0 >= 3.5);
+    const rCuesEarly = lintVideoEpisode(subCueWithCuesEarlyOk.dir, { draft: false });
+    assert.equal(rCuesEarly.ok, true, `cues.json early subCue >= 3.5s must pass: ${JSON.stringify(rCuesEarly.fails)}`);
+
+    // M3 runtime parity: nested hold fields ignored by both audio & video runtimes do NOT trigger think-hold-too-short
+    const nestedThinkEp = JSON.parse(fs.readFileSync(path.join(nestedThinkHoldsIgnored.dir, 'episode.json'), 'utf8'));
+    const nestedThinkRt = compileStopBeat(nestedThinkEp);
+    assert.equal(nestedThinkRt.beat0.holdSec, 4.5, 'stage ignores nested think.holds.postSec and uses 4.5s');
+    assert.equal(resolveBeatHoldSec(nestedThinkRt.rawBeat0), 4.5, 'audio ignores nested think.holds.postSec and uses 4.5s');
+
+    const nestedComputeEp = JSON.parse(fs.readFileSync(path.join(nestedComputeHoldSecIgnored.dir, 'episode.json'), 'utf8'));
+    const nestedComputeRt = compileStopBeat(nestedComputeEp);
+    assert.equal(nestedComputeRt.beat0.holdSec, 6.5, 'stage ignores nested compute.holdSec and uses 6.5s');
+    assert.equal(resolveBeatHoldSec(nestedComputeRt.rawBeat0), 6.5, 'audio ignores nested compute.holdSec and uses 6.5s');
+
+    const shadowedEp = JSON.parse(fs.readFileSync(path.join(shadowedHoldOk.dir, 'episode.json'), 'utf8'));
+    const shadowedRt = compileStopBeat(shadowedEp);
+    assert.equal(shadowedRt.beat0.holdSec, 4.5, 'stage prefers holds.postSec 4.5 over audioHold 1.2');
+    assert.equal(resolveBeatHoldSec(shadowedRt.rawBeat0), 4.5, 'audio prefers holds.postSec 4.5 over audioHold 1.2');
+
+    for (const [label, ep] of [
+      ['interp-hold-4.5s', interpHoldOk],
+      ['nested-think-holds-ignored', nestedThinkHoldsIgnored],
+      ['nested-compute-holdSec-ignored', nestedComputeHoldSecIgnored],
+      ['shadowed-audioHold', shadowedHoldOk],
+      ['3.5s', hold35],
+      ['4.5s', hold45],
+      ['omitted', holdOmitted],
+      ['12w-68c', ok12Words68Chars],
+      ['stop-target-ok', okStopTarget],
+    ]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: ${JSON.stringify(res.fails)}`);
+      assert.equal(res.warns.length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+    }
+
+    const rWarn15 = lintVideoEpisode(warn15.dir, { draft: false });
+    assert.equal(rWarn15.ok, true, `15-word prompt must only warn: ${JSON.stringify(rWarn15.fails)}`);
+    const w15 = rWarn15.warns.find((w) => w.rule === 'think-prompt-length');
+    assert.ok(w15 && w15.msg.includes('15 words') && w15.fix.includes('14'), JSON.stringify(rWarn15.warns));
+
+    for (const [label, ep, expectSuffix] of [
+      ['think.prompt', err19, '.think.prompt'],
+      ['think.q', err19Q, '.think.q'],
+      ['string-think', err19Str, '.think'],
+      ['string-predict', strPredict19, '.predict'],
+      ['string-compute', strCompute19, '.compute'],
+      ['compute.prompt', objCompute19, '.compute.prompt'],
+    ]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, false, `${label}: expected error`);
+      const f = res.fails.find((x) => x.rule === 'think-prompt-length');
+      assert.ok(f && f.field.endsWith(expectSuffix) && f.msg.includes('19 words') && f.fix.includes('18') && f.fix.includes('110'), `${label}: ${JSON.stringify(res.fails)}`);
+    }
+
+    // M4 + Team 2 resolveBeatStop runtime parity: stage skips whitespace-only prompt to select q, and honors string predict/compute
+    const emptyPromptEp = JSON.parse(fs.readFileSync(path.join(emptyInterpPromptFallsBackToQ.dir, 'episode.json'), 'utf8'));
+    const emptyPromptRt = compileStopBeat(emptyPromptEp, { toy: { p: '' } });
+    assert.equal(emptyPromptRt.tl.thinkOps[0].prompt, '{toy.p}', 'stage selects raw non-empty prompt before interpolation');
+    assert.equal(emptyPromptRt.paintedPrompts[0], 'What happens next?', 'stage paints default question when interpolated prompt is empty');
+    const rEmptyPrompt = lintVideoEpisode(emptyInterpPromptFallsBackToQ.dir, { draft: false });
+    assert.equal(rEmptyPrompt.ok, true, `empty interpolated prompt must pass (stage paints default): ${JSON.stringify(rEmptyPrompt.fails)}`);
+    assert.equal(rEmptyPrompt.warns.filter((w) => w.rule === 'think-prompt-length').length, 0);
+
+    const spacePromptEp = JSON.parse(fs.readFileSync(path.join(spacePromptShadowsLongQ.dir, 'episode.json'), 'utf8'));
+    const spacePromptRt = compileStopBeat(spacePromptEp);
+    assert.equal(spacePromptRt.tl.thinkOps[0].prompt, nineteenWords, 'stage skips whitespace-only prompt and falls through to q');
+    const rSpacePrompt = lintVideoEpisode(spacePromptShadowsLongQ.dir, { draft: false });
+    assert.equal(rSpacePrompt.ok, false, 'whitespace-only prompt falling through to 19-word q must error');
+    const fSpace = rSpacePrompt.fails.find((f) => f.rule === 'think-prompt-length');
+    assert.ok(fSpace && fSpace.field.endsWith('.think.q'), JSON.stringify(rSpacePrompt.fails));
+
+    const strPredictEp = JSON.parse(fs.readFileSync(path.join(strPredict19.dir, 'episode.json'), 'utf8'));
+    const strPredictRt = compileStopBeat(strPredictEp);
+    assert.equal(strPredictRt.paintedPrompts[0], nineteenWords, 'stage reads string-valued predict per resolveBeatStop');
+
+    const strComputeEp = JSON.parse(fs.readFileSync(path.join(strCompute19.dir, 'episode.json'), 'utf8'));
+    const strComputeRt = compileStopBeat(strComputeEp);
+    assert.equal(strComputeRt.paintedPrompts[0], nineteenWords, 'stage reads string-valued compute per resolveBeatStop');
+
+    for (const [label, ep] of [['string-predict-ok', strPredictOk], ['string-compute-ok', strComputeOk]]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: ${JSON.stringify(res.fails)}`);
+      assert.equal(res.warns.length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+    }
+
+    const rErrChars = lintVideoEpisode(err115Chars.dir, { draft: false });
+    assert.equal(rErrChars.ok, false);
+    const fChars = rErrChars.fails.find((f) => f.rule === 'think-prompt-length');
+    assert.ok(fChars && fChars.msg.includes('chars') && fChars.fix.includes('<= 18 words') && fChars.fix.includes('<= 110 chars'), JSON.stringify(rErrChars.fails));
+
+    const rBadStopTarget = lintVideoEpisode(badStopTarget.dir, { draft: false });
+    assert.equal(rBadStopTarget.ok, false, 'unknown stop.target must fail target validation');
+    assert.ok(
+      rBadStopTarget.fails.some((f) => f.field && f.field.endsWith('.stop.target')),
+      JSON.stringify(rBadStopTarget.fails),
+    );
+  } finally {
+    shortHold.cleanup();
+    activePostHoldShort.cleanup();
+    activeAudioHoldShort.cleanup();
+    activeBeatHoldSecShort.cleanup();
+    interpHoldShort.cleanup();
+    interpHoldOk.cleanup();
+    subCueEarlyLongOk.cleanup();
+    subCueVoiceEndNoHold.cleanup();
+    subCueLateShortHold.cleanup();
+    subCueWithCuesShort.cleanup();
+    subCueWithCuesEarlyOk.cleanup();
+    shadowedHoldOk.cleanup();
+    nestedThinkHoldsIgnored.cleanup();
+    nestedComputeHoldSecIgnored.cleanup();
+    hold35.cleanup();
+    hold45.cleanup();
+    holdOmitted.cleanup();
+    warn15.cleanup();
+    err19.cleanup();
+    err19Q.cleanup();
+    err19Str.cleanup();
+    strPredict19.cleanup();
+    strCompute19.cleanup();
+    objCompute19.cleanup();
+    strPredictOk.cleanup();
+    strComputeOk.cleanup();
+    emptyInterpPromptFallsBackToQ.cleanup();
+    spacePromptShadowsLongQ.cleanup();
+    err115Chars.cleanup();
+    ok12Words68Chars.cleanup();
+    badStopTarget.cleanup();
+    okStopTarget.cleanup();
+  }
+});
+
+// ---------- 37. Sprint 6 E-A: equation-focus-missing-twins ----------
+test('37. E-A equation-focus-missing-twins: flags dimmed non-equation picture without twins (s02.a pattern); passes with twins, twins:[], or solo eq', () => {
+  const mk = (subCues, { soloEq = false, initialParts = [], extraAssets = '', extraParts = {} } = {}) => makeTempEpisode({
+    assetsSrc: `
+      globalThis.__INK_VIDEO_ASSETS = {
+        anchors: { 'cups:g2': { x: 400, y: 420, w: 420, h: 360 } },
+        parts: {
+          ${soloEq ? '' : "cups: { kind: 'figure', box: { x: 120, y: 310, w: 1680, h: 680 }, draw(S) { S.circle(800, 420, 32); } },"}
+          eq: {
+            kind: 'equation',
+            box: { x: 160, y: 40, w: 1300, h: 240 },
+            math: { x: 810, y: 160, tex: 'C(t) = \\\\focus{c0}{C_0} \\\\times \\\\focus{half}{\\\\left(\\\\dfrac{1}{2}\\\\right)}^\\\\focus{n}{n}' },
+          },
+          ${extraAssets}
+        },
+      };
+    `,
+    episode: {
+      meta: { id: 'ea-twins-check', title: 'Equation twins', prereqKnows: 2, angles: fullAngles('s02.a') },
+      scenes: [{
+        id: 's02',
+        initialParts,
+        beats: [{
+          id: 's02.a',
+          formulaPart: 'eq',
+          narration: 'Here is the rule. [pause 0.7] C zero is the starting dose. [pause point] One half is the share kept each step. [pause point] And n counts how many steps happened. [pause point] Watch step two up close. [pause point] Now step back wide. [pause breath]',
+          shows: [{ claim: 'equation and cups', kind: 'cutaway', cutaway: true, target: 'eq', at: 'clause:0' }],
+          subCues,
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  const missingTwins = mk([
+    { at: 'clause:0', reveal: 'eq', shot: { verb: 'cut', to: ['eq', 'cups'], focus: 'eq' } },
+    { at: 'clause:1', shot: { verb: 'walk', focus: 'eq:c0' } },
+    { at: 'clause:2', shot: { verb: 'walk', focus: 'eq:half' } },
+    { at: 'clause:3', shot: { verb: 'walk', focus: 'eq:n' } },
+    { at: 'clause:4', shot: { verb: 'lean', target: 'cups:g2', frame: 'cups:g2' } },
+    { at: 'clause:5', shot: { verb: 'back' } },
+  ]);
+  const withTwins = mk([
+    { at: 'clause:0', reveal: 'eq', shot: { verb: 'cut', to: ['eq', 'cups'], focus: 'eq' } },
+    { at: 'clause:1', shot: { verb: 'walk', focus: 'eq:c0', twins: ['cups:g0'] } },
+    { at: 'clause:2', shot: { verb: 'walk', focus: 'eq:half', twins: ['cups:g1'] } },
+    { at: 'clause:3', shot: { verb: 'walk', focus: 'eq:n', twins: ['cups:g2'] } },
+    { at: 'clause:4', shot: { verb: 'lean', target: 'cups:g2', frame: 'cups:g2' } },
+    { at: 'clause:5', shot: { verb: 'back' } },
+  ]);
+  const withOptOut = mk([
+    { at: 'clause:0', reveal: 'eq', shot: { verb: 'cut', to: ['eq', 'cups'], focus: 'eq' } },
+    { at: 'clause:1', shot: { verb: 'walk', focus: 'eq:c0', twins: [] } },
+    { at: 'clause:2', shot: { verb: 'walk', focus: 'eq:half', twins: [] } },
+    { at: 'clause:3', shot: { verb: 'walk', focus: 'eq:n', twins: [] } },
+    { at: 'clause:4', shot: { verb: 'lean', target: 'cups:g2', frame: 'cups:g2' } },
+    { at: 'clause:5', shot: { verb: 'back' } },
+  ]);
+  const soloEquation = mk([
+    { at: 'clause:0', reveal: 'eq', shot: { verb: 'cut', to: 'eq', focus: 'eq' } },
+    { at: 'clause:1', shot: { verb: 'walk', focus: 'eq:c0' } },
+    { at: 'clause:2', shot: { verb: 'walk', focus: 'eq:half' } },
+    { at: 'clause:3', shot: { verb: 'walk', focus: 'eq:n' } },
+    { at: 'clause:4', shot: { verb: 'lean', target: 'eq', frame: { x: 200, y: 80, w: 300, h: 160 } } },
+    { at: 'clause:5', shot: { verb: 'back' } },
+  ], { soloEq: true });
+
+  // M5a: temporary cut to ['eq', 'cups'] with returnAt: 'clause:2' + eq:c0 focus on clause:1 -> ERROR
+  const tempCutMissingTwins = mk([
+    { at: 'clause:0', shot: { verb: 'cut', to: ['eq', 'cups'], returnAt: 'clause:2' } },
+    { at: 'clause:1', shot: { verb: 'walk', focus: 'eq:c0' } },
+  ]);
+  // M5b: eq:c0 focus on clause:0 carried when cups is revealed on clause:1 -> ERROR
+  const carriedFocusOnReveal = mk([
+    { at: 'clause:0', reveal: 'eq', shot: { verb: 'walk', focus: 'eq:c0' } },
+    { at: 'clause:1', reveal: 'cups' },
+    { at: 'clause:2', release: true },
+  ]);
+  // M6a: spotlight dim: 1 -> PASS
+  const dimOnePass = mk([
+    { at: 'clause:0', reveal: 'eq', shot: { verb: 'cut', to: ['eq', 'cups'], focus: 'eq' } },
+    { at: 'clause:1', spotlight: { target: 'eq:c0', dim: 1 } },
+    { at: 'clause:2', spotlight: { target: 'eq:half', dim: 1 } },
+    { at: 'clause:3', spotlight: { target: 'eq:n', dim: 1 } },
+    { at: 'clause:4', shot: { verb: 'lean', target: 'cups:g2', frame: 'cups:g2' } },
+    { at: 'clause:5', shot: { verb: 'back', release: true } },
+  ]);
+  // M6b: twins: null does NOT suppress -> ERROR
+  const nullTwinsFail = mk([
+    { at: 'clause:0', reveal: 'eq', shot: { verb: 'cut', to: ['eq', 'cups'], focus: 'eq' } },
+    { at: 'clause:1', shot: { verb: 'walk', focus: 'eq:c0', twins: null } },
+  ]);
+  // M6c: @tag on partA must NOT mask separate dimmed picture partB -> ERROR flagging partB (not partA)
+  const perPartTagFail = mk(
+    [
+      { at: 'clause:0', reveal: ['eq', 'partA', 'partB'], focus: ['eq:c0', '@pair'] },
+    ],
+    {
+      extraAssets: `
+        partA: { kind: 'figure', box: { x: 120, y: 310, w: 600, h: 400 }, draw(S, pState, ctx) { S.circle(300, 400, 50, ctx.spot('@pair')); } },
+        partB: { kind: 'figure', box: { x: 820, y: 310, w: 600, h: 400 }, draw(S, pState, ctx) { S.circle(900, 400, 50, ctx.spot('other')); } },
+      `,
+    },
+  );
+
+  // New Major: semantic part states chosen vs rejected -> settled verified against real Ink.video.evaluateFrame
+  const chosenPartLit = mk(
+    [
+      { at: 'clause:0', chosen: ['cups'] },
+      { at: 'clause:1', shot: { verb: 'walk', focus: 'eq:c0' } },
+      { at: 'clause:2', shot: { verb: 'lean', target: 'cups:g2', frame: 'cups:g2' } },
+      { at: 'clause:3', shot: { verb: 'back' } },
+    ],
+    { initialParts: ['eq', 'cups'] },
+  );
+  const rejectedThenSettled = mk(
+    [
+      { at: 'clause:0', rejected: ['cups'] },
+      { at: 'clause:1', settled: ['cups'] },
+      { at: 'clause:2', shot: { verb: 'walk', focus: 'eq:c0' } },
+    ],
+    { initialParts: ['eq', 'cups'] },
+  );
+
+  try {
+    const stageCtx = vm.createContext({ Ink: {}, console: { log() {}, warn() {}, error() {} } });
+    stageCtx.window = stageCtx;
+    stageCtx.globalThis = stageCtx;
+    vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, 'engine', 'cue.js'), 'utf8'), stageCtx);
+    vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, 'engine', 'video-stage.js'), 'utf8'), stageCtx);
+    const resolvedStageAssets = {
+      parts: {
+        cups: { kind: 'figure', box: { x: 120, y: 310, w: 1680, h: 680 } },
+        eq: { kind: 'equation', box: { x: 160, y: 40, w: 1300, h: 240 }, math: { x: 810, y: 160, tex: '\\focus{c0}{C_0}' } },
+      },
+      anchors: {
+        cups: { x: 120, y: 310, w: 1680, h: 680 },
+        'cups:g2': { x: 400, y: 420, w: 420, h: 360 },
+        eq: { x: 160, y: 40, w: 1300, h: 240 },
+      },
+      order: ['cups', 'eq'],
+    };
+
+    const chosenEp = JSON.parse(fs.readFileSync(path.join(chosenPartLit.dir, 'episode.json'), 'utf8'));
+    const chosenTl = stageCtx.Ink.video.compileTimeline(chosenEp, null);
+    const chosenFocusOp = chosenTl.focusOps.find((o) => Array.isArray(o.targets) && o.targets.includes('eq:c0'));
+    assert.ok(chosenFocusOp, 'Probe A must compile eq:c0 focus op');
+    const chosenSampleT = Math.min(chosenTl.dur - 0.05, chosenFocusOp.t + 2.5);
+    const frChosen = stageCtx.Ink.video.evaluateFrame(chosenTl, chosenSampleT, resolvedStageAssets, false, {});
+    assert.equal(frChosen.partStates.cups.visible, true, 'Probe A stage: chosen cups must stay visible');
+    assert.equal(frChosen.partStates.cups.dim, 1, 'Probe A stage: chosen cups must stay lit (dim: 1)');
+    assert.equal(frChosen.partStates.cups.live, 1, 'Probe A stage: chosen cups must stay live (live: 1)');
+
+    const rChosen = lintVideoEpisode(chosenPartLit.dir, { draft: false });
+    assert.equal(rChosen.ok, true, `Probe A chosen cups must NOT fire missing twins: ${JSON.stringify(rChosen.fails)}`);
+
+    const settledEp = JSON.parse(fs.readFileSync(path.join(rejectedThenSettled.dir, 'episode.json'), 'utf8'));
+    const settledTl = stageCtx.Ink.video.compileTimeline(settledEp, null);
+    const settledFocusOp = settledTl.focusOps.find((o) => Array.isArray(o.targets) && o.targets.includes('eq:c0'));
+    assert.ok(settledFocusOp, 'Probe B must compile eq:c0 focus op');
+    const settledSampleT = Math.min(settledTl.dur - 0.05, settledFocusOp.t + 2.5);
+    const frSettled = stageCtx.Ink.video.evaluateFrame(settledTl, settledSampleT, resolvedStageAssets, false, {});
+    assert.equal(frSettled.partStates.cups.visible, true, 'Probe B stage: settled cups must stay visible');
+    assert.ok(frSettled.partStates.cups.dim < 0.5, `Probe B stage: settled cups must dim (got dim=${frSettled.partStates.cups.dim})`);
+    assert.equal(frSettled.partStates.cups.live, 0, 'Probe B stage: settled cups must be unlit (live: 0)');
+
+    const rSettled = lintVideoEpisode(rejectedThenSettled.dir, { draft: false });
+    assert.equal(rSettled.ok, false, 'Probe B rejected->settled cups under eq:c0 focus MUST require twins');
+    assert.ok(rSettled.fails.some((f) => f.rule === 'equation-focus-missing-twins' && f.msg.includes('cups')), JSON.stringify(rSettled.fails));
+
+    const rMissing = lintVideoEpisode(missingTwins.dir, { draft: false });
+    assert.equal(rMissing.ok, false);
+    const twinFails = rMissing.fails.filter((f) => f.rule === 'equation-focus-missing-twins');
+    assert.equal(twinFails.length, 3, `expected 3 equation-focus-missing-twins fails (clauses 1..3), got ${JSON.stringify(rMissing.fails)}`);
+    assert.ok(twinFails.some((f) => f.msg.includes('eq:half') && f.msg.includes('cups')));
+    assert.ok(twinFails.every((f) => f.field.endsWith('.shot.twins') && f.fix.includes('shot.twins')), `expected .shot.twins field & fix: ${JSON.stringify(twinFails)}`);
+
+    for (const [label, ep] of [['temp-cut-returnAt', tempCutMissingTwins], ['carried-focus-reveal', carriedFocusOnReveal], ['twins-null', nullTwinsFail]]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, false, `${label}: expected E-A error`);
+      assert.ok(res.fails.some((f) => f.rule === 'equation-focus-missing-twins'), `${label}: ${JSON.stringify(res.fails)}`);
+    }
+
+    const rTag = lintVideoEpisode(perPartTagFail.dir, { draft: false });
+    assert.equal(rTag.ok, false);
+    const tagFail = rTag.fails.find((f) => f.rule === 'equation-focus-missing-twins');
+    assert.ok(tagFail && tagFail.msg.includes('partB') && !tagFail.msg.includes('partA'), `expected partB only in msg: ${JSON.stringify(rTag.fails)}`);
+
+    for (const [label, ep] of [['with-twins', withTwins], ['opt-out', withOptOut], ['dim-1', dimOnePass], ['solo-eq', soloEquation]]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: ${JSON.stringify(res.fails)}`);
+      if (label !== 'solo-eq') assert.equal(res.warns.length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+    }
+  } finally {
+    chosenPartLit.cleanup();
+    rejectedThenSettled.cleanup();
+    missingTwins.cleanup();
+    withTwins.cleanup();
+    withOptOut.cleanup();
+    soloEquation.cleanup();
+    tempCutMissingTwins.cleanup();
+    carriedFocusOnReveal.cleanup();
+    dimOnePass.cleanup();
+    nullTwinsFail.cleanup();
+    perPartTagFail.cleanup();
+  }
+});
+
+// ---------- 38. Sprint 6: tex-double-brace-collision warning ----------
+test('38. tex-double-brace-collision (warn only): warns on unspaced \\cmd{{a.b}}, \\dfrac{1}{{toy.n}}, and ^{{n}}; passes on spaced \\cmd{ {a.b} } and uninterpolated \\text{{cat}} / \\text {{cat}}', () => {
+  const mk = (texExpr, assetTex = '\\focus{a}{a} + \\focus{b}{b}', numbers = { a: { b: 4 }, c: { d: 8 }, n: 2, x: 5, toy: { n: 12 } }) => makeTempEpisode({
+    numbers,
+    assets: {
+      anchors: { 'pic:a': { x: 300, y: 240, w: 320, h: 200 } },
+      parts: {
+        pic: { kind: 'mechanism', box: { x: 200, y: 160, w: 1480, h: 720 }, customPicture: true },
+        eq: { kind: 'equation', box: { x: 160, y: 40, w: 900, h: 200 }, math: { x: 600, y: 140, tex: assetTex } },
+      },
+    },
+    drawnProps: ['pic'],
+    episode: {
+      meta: { id: 'tex-brace-check', title: 'TeX brace spacing', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['pic', 'eq'],
+        beats: [{
+          id: 's01.a',
+          narration: 'Examine the first piece closely. [pause point] Now step back wide to compare both halves. [pause breath]',
+          shows: [{ claim: 'pic', kind: 'cutaway', cutaway: true, target: 'pic', at: 'clause:0' }],
+          subCues: [
+            { at: 'clause:0', shot: { verb: 'lean', target: 'pic:a', frame: 'pic:a' } },
+            { at: 'clause:1', shot: { verb: 'back' } },
+          ],
+        }],
+      }],
+      class: {
+        l3: {
+          worked: { rows: [{ pluggedTex: texExpr }] },
+        },
+      },
+    },
+  });
+
+  const badDfrac = mk('\\dfrac{{a.b}}{{c.d}}');
+  const badLaterArg = mk('\\dfrac{1}{{toy.n}}');
+  const badSup = mk('x^{{n}}');
+  const badTextKey = mk('\\text{{x}}');
+  const badAsset = mk('\\dfrac{ {a.b} }{ {c.d} }', '\\focus{a}{\\frac{{a.b}}{2}}');
+  const badNumericKey = mk('\\dfrac{1}{{0}}', '\\focus{a}{a} + \\focus{b}{b}', { '0': 12 });
+  const missingDoubleBrace = mk('x + {{missing}}', '\\focus{a}{a} + \\focus{b}{b}', {});
+  const textCatEmptyNumbers = mk('\\text{{cat}}', 'a + b', {});
+  const spacedTextCatEmptyNumbers = mk('\\text {{cat}}', 'a + b', {});
+  const uninterpolatedText = mk('\\text{{cat}}');
+  const noNumbersTextCat = mk('\\text{{cat}}', '\\focus{a}{a} + \\focus{b}{b}', null);
+  const literalNumericGroupEmptyNumbers = mk('{{1}}', 'a + b', {});
+  const goodSpaced = mk('\\dfrac{ {a.b} }{ {c.d} } + \\text{ {x} } + x^{ {n} }');
+
+  try {
+    // M7 runtime parity with cli/video.mjs interpolateEpisodeWithNumbers
+    assert.equal(interpolateEpisodeWithNumbers('\\text{{cat}}', null), '\\text{{cat}}');
+    assert.equal(interpolateEpisodeWithNumbers('\\text {{cat}}', {}), '\\text {{cat}}');
+    assert.equal(interpolateEpisodeWithNumbers('{{1}}', {}), '{{1}}');
+    assert.equal(interpolateEpisodeWithNumbers('\\dfrac{1}{{0}}', { '0': 12 }), '\\dfrac{1}12');
+    assert.equal(interpolateEpisodeWithNumbers('\\dfrac{1}{ {0} }', { '0': 12 }), '\\dfrac{1}{ {0} }');
+    assert.equal(interpolateEpisodeWithNumbers('\\dfrac{1}{ {n0} }', { n0: 12 }), '\\dfrac{1}{ 12 }');
+    assert.equal(interpolateEpisodeWithNumbers('\\dfrac{1}{{toy.n}}', { toy: { n: 12 } }), '\\dfrac{1}12');
+    assert.equal(interpolateEpisodeWithNumbers('\\dfrac{1}{ {toy.n} }', { toy: { n: 12 } }), '\\dfrac{1}{ 12 }');
+
+    const rMissingDouble = lintVideoEpisode(missingDoubleBrace.dir, { draft: false });
+    assert.equal(rMissingDouble.ok, false, 'x + {{missing}} with numbers={} must fail placeholder check');
+    assert.ok(
+      rMissingDouble.fails.some((f) => f.field === 'class.l3.worked.rows[0].pluggedTex' && f.msg === 'unresolved numbers placeholder {missing}'),
+      JSON.stringify(rMissingDouble.fails),
+    );
+
+    for (const [label, ep, expectSnippet, forbidSnippet] of [
+      ['dfrac{{a.b}}', badDfrac, '\\dfrac{ {a.b} }', null],
+      ['dfrac{1}{{toy.n}}', badLaterArg, '\\dfrac{1}{ {toy.n} }', null],
+      ['sup^{{n}}', badSup, '^{ {n} }', '\\cmd'],
+      ['text{{x}}', badTextKey, '\\text{ {x} }', null],
+      ['assets.math', badAsset, '\\frac{ {a.b} }', null],
+      ['numeric-key-{{0}}', badNumericKey, '\\dfrac{1}{ {n0} }', '{ {0} }'],
+    ]) {
+      const res = lintVideoEpisode(ep.dir, { draft: true });
+      if (label !== 'assets.math') assert.equal(res.ok, true, `${label}: ${JSON.stringify(res.fails)}`);
+      const hits = res.warns.filter((w) => w.rule === 'tex-double-brace-collision');
+      assert.ok(hits.length >= 1, `${label}: expected tex-double-brace-collision warn, got ${JSON.stringify(res.warns)}`);
+      assert.ok(hits.some((h) => h.fix.includes(expectSnippet)), `${label}: fix should include ${expectSnippet}: ${JSON.stringify(hits)}`);
+      if (forbidSnippet) {
+        assert.equal(hits[0].fix.includes(forbidSnippet), false, `${label}: fix must NOT include ${forbidSnippet}: ${hits[0].fix}`);
+      }
+    }
+    for (const [label, ep] of [
+      ['uninterpolated-text-cat', uninterpolatedText],
+      ['text-cat-empty-numbers', textCatEmptyNumbers],
+      ['spaced-text-cat-empty-numbers', spacedTextCatEmptyNumbers],
+      ['no-numbers-text-cat', noNumbersTextCat],
+      ['literal-{{1}}-empty-numbers', literalNumericGroupEmptyNumbers],
+      ['good-spaced', goodSpaced],
+    ]) {
+      const rOk = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(rOk.ok, true, `${label}: ${JSON.stringify(rOk.fails)}`);
+      assert.equal(rOk.fails.length, 0, `${label}: ${JSON.stringify(rOk.fails)}`);
+      if (label === 'text-cat-empty-numbers' || label === 'spaced-text-cat-empty-numbers' || label === 'literal-{{1}}-empty-numbers') {
+        assert.equal(rOk.warns.length, 0, `${label}: ${JSON.stringify(rOk.warns)}`);
+      }
+      assert.equal(rOk.warns.filter((w) => w.rule === 'tex-double-brace-collision').length, 0, `${label}: ${JSON.stringify(rOk.warns)}`);
+    }
+  } finally {
+    badDfrac.cleanup();
+    badLaterArg.cleanup();
+    badSup.cleanup();
+    badTextKey.cleanup();
+    badAsset.cleanup();
+    badNumericKey.cleanup();
+    missingDoubleBrace.cleanup();
+    textCatEmptyNumbers.cleanup();
+    spacedTextCatEmptyNumbers.cleanup();
+    uninterpolatedText.cleanup();
+    noNumbersTextCat.cleanup();
+    literalNumericGroupEmptyNumbers.cleanup();
+    goodSpaced.cleanup();
+  }
+});
+
+// ---------- 39. Sprint 6 Wave 2: shown-target-unfocused (ERROR) ----------
+test('39. shown-target-unfocused: catches unlit keyed shows[] / fx.travel target on exclusively focused clause; allows twins, split subCue, or whole-part focus', () => {
+  const mk = (shows, subCues, { beatPatch = {}, narration = 'Alice spots a first match on the board. [pause point] Then both sides step back together cleanly. [pause breath]' } = {}) => makeTempEpisode({
+    assetsSrc: `
+      globalThis.__INK_VIDEO_ASSETS = {
+        anchors: {
+          'board:firstMatch': { x: 420, y: 260, w: 300, h: 180 },
+          'board:waveHint': { x: 860, y: 260, w: 300, h: 180 },
+        },
+        parts: {
+          alice: { kind: 'prop', box: { x: 120, y: 220, w: 220, h: 240 }, draw(S, pState, ctx) { S.circle(220, 320, 30, ctx.spot('token')); } },
+          board: {
+            kind: 'mechanism',
+            box: { x: 380, y: 180, w: 960, h: 420 },
+            draw(S, pState, ctx) {
+              S.circle(560, 340, 32, ctx.spot('firstMatch'));
+              S.circle(980, 340, 32, ctx.spot('waveHint'));
+            },
+          },
+        },
+      };
+    `,
+    episode: {
+      meta: { id: 'shown-unfocused', title: 'Shown target unfocused', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['alice', 'board'],
+        beats: [{
+          id: 's01.a',
+          narration,
+          shows,
+          subCues,
+          ...beatPatch,
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  const badShowsAndTravel = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' }, cues: [['fx', 'travel', 'alice:token', { to: 'board:waveHint' }]] },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  );
+  const badTravelOnly = mk(
+    [{ claim: 'first match', target: 'board:firstMatch', at: 'clause:0' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' }, cues: [['fx', 'travel', 'alice:token', { to: 'board:waveHint' }]] },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  );
+  const badBeatFocus = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [{ at: 'clause:1', shot: { verb: 'back' } }],
+    { beatPatch: { focus: 'board:firstMatch' } },
+  );
+  const badLeadingPauseMask = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [
+      { at: 'pause:0', shot: { verb: 'walk', focus: 'board:waveHint' } },
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+    { narration: '[pause 0.7] Alice spots a first match on the board. [pause point] Then both sides step back together cleanly. [pause breath]' },
+  );
+  const badBeatCuesTravel = mk(
+    [{ claim: 'first match', target: 'board:firstMatch', at: 'clause:0' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+    { beatPatch: { cues: [['fx', 'travel', 'alice:token', { to: 'board:waveHint' }]] } },
+  );
+  const badPreFocusRelease = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [
+      { at: 'clause:0', release: true },
+      { at: 'clause:0:mid', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  );
+  const badInheritedBeatFocusClause1 = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:1' }],
+    [{ at: 'clause:1', shot: { verb: 'back' } }],
+    { beatPatch: { focus: 'board:firstMatch' } },
+  );
+  const badLateReleaseClauseEnd = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' } },
+      { at: 'clause:0:end', release: true },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  );
+  const badLateReleasePause = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' } },
+      { at: 'pause:0', release: true },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  );
+  const badInheritedAcrossBeats = makeTempEpisode({
+    assetsSrc: `
+      globalThis.__INK_VIDEO_ASSETS = {
+        anchors: {
+          'board:firstMatch': { x: 420, y: 260, w: 300, h: 180 },
+          'board:waveHint': { x: 860, y: 260, w: 300, h: 180 },
+        },
+        parts: {
+          board: {
+            kind: 'mechanism',
+            box: { x: 380, y: 180, w: 960, h: 420 },
+            draw(S, pState, ctx) {
+              S.circle(560, 340, 32, ctx.spot('firstMatch'));
+              S.circle(980, 340, 32, ctx.spot('waveHint'));
+            },
+          },
+        },
+      };
+    `,
+    episode: {
+      meta: { id: 'inherited-across-beats', title: 'Inherited across beats', prereqKnows: 2, angles: fullAngles('s01.a') },
+      scenes: [{
+        id: 's01',
+        initialParts: ['board'],
+        beats: [
+          {
+            id: 's01.a',
+            narration: 'First we look closely at the starting match. [pause breath]',
+            shows: [{ claim: 'first match', target: 'board:firstMatch', at: 'clause:0' }],
+            focus: 'board:firstMatch',
+          },
+          {
+            id: 's01.b',
+            narration: 'Next we point at the wave hint while focus carried over. [pause breath]',
+            shows: [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+          },
+        ],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+  const okInheritedFixedByTwins = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:1' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' } },
+      { at: 'clause:1', shot: { verb: 'back', twins: ['board:waveHint'] } },
+    ],
+    { beatPatch: { focus: 'board:firstMatch' } },
+  );
+  const okInheritedFixedByFocus = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:1' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' } },
+      { at: 'clause:1', shot: { verb: 'back', focus: 'board:waveHint' } },
+    ],
+    { beatPatch: { focus: 'board:firstMatch' } },
+  );
+  const okWithTwins = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch', twins: ['board:waveHint'] }, cues: [['fx', 'travel', 'alice:token', { to: 'board:waveHint' }]] },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  );
+  const okSplitPauseSubCue = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch' }, cues: [['fx', 'travel', 'alice:token', { to: 'board:waveHint' }]] },
+      { at: 'pause:0', shot: { verb: 'walk', focus: 'board:waveHint' } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  );
+  const okWholeParentFocus = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch', focus: 'board' }, cues: [['fx', 'travel', 'alice:token', { to: 'board:waveHint' }]] },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  );
+  const okDimOne = mk(
+    [{ claim: 'wave hint', target: 'board:waveHint', at: 'clause:0' }],
+    [
+      { at: 'clause:0', shot: { verb: 'lean', target: 'board:firstMatch', frame: 'board:firstMatch', spotlight: { target: 'board:firstMatch', dim: 1 } } },
+      { at: 'clause:1', shot: { verb: 'back' } },
+    ],
+  );
+
+  try {
+    for (const [label, ep] of [
+      ['shows+travel', badShowsAndTravel],
+      ['travel-only', badTravelOnly],
+      ['beat-level-focus', badBeatFocus],
+      ['leading-pause-0', badLeadingPauseMask],
+      ['beat-cues-travel', badBeatCuesTravel],
+      ['pre-focus-release', badPreFocusRelease],
+      ['inherited-beat-focus-clause1', badInheritedBeatFocusClause1],
+      ['inherited-across-beats', badInheritedAcrossBeats],
+      ['late-release-clause-end', badLateReleaseClauseEnd],
+      ['late-release-pause', badLateReleasePause],
+    ]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, false, `${label}: expected shown-target-unfocused error`);
+      const f = res.fails.find((x) => x.rule === 'shown-target-unfocused');
+      assert.ok(
+        f && f.msg.includes('board:waveHint') && f.msg.includes('board:firstMatch') && f.fix.includes('shot.twins') && f.fix.includes('[pause point]'),
+        `${label}: ${JSON.stringify(res.fails)}`,
+      );
+    }
+
+    for (const [label, ep] of [
+      ['with-twins', okWithTwins],
+      ['split-pause-subcue', okSplitPauseSubCue],
+      ['whole-part-focus', okWholeParentFocus],
+      ['dim-1', okDimOne],
+      ['inherited-fixed-by-twins', okInheritedFixedByTwins],
+      ['inherited-fixed-by-focus', okInheritedFixedByFocus],
+    ]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: ${JSON.stringify(res.fails)}`);
+      assert.equal(res.warns.length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+    }
+  } finally {
+    badShowsAndTravel.cleanup();
+    badTravelOnly.cleanup();
+    badBeatFocus.cleanup();
+    badLeadingPauseMask.cleanup();
+    badBeatCuesTravel.cleanup();
+    badPreFocusRelease.cleanup();
+    badInheritedBeatFocusClause1.cleanup();
+    badLateReleaseClauseEnd.cleanup();
+    badLateReleasePause.cleanup();
+    badInheritedAcrossBeats.cleanup();
+    okInheritedFixedByTwins.cleanup();
+    okInheritedFixedByFocus.cleanup();
+    okWithTwins.cleanup();
+    okSplitPauseSubCue.cleanup();
+    okWholeParentFocus.cleanup();
+    okDimOne.cleanup();
+  }
+});
+
+// ---------- 40. Sprint 6 Wave 2: duplicate-think-prompt-part (ERROR) ----------
+test('40. duplicate-think-prompt-part: flags hand-drawn question text in assets.js on think/predict/compute beats; allows clean scene parts', () => {
+  const mk = (beatPatch, assetsPartsSrc, initialParts = ['scene'], { beatId = 's01.a', subCuesOverride = null } = {}) => makeTempEpisode({
+    assetsSrc: `
+      globalThis.__INK_VIDEO_ASSETS = {
+        anchors: { 'scene:a': { x: 260, y: 240, w: 320, h: 200 } },
+        parts: {
+          ${assetsPartsSrc}
+        },
+      };
+    `,
+    episode: {
+      meta: { id: 'dup-think', title: 'Duplicate think prompt', prereqKnows: 2, angles: fullAngles(beatId) },
+      scenes: [{
+        id: 's01',
+        initialParts,
+        beats: [{
+          id: beatId,
+          narration: 'Look closely at both paint buckets. [pause point] Now pause before we mix them together. [pause breath]',
+          shows: [{ claim: 'visual scene', kind: 'cutaway', cutaway: true, target: 'scene', at: 'clause:0' }],
+          subCues: subCuesOverride || [
+            { at: 'clause:0', shot: { verb: 'lean', target: 'scene:a', frame: 'scene:a' } },
+            { at: 'clause:1', shot: { verb: 'back' } },
+          ],
+          ...beatPatch,
+        }],
+      }],
+      class: { cover: {}, knobs: [], moves: [], l3: {} },
+    },
+  });
+
+  const scenePart = `scene: { kind: 'mechanism', box: { x: 200, y: 160, w: 1480, h: 720 }, draw(S, s, ctx) { S.circle(500, 420, 40, ctx.spot('a')); S.text(500, 320, 'Bucket A'); } }`;
+  const badTargetQuestion = mk(
+    { think: { prompt: 'How could two strangers still share a secret?', target: 'question' } },
+    `${scenePart}, question: { kind: 'card', box: { x: 420, y: 200, w: 800, h: 200 }, draw(S) { S.text(620, 300, 'How could two strangers still share a secret?'); } }`,
+  );
+  const badVisibleBanner = mk(
+    { predict: { prompt: 'How could two strangers still share a secret?', target: 'scene' } },
+    `${scenePart}, banner: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.label(600, 180, 'How could strangers share a secret?'); } }`,
+    ['scene', 'banner'],
+  );
+  const okHiddenBanner = mk(
+    { predict: { prompt: 'How could two strangers still share a secret?', target: 'scene' } },
+    `${scenePart}, banner: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.label(600, 180, 'How could strangers share a secret?'); } }`,
+    ['scene'],
+  );
+  const badTargetLongDefaultThink = mk(
+    { think: { target: 'question' } },
+    `${scenePart}, question: { kind: 'card', box: { x: 420, y: 200, w: 800, h: 200 }, draw(S) { S.text(620, 300, 'Can two strangers agree privately?'); } }`,
+  );
+  const badClauseGated = mk(
+    { think: { prompt: 'How could two strangers still share a secret?', target: 'scene' } },
+    `${scenePart}, banner: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S, s, ctx) { if (ctx.clauseIdx >= 1) S.text(600, 180, 'How could two strangers still share a secret?'); } }`,
+    ['scene', 'banner'],
+  );
+  const badBeatGated = mk(
+    { think: { prompt: 'How could two strangers still share a secret?', target: 'scene' } },
+    `${scenePart}, banner: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S, s, ctx) { if (ctx.beat && ctx.beat.id === 's01.b') S.text(600, 180, 'How could two strangers still share a secret?'); } }`,
+    ['scene', 'banner'],
+    { beatId: 's01.b' },
+  );
+  const badNoteCall = mk(
+    { predict: { prompt: 'How could two strangers still share a secret?', target: 'scene' } },
+    `${scenePart}, banner: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.note(600, 180, 'How could two strangers still share a secret?'); } }`,
+    ['scene', 'banner'],
+  );
+  const badHeroCall = mk(
+    { predict: { prompt: 'How could two strangers still share a secret?', target: 'scene' } },
+    `${scenePart}, banner: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.hero(() => { S.text(600, 180, 'How could two strangers still share a secret?'); }); } }`,
+    ['scene', 'banner'],
+  );
+  const badImperativeCompute = mk(
+    { compute: { prompt: 'Compute 0.816 divided by 1.732', target: 'scene' } },
+    `${scenePart}, banner: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.text(600, 180, 'Compute 0.816 divided by 1.732'); } }`,
+    ['scene', 'banner'],
+  );
+  const badInexactImperativeCompute = mk(
+    { compute: { prompt: 'Compute 0.816 divided by 1.732', target: 'scene' } },
+    `${scenePart}, banner: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.text(600, 180, 'Compute 0.816 divided by 1.732 now'); } }`,
+    ['scene', 'banner'],
+  );
+  const badExactShort = mk(
+    { think: { prompt: 'Which bin?', target: 'scene' } },
+    `${scenePart}, banner: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.text(600, 180, 'Which bin?'); } }`,
+    ['scene', 'banner'],
+  );
+  const okNumericComputeLabel = mk(
+    { compute: { prompt: 'Compute 0.816 divided by 1.732', target: 'scene' } },
+    `${scenePart}, labelCard: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.text(600, 180, '0.816 / 1.732'); } }`,
+    ['scene', 'labelCard'],
+  );
+  const okToyGivensApples = mk(
+    { compute: { prompt: 'Compute the total cost of 3 apples at 2 dollars', target: 'scene' } },
+    `${scenePart}, labelCard: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.text(600, 180, '3 apples at 2 dollars each'); } }`,
+    ['scene', 'labelCard'],
+  );
+  const okToyGivensMean = mk(
+    { compute: { prompt: 'Compute the mean of 2, 4 and 6', target: 'scene' } },
+    `${scenePart}, labelCard: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.text(600, 180, 'mean of 2, 4 and 6'); } }`,
+    ['scene', 'labelCard'],
+  );
+  const okPredictNonPromptCaption = mk(
+    { predict: { prompt: 'Will the sample mean stay near sixty?', target: 'scene' } },
+    `${scenePart}, labelCard: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.text(600, 180, 'Sample mean near sixty'); } }`,
+    ['scene', 'labelCard'],
+  );
+  const okUnrelatedTargetQuestion = mk(
+    { predict: { prompt: 'Which bin will receive the sample?', target: 'scene' } },
+    `scene: { kind: 'mechanism', box: { x: 200, y: 160, w: 1480, h: 720 }, draw(S, s, ctx) { S.circle(500, 420, 40, ctx.spot('a')); S.text(500, 320, 'Where did the first dot land?'); } }`,
+  );
+  const okRetiredBanner = mk(
+    { think: { prompt: 'How could two strangers still share a secret?', target: 'scene' } },
+    `${scenePart}, oldQ: { kind: 'card', box: { x: 420, y: 120, w: 720, h: 120 }, draw(S) { S.text(600, 180, 'How could two strangers still share a secret?'); } }`,
+    ['scene', 'oldQ'],
+    {
+      subCuesOverride: [
+        { at: 'clause:0', shot: { verb: 'lean', target: 'scene:a', frame: 'scene:a' } },
+        { at: 'clause:1', retire: 'oldQ', shot: { verb: 'back' } },
+      ],
+    },
+  );
+  const okCleanScene = mk(
+    { think: { prompt: 'How could two strangers still share a secret?', target: 'scene' } },
+    `scene: { kind: 'mechanism', box: { x: 200, y: 160, w: 1480, h: 720 }, draw(S, s, ctx) { S.circle(500, 420, 40, ctx.spot('a')); S.text(500, 320, 'Bucket A'); S.text(720, 320, 'Higher?'); } }`,
+  );
+
+  try {
+    const r1 = lintVideoEpisode(badTargetQuestion.dir, { draft: false });
+    assert.equal(r1.ok, false);
+    const f1 = r1.fails.find((f) => f.rule === 'duplicate-think-prompt-part');
+    assert.ok(f1 && f1.msg.includes('question') && f1.fix.includes('Q-B question card') && f1.fix.includes('think.target'), JSON.stringify(r1.fails));
+
+    for (const [label, ep, expectPart] of [
+      ['visible-banner', badVisibleBanner, 'banner'],
+      ['clause-gated-banner', badClauseGated, 'banner'],
+      ['beat-gated-banner', badBeatGated, 'banner'],
+      ['S.note-banner', badNoteCall, 'banner'],
+      ['S.hero-banner', badHeroCall, 'banner'],
+      ['imperative-compute', badImperativeCompute, 'banner'],
+      ['inexact-imperative-compute', badInexactImperativeCompute, 'banner'],
+      ['exact-short-question', badExactShort, 'banner'],
+      ['target-default-think', badTargetLongDefaultThink, 'question'],
+    ]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, false, `${label}: expected duplicate-think-prompt-part error`);
+      assert.ok(
+        res.fails.some((f) => f.rule === 'duplicate-think-prompt-part' && f.msg.includes(expectPart)),
+        `${label}: ${JSON.stringify(res.fails)}`,
+      );
+    }
+
+    for (const [label, ep] of [
+      ['hidden-banner', okHiddenBanner],
+      ['numeric-compute-label', okNumericComputeLabel],
+      ['toy-givens-apples', okToyGivensApples],
+      ['toy-givens-mean', okToyGivensMean],
+      ['predict-non-prompt-caption', okPredictNonPromptCaption],
+      ['unrelated-target-question', okUnrelatedTargetQuestion],
+      ['retired-banner', okRetiredBanner],
+      ['clean-scene', okCleanScene],
+    ]) {
+      const res = lintVideoEpisode(ep.dir, { draft: false });
+      assert.equal(res.ok, true, `${label}: ${JSON.stringify(res.fails)}`);
+      assert.equal(res.warns.length, 0, `${label}: ${JSON.stringify(res.warns)}`);
+    }
+  } finally {
+    badTargetQuestion.cleanup();
+    badVisibleBanner.cleanup();
+    okHiddenBanner.cleanup();
+    badTargetLongDefaultThink.cleanup();
+    badClauseGated.cleanup();
+    badBeatGated.cleanup();
+    badNoteCall.cleanup();
+    badHeroCall.cleanup();
+    badImperativeCompute.cleanup();
+    badInexactImperativeCompute.cleanup();
+    badExactShort.cleanup();
+    okNumericComputeLabel.cleanup();
+    okToyGivensApples.cleanup();
+    okToyGivensMean.cleanup();
+    okPredictNonPromptCaption.cleanup();
+    okUnrelatedTargetQuestion.cleanup();
+    okRetiredBanner.cleanup();
+    okCleanScene.cleanup();
+  }
+});
+
+// ---------- 41. Sprint 6 Wave 2: spoken-sequence-text-only (soft WARN) ----------
+test('41. spoken-sequence-text-only (warn only): warns when growth/decay sequence appears only in text labels with static geometry; passes when geometry animates or cutaway is present', () => {
+  const mk = (narration, { drawMarks = 1, cutaway = false, customMarksCode = null, stripText = '1 -> 4 -> 16 -> 64' } = {}) => {
+    const marksCode = customMarksCode ?? Array.from(
+      { length: drawMarks },
+      (_, idx) => `S.circle(${300 + idx * 80}, 420, 22, ctx.spot('m${idx}'));`,
+    ).join(' ');
+    const textCall = stripText ? `S.text(400, 260, ${JSON.stringify(stripText)});` : '';
+    return makeTempEpisode({
+      assetsSrc: `
+        globalThis.__INK_VIDEO_ASSETS = {
+          anchors: { 'board:m0': { x: 260, y: 360, w: 200, h: 160 } },
+          parts: {
+            board: {
+              kind: 'diagram',
+              customPicture: true,
+              box: { x: 200, y: 160, w: 1480, h: 720 },
+              draw(S, pState, ctx) {
+                ${marksCode}
+                ${textCall}
+              },
+            },
+          },
+        };
+      `,
+      episode: {
+        meta: { id: 'seq-text-only', title: 'Spoken sequence geometry', prereqKnows: 2, angles: fullAngles('s01.a') },
+        scenes: [{
+          id: 's01',
+          initialParts: ['board'],
+          beats: [{
+            id: 's01.a',
+            narration,
+            shows: [{ claim: 'growth spread', target: 'board', ...(cutaway ? { kind: 'cutaway', cutaway: true } : {}), at: 'clause:0' }],
+            subCues: [
+              { at: 'clause:0', shot: { verb: 'lean', target: 'board:m0', frame: 'board:m0' } },
+              { at: 'clause:1', shot: { verb: 'back' } },
+            ],
+          }],
+        }],
+        class: { cover: {}, knobs: [], moves: [], l3: {} },
+      },
+    });
+  };
+
+  const warnDigits = mk('Watch the flame count jump from 1 to 4 to 16 to 64 across the hall. [pause point] Step back to see the spread. [pause breath]', { drawMarks: 1 });
+  const warnWords = mk('Each stage halves the crowd from eighty to forty to twenty to ten people left. [pause point] Step back to compare. [pause breath]', { drawMarks: 1, stripText: '80 -> 40 -> 20 -> 10' });
+  const warnCommaWords = mk('The flames jump: one, four, sixteen, sixty-four across the hall. [pause point] Step back to see the spread. [pause breath]', { drawMarks: 1 });
+  const warnCommaAndWords = mk('Counts drop: eighty, forty, twenty, and ten people left. [pause point] Step back to compare. [pause breath]', { drawMarks: 1, stripText: '80 -> 40 -> 20 -> 10' });
+  const warnPercents = mk('Remaining share drops: 100%, 50%, 25%, 12.5% across rounds. [pause point] Step back cleanly. [pause breath]', { drawMarks: 1, stripText: '100% -> 50% -> 25% -> 12.5%' });
+  const warnFourStaticDots = mk('The count grows from two to four to eight. [pause point] Step back cleanly. [pause breath]', {
+    customMarksCode: Array.from({ length: 4 }, (_, i) => `S.dot(${300 + i * 70}, 420, 12, ctx.spot('m${i}'));`).join(' '),
+    stripText: '2 -> 4 -> 8',
+  });
+  const warnInterruptingArithmetic = mk('Start with 2 cells, multiply by 2 to get 4, multiply by 2 to get 8. [pause point] Step back cleanly. [pause breath]', {
+    drawMarks: 2,
+    stripText: '2 -> 4 -> 8',
+  });
+  const okOhInterjection = mk('Oh, take two cups and four spoons onto the shelf. [pause point] Step back cleanly. [pause breath]', { drawMarks: 1 });
+  const okNoNumberStripLabel = mk('The count grows from two to four to eight. [pause point] Step back cleanly. [pause breath]', { drawMarks: 2, stripText: 'Growth chamber' });
+  const okMultiMarksAnimated = mk('Watch the flame count jump from 1 to 4 to 16 to 64 across the hall. [pause point] Step back to see the spread. [pause breath]', {
+    customMarksCode: "const n = 1 + Math.round(63 * ctx.speechP); for (let i = 0; i < n; i++) S.circle(300 + (i % 8) * 60, 320 + Math.floor(i / 8) * 35, 14, ctx.spot('m0'));",
+  });
+  const okOneGrowingBar = mk('The count grows from two to four to eight. [pause point] Step back cleanly. [pause breath]', {
+    customMarksCode: "const h = 40 + 220 * ctx.speechP; S.rect(400, 620 - h, 80, h, { c: 'c2' }); S.circle(440, 640, 8, ctx.spot('m0'));",
+    stripText: '2 -> 4 -> 8',
+  });
+  const okOneGrowingPath = mk('The count grows from two to four to eight. [pause point] Step back cleanly. [pause breath]', {
+    customMarksCode: "const x2 = 340 + 360 * ctx.subSpeech(0.1, 0.9); S.path([[300, 420], [x2, 420]], { c: 'c2', w: 6 }); S.circle(300, 420, 8, ctx.spot('m0'));",
+    stripText: '2 -> 4 -> 8',
+  });
+  const okCutaway = mk('Watch the flame count jump from 1 to 4 to 16 to 64 across the hall. [pause point] Step back to see the spread. [pause breath]', { drawMarks: 1, cutaway: true });
+  const okDates = mk('Check clinic records from 1990 and 2000 and 2010 in this archive. [pause point] Step back cleanly. [pause breath]', { drawMarks: 1, stripText: '1990 -> 2000 -> 2010' });
+  const okUnitCounts = mk('Line up step 1, step 2, and step 3 along the shelf. [pause point] Step back cleanly. [pause breath]', { drawMarks: 1, stripText: '1 -> 2 -> 3' });
+  const primitiveCases = [
+    ['prim-pip', "const n = 1 + Math.round(6 * ctx.speechP); for (let i = 0; i < n; i++) S.pip(300 + i * 60, 420, 10, ctx.spot('m0'));"],
+    ['prim-cell', "const w = 40 + 180 * ctx.speechP; S.cell([[300,400],[300 + w,400],[300 + w,440],[300,440]]);"],
+    ['prim-dot', "const r = 10 + 36 * ctx.speechP; S.dot(300, 420, r);"],
+    ['prim-line', "const y1 = 460 + 180 * ctx.speechP; S.line(300, 400, 300, y1);"],
+    ['prim-arrow', "const x1 = 340 + 220 * ctx.speechP; S.arrow(300, 400, x1, 440);"],
+    ['prim-wave', "const x1 = 340 + 220 * ctx.speechP; S.wave(300, 420, x1, 420);"],
+  ].map(([label, code]) => [
+    label,
+    mk('Watch the flame count jump from 1 to 4 to 16 to 64 across the hall. [pause point] Step back to see the spread. [pause breath]', { customMarksCode: code }),
+  ]);
+
+  try {
+    const rw1 = lintVideoEpisode(warnDigits.dir, { draft: true });
+    assert.equal(rw1.ok, true, `spoken-sequence-text-only must warn softly: ${JSON.stringify(rw1.fails)}`);
+    const w1 = rw1.warns.find((w) => w.rule === 'spoken-sequence-text-only');
+    assert.ok(w1 && w1.msg.includes('1, 4, 16, 64') && w1.fix.includes('field sized for the largest spoken count'), JSON.stringify(rw1.warns));
+
+    const rw2 = lintVideoEpisode(warnWords.dir, { draft: true });
+    assert.equal(rw2.ok, true);
+    const w2 = rw2.warns.find((w) => w.rule === 'spoken-sequence-text-only');
+    assert.ok(w2 && w2.msg.includes('80, 40, 20, 10'), JSON.stringify(rw2.warns));
+
+    for (const [label, ep, expectedSeq] of [
+      ['comma-words', warnCommaWords, '1, 4, 16, 64'],
+      ['comma-and-words', warnCommaAndWords, '80, 40, 20, 10'],
+      ['percents', warnPercents, '100, 50, 25, 12.5'],
+      ['four-static-dots', warnFourStaticDots, '2, 4, 8'],
+      ['interrupting-arithmetic', warnInterruptingArithmetic, '2, 4, 8'],
+    ]) {
+      const rw = lintVideoEpisode(ep.dir, { draft: true });
+      assert.equal(rw.ok, true, `${label}: ${JSON.stringify(rw.fails)}`);
+      const w = rw.warns.find((x) => x.rule === 'spoken-sequence-text-only');
+      assert.ok(w && w.msg.includes(expectedSeq), `${label}: expected [${expectedSeq}], got ${JSON.stringify(rw.warns)}`);
+    }
+
+    for (const [label, ep] of [
+      ['oh-interjection', okOhInterjection],
+      ['no-number-strip-label', okNoNumberStripLabel],
+      ['multi-marks-animated', okMultiMarksAnimated],
+      ['one-growing-bar', okOneGrowingBar],
+      ['one-growing-path', okOneGrowingPath],
+      ['cutaway', okCutaway],
+      ['dates', okDates],
+      ['unit-counts', okUnitCounts],
+      ...primitiveCases,
+    ]) {
+      const rOk = lintVideoEpisode(ep.dir, { draft: true });
+      assert.equal(rOk.ok, true, `${label}: ${JSON.stringify(rOk.fails)}`);
+      assert.equal(rOk.warns.filter((w) => w.rule === 'spoken-sequence-text-only').length, 0, `${label}: ${JSON.stringify(rOk.warns)}`);
+    }
+  } finally {
+    warnDigits.cleanup();
+    warnWords.cleanup();
+    warnCommaWords.cleanup();
+    warnCommaAndWords.cleanup();
+    warnPercents.cleanup();
+    warnFourStaticDots.cleanup();
+    warnInterruptingArithmetic.cleanup();
+    okOhInterjection.cleanup();
+    okNoNumberStripLabel.cleanup();
+    okMultiMarksAnimated.cleanup();
+    okOneGrowingBar.cleanup();
+    okOneGrowingPath.cleanup();
+    okCutaway.cleanup();
+    okDates.cleanup();
+    okUnitCounts.cleanup();
+    for (const [, ep] of primitiveCases) ep.cleanup();
+  }
+});
+
+// ---------- 42. Sprint 6 Wave 2 / Team 3: trailing-pause hold absorption parity ----------
+test('42. Team 3 trailing-pause hold absorption: lint estDurSec & estimateBeatMaxSec match audio.mjs and video-stage.js', () => {
+  const stageCtx = vm.createContext({ Ink: {}, console: { log() {}, warn() {}, error() {} } });
+  stageCtx.window = stageCtx;
+  stageCtx.globalThis = stageCtx;
+  vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, 'engine', 'cue.js'), 'utf8'), stageCtx);
+  vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, 'engine', 'video-stage.js'), 'utf8'), stageCtx);
+
+  const STAGE_DEFAULTS = {
+    name: 'stage',
+    leadSec: 0.6,
+    holdSec: 2.4,
+    resultHoldSec: 3.2,
+    predictHoldSec: 4.5,
+    computeHoldSec: 6.5,
+  };
+
+  const nonStopBreath = {
+    id: 's01.a',
+    narration: 'Nine spoken words fill this calm beat cleanly now. [pause breath]',
+  };
+  const nonStopShort = {
+    id: 's01.b',
+    narration: 'Nine spoken words fill this calm beat cleanly now. [pause 0.7]',
+  };
+  const thinkBreath = {
+    id: 's01.c',
+    think: { prompt: 'What happens next?' },
+    narration: 'Nine spoken words fill this calm beat cleanly now. [pause breath]',
+  };
+  const computeBreath = {
+    id: 's01.d',
+    stop: 'compute',
+    narration: 'Nine spoken words fill this calm beat cleanly now. [pause breath]',
+  };
+  const pauseOnly = {
+    id: 's01.e',
+    narration: '[pause breath]',
+  };
+  const resultBreath = {
+    id: 's01.f',
+    result: true,
+    narration: 'Nine spoken words fill this calm beat cleanly now. [pause breath]',
+  };
+  const mixedCaseComputeStop = {
+    id: 's01.g',
+    stop: ' Compute ',
+    narration: 'Nine spoken words fill this calm beat cleanly now. [pause breath]',
+  };
+  const whitespaceStop = {
+    id: 's01.h',
+    stop: '   ',
+    narration: 'Nine spoken words fill this calm beat cleanly now. [pause breath]',
+  };
+  const legacyHoldSecBeat = {
+    id: 's01.i',
+    holdSec: 4,
+    narration: 'Nine spoken words fill this calm beat cleanly now. [pause breath]',
+  };
+
+  // Apples-to-apples 3-way parity under matching stage baseline
+  for (const beat of [nonStopBreath, nonStopShort, thinkBreath, computeBreath, pauseOnly, resultBreath]) {
+    const segs = parsePauseSegments(beat.narration, { pointPauseSec: 1.3 });
+    const audioEff = resolveEffectiveBeatHoldSec(beat, STAGE_DEFAULTS, segs);
+    const estCalm = estimateBeatDuration(beat);
+    const audioCalm = resolveEffectiveBeatHoldSec(beat, AUDIO_HOLDS, segs);
+    const estStage = estimateBeatDuration(beat, { preset: STAGE_DEFAULTS });
+    const tl = stageCtx.Ink.video.compileTimeline({
+      meta: { id: 'parity', title: 'Parity' },
+      scenes: [{ id: 's01', beats: [beat] }],
+    }, null);
+    assert.equal(estCalm.holdSec, audioCalm.holdSec, `${beat.id}: lint holdSec must match audio under calm-tutor`);
+    assert.equal(estStage.holdSec, audioEff.holdSec, `${beat.id}: lint holdSec must match audio under STAGE_DEFAULTS`);
+    assert.equal(estStage.holdSec, tl.beats[0].holdSec, `${beat.id}: lint holdSec must match stage under STAGE_DEFAULTS`);
+  }
+
+  // Stop string normalization & legacy holdSec alias parity between lint and stage
+  for (const [beat, expectedStageHold] of [
+    [mixedCaseComputeStop, 6.5],
+    [whitespaceStop, 0.7],
+    [legacyHoldSecBeat, 2.3],
+  ]) {
+    const estStage = estimateBeatDuration(beat, { preset: STAGE_DEFAULTS });
+    const tl = stageCtx.Ink.video.compileTimeline({
+      meta: { id: 'parity-norm', title: 'Parity norm' },
+      scenes: [{ id: 's01', beats: [beat] }],
+    }, null);
+    assert.equal(tl.beats[0].holdSec, expectedStageHold, `${beat.id}: stage holdSec`);
+    assert.equal(estStage.holdSec, tl.beats[0].holdSec, `${beat.id}: lint holdSec under STAGE_DEFAULTS must match stage`);
+  }
+  assert.equal(estimateBeatDuration(whitespaceStop).holdSec, 0, 'calm-tutor treats blank whitespace stop as non-stop (0 after breath absorption)');
+  assert.equal(estimateBeatDuration(legacyHoldSecBeat).holdSec, 2.3, 'legacy holdSec: 4 absorbs 1.7s breath to 2.3s');
+
+  // Non-stop beat ending with [pause breath]: 0.30 lead + 1.70 trailingPause + 0.00 hold = 2.00 s overhead (not 3.50 s)
+  const estBreath = estimateBeatDuration(nonStopBreath);
+  assert.equal(estBreath.leadSec, 0.3);
+  assert.equal(estBreath.pauseSec, 1.7);
+  assert.equal(estBreath.holdSec, 0);
+  assert.equal(estBreath.estDurSec, 6);
+
+  // Non-stop beat ending with [pause 0.7]: hold absorbs 0.7 from 1.5 -> 0.8
+  assert.equal(estimateBeatDuration(nonStopShort).holdSec, 0.8);
+
+  // Question stops keep full 4.5s / 6.5s post hold
+  assert.equal(estimateBeatDuration(thinkBreath).holdSec, 4.5);
+  assert.equal(estimateBeatDuration(computeBreath).holdSec, 6.5);
+
+  // Pause-only beat has trailingPauseSec = 0 so holdSec stays untouched (1.5s)
+  assert.equal(estimateBeatDuration(pauseOnly).holdSec, 1.5);
+
+  // estimateBeatMaxSec absorbs trailing pause on non-stop beat (14w/1.4 + 1.7 + 0.3 + 0 + 4 = 16) and preserves question hold (23)
+  const fourteenWordsTailBreath = `${Array.from({ length: 14 }, () => 'word').join(' ')} [pause breath]`;
+  assert.equal(estimateBeatMaxSec({ narration: fourteenWordsTailBreath }), 16);
+  assert.equal(estimateBeatMaxSec({ stop: 'compute', narration: fourteenWordsTailBreath }), 23);
 });

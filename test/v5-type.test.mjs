@@ -365,7 +365,8 @@ test('Decisions 3A & 4A + Engine Hooks: Rose sunlit pill + soft rim, Night --ink
   const ctrlRose = Ink.mount(dom.root, { scene: 'hooks-test', look: 'plate', pal: 'rose', t: 0 });
   const stageRose = dom.root.children[0];
   const baseCss = dom.document.getElementById('inkpress-base-css').textContent;
-  assert.ok(baseCss.includes('.ink-math-item.ink-has-lv .ink-math-dimq {\n        opacity: 0.30;'));
+  assert.equal(Ink.riso.ROSE_FOCUS.dim, 0.35, 'locked B-1 ROSE_FOCUS.dim is 0.35');
+  assert.ok(baseCss.includes('.ink-math-item.ink-has-lv .ink-math-dimq {\n        opacity: var(--ink-dimq-op, 0.35);'));
   assert.ok(baseCss.includes('.ink-math-item.ink-dark.ink-has-lv .ink-math-dimq {\n        opacity: 0.42;'));
 
   const contentViewport = stageRose.children[2];

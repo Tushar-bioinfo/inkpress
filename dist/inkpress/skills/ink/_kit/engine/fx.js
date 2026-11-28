@@ -159,7 +159,7 @@
     return Boolean(S && typeof S.cell === 'function' && typeof S.pip === 'function' && Ink.riso && typeof Ink.riso.cell === 'function');
   }
   const hasFn = (S, k) => Boolean(S && typeof S[k] === 'function');
-  const isDark = (S) => Boolean(S && S.pal && S.pal.dark);
+  const isDark = (S) => Boolean((S && S.pal && S.pal.dark) || (S && S._pal && S._pal.dark));
   function cumLen(pts) {
     const s = [0];
     for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
@@ -1018,57 +1018,344 @@
     },
   });
 
-  // ---------- 8. ponder ----------
-  // V5: a paper veil (0.86) over the region, the C1 focus dim (KaTeX sits above the SVG, so only the dim reaches
-  // math), a centred stock card holding the hand prompt, and the cloud "?" stamped on the card's corner.
-  // opts: { prompt, scrimAlpha | scrim, dim (0.30), size (prompt px, 56), badgeC, r (mark radius, 44), a }.
+  // ---------- 8. ponder (Sprint 6 §1 Q-B Index Card) ----------
+  const Q_ENTER_SEC = 0.6;
+  const Q_EXIT_SEC = 0.5;
+  const Q_HOLD_MIN_SEC = 3.5;
+  const HAND_FONT = "'Shantell Sans', cursive";
+
+  function lcgRng(seed) {
+    let s = (seed >>> 0) || 1;
+    return () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function handTextWidth(str, size) {
+    if (Ink.riso && typeof Ink.riso.textWidth === 'function') {
+      return Ink.riso.textWidth(String(str), size, HAND_FONT, 600);
+    }
+    return String(str).length * size * 0.52;
+  }
+
+  function dpWrapIntoLines(words, size, maxW, nLines, enforceMaxW) {
+    const W = words.length;
+    const memo = Object.create(null);
+    const solve = (i, k) => {
+      const key = `${i}:${k}`;
+      if (memo[key]) return memo[key];
+      if (k === 1) {
+        const s = words.slice(i).join(' ');
+        const r = { cost: handTextWidth(s, size), lines: [s] };
+        memo[key] = r;
+        return r;
+      }
+      let bestR = null;
+      for (let j = i + 1; j <= W - (k - 1); j++) {
+        const line = words.slice(i, j).join(' ');
+        const w = handTextWidth(line, size);
+        if (enforceMaxW && w > maxW) break;
+        const rest = solve(j, k - 1);
+        const cost = Math.max(w, rest.cost);
+        if (!bestR || cost < bestR.cost) bestR = { cost, lines: [line].concat(rest.lines) };
+      }
+      memo[key] = bestR || { cost: Infinity, lines: [] };
+      return memo[key];
+    };
+    return solve(0, nLines);
+  }
+
+  function hyphenSplitWord(word, size, maxW) {
+    const w = String(word || '');
+    if (!w || w.length <= 1 || handTextWidth(w, size) <= maxW) return w ? [w] : [];
+    const parts = [];
+    let rem = w;
+    while (rem.length > 0) {
+      if (handTextWidth(rem, size) <= maxW) {
+        parts.push(rem);
+        break;
+      }
+      let bestCut = 0;
+      for (let cut = rem.length - 1; cut >= 1; cut--) {
+        if (handTextWidth(`${rem.slice(0, cut)}-`, size) <= maxW) {
+          bestCut = cut;
+          break;
+        }
+      }
+      if (bestCut >= 1) {
+        parts.push(`${rem.slice(0, bestCut)}-`);
+        rem = rem.slice(bestCut);
+      } else {
+        parts.push(rem[0]);
+        rem = rem.slice(1);
+      }
+    }
+    return parts;
+  }
+
+  function wrapWordsStrict(words, size, maxW, prefMaxLines) {
+    const tokens = [];
+    for (const w of words) {
+      if (handTextWidth(w, size) <= maxW) tokens.push(w);
+      else tokens.push(...hyphenSplitWord(w, size, maxW));
+    }
+    if (!tokens.length) return ['What happens next?'];
+    if (tokens.length === 1) return [tokens[0]];
+    const maxTry = Math.max(2, tokens.length);
+    for (let n = 2; n <= maxTry; n++) {
+      const r = dpWrapIntoLines(tokens, size, maxW, n, true);
+      if (r.cost <= maxW && r.lines.length && r.lines.every((l) => handTextWidth(l, size) <= maxW)) {
+        return r.lines;
+      }
+    }
+    const greedy = [];
+    let cur = tokens[0];
+    for (let i = 1; i < tokens.length; i++) {
+      const cand = `${cur} ${tokens[i]}`;
+      if (handTextWidth(cand, size) <= maxW) {
+        cur = cand;
+      } else {
+        greedy.push(cur);
+        cur = tokens[i];
+      }
+    }
+    if (cur) greedy.push(cur);
+    return greedy;
+  }
+
+  // Balanced wrap: fewest lines that fit maxW, then minimize the longest line.
+  function wrapPrompt(text, size, maxW, maxLines) {
+    const words = String(text == null ? '' : text).trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return ['What happens next?'];
+    const one = words.join(' ');
+    if (words.length === 1 || (one.length <= 34 && handTextWidth(one, size) <= maxW)) {
+      return [one];
+    }
+    const lineCap = Math.min(Math.max(1, maxLines || 3), words.length);
+    for (let n = 2; n <= lineCap; n++) {
+      const r = dpWrapIntoLines(words, size, maxW, n, true);
+      if (r.cost <= maxW && r.lines.length) return r.lines;
+    }
+    const fallback = dpWrapIntoLines(words, size, maxW, lineCap, false);
+    return fallback.lines.length ? fallback.lines : [one];
+  }
+
+  function interpEdgeCross(a, b, axis, val) {
+    const da = a[axis];
+    const db = b[axis];
+    const denom = db - da;
+    const t = Math.abs(denom) > 1e-9 ? clamp((val - da) / denom, 0, 1) : 0;
+    return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+  }
+
+  function raggedCardPts(x, y, w, h, seed, jit, rot) {
+    const R = lcgRng(seed);
+    const pts = [];
+    for (let i = 0; i <= 12; i++) pts.push([x + (w * i) / 12, y + (R() - 0.5) * jit]);
+    for (let i = 1; i < 6; i++) pts.push([x + w + (R() - 0.5) * jit * 1.6, y + (h * i) / 6]);
+    for (let i = 12; i >= 0; i--) pts.push([x + (w * i) / 12, y + h + (R() - 0.5) * jit]);
+    for (let i = 5; i >= 1; i--) pts.push([x + (R() - 0.5) * jit * 1.6, y + (h * i) / 6]);
+    if (!rot) return pts;
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const th = (rot * Math.PI) / 180;
+    const ca = Math.cos(th);
+    const sa = Math.sin(th);
+    return pts.map((pt) => [
+      cx + (pt[0] - cx) * ca - (pt[1] - cy) * sa,
+      cy + (pt[0] - cx) * sa + (pt[1] - cy) * ca,
+    ]);
+  }
+
+  function dwellDots(S, x, y, k, A, tok) {
+    for (let i = 0; i < 3; i++) {
+      const on = k >= (i + 1) / 3 - 0.02;
+      S.circle(x + i * 30, y, 8, {
+        c: tok, fc: tok, fill: on ? 'solid' : null, fillAlpha: 0.9, w: 3, a: A, wobble: 0, off: false, reg: true,
+      });
+    }
+  }
+
+  fxApi.wrapPrompt = wrapPrompt;
+
   define('ponder', {
-    use: 'paper veil + focus dim + stock card prompt with the cloud ? stamped on its corner, over any region',
+    use: 'tactile Q-B index card with outer L-shadow, gutter ? cloud mark, balanced DP wrap, and 3-dot dwell timer',
     needs: ['box'],
     moving: false,
     focus: true,
     dur: 1.0,
     draw(S, A, p, o) {
-      const b = anchorBox(A.box || A.target) || { x: 360, y: 310, w: 1200, h: 460 };
-      const cx = b.x + b.w * 0.5;
-      const cy = b.y + b.h * 0.5;
-      const size = Math.max(34, Number(o.size != null ? o.size : 56));
+      const b = anchorBox(A.box || A.target) || { x: 140, y: 120, w: 1640, h: 840 };
+      const full = b.w >= 1200 && b.h >= 600;
+      const dark = isDark(S);
+      const baseSize = o.size != null ? Math.max(34, Number(o.size)) : (dark ? 58 : 60);
+      const hold = Math.max(0.1, Number(o.hold != null ? o.hold : 4.5));
+      const enterSec = Math.min(Q_ENTER_SEC, hold * 0.4);
+      const exitSec = Math.min(Q_EXIT_SEC, hold * 0.4);
+      const popScale = Math.min(1, enterSec / Q_ENTER_SEC);
+      const dwellStart = Math.min(0.7, enterSec + Math.min(0.1, Math.max(0, hold - enterSec - exitSec) * 0.2));
+      const dimInSec = Math.min(0.45, enterSec * 0.75);
+      const u = (o.u != null && Number.isFinite(Number(o.u)))
+        ? Number(o.u)
+        : clamp(Number(p != null ? p : 1), 0, 1) * Math.max(enterSec, hold - exitSec);
+      const enter = easeOut(seg(u, 0, enterSec));
+      const exit = easeIO(seg(u, hold - exitSec, hold));
+      const baseA = o.a != null ? clamp(Number(o.a), 0, 1) : 1;
+      const aA = enter * (1 - exit) * baseA;
+      const dy = 18 * (1 - enter) - 10 * exit;
+      const pop = 0.88 + 0.12 * easeBack(seg(u, 0.12 * popScale, 0.62 * popScale));
+      const dwell = seg(u, dwellStart, hold - exitSec);
+      const dimK = easeOut(seg(u, 0, dimInSec)) * (1 - exit);
+      const cx0 = b.x + b.w * 0.5;
+      const cy0 = b.y + b.h * 0.5;
+
+      if (!(aA > 0.01)) {
+        return { cx: cx0, cy: cy0, box: b, lines: [], size: baseSize, fitSize: baseSize, maxW: 0, u, hold, A: aA, dy, pop, dwell, dimK };
+      }
+
+      const prompt = String(o.prompt != null ? o.prompt : (A.prompt || 'What happens next?')).trim() || 'What happens next?';
+      const R = clamp(o.r != null ? Number(o.r) : 40, 24, 64);
+      const maxW = Math.max(80, Math.min(b.w - 2 * R - 200, full ? 1040 : 520));
+      const ladder = [[1, 3], [0.87, 3], [0.77, 3], [0.77, 4]];
+      let lines = null;
+      let size = baseSize;
+      for (let li = 0; li < ladder.length && !lines; li++) {
+        const sz = Math.max(34, Math.round(baseSize * ladder[li][0]));
+        const tryL = wrapPrompt(prompt, sz, maxW, ladder[li][1]);
+        if (tryL.every((l) => handTextWidth(l, sz) <= maxW)) {
+          lines = tryL;
+          size = sz;
+        }
+      }
+      if (!lines) {
+        const words = prompt.split(/\s+/).filter(Boolean);
+        const curSz = Math.max(34, Math.round(baseSize * 0.77));
+        const curLines = wrapPrompt(prompt, curSz, maxW, 4);
+        const curMax = Math.max(...curLines.map((l) => handTextWidth(l, curSz)));
+        const targetSz = Math.max(22, Math.floor(curSz * (maxW / Math.max(1, curMax))));
+        const candSizes = [];
+        for (let sz = Math.min(curSz - 1, targetSz); sz >= 22; sz -= 2) candSizes.push(sz);
+        if (candSizes[candSizes.length - 1] !== 22) candSizes.push(22);
+        for (let si = 0; si < candSizes.length && !lines; si++) {
+          const sz = candSizes[si];
+          const tryL = wrapPrompt(prompt, sz, maxW, 4);
+          if (tryL.every((l) => handTextWidth(l, sz) <= maxW)) {
+            lines = tryL;
+            size = sz;
+          }
+        }
+        if (!lines) {
+          size = 22;
+          lines = wrapWordsStrict(words, size, maxW, 4);
+        }
+      }
+
+      const lineH = size * 1.22;
+      const wMax = Math.max(...lines.map((l) => handTextWidth(l, size)));
+      const padX = 46;
+      const gut = 2 * R + 34;
+      const cw = Math.max(wMax + gut + 2 * padX, Math.min(520, Math.max(240, b.w)));
+      const ch = lines.length * lineH + 2 * 52 + 26;
+      const stageW = (S && Number(S.W) > 0) ? Number(S.W) : 1920;
+      const stageH = (S && Number(S.H) > 0) ? Number(S.H) : 1080;
+      const safeX0 = 96;
+      const safeX1 = stageW - 96;
+      const safeY0 = 92;
+      const safeY1 = stageH - 96;
+      const rawX0 = cx0 - cw * 0.5;
+      const rawY0 = cy0 - ch * 0.5;
+      const x0 = clamp(rawX0, safeX0, Math.max(safeX0, safeX1 - cw - 16));
+      const y0 = clamp(rawY0, safeY0, Math.max(safeY0, safeY1 - ch - 20));
+      const cx = x0 === rawX0 ? cx0 : x0 + cw * 0.5;
+      const cy = y0 === rawY0 ? cy0 : y0 + ch * 0.5;
+      const targetDim = dark
+        ? 0.42
+        : Number((Ink.riso && Ink.riso.ROSE_FOCUS && Ink.riso.ROSE_FOCUS.dim) || 0.35);
+      if (hasFn(S, 'focus')) {
+        S.focus({
+          style: 'none',
+          dim: 1 - (1 - targetDim) * dimK,
+          thinkFocus: true,
+          thinkDimK: dimK,
+          thinkCardA: aA,
+          thinkCardBox: { x: x0, y: y0, w: cw, h: ch },
+        });
+      }
+      const shadowTok = dark ? 'paper' : 'ink';
+      const th = (-1.0 * Math.PI) / 180;
+      const ca = Math.cos(th);
+      const sa = Math.sin(th);
+      const rotPt = (pt) => [
+        cx + (pt[0] - cx) * ca - (pt[1] - cy) * sa,
+        cy + (pt[0] - cx) * sa + (pt[1] - cy) * ca,
+      ];
+      // L-shaped sliver built along the ragged card's actual right/bottom polygon seam (zero interior bleed).
+      const rawCard = raggedCardPts(x0, y0, cw, ch, 912, 3, 0);
+      const cardPts = rawCard.map(rotPt);
+      const rightSeq = rawCard.slice(12, 19);
+      let pRightTop = [rawCard[12][0], y0 + 16];
+      const rightInterior = [];
+      for (let i = 0; i < rightSeq.length - 1; i++) {
+        const a = rightSeq[i], bPt = rightSeq[i + 1];
+        if (a[1] <= y0 + 16 && bPt[1] >= y0 + 16) {
+          pRightTop = interpEdgeCross(a, bPt, 1, y0 + 16);
+          for (let j = i + 1; j < rightSeq.length; j++) {
+            if (rightSeq[j][1] > y0 + 16) rightInterior.push(rightSeq[j]);
+          }
+          break;
+        }
+      }
+      const botLR = rawCard.slice(18, 31).reverse();
+      let pBotLeft = [x0 + 12, rawCard[30][1]];
+      const botInterior = [];
+      for (let i = 0; i < botLR.length - 1; i++) {
+        const a = botLR[i], bPt = botLR[i + 1];
+        if (a[0] <= x0 + 12 && bPt[0] >= x0 + 12) {
+          pBotLeft = interpEdgeCross(a, bPt, 0, x0 + 12);
+          for (let j = i + 1; j < botLR.length - 1; j++) {
+            if (botLR[j][0] > x0 + 12) botInterior.push(botLR[j]);
+          }
+          break;
+        }
+      }
+      const lShadow = [
+        pRightTop,
+        [x0 + cw + 12, y0 + 16],
+        [x0 + cw + 12, y0 + ch + 16],
+        [x0 + 12, y0 + ch + 16],
+        pBotLeft,
+        ...botInterior,
+        ...rightInterior.reverse(),
+      ].map(rotPt);
+      const tx = x0 + padX + gut;
+      const ty = y0 + 52 + lineH * 0.5;
       const badgeC = o.badgeC || 'c3';
-      const baseA = o.a != null ? clamp(o.a, 0, 1) : 1;
-      const scrim = o.scrimAlpha != null ? o.scrimAlpha : (o.scrim != null ? o.scrim : 0.86);
-      const scrimA = clamp(scrim, 0, 1) * easeOut(seg(p, 0, 0.45)) * baseA;
-      const textA = easeOut(seg(p, 0.15, 0.7)) * baseA;
-      const prompt = o.prompt != null ? o.prompt : (A.prompt || 'What happens next?');
-      const txt = String(prompt).trim().split(/\s+/).slice(0, 12).join(' ');
-      const br = clamp(o.r != null ? Number(o.r) : 44, 24, 64);
-      const cw = Math.max(240, Math.min(b.w - 160, txt.length * size * 0.56 + 140));
-      const ch = Math.max(size * 2.4, 150);
-      const x0 = cx - cw / 2;
-      const y0 = cy - ch / 2 + 20;
       let mark = null;
 
       withReg(S, () => {
-        S.g({ dim: false }, () => rectReg(S, b.x, b.y, b.w, b.h, {
-          c: 'paper', fc: 'paper', fill: 'solid', fillAlpha: scrimA, w: 0, a: 1,
-        }));
-      });
-      if (textA > 0.02) {
-        if (hasFn(S, 'focus')) S.focus({ style: 'none', dim: o.dim != null ? o.dim : 0.30 });
-        withReg(S, () => {
-          S.g({ a: textA, dim: false }, () => cardReg(S, x0, y0, cw, ch, { seed: 911 }));
-        }, { dim: false });
-        withReg(S, () => {
-          mark = qMark(S, x0 + 6, y0 + 4, br, { style: 'cloud', a: textA, c: badgeC });
-        }, { live: false, dim: false });
-        if (!isMuted(S, o)) {
-          withReg(S, () => {
-            S.label(cx + 20, y0 + ch / 2, txt, {
-              size, font: 'hand', c: 'ink', anchor: 'middle', preserveCase: true, a: textA,
+        S.g({ y: dy, dim: false, live: false, isThinkCard: true }, () => {
+          S.poly(lShadow, {
+            c: shadowTok, fc: shadowTok, fill: 'solid', fillAlpha: 1, w: 0,
+            a: (dark ? 0.9 : 0.35) * aA, sharp: true, wobble: 0, off: false, reg: true, duotone: false,
+          });
+          S.poly(cardPts, {
+            c: 'c1', fc: dark ? 'paper2' : 'paper', fill: 'solid', fillAlpha: 0.97 * aA,
+            w: 4, pen: '4b', a: aA, sharp: true, wobble: 0, off: false, reg: true,
+          });
+          mark = qMark(S, x0 + padX + R, ty + 4, R * pop, { style: 'cloud', a: aA, c: badgeC, pips: false });
+          if (!isMuted(S, o)) {
+            lines.forEach((l, i) => {
+              S.label(tx, ty + i * lineH, l, {
+                size, font: 'hand', c: 'ink', anchor: 'start', preserveCase: true, a: aA, transientFade: aA < 0.99,
+              });
             });
-          }, { live: false, dim: false });
-        }
-      }
-      return { cx, cy, box: b, card: { x: x0, y: y0, w: cw, h: ch }, mark };
+          }
+          dwellDots(S, x0 + cw - padX - 60, y0 + ch - 30, dwell, aA, dark ? 'c4' : 'c1');
+        });
+      }, { live: false, dim: false, isThinkCard: true });
+
+      return { cx, cy, box: b, card: { x: x0, y: y0, w: cw, h: ch }, mark, lines, size, fitSize: size, maxW, u, hold, A: aA, dy, pop, dwell, dimK };
     },
   });
 

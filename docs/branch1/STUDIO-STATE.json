@@ -77,6 +77,30 @@
     "workshops": [],
     "completedWorkshops": [
       {
+        "team": "team1",
+        "kind": "sprint6-cold-scripts-user-markup",
+        "threadId": "thread:mcp:5c6247f3-55e6-44a8-9be0-312ba978357e:team1-s6-cold-scripts-user-markup-v1:0",
+        "link": "[Team 1 Sprint 6 — 6 Text-Only Cold Scripts for User Markup (Neon vs Opus)](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:5c6247f3-55e6-44a8-9be0-312ba978357e:team1-s6-cold-scripts-user-markup-v1:0)"
+      },
+      {
+        "team": "team1",
+        "kind": "sprint6-story-writer-workshop",
+        "threadId": "thread:mcp:d7734113-e6e0-459e-9a02-f8a2c00a5cd2:team1-s6-story-writer-workshop-v1:0",
+        "link": "[Team 1 Story-Writer Workshop (Sprint 6) — Script Depth, Thoroughness & Pace/T...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:d7734113-e6e0-459e-9a02-f8a2c00a5cd2:team1-s6-story-writer-workshop-v1:0)"
+      },
+      {
+        "team": "team2",
+        "kind": "sprint6-visual-workshop",
+        "threadId": "thread:mcp:bcee852f-383e-4e08-8fda-86ae15ac65e1:team2-s6-visual-workshop-v1:0",
+        "link": "[Team 2 Visual Workshop (Sprint 6) — Question Cards, Focus/Glow Targeting & So...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:bcee852f-383e-4e08-8fda-86ae15ac65e1:team2-s6-visual-workshop-v1:0)"
+      },
+      {
+        "team": "integration",
+        "kind": "sprint5-phase2-regate-b-signoff",
+        "threadId": "thread:mcp:a5ef6bd6-f260-47c1-a5f0-e6d3a7db47b1:integ-s5-phase2-regate-b-user-review-v1:0",
+        "link": "[Sprint 5 Phase 2 / Re-Gate B Sign-Off Review — 5 Cold Skill-Only Runs (Half-L...](t3-thread://v2/58008d70-880c-4fee-9046-a57ee164a9fc/thread:mcp:a5ef6bd6-f260-47c1-a5f0-e6d3a7db47b1:integ-s5-phase2-regate-b-user-review-v1:0)"
+      },
+      {
         "team": "integration",
         "kind": "sprint4-regate-b-signoff",
         "threadId": "thread:mcp:7882bac9-dd55-441b-8676-c3fc97766341:integ-s4-regate-b-user-review-v1:0",
@@ -143,9 +167,9 @@
     ],
     "ladder": {
       "L0": "automated tests / build / lint (verifyCmd) — always required",
-      "L1": "codex/gpt-6.2-sol (high) — fresh independent code review",
+      "L1": "antigravity/gemini-pro-orchestrator-neon (high) — fresh independent code review (reviewerThreadId != authorThreadId, SHA-bound)",
       "L2": "claudeAgent/claude-opus-5-5 (high) perceptual UX review (perceptualChecked: true + rendered artifact) for visual/video milestones OR $committee eco",
-      "L3": "$committee mid (3-lab board with pre-fetched Review Packet) for major/architectural/4+ majors or critical (hard cap maxMidRounds: 2)"
+      "L3": "$committee mid (3-lab board with pre-fetched Review Packet) for major/architectural/4+ majors or critical (hard cap maxMidRounds: 2; Codex gpt-6.2-sol reserved for high-level reviews — always check 5-hour limit)"
     },
     "reviewer": {
       "providerInstanceId": "antigravity",
@@ -156,7 +180,7 @@
     "allowSubdelegation": true,
     "tiers": {
       "l0": "verifyCmd",
-      "l1": "sol-code-review",
+      "l1": "neon-code-review",
       "l2": "opus-ux-or-eco",
       "l3": "mid-committee",
       "routine": "eco",
@@ -170,7 +194,55 @@
       "alwaysFreshPanelists": true
     },
     "verdicts": ["APPROVE", "REQUEST_CHANGES"],
-    "activeSprint": 5,
+    "activeSprint": 6,
+    "sprint6Reviews": {
+      "team1": {
+        "tier": "l3",
+        "midRounds": 2,
+        "verdict": "APPROVE",
+        "gitHeadSha": "07450cede33ce0be8677ba3e5b2fcd7784b650f0",
+        "reviewerThreadId": "thread:delegated-task:command%3Amcp%3A5c6247f3-55e6-44a8-9be0-312ba978357e%3Adelegate-task%3Ateam1-s6-auditor-final",
+        "authorThreadId": "thread:delegated-task:command%3Amcp%3A5c6247f3-55e6-44a8-9be0-312ba978357e%3Adelegate-task%3Ateam1-s6-committee-fix-r2",
+        "evidencePath": "/tmp/inkpress-sprint6-team1-review/auditor-final-report.md",
+        "note": "Sprint 6 Story-Writer Workshop (D1-D4) + User Markup TWEAK Wave 2 (show-don't-assume, Plot Grounding, growth-drawn-not-written, shown-target-unfocused, duplicate-think-prompt-part, Q-B/E-A/B-1 & TeX brace spacing); 5/5 SCOPE_OK (SKILL.md 4,032 B -60 B, TEACH-VIDEO.md 24,149 B -317 B, story-lint 42/42, lint-semantic 13/13); L1 Neon APPROVE (0B/0M/1m) + Opus R2 APPROVE (0B/0M/3m) + Haiku 5.5 xhigh Auditor APPROVE (0B; pin uncommitted engine/video-stage.js + cli/audio.mjs at commit)",
+        "reviewedAt": "2026-11-28T13:21:00Z"
+      },
+      "team2": {
+        "tier": "l2",
+        "midRounds": 0,
+        "verdict": "APPROVE",
+        "perceptualChecked": true,
+        "gitHeadSha": "07450cede33ce0be8677ba3e5b2fcd7784b650f0",
+        "reviewerThreadId": "thread:delegated-task:command%3Amcp%3Ac3b87196-2837-46f7-a9c5-335e348e9bdd%3Adelegate-task%3Ateam2-s6-qb-focus-l2-opus-confirm",
+        "authorThreadId": "thread:delegated-task:command%3Amcp%3Ac3b87196-2837-46f7-a9c5-335e348e9bdd%3Adelegate-task%3Ateam2-s6-qb-focus-fix-v1",
+        "evidencePath": "/tmp/inkpress-studio-guard/team2-s6-qb-focus-l2-opus.md",
+        "note": "Sprint 6 Visuals + User TWEAK Q-B card exclusive focus (Rose 1.2px S2 blur + 0.35 dim, Night 0.42 dim, safe-plate clamp, F-C, E-B2+E-A, B-1, D1-D3) + legacy v3/v4/v5/v9 B-1 0.35 dim sync (43/43 PASS) + probe/lint perf fix (extractSvgPaintHexes linear/DOM fast path, 12-sample chunked sampleInPageFocusMicro, isFatalCdpError propagation; test/cli.test.mjs 14/14 PASS, 40/40 golden match); 18 files SCOPE_OK (DESIGN -345 B, ENGINE -255 B); L1 Neon R2 + v-tests L1 + probe-perf L1 (team2-s6-probe-perf-l1-neon.md, 0B/0M) + L2 Opus 5.5 high confirm APPROVE (perceptualChecked:true, 10+12 PNGs inspected)",
+        "reviewedAt": "2026-11-28T15:57:00Z"
+      },
+      "team3": {
+        "tier": "l1",
+        "midRounds": 0,
+        "verdict": "APPROVE",
+        "gitHeadSha": "07450cede33ce0be8677ba3e5b2fcd7784b650f0",
+        "reviewerThreadId": "thread:delegated-task:command%3Amcp%3A8f8d93d2-7ab9-4ab1-a426-c9efb2accdfb%3Adelegate-task%3Ateam3-s6-l1-neon-r7",
+        "authorThreadId": "thread:delegated-task:command%3Amcp%3A8f8d93d2-7ab9-4ab1-a426-c9efb2accdfb%3Adelegate-task%3Ateam3-s6-stop-parity-v1",
+        "evidencePath": "/tmp/inkpress-studio-guard/team3-s6-l1-neon-r7-evidence.md",
+        "note": "Sprint 6 CLI/audio final closeout (Committee Sol M4 stop/hold parity 3,080/3,080 draftBeatTiming VM checks exact + trailing [pause ...] absorption 3.50s->2.00s -42.9% + Sol R4/R5 subset initiallyVisible & ?only= parity across 56,448-frame fuzz 0 mismatches, --rate/adaptiveWpm, Chrome lock+RAM floor, Q-B 3.5s/4.5s holds + silent lesson stops, complete Greek Unicode/LaTeX); 7/7 SCOPE_OK (19/19 audio + 29/29 pacing + 31/31 render, plugin-audio/SKILL.md 4,278 B); fresh L1 Neon high R7 APPROVE (0B/0M/0m)",
+        "reviewedAt": "2026-11-28T13:09:00Z"
+      },
+      "integration": {
+        "tier": "l2",
+        "midRounds": 0,
+        "verdict": "APPROVE",
+        "perceptualChecked": true,
+        "gitHeadSha": "07450cede33ce0be8677ba3e5b2fcd7784b650f0",
+        "reviewerThreadId": "thread:delegated-task:command%3Amcp%3A1050e7fc-d6da-4eb7-91cd-415c8e9e2858%3Adelegate-task%3Ainteg-s6-l2-opus-ux-v1",
+        "authorThreadId": "thread:delegated-task:command%3Amcp%3A1050e7fc-d6da-4eb7-91cd-415c8e9e2858%3Adelegate-task%3Ainteg-s6-repack-verify-v1",
+        "evidencePath": "/tmp/inkpress-sprint6-integ/l2-opus-ux-review.md",
+        "note": "Sprint 6 Integration sync (test/video-cli.test.mjs Q-B 4.5s + CDP detach regression 13/13, tools/chrome.mjs detach/timeout hardening, studio-guard/profile permanent L1 Neon routing 23/23), B-1 golden re-bless (40/40 match; 20 Rose updated, 20 Night unchanged), pack.mjs --strict-links exit 0 (282 files, 6.5 MB, 14 packed docs 123,504 B -960 B vs S5, cards/index.md 18 parts synced), full 42/42 repo test sweep PASS (389/389 tests, 0 fails); fresh L1 Neon high APPROVE (0B/0M/3m, /tmp/inkpress-sprint6-integ/l1-neon-review.md) + fresh L2 Opus 5.5 high APPROVE (0B/0M/3m, perceptualChecked:true, 5 fresh packed PNGs inspected)",
+        "reviewedAt": "2026-11-28T16:30:00Z"
+      }
+    },
     "sprint5Reviews": {
       "team1": {
         "tier": "l3",
@@ -261,7 +333,7 @@
     "creative": { "providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": { "effort": "high" }, "flagshipEffort": "xhigh", "drawEffort": "medium" },
     "implementation": { "providerInstanceId": "antigravity", "model": "gemini-pro-orchestrator-neon", "options": { "thought_level": "high" }, "minorThoughtLevel": "medium" },
     "debugger": { "providerInstanceId": "antigravity", "model": "gemini-pro-orchestrator-neon", "options": { "thought_level": "high" } },
-    "reviewerL1": { "providerInstanceId": "codex", "model": "gpt-6.2-sol", "options": { "reasoningEffort": "high" } },
+    "reviewerL1": { "providerInstanceId": "antigravity", "model": "gemini-pro-orchestrator-neon", "options": { "thought_level": "high" } },
     "reviewerL2Ux": { "providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": { "effort": "high" } },
     "research": { "providerInstanceId": "antigravity", "model": "gemini-4-neon", "options": { "thought_level": "high" } },
     "advisor": { "providerInstanceId": "claudeAgent", "model": "claude-fable-5-2", "options": { "effort": "high" }, "trigger": "on-deadlock" },

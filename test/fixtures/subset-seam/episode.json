@@ -1,0 +1,72 @@
+{
+  "meta": {
+    "id": "subset-seam-fixture",
+    "title": "Subset seam multi-scene parity fixture",
+    "part": 1,
+    "shape": "build-by-hand",
+    "style": "build-and-break"
+  },
+  "scenes": [
+    {
+      "id": "s01",
+      "title": "Scene one",
+      "layout": "solo",
+      "initialParts": ["retireBeforePart", "carryPart", "crossCutRetirePart"],
+      "beats": [
+        {
+          "id": "s01.a",
+          "narration": "Dock dockCarryPart and display initial parts across scene one.",
+          "shows": [{ "claim": "carryPart active in s01", "target": "carryPart", "at": "start" }],
+          "subCues": [
+            { "at": "start", "dockChip": [{ "id": "dockCarryPart", "corner": "tr" }] }
+          ],
+          "holds": { "leadSec": 0, "postSec": 1.2 }
+        },
+        {
+          "id": "s01.b",
+          "narration": "Retire retireBeforePart before the boundary and start retiring crossCutRetirePart across the cut.",
+          "shows": [{ "claim": "carryPart stays visible", "target": "carryPart", "at": "start" }],
+          "subCues": [
+            { "at": "start", "retire": ["retireBeforePart"] },
+            { "at": 1.0, "retire": ["crossCutRetirePart"] }
+          ],
+          "holds": { "leadSec": 0, "postSec": 1.2 }
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "title": "Scene two",
+      "layout": "solo",
+      "beats": [
+        {
+          "id": "s02.a",
+          "narration": "Reveal s02OnlyPart while carryPart and dockCarryPart remain from scene one.",
+          "shows": [{ "claim": "s02OnlyPart revealed in s02", "target": "s02OnlyPart", "at": 0.4 }],
+          "subCues": [
+            { "at": 0.4, "reveal": ["s02OnlyPart"] },
+            { "at": 1.6, "retire": ["s02OnlyPart"] }
+          ],
+          "holds": { "leadSec": 0, "postSec": 2.4 }
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "title": "Scene three",
+      "layout": "solo",
+      "beats": [
+        {
+          "id": "s03.a",
+          "narration": "Retire carried and scene-two parts, then reveal s03LatePart.",
+          "shows": [{ "claim": "s03LatePart revealed in s03", "target": "s03LatePart", "at": 0.4 }],
+          "subCues": [
+            { "at": "start", "retire": ["carryPart"] },
+            { "at": 0.4, "reveal": ["s03LatePart"] }
+          ],
+          "holds": { "leadSec": 0, "postSec": 2.4 }
+        }
+      ]
+    }
+  ]
+}

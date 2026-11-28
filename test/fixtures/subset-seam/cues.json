@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "scenes": {
+    "s01": { "sceneId": "s01", "startSec": 0, "endSec": 2.4, "durSec": 2.4 },
+    "s02": { "sceneId": "s02", "startSec": 2.4, "endSec": 4.8, "durSec": 2.4 },
+    "s03": { "sceneId": "s03", "startSec": 4.8, "endSec": 7.2, "durSec": 2.4 }
+  },
+  "beats": {
+    "s01.a": { "beatId": "s01.a", "sceneId": "s01", "durSec": 1.2, "leadSec": 0, "holdSec": 1.2, "clauses": [], "pauses": [] },
+    "s01.b": { "beatId": "s01.b", "sceneId": "s01", "durSec": 1.2, "leadSec": 0, "holdSec": 1.2, "clauses": [], "pauses": [] },
+    "s02.a": { "beatId": "s02.a", "sceneId": "s02", "durSec": 2.4, "leadSec": 0, "holdSec": 2.4, "clauses": [], "pauses": [] },
+    "s03.a": { "beatId": "s03.a", "sceneId": "s03", "durSec": 2.4, "leadSec": 0, "holdSec": 2.4, "clauses": [], "pauses": [] }
+  }
+}

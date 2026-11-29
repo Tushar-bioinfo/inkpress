@@ -37,7 +37,7 @@ is a curious beginner.
 6. **Build.** `fable build <id>` as a background shell call, or a foreground one with the longest timeout your
    shell allows: a 3-minute film takes 6 to 12 minutes, and nothing else should render meanwhile. If the call is
    cut off, run the same command again: finished voice lines are kept, so the second run is faster. It refuses
-   while a beat fails.
+   while a beat fails. Only when the user asks for cloud rendering: add `--cloud` (frames render in Cloud Run; paid).
 7. **Proof.** Read `out/<id>/proof.png` once. Fix a real defect only, then build once more.
 8. **Report** (below).
 

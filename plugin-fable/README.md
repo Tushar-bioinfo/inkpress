@@ -32,6 +32,7 @@ Run from your project folder (or add `--dir <project>`); films live in `films/<i
 | `fable still <id> <shot>[.<beat>] [--p 0.5]` | one full-size PNG of one beat, or mid-motion |
 | `fable voice <id>` | speaks each beat with the local voice; cached by text |
 | `fable build <id> [--only 3,4] [--workers 4] [--crf 18] [--max-mb N]` | check, voice, MP4, proof image; `--only` makes `<id>-clip.mp4`. No size limit unless `--max-mb` asks for one |
+| `fable build <id> --cloud [--tasks 12] [--task-timeout 45m]` | the frames render in Google Cloud Run instead of on this machine; voice, sound mix and the final file stay local. Needs the viz-vid cloud render tool (found through the `cloud-render` skill, or `FABLE_CLOUD_RENDER=<path to render-cloud.mjs>`). Paid compute: ask the owner first |
 | `--theme day\|night` on `check`, `still`, `build` | `night` = the same film on dark paper with cyan in place of violet; `theme: 'night'` in the film file does the same |
 | `fable example [name]` | lists the example films, or prints one's path |
 

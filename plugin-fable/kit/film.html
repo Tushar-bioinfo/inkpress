@@ -101,7 +101,8 @@
         var ids = Object.keys(F.films);
         throw new Error(ids.length ? 'the file defines film id "' + ids.join('", "') + '"; the id must equal the file name "' + fid + '"' : 'the file defines no Fable.film({ id: "' + fid + '", ... })');
       }
-      return outDir ? load(outDir.replace(/\/?$/, '/') + 'durations.js') : true;
+      var cloud = Q.get('cloud');   /* &ll=1&cloud=<url of cloud.js>: durations and shot pick for an outside renderer */
+      return cloud ? load(cloud) : outDir ? load(outDir.replace(/\/?$/, '/') + 'durations.js') : true;
     }).then(function () {
       /* keep only fresh audio: text, voice and speed must still match the film */
       var d = (window.FABLE_DURATIONS && window.FABLE_DURATIONS[fid]) || {}, a = (window.FABLE_AUDIO && window.FABLE_AUDIO[fid]) || {};
@@ -366,8 +367,31 @@
     out.ok = true; Object.assign(out, { film: fid, theme: theme, i: i0, n: TL.n, beats: B.length, total: TL.total, audio: Object.keys(AU).length });
   }
 
+  /* window.LL: the whole film (or the picked shots) on one clock, for a frame renderer that asks for time t.
+     LL.renderAt(t, { reuse }) draws global frame round(t * fps) with the same shot/time mapping as tools/film.mjs
+     and answers { status: 'reused' } when the markup equals the frame drawn before it. */
+  function startLL() {
+    var C = window.FABLE_CLOUD || {}, FPS = C.fps || 30;
+    D = C.durations || {};
+    var inf = info(), pick = C.pick || inf.shots.map(function (s, i) { return i; });
+    var P = pick.map(function (i) { return inf.shots[i]; }), start = [], NF = 0;
+    var nf = P.map(function (s) { return Math.max(1, Math.round(s.dur * FPS)); });
+    nf.forEach(function (k, j) { start[j] = NF; NF += k; });
+    window.LL = {
+      ready: document.fonts.ready.then(function () { return true; }),
+      duration: NF / FPS, fps: FPS, frames: NF,
+      chapters: P.map(function (s) { return { id: s.id }; }),
+      renderAt: function (t, o) {
+        var g = Math.max(0, Math.min(NF - 1, Math.round(t * FPS))), j = 0;
+        while (j + 1 < P.length && start[j + 1] <= g) j++;
+        return window.__film.frame(P[j].i, null, { t: Math.min(P[j].dur, (g - start[j]) / FPS) })
+          .then(function (m) { return { status: m.same && o && o.reuse ? 'reused' : 'drawn' }; });
+      }
+    };
+  }
+
   loadAll().then(fonts).then(function () {
-    try { if (shotMode) startShot(); else startPlayer(); }
+    try { if (shotMode) { startShot(); if (Q.get('ll') === '1') startLL(); } else startPlayer(); }
     catch (e) {
       out.error = String(e && e.stack || e);
       stage.textContent = out.error; stage.style.color = '#fff'; stage.style.font = '28px monospace'; stage.style.whiteSpace = 'pre-wrap';

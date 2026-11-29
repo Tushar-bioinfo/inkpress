@@ -15,11 +15,12 @@ const USAGE = `usage: fable <command> [--dir <project>]   (project = cwd; films/
   still <id> <shot>[.<beat>] [--p 0.5]    one full-size PNG
   voice <id>                          local Kokoro voice, cached by text/voice/speed
   build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
+        [--cloud [--tasks N] [--task-timeout 30m]]                  frames render in Cloud Run (needs the cloud render tool)
   example [name]                      list the example films, or print one's path
 flags: --verbose (all lines), --dir <project>, --theme day|night (night = dark paper; or theme: 'night' in the film). Docs: ${join(ROOT, 'AUTHOR.md')}`;
 
-const VALUE = new Set(['dir', 'only', 'workers', 'p', 'title', 'crf', 'max-mb', 'theme']);
-const BOOL = new Set(['verbose', 'brief', 'table', 'help']);
+const VALUE = new Set(['dir', 'only', 'workers', 'p', 'title', 'crf', 'max-mb', 'theme', 'tasks', 'task-timeout']);
+const BOOL = new Set(['verbose', 'brief', 'table', 'help', 'cloud']);
 function parse(argv) {
   const pos = [], o = {};
   for (let i = 0; i < argv.length; i++) {
@@ -49,6 +50,7 @@ function parse(argv) {
   numOpt(o, 'workers', 1, 16, true);
   numOpt(o, 'crf', 0, 51, true);
   numOpt(o, 'max-mb', 1, 4000, false);
+  numOpt(o, 'tasks', 1, 32, true);
   numOpt(o, 'p', 0, 1, false);
   if (o.theme !== undefined) {
     if (o.theme !== 'day' && o.theme !== 'night') throw usage(`--theme takes day or night (got ${o.theme}) | fix: --theme night`);

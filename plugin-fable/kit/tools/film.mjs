@@ -2,9 +2,9 @@
 // Project layout: <dir>/films/<id>.js in, <dir>/out/<id>/ out. Nothing is written inside the plugin folder.
 // One look only: riso (Overprint). Speed: persistent warm Chrome workers, cached backs, identical frames linked.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, linkSync, statSync, readdirSync, rmSync, copyFileSync, renameSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, linkSync, statSync, readdirSync, rmSync, copyFileSync, renameSync, cpSync, realpathSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { cpus } from 'node:os';
+import { cpus, homedir } from 'node:os';
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launch, tempDir, dropTemp, killAll, trackProc, onCleanup, EnvError, TMP, temps } from './chrome.mjs';
@@ -22,6 +22,28 @@ const pad2 = (n) => String(n).padStart(2, '0');
 const asList = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const defaultWorkers = () => Math.max(1, Math.min(4, cpus().length - 2));
 export const show = (p) => { const r = relative(process.cwd(), p); return r && !r.startsWith('..') && !isAbsolute(r) ? r : p; };
+
+/* --cloud: where the Cloud Run frame renderer lives (the viz-vid tool render-cloud.mjs). Not part of this plugin. */
+function cloudTool() {
+  const env = process.env.FABLE_CLOUD_RENDER;
+  if (env) { if (existsSync(env)) return env; throw new EnvError(`FABLE_CLOUD_RENDER points to no file (${env}) | fix: set it to render-cloud.mjs, or drop --cloud`); }
+  try {
+    const p = join(dirname(realpathSync(join(homedir(), '.claude', 'skills', 'cloud-render', 'SKILL.md'))), '..', '..', 'tools', 'render-cloud.mjs');
+    if (existsSync(p)) return p;
+  } catch {}
+  throw new EnvError('--cloud needs the cloud render tool (render-cloud.mjs) | fix: set FABLE_CLOUD_RENDER=<path to render-cloud.mjs>, or drop --cloud');
+}
+function runLive(cmd, args, onLine) {
+  return new Promise((res, rej) => {
+    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    trackProc(p);
+    let tail = '';
+    const take = (d) => { tail = (tail + d).slice(-6000); String(d).split('\n').forEach((l) => l.trim() && onLine && onLine(l.trim())); };
+    p.stdout.on('data', take); p.stderr.on('data', take);
+    p.on('error', (e) => rej(new EnvError(`${cmd}: ${e.message}`)));
+    p.on('close', (code) => (code === 0 ? res(tail) : rej(Object.assign(new Error(`${cmd} failed (${code}): ${tail.trim().split('\n').slice(-3).join(' / ')}`), { code }))));
+  });
+}
 
 function rejectLook(o) {
   if (o && o.look != null) throw new UsageError('--look is not supported: one look only (riso) | fix: remove --look');
@@ -591,6 +613,32 @@ export async function build(fp, o = {}) {
     const stat = { rendered: 0, reused: 0, backs: 0 };
     const file = (g) => join(fdir, `f${String(g).padStart(6, '0')}.jpg`);
     const tR = Date.now(), errs = [];
+    let cloudVideo = null;
+    if (o.cloud) {
+      /* frames in Cloud Run: a self-contained bundle (kit + film + durations) rendered by the outside tool through
+         window.LL (film.html &ll=1), back as one silent mp4 (x264 CRF 18 from lossless frames). Voice, mix and mux stay here. */
+      const tool = cloudTool(), bundle = join(fdir, 'bundle');
+      cpSync(KIT, join(bundle, 'kit'), { recursive: true, filter: (src) => !/[\\/]kit[\\/](tools|template)([\\/]|$)/.test(src) });
+      mkdirSync(join(bundle, 'films'), { recursive: true });
+      copyFileSync(fp.file, join(bundle, 'films', `${fp.id}.js`));
+      writeFileSync(join(bundle, 'cloud.js'), `window.FABLE_CLOUD = ${JSON.stringify({ fps: FPS, pick, durations: silent ? {} : fr.durations })};\n`);
+      const q = new URLSearchParams({ film: `../films/${fp.id}.js`, f: fp.id, shot: '1', info: '1', ll: '1', cloud: '../cloud.js', ...(process.env.FABLE_THEME ? { t: process.env.FABLE_THEME } : {}) }).toString();
+      await Promise.all(ws.slice(1).map((b) => b.close())); ws.length = 1;
+      out.line(`cloud: ${NF} frames to Cloud Run (${o.tasks || 'auto'} tasks)`);
+      try {
+        await runLive('node', [tool, '--project', bundle, '--stage', 'kit/film.html', '--stage-query', q, '--video-only', '--out', 'out/video.mp4',
+          '--fps', String(FPS), '--from', '0', '--to', String(NF / FPS), ...(o.tasks ? ['--tasks', String(o.tasks)] : []), ...(o['task-timeout'] ? ['--task-timeout', String(o['task-timeout'])] : [])],
+          (l) => { if (o.verbose || /error|fail|FATAL/i.test(l)) out.line(`cloud: ${l.slice(0, 200)}`); });
+      } catch (e) {
+        if (e instanceof EnvError) throw e;
+        out.line(`cloud render failed: ${String(e.message).slice(0, 300)} | fix: run fable build ${fp.id} without --cloud, or check the cloud tool with --check`);
+        return e.code === 2 ? 2 : 1;
+      }
+      cloudVideo = join(bundle, 'out', 'video.mp4');
+      const got = +JSON.parse(await runCmd('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'json', cloudVideo])).streams[0].nb_read_packets;
+      if (got !== NF) { out.line(`cloud render gave ${got} frames, wanted ${NF} | fix: run fable build ${fp.id} without --cloud`); return 1; }
+      stat.rendered = NF;
+    } else
     await Promise.all(ranges.map(async ([a, z], k) => {
       const pg = ws[k].pg;
       try {
@@ -634,6 +682,7 @@ export async function build(fp, o = {}) {
     /* proof built on warm worker 0 before closing workers */
     const moments = pickMoments(P, nf, start, 8);
     const tmpProof = join(fdir, 'proof.png');
+    if (cloudVideo) for (const mo of moments) await runCmd('ffmpeg', ['-y', '-v', 'error', '-ss', (mo.g / FPS).toFixed(4), '-i', cloudVideo, '-frames:v', '1', '-q:v', '2', file(mo.g)]);
     await proofImage(ws[0].pg, moments.map((mo) => ({ ...mo, png: file(mo.g) })), tmpProof, `${info.name}${clip ? ' · clip' : ''}`, tiles);
     await Promise.all(ws.splice(0).map((b) => b.close()));
 
@@ -661,7 +710,12 @@ export async function build(fp, o = {}) {
     const crf = crfOpt ?? CRF, dur = NF / FPS, audioBytes = dur * (160000 / 8), MAX_BYTES = maxMb != null ? maxMb * 1e6 : Infinity;
     let maxKbps = maxMb != null ? Math.max(150, Math.floor(((MAX_BYTES * 0.96 - audioBytes) * 8) / dur / 1000)) : null;
     const encodeOnce = async (kbps) => {
-      await runCmd('ffmpeg', ['-y', '-v', 'error', '-framerate', String(FPS), '-i', join(fdir, 'f%06d.jpg'), '-i', track, '-map', '0:v', '-map', '1:a',
+      /* a cloud video is already x264 CRF 18 from lossless frames: copy it, unless a size cap asks for a re-encode */
+      if (cloudVideo && !kbps) {
+        await runCmd('ffmpeg', ['-y', '-v', 'error', '-i', cloudVideo, '-i', track, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4', tmpMp4]);
+        return statSync(tmpMp4).size;
+      }
+      await runCmd('ffmpeg', ['-y', '-v', 'error', ...(cloudVideo ? ['-i', cloudVideo] : ['-framerate', String(FPS), '-i', join(fdir, 'f%06d.jpg')]), '-i', track, '-map', '0:v', '-map', '1:a',
         '-c:v', 'libx264', '-preset', process.env.FABLE_X264_PRESET || 'fast', '-crf', String(crf), ...(kbps ? ['-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`] : []),
         '-pix_fmt', 'yuv420p', '-r', String(FPS), '-threads', '0', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4', tmpMp4]);
       return statSync(tmpMp4).size;
@@ -700,7 +754,7 @@ export async function build(fp, o = {}) {
     const vStr = silent ? `${Math.round(voiceS)} s (silent)` : `${Math.round(voiceS)} s (${voiceCached} cached)`;
     out.line(`mp4: ${show(mp4f)} ${(size / 1e6).toFixed(2)} MB ${(+probe.format.duration).toFixed(1)} s crf ${crf}${maxKbps ? ` cap ${maxKbps}k` : ''} (${encodes} encode) ${v.codec_name}+${a ? a.codec_name : 'NO AUDIO'}, voice ${nA}/${cues.length} beats`);
     out.line(`proof: ${show(proofPng)}`);
-    out.line(`time: lint ${Math.round(lintS)} s, voice ${vStr}, frames ${Math.round(framesS)} s (${stat.rendered} drawn, ${stat.reused} reused), encode ${Math.round(encodeS)} s, total ${fmtTot(totalS)}`);
+    out.line(`time: lint ${Math.round(lintS)} s, voice ${vStr}, frames ${Math.round(framesS)} s (${cloudVideo ? `${NF} in the cloud` : `${stat.rendered} drawn, ${stat.reused} reused`}), encode ${Math.round(encodeS)} s, total ${fmtTot(totalS)}`);
     return 0;
   } finally {
     await Promise.all(ws.map((b) => b.close()));

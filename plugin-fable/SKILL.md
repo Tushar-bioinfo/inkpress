@@ -5,7 +5,7 @@ description: Makes a narrated teaching video on any topic in the Overprint look 
 
 # fable-video
 
-**Output**, in `out/<id>/`: `<id>.mp4` (1920 x 1080, with voice, at most 19.8 MB), `<id>.srt` (captions), `script.md`
+**Output**, in `out/<id>/`: `<id>.mp4` (1920 x 1080, with voice), `<id>.srt` (captions), `script.md`
 (the spoken text beside what is on screen), `proof.png` (8 frames of the motion).
 
 `fable` below means `bin/fable` in this skill's folder: write its full path in every shell call. Run every command
@@ -34,8 +34,10 @@ is a curious beginner.
    (`out/<id>/sheet-N.png`, 24 stills a page). Read the sheets: they are your eyes. `FAIL` lines must go; `WARN`
    lines are hints: judge them against the sheet and move on if the frame is good. After an edit,
    `fable check <id> --only <shot>,<shot>` redraws only those shots (`sheet-only-N.png`).
-6. **Build.** `fable build <id>`: one foreground shell call with a 10-minute timeout (a 3-minute film takes about
-   6 to 11 minutes). It refuses while a beat fails.
+6. **Build.** `fable build <id>` as a background shell call, or a foreground one with the longest timeout your
+   shell allows: a 3-minute film takes 6 to 12 minutes, and nothing else should render meanwhile. If the call is
+   cut off, run the same command again: finished voice lines are kept, so the second run is faster. It refuses
+   while a beat fails.
 7. **Proof.** Read `out/<id>/proof.png` once. Fix a real defect only, then build once more.
 8. **Report** (below).
 

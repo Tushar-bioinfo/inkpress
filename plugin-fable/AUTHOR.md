@@ -18,6 +18,10 @@ warm paper, flat grainy shapes, no outlines.
   Nothing piles up.
 - **Motion is the explanation.** A thing arrives by doing what it means: a gap drops, a square grows out of its
   side, cells fly into a pile, a number counts up. Each move ends before its clause does.
+- **Big and few.** The stage is a poster, not a slide. The main picture spans most of the frame, a result is one
+  hero number (not a table of read-outs), and a thing worth a clause is worth a third of the frame: draw it big or
+  lean on it. In the example films the lit thing spans 53 to 72 % of the frame at the median; `fable check` prints
+  yours as `scale:`.
 - **Every number is computed** in the film file, and the spoken number is built from the shown one.
 
 Pace of the films this style comes from (measured, a feel to aim for, not a quota): about 3 seconds and 7 words per
@@ -46,6 +50,11 @@ remember:  the one sentence they keep
 seen to fail → the toy worked by hand, every middle step shown and said → the rule in one sentence → the formula,
 built from what was just done → a second case to test it → where it breaks → the rule sentence once more. The toy
 never drifts: same objects, same places, same values in every scene.
+
+Not every topic has a formula. For a process, a mechanism or a system (a nerve firing, a web address being looked
+up, a proof by rearranging) the "formula" step is the field's own formal picture: the labelled diagram, the rule in
+its notation, the named stages in order. The rest holds: a concrete case, the wrong guess, every middle step by
+hand on one small case, the terms, a second case, where it breaks.
 
 **Four angles, each with its own scene:** visual (see it happen), geometric (measure it: a length, an area, an
 angle), logical (why it must be so), mathematical (write it). A film that has all four leaves no hole.
@@ -172,11 +181,13 @@ screen. Points are `[[x, y], ...]`.
 
 | call | use; the options that matter |
 |---|---|
-| `L.card(S, lines, { size })` | chapter card: 1 to 3 short lines, centred |
+| `L.card(S, lines, { size })` | chapter card: 1 to 3 lines of 1 to 3 short words, centred; it sizes itself to fit |
 | `L.num(S, text, x, y, { size: 220, anchor, maxW })` | hero number; `y` = centre of the figures |
-| `L.label(S, text, x, y, { size: 44, anchor, caps })` | a name, caps by default |
+| `L.label(S, text, x, y, { size: 44, anchor, caps })` | a name. It prints in CAPITALS unless `caps: false`: pass that for a symbol, a unit or a lower-case word (`w`, `x = 3`, `ms`) |
 | `L.term(S, text, x, y, { size: 56 })` | a textbook term: caps word on a pink bar, centred. Only for terms (section 2) |
 | `L.tag(S, text, x, y)` | one short lower-case pointer word |
+| `L.chip(S, text, cx, cy, { color: 'a1', tone, size: 52, w, h })` | a named box (a stage, a place, an actor): word on a plate, centred |
+| `L.link(S, boxA, boxB, { color, bend })` | an arrow from one box to another, edge to edge |
 | `L.eq(S, tex, x, y, { size: 72 })` | bold KaTeX centred on (x, y) |
 | `L.eqRow(S, [tex, ...], cx, cy, { size, gap })` | draws nothing; returns `[{ tex, box, draw() }]`, one per term, so each term can be its own part; a term starting `^` or `_` hangs on the one before |
 | `L.block(S, x, y, w, h, { color: 'a2', tone, seed })` | filled area from its top-left; `tone` 0..1 = pale ink for "less" or "not yet" |
@@ -192,17 +203,21 @@ screen. Points are `[[x, y], ...]`.
 | `L.arc(S, cx, cy, r, a0, a1, { color, w, dash })` | part of a circle |
 | `L.angle(S, cx, cy, a0, a1, { r: 90, color: 'a1', right, label })` | a filled angle wedge; `right: true` draws the square corner |
 | `L.gap(S, x, y1, y2, { color: 'a1', label, side })` | a vertical measured gap with end ticks |
-| `L.dim(S, x1, y1, x2, y2, text, { side: 1, off: 46, size: 56 })` | a measured length in any direction, with ticks and its number |
+| `L.dim(S, x1, y1, x2, y2, text, { side: 1, off: 46, size: 56 })` | a measured length in any direction, with ticks and its number. `side: 1` = on your left going from point 1 to point 2 (above a line drawn left to right); `-1` = the other side. Same for `L.brace` |
 | `L.brace(S, x1, y1, x2, y2, { side: 1, depth: 28, label, size })` | a brace over a span, with an optional name |
 | `L.mark(S, boxOrCircle, { pad })` | "look here": a pink plate; draw it before its subject |
 | `L.under(S, box)` | a pink bar under a hero number; draw it before the number |
-| `L.axes(S, box, { x: { dom, ticks, label, fmt }, y: {...} })` | quiet axes; returns `{ sx, sy, box }`: place data only with these. No `y` = a number line (up to 11 ticks). `measure: true` draws nothing and returns the same |
+| `L.axes(S, box, { x: { dom: [0, 6], ticks: [0, 3, 6], label, fmt }, y: {...} })` | quiet axes (`ticks` = a list of values, at most 4 per axis); returns `{ sx, sy, box }`: place data only with these. No `y` = a number line (up to 11 ticks). `measure: true` draws nothing and returns the same |
 | `L.snap(v)`, `L.union(a, b, ...)` | snap to the 40 px grid; one box around boxes |
 
 Shape moves, pure (they return new points, nothing is drawn): `Fable.geo.move(pts, dx, dy)`, `turn(pts, cx, cy,
 deg)`, `scale(pts, cx, cy, k)`, `tween(A, B, q)` (A and B the same point count), `centroid(pts)`, `regular(n, cx, cy,
-r, deg0)`, `along(x1, y1, x2, y2, t)`, `box(x, y, w, h)`, `fn(f, x0, x1, n)` (points of a curve). A shape that moves
-needs a fixed `seed`, or its grain flickers.
+r, deg0)`, `along(x1, y1, x2, y2, t)`, `box(x, y, w, h)`. A shape that moves needs a fixed `seed`, or its grain
+flickers.
+
+A curve: `Fable.geo.fn(f, x0, x1, n)` calls `f(x)` (it returns y) at `n` steps and gives `[[x, y], ...]` in data
+units. Map them through the axes before drawing:
+`L.path(S, Fable.geo.fn(f, 0, 6, 60).map(function (p) { return [ax.sx(p[0]), ax.sy(p[1])]; }), { color: 'a2' })`.
 
 **Ink.** Colours are role names: `a1` pink, `a2` violet, `ink`, `soft`, `faint`, `paper`, `hi`. Words always print
 violet. Give the two inks one meaning each and keep it for the whole film (for example pink = the thing being
@@ -243,6 +258,10 @@ how it was, so the eye knows it. Stagger a group's arrival inside one part with 
 - **Side by side**: two cases that differ in one thing, each with its number under it.
 - **Formula walk with twins**: own scene; `L.eqRow` at 110 to 140 px, each symbol a part; the light walks one symbol
   per clause while its small picture shows above and its `L.term` under (section 2). Camera still.
+- **Stages of a process**: `L.chip` boxes joined by `L.link` arrows, each stage its own part; the light walks stage
+  by stage while a token (a disc, a letter tile) travels along. Lean on one stage to open it up in its own scene.
+- **Rearranging proof**: the same shapes (`L.poly`) fly to new places (`Fable.geo.tween`, `turn`, `move`); nothing
+  is added or removed, so the areas must match.
 - **The break**: the toy again, one value pushed far; the picture visibly goes wrong.
 
 ## 7. Engine facts that cost a round
@@ -252,6 +271,9 @@ how it was, so the eye knows it. Stagger a group's arrival inside one part with 
 - A hidden part's function never runs: compute layout outside parts (`L.eqRow`, `S.measure`, `L.axes` with
   `measure: true`), not from a box made inside another part.
 - A cut resets the scene: show its parts again. At a cut every part fades in over 0.4 s.
+- Tick labels and axis names drawn by `L.axes` are text like any other. Outside a part they stay lit and a lean
+  cuts them (`cutText`): put the axes in their own part, and hide it (or lean less) when you zoom. That part counts
+  as one of the 5 visible.
 - A lean that cuts a faded neighbour or a text at the frame edge reads as a mistake: hide it for that beat, zoom
   less, or lean on the thing plus its context (`on: ['dot:4', 'line']`).
 - A stagger timed by `c.since` replays when the part is hidden and shown again; drive it from a `c.v` number instead.

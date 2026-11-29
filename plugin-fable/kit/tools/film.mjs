@@ -14,7 +14,7 @@ import { proofImage, pickMoments } from './proof.mjs';
 
 export const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const LOOK = 'riso';
-const FPS = 30, MAX_BYTES = 19.8e6, SHEET_PAGE = 24, MAX_LINES = 40;
+const FPS = 30, SHEET_PAGE = 24, MAX_LINES = 40, CRF = 18;   /* quality first: no size limit unless --max-mb asks for one */
 
 export class FilmError extends Error {}
 export class UsageError extends Error {}
@@ -362,6 +362,9 @@ export async function check(fp, o = {}) {
       { list: probs, tail: [`check: ${t.ok} ok, ${t.allow} allow, ${t.fail} fail, ${t.warn} warn`] },
     ], 2 + (allowLine ? 1 : 0));
     if (allowLine) out.line(allowLine);
+    /* how big the lit thing is drawn, as a share of the frame (the larger of width and height): a feel for boldness */
+    const spans = jobs.map(({ i }, j) => (shots[i].card || !lints[j] || !lints[j].box ? null : Math.min(1, Math.max(lints[j].box[2] / 1920, lints[j].box[3] / 1080)))).filter((v) => v != null).sort((x, y) => x - y);
+    if (spans.length >= 4) out.line(`scale: lit thing spans ${Math.round(spans[Math.floor(spans.length / 2)] * 100)} % of the frame at the median, ${spans.filter((v) => v < 0.25).length} of ${spans.length} beats under 25 % (the example films: 53 to 72 %, 0 to 6 beats)`);
     if (full) writeScript(fp, info, lints, info.shots.flatMap((s) => s.beats.map((bt) => ({ s, bt, at: bt.abs }))), info.total, 'fable check');
     const voiced = Object.keys(fr.durations).length;
     out.line(`sheets: ${sheetOut.join(' ')}${full ? '  script: ' + show(join(fp.out, 'script.md')) : ''}`);
@@ -505,6 +508,7 @@ export async function build(fp, o = {}) {
   needFilm(fp);
   const wOpt = numOpt(o.workers, 'workers', 1, 16, true);
   const crfOpt = numOpt(o.crf, 'crf', 0, 51, true);
+  const maxMb = numOpt(o['max-mb'], 'max-mb', 1, 4000, false);
   const T0 = Date.now(), out = new Out(MAX_LINES, o.verbose);
   const releaseLock = acquireLock(fp.out, fp.id);
   let fdir = null, tmpMp4 = null;
@@ -650,15 +654,15 @@ export async function build(fp, o = {}) {
       `[base]${Array.from({ length: nA }, (_, n) => `[a${n}]`).join('')}amix=inputs=${nA + 1}:normalize=0:duration=first:dropout_transition=0,atrim=0:${TOT},asetpts=N/SR/TB[out]`].join(';');
     await runCmd('ffmpeg', ['-y', '-v', 'error', ...ins, '-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-ac', '1', track]);
 
-    /* 6. E1 single-pass capped CRF encode (preset fast) + atomic move */
+    /* 6. one CRF encode (preset fast), uncapped; with --max-mb a bit-rate cap keeps it under that size. Atomic move. */
     const mp4f = join(fp.out, clip ? `${fp.id}-clip.mp4` : `${fp.id}.mp4`);
     tmpMp4 = join(fp.out, `.${clip ? `${fp.id}-clip` : fp.id}.tmp.${process.pid}.mp4`);
     temps.add(tmpMp4);
-    const crf = crfOpt ?? 20, dur = NF / FPS, audioBytes = dur * (160000 / 8);
-    let maxKbps = Math.max(150, Math.floor(((MAX_BYTES * 0.96 - audioBytes) * 8) / dur / 1000));
+    const crf = crfOpt ?? CRF, dur = NF / FPS, audioBytes = dur * (160000 / 8), MAX_BYTES = maxMb != null ? maxMb * 1e6 : Infinity;
+    let maxKbps = maxMb != null ? Math.max(150, Math.floor(((MAX_BYTES * 0.96 - audioBytes) * 8) / dur / 1000)) : null;
     const encodeOnce = async (kbps) => {
       await runCmd('ffmpeg', ['-y', '-v', 'error', '-framerate', String(FPS), '-i', join(fdir, 'f%06d.jpg'), '-i', track, '-map', '0:v', '-map', '1:a',
-        '-c:v', 'libx264', '-preset', 'fast', '-crf', String(crf), '-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`,
+        '-c:v', 'libx264', '-preset', process.env.FABLE_X264_PRESET || 'fast', '-crf', String(crf), ...(kbps ? ['-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`] : []),
         '-pix_fmt', 'yuv420p', '-r', String(FPS), '-threads', '0', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4', tmpMp4]);
       return statSync(tmpMp4).size;
     };
@@ -673,7 +677,7 @@ export async function build(fp, o = {}) {
     if (size > MAX_BYTES) {
       try { rmSync(tmpMp4, { force: true }); } catch {}
       temps.delete(tmpMp4);
-      out.line(`over 19.8 MB (${(size / 1e6).toFixed(2)} MB after ${encodes} encodes) | fix: shorter film, or --crf ${Math.min(51, crf + 6)}`);
+      out.line(`over --max-mb ${maxMb} (${(size / 1e6).toFixed(2)} MB after ${encodes} encodes) | fix: raise --max-mb, or drop it for no size limit`);
       return 1;
     }
 
@@ -694,7 +698,7 @@ export async function build(fp, o = {}) {
     const totalS = (Date.now() - T0) / 1000;
     const fmtTot = (s) => { const r = Math.round(s); return r >= 60 ? `${Math.floor(r / 60)} m ${r % 60} s` : `${r} s`; };
     const vStr = silent ? `${Math.round(voiceS)} s (silent)` : `${Math.round(voiceS)} s (${voiceCached} cached)`;
-    out.line(`mp4: ${show(mp4f)} ${(size / 1e6).toFixed(2)} MB ${(+probe.format.duration).toFixed(1)} s crf ${crf} cap ${maxKbps}k (${encodes} encode) ${v.codec_name}+${a ? a.codec_name : 'NO AUDIO'}, voice ${nA}/${cues.length} beats`);
+    out.line(`mp4: ${show(mp4f)} ${(size / 1e6).toFixed(2)} MB ${(+probe.format.duration).toFixed(1)} s crf ${crf}${maxKbps ? ` cap ${maxKbps}k` : ''} (${encodes} encode) ${v.codec_name}+${a ? a.codec_name : 'NO AUDIO'}, voice ${nA}/${cues.length} beats`);
     out.line(`proof: ${show(proofPng)}`);
     out.line(`time: lint ${Math.round(lintS)} s, voice ${vStr}, frames ${Math.round(framesS)} s (${stat.rendered} drawn, ${stat.reused} reused), encode ${Math.round(encodeS)} s, total ${fmtTot(totalS)}`);
     return 0;

@@ -205,7 +205,8 @@
       var w1 = Math.max.apply(null, lines.map(function (l) { return S.measure(l, { role: 'display', size: 100 }).w; }));
       size = Math.min(lines.length > 2 ? 170 : 200, Math.floor(maxW / w1 * 100));
     }
-    var lh = size * 0.98, x = o.x == null ? 960 : o.x, y0 = (o.y == null ? 540 : o.y) - lh * (lines.length - 1) / 2, bb = null;
+    var lh = size * (lines.some(function (l) { return /[,;]/.test(l); }) ? 1.1 : 0.98), x = o.x == null ? 960 : o.x,   /* room for a comma's tail */
+     y0 = (o.y == null ? 540 : o.y) - lh * (lines.length - 1) / 2, bb = null;
     lines.forEach(function (l, i) {
       var b = L.num(S, l, x, y0 + i * lh, { role: 'display', size: size, color: o.color || 'a2' });
       bb = bb ? union(bb, b) : b;
@@ -236,6 +237,33 @@
     var pad = size * 0.22, bh = Math.max(10, size * 0.2);                       /* the bar sits under the letters, not through them */
     var bar = L.block(S, x - m.w / 2 - pad, y + m.h / 2 + size * 0.1, m.w + 2 * pad, bh, { color: 'a1', seed: o.seed || seedOf('tm', x, y) });
     return union(L.label(S, text, x, y, { size: size, caps: true }), bar);
+  };
+
+  /* a named box: a word on a plate, for a stage, a place or an actor in a process. Centred on (cx, cy).
+     color 'a1' = pink plate with a violet word; 'a2' = violet plate with a paper word. tone < 0.6 = pale plate, violet word. */
+  L.chip = function (S, text, cx, cy, o) {
+    o = o || {};
+    var size = o.size || 52, c = o.color || 'a1', m = S.measure(String(text), { role: 'label', size: size, caps: o.caps });
+    var w = o.w || m.w + size * 1.3, h = o.h || size * 2;
+    var b = L.block(S, cx - w / 2, cy - h / 2, w, h, { color: c, tone: o.tone, seed: o.seed || seedOf('ch', cx, cy) });
+    var knock = c === 'a2' && !(o.tone < 0.6);
+    L.label(S, text, cx, cy, { size: size, caps: o.caps, color: knock ? 'paper' : 'ink', on: knock ? 'a2' : undefined });
+    return b;
+  };
+
+  /* an arrow from box a to box b, edge to edge along the line between their centres (boxes as returned by any call) */
+  L.link = function (S, a, b, o) {
+    o = o || {};
+    var pad = o.pad == null ? 16 : o.pad;
+    function edge(bx, tx, ty) {
+      var dx = tx - bx.cx, dy = ty - bx.cy, hw = bx.w / 2 + pad, hh = bx.h / 2 + pad;
+      if (!dx && !dy) return [bx.cx, bx.cy];
+      var k = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
+      return [bx.cx + dx * k, bx.cy + dy * k];
+    }
+    a = boxIn(a); b = boxIn(b);
+    var p = edge(a, b.cx, b.cy), q = edge(b, a.cx, a.cy);
+    return L.arrow(S, p[0], p[1], q[0], q[1], o);
   };
 
   /* math: bold KaTeX, violet, centred on y */

@@ -5,7 +5,7 @@ scene stays still; a light walks over it one part per spoken clause, the camera 
 local voice builds the idea by hand, then ties each piece to its textbook term and its symbol. Text on screen is
 names and numbers only. An AI agent writes one film file; the `fable` tool checks it, renders it and encodes it.
 
-**Output** per film, in `out/<id>/`: `<id>.mp4` (1920 x 1080, 30 fps, at most 19.8 MB) with voice, `<id>.srt`,
+**Output** per film, in `out/<id>/`: `<id>.mp4` (1920 x 1080, 30 fps) with voice, `<id>.srt`,
 `script.md` (the spoken text beside what is on screen), storyboard sheets (`sheet-N.png`) and `proof.png` (8 frames
 of the motion).
 
@@ -31,7 +31,7 @@ Run from your project folder (or add `--dir <project>`); films live in `films/<i
 | `fable check <id> [--only 3,4]` | one still per beat, picture lint, storyboard sheets |
 | `fable still <id> <shot>[.<beat>] [--p 0.5]` | one full-size PNG of one beat, or mid-motion |
 | `fable voice <id>` | speaks each beat with the local voice; cached by text |
-| `fable build <id> [--only 3,4] [--workers 4] [--crf 20]` | check, voice, MP4, proof image; `--only` makes `<id>-clip.mp4` |
+| `fable build <id> [--only 3,4] [--workers 4] [--crf 18] [--max-mb N]` | check, voice, MP4, proof image; `--only` makes `<id>-clip.mp4`. No size limit unless `--max-mb` asks for one |
 | `fable example [name]` | lists the example films, or prints one's path |
 
 Exit codes: 0 ok, 1 lint or build failed, 2 usage or environment. Voice and speed are set in the film

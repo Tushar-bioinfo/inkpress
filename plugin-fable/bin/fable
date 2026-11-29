@@ -14,11 +14,11 @@ const USAGE = `usage: fable <command> [--dir <project>]   (project = cwd; films/
   check <id> [--only a,b] [--workers N]   one still per beat, lint, sheets
   still <id> <shot>[.<beat>] [--p 0.5]    one full-size PNG
   voice <id>                          local Kokoro voice, cached by text/voice/speed
-  build <id> [--only a,b] [--workers N] [--crf 20]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
+  build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
   example [name]                      list the example films, or print one's path
 flags: --verbose (all lines), --dir <project>. Docs: ${join(ROOT, 'AUTHOR.md')}`;
 
-const VALUE = new Set(['dir', 'only', 'workers', 'p', 'title', 'crf']);
+const VALUE = new Set(['dir', 'only', 'workers', 'p', 'title', 'crf', 'max-mb']);
 const BOOL = new Set(['verbose', 'brief', 'table', 'help']);
 function parse(argv) {
   const pos = [], o = {};
@@ -48,6 +48,7 @@ function parse(argv) {
   }
   numOpt(o, 'workers', 1, 16, true);
   numOpt(o, 'crf', 0, 51, true);
+  numOpt(o, 'max-mb', 1, 4000, false);
   numOpt(o, 'p', 0, 1, false);
   return { pos, o };
 }

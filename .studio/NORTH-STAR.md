@@ -5,13 +5,13 @@ Pack: creative
 ## Goal
 One skill folder, `plugin-fable/`: hand any agent a topic and it returns a narrated teaching video in the
 Overprint look that gives the viewer visual, geometric, logical and mathematical intuition, with the cuts and pace
-of the four reference films (spread of data, least squares, softmax, DNA to protein).
+of the example films in `plugin-fable/examples/`.
 
 ## Non-Negotiable Constraints
 - One thing lit per spoken clause; names and numbers only on screen; the picture stays and the light moves. The engine makes this the default; it is not left to prose rules.
 - Overprint only, two themes the author or user can choose: `day` (pink + violet on warm paper) and `night` (pink + cyan on dark paper).
 - The guide gives drawing styles, motion basics and a few principles, then leaves the author free. Lint fails only on objective defects (cut, overlapping or unreadable text; digits in narration; broken names). Taste is a hint, never a block.
-- Teaching method comes from Inkpress sprint 6 and the owner's video skill; their cut, transition and crowding problems do not.
+- Teaching method comes from `reference/teaching/`. The problems listed in `reference/problems/` (cuts, transitions, crowded pages) must not come back.
 - Every film bridges plain words to textbook terms: each term lands once on the thing it names, and the formula scene shows symbol, picture and term together.
 - One short guide, written for strong models. A weaker model gets the same guide; rules are never added for it at the cost of the strong ones.
 - Cheap for a fresh agent: one read of the guide, text checks before pictures, sheets before single frames.
@@ -38,5 +38,5 @@ This is the bar for every merge into the stable line.
 - `plugin-fable/AUTHOR.md` stays under 340 lines and `plugin-fable/SKILL.md` under 70: a new rule replaces an old one. `studio guard check-docs` enforces this.
 
 ## Out of Scope
-- Lab Notebook and every other look; changes to the current Inkpress plugins; pushing or installing the skill.
+- Lab Notebook and every other look; changes to anything outside `plugin-fable/`, `reference/`, `atelier/` and `.studio/`; installing the skill.
 - More than one backlog topic in one session.

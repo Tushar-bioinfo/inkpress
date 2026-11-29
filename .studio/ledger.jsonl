@@ -2,3 +2,5 @@
 {"id":"res-mx2a5nby-e23ca850","ts":"2026-11-29T20:16:59.196Z","type":"reserve","status":"reserved","role":"workerCode","bucket":"task","agentId":"pack-films","provider":"antigravity","model":"gemini-pro-orchestrator-neon","options":{"thought_level":"high"},"taskId":"pack-films","sprintId":"default","attemptId":"319e0fdc-5d79-4b6a-aa42-cf30606a818c","threadId":null,"reviewTier":0,"writes":[]}
 {"ts":"2026-11-29T20:20:44.591Z","type":"release","reservationId":"res-mx2a5mvr-9a24242c","status":"completed"}
 {"ts":"2026-11-29T20:20:44.842Z","type":"release","reservationId":"res-mx2a5nby-e23ca850","status":"completed"}
+{"id":"res-mx2bybky-e920b396","ts":"2026-11-29T21:07:16.617Z","type":"reserve","status":"reserved","role":"workerCode","bucket":"task","agentId":"pack-reference","provider":"antigravity","model":"gemini-pro-orchestrator-neon","options":{"thought_level":"high"},"taskId":"pack-reference","sprintId":"default","attemptId":"a7b7cd51-8f57-40bc-8f35-d8b252efeb87","threadId":null,"reviewTier":0,"writes":[]}
+{"ts":"2026-11-29T21:11:17.075Z","type":"release","reservationId":"res-mx2bybky-e920b396","status":"completed"}

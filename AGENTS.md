@@ -8,7 +8,9 @@
 - Never push without asking the owner. Nothing has been pushed so far.
 
 ## Scope
-- In scope: `plugin-fable/` (the plugin: `SKILL.md`, the `AUTHOR.md` guide, the `bin/fable` command-line tool, `kit/`, `test/`), `.studio/`, and `atelier/` (samples, cold-run films, the owner's taste notes in `atelier/fable/TASTE.md`, research in `atelier/research/`).
+- In scope: `plugin-fable/` (the plugin: `SKILL.md`, the `AUTHOR.md` guide, the `bin/fable` command-line tool, `kit/`, `test/`), `.studio/`, `reference/` and `atelier/`.
+- `reference/` holds read-only copies and notes that Fable was derived from: the source engine, the teaching method, the owner's taste notes (`reference/taste.md`) and the problems that must not come back. Start at `reference/README.md`.
+- `atelier/` holds the evidence for decisions: the cold-run films, the probe frames and `atelier/SHOW.md`.
 - The rest of the repository is Inkpress, the older plugin. It is read-only on fable branches.
 - The root files `HANDOFF.md`, `PLAN.md`, `DESIGN.md` and `ENGINE.md` belong to Inkpress, not to Fable.
 

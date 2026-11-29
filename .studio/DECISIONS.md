@@ -85,3 +85,13 @@ Number entries in order: DEC-001, DEC-002, ...
 **Alternatives:** Keep working directly on `fable/plugin`: lost, because the owner asked for a locked plugin with changes on other branches.
 
 **Reversible?** Yes. Tags and branches stay, so any earlier state can be restored.
+
+## [2026-11-29] DEC-008: Reference folder; old exploration removed
+
+**Context:** The owner: "instead of mentioning sprint 6 etc, bring all stuff /copies into this branch as a separate folder, engine etc. and mention those instead. dont want noise or old redundancies."
+
+**Decision:** Every source Fable was derived from now sits in `reference/`, and the docs that sessions read name those paths. The tracked files of `atelier/fable/` are removed from the branch; they stay at tag `fable-v1`. The taste notes `atelier/fable/TASTE.md`, named in DEC-001 and DEC-002, are now `reference/taste.md`. This change was merged into `fable/plugin` at the owner's direct request in the pack-up session, with the plugin folder byte-identical to `fable-v1`. It did not pass the `merge-stable` gate, because that gate needs the owner's `studio approve`.
+
+**Alternatives:** Keep citing "sprint 6" by name: lost, because a new session cannot find it in the branch.
+
+**Reversible?** Yes. Any removed file can be read with `git show fable-v1:<path>`.

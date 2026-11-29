@@ -95,9 +95,19 @@
         "maxLines": 90,
         "maxBytes": 8000,
         "required": true
+      },
+      {
+        "path": "reference/README.md",
+        "maxLines": 45,
+        "maxBytes": 5000,
+        "required": true
       }
     ],
-    "retiredTerms": []
+    "retiredTerms": [
+      "sprint 6",
+      "sprint six",
+      "engine-s6"
+    ]
   },
   "hardcoding": {
     "forbiddenStrings": []

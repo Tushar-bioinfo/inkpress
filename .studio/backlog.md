@@ -44,6 +44,6 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - What is wrong: cloud frames are lossless PNG and there is no cache for the back image. Short clips are slow (593 frames took 6 m 17 s), and files are larger (0.24 to 0.43 MB/s against 0.16 to 0.28 MB/s local). `test/refs.sh` cannot use `--cloud` yet.
 - Proof to show: the time and size of the same short clip before and after, and a frame from each to show the picture did not get worse.
 
-## 11. Broken paths in the film index
-- What is wrong: `atelier/fable/films.html` has broken paths.
-- Proof to show: the page open in a browser with every film loading.
+## 11. The example set leans to formulas
+- What is wrong: three of the four example films are formula topics (spread of data, least squares, softmax) and one is a process (DNA to protein). `plugin-fable/AUTHOR.md` points authors to `fable example spread`. The owner doubts that examples help the plugin stay generic. Seven cold runs on a system, a lab method, a grammar rule and an algorithm had 0 failed checks, so no harm is measured yet. Whether the agents opened the examples is unknown.
+- Proof to show: an A/B test on one new topic: a cold-run film made with the pointer to the example removed, beside one made with it. If the examples stay, a set with one film per kind (formula, process, system, language rule, algorithm), made by promoting cold-run films that the owner approves.

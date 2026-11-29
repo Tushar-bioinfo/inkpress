@@ -364,7 +364,7 @@ export async function check(fp, o = {}) {
     if (allowLine) out.line(allowLine);
     /* how big the lit thing is drawn, as a share of the frame (the larger of width and height): a feel for boldness */
     const spans = jobs.map(({ i }, j) => (shots[i].card || !lints[j] || !lints[j].box ? null : Math.min(1, Math.max(lints[j].box[2] / 1920, lints[j].box[3] / 1080)))).filter((v) => v != null).sort((x, y) => x - y);
-    if (spans.length >= 4) out.line(`scale: lit thing spans ${Math.round(spans[Math.floor(spans.length / 2)] * 100)} % of the frame at the median, ${spans.filter((v) => v < 0.25).length} of ${spans.length} beats under 25 % (the example films: 53 to 72 %, 0 to 6 beats)`);
+    if (spans.length >= 4) out.line(`scale: lit thing spans ${Math.round(spans[Math.floor(spans.length / 2)] * 100)} % of the frame at the median, ${spans.filter((v) => v < 0.25).length} of ${spans.length} beats under 25 % (the example films: 53 to 72 %, 0 to 6 beats; a wide map lit piece by piece reads lower and is fine when the map fills the frame)`);
     if (full) writeScript(fp, info, lints, info.shots.flatMap((s) => s.beats.map((bt) => ({ s, bt, at: bt.abs }))), info.total, 'fable check');
     const voiced = Object.keys(fr.durations).length;
     out.line(`sheets: ${sheetOut.join(' ')}${full ? '  script: ' + show(join(fp.out, 'script.md')) : ''}`);

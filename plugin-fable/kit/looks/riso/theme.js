@@ -243,8 +243,9 @@
      color 'a1' = pink plate with a violet word; 'a2' = violet plate with a paper word. tone < 0.6 = pale plate, violet word. */
   L.chip = function (S, text, cx, cy, o) {
     o = o || {};
-    var size = o.size || 52, c = o.color || 'a1', m = S.measure(String(text), { role: 'label', size: size, caps: o.caps });
-    var w = o.w || m.w + size * 1.3, h = o.h || size * 2;
+    /* the default is bold: a chip is an actor, not a caption (about 370 x 170 px or wider) */
+    var size = o.size || 68, c = o.color || 'a1', m = S.measure(String(text), { role: 'label', size: size, caps: o.caps });
+    var w = o.w || Math.max(m.w + size * 1.6, size * 5.5), h = o.h || size * 2.5;
     var b = L.block(S, cx - w / 2, cy - h / 2, w, h, { color: c, tone: o.tone, seed: o.seed || seedOf('ch', cx, cy) });
     var knock = c === 'a2' && !(o.tone < 0.6);
     L.label(S, text, cx, cy, { size: size, caps: o.caps, color: knock ? 'paper' : 'ink', on: knock ? 'a2' : undefined });

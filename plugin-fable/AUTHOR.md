@@ -51,9 +51,9 @@ seen to fail → the toy worked by hand, every middle step shown and said → th
 built from what was just done → a second case to test it → where it breaks → the rule sentence once more. The toy
 never drifts: same objects, same places, same values in every scene.
 
-Not every topic has a formula. For a process, a mechanism or a system (a nerve firing, a web address being looked
-up, a proof by rearranging) the "formula" step is the field's own formal picture: the labelled diagram, the rule in
-its notation, the named stages in order. The rest holds: a concrete case, the wrong guess, every middle step by
+Not every topic has a formula. For a process, a mechanism, a system, an argument or a rule of language the
+"formula" step is the field's own formal picture: the labelled diagram, the rule in its notation, the named stages
+in order. The rest holds: a concrete case, the wrong guess, every middle step by
 hand on one small case, the terms, a second case, where it breaks.
 
 **Four angles, each with its own scene:** visual (see it happen), geometric (measure it: a length, an area, an
@@ -129,10 +129,10 @@ resets all of it; a scene that comes back starts fresh.
 | `c.since(name)` | seconds since that part appeared; -1 while hidden |
 | `c.beat`, `c.nb`, `c.bp` | beat index (0-based), beats in the shot, progress 0..1 inside the beat |
 | `c.p`, `c.t`, `c.dur` | shot progress 0..1, seconds into the shot, shot length |
-| `c.dim(alpha, fn)` | draws `fn` at that alpha (a cross-fade, a faint route) |
+| `c.dim(alpha, fn)` | draws `fn` at that alpha (a cross-fade, a faint route). Words inside it still count as lit: to fade names, give them their own part and leave it out of `focus` |
 | `Fable.filmEase(t)` | cubic ease in-out, clamped to 0..1 |
 | `Fable.kit.fmt(v, d)` | `v` with `d` decimals and a true minus sign: every number on screen |
-| `Fable.kit.words(text)` | a shown number as spoken words: `'−1.22'` gives "minus one point two two" |
+| `Fable.kit.words(text)` | a shown number as spoken words: `'−1.22'` gives "minus one point two two". An address or a code: speak each piece, `'45.12.8.19'.split('.').map(words).join(' dot ')` |
 | `S.measure(text, { role: 'num' or 'label', size })` | `{ w, h }` before drawing |
 
 **Timing.** A beat lasts its voice + 0.3 s + `pause`. A shot adds a 0.6 s hold and lasts at least `min` (default 2.5).
@@ -186,11 +186,11 @@ screen. Points are `[[x, y], ...]`.
 | `L.label(S, text, x, y, { size: 44, anchor, caps })` | a name. It prints in CAPITALS unless `caps: false`: pass that for a symbol, a unit or a lower-case word (`w`, `x = 3`, `ms`) |
 | `L.term(S, text, x, y, { size: 56 })` | a textbook term: caps word on a pink bar, centred. Only for terms (section 2) |
 | `L.tag(S, text, x, y)` | one short lower-case pointer word |
-| `L.chip(S, text, cx, cy, { color: 'a1', tone, size: 52, w, h })` | a named box (a stage, a place, an actor): word on a plate, centred |
+| `L.chip(S, text, cx, cy, { color: 'a1', tone, size: 68, w, h, caps })` | a named box (a stage, a place, an actor): word on a plate, centred, about 370 x 170 px by default (wider for a long word). CAPITALS unless `caps: false`. Four or five fit a frame; with more, show the ones talking and cut |
 | `L.link(S, boxA, boxB, { color, bend })` | an arrow from one box to another, edge to edge |
 | `L.eq(S, tex, x, y, { size: 72 })` | bold KaTeX centred on (x, y) |
 | `L.eqRow(S, [tex, ...], cx, cy, { size, gap })` | draws nothing; returns `[{ tex, box, draw() }]`, one per term, so each term can be its own part; a term starting `^` or `_` hangs on the one before |
-| `L.block(S, x, y, w, h, { color: 'a2', tone, seed })` | filled area from its top-left; `tone` 0..1 = pale ink for "less" or "not yet" |
+| `L.block(S, x, y, w, h, { color: 'a2', tone, seed })` | filled area from its top-left; `tone` 0..1 = pale ink for "less" or "not yet". A pale tone prints as coarse dots: put no small word on it (use `L.chip`) |
 | `L.unit(S, x, y, s, { color })` | one unit square, for counting |
 | `L.cells(S, x, y, cols, rows, s, { gap, color, tone, fill(c, r) })` | a grid of squares; `fill` returns `null` (default), `{ color, tone }` or `false` (no cell); returns its box plus `cell(c, r)` and `pitch` |
 | `L.whole(S, x, y, size, counts, { colors })` | 10 x 10 block = one whole, filled row by row (`[66, 24, 10]`) |
@@ -294,14 +294,14 @@ how it was, so the eye knows it. Stagger a group's arrival inside one part with 
 | `cutText`, `offStage` | a text cut by the frame, or lit text outside the safe margin |
 | `textOverlap`, `textOnLine`, `lowContrast` | text on text, on a line, or on a fill it cannot be read on |
 | `tooManyWords` | more than 6 words lit (card 5): names only, the rest belongs to the voice |
-| `crowded` | more than 5 top-level parts visible, or more than 2 lit: hide, or cut to a new scene |
+| `crowded` | more than 5 top-level parts visible, or more than 2 lit: hide, or cut to a new scene. Counted by the name before the first `:` (`srv:root` and `srv:com` are one); ink drawn outside a part does not count |
 | `sayDigit` | a digit in `say` |
 
 | WARN (a hint: look at the sheet, then decide) | means |
 |---|---|
 | `offCentre`, `tooSmall` | what is lit sits off the middle, or is small in the frame. Fine when the picture as a whole is centred and the light is walking over it; worth a lean when a lone small thing is lit |
 | `edgeSliver`, `stackedParts` | a faded shape half in the frame; two text parts on top of each other |
-| `noFocus`, `noLean`, `focusMissing`, `camMissing` | 3+ parts all lit; a busy scene with no lean; a name with no part |
+| `noFocus`, `noLean`, `focusMissing`, `camMissing` | 3+ parts all lit; a busy scene with no lean (leave it when a lean would cut the neighbours of a wide diagram); a name with no part |
 | `sayLength`, `manyNew`, `filmSize`, `allowMany` | a clause over 16 words; 3+ new parts in one beat; film far from 14..28 shots, 35..70 beats, 90..240 s |
 
 **Sheets** are where you judge the film: on each still ask, is one thing lit, can I read it, does the number match

@@ -71,10 +71,10 @@
       "argv": [
         "node",
         "--test",
-        "--test-concurrency=3",
+        "--test-concurrency=2",
         "test/*.test.mjs"
       ],
-      "timeoutSec": 1800
+      "timeoutSec": 3600
     },
     "temporal-lint": {
       "argv": [

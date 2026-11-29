@@ -20,4 +20,9 @@ After (`git ls-files | awk -F/ '{print $1}' | sort -u`):
 - The removed files are still at tag `fable-v1`: list them with `git ls-tree --name-only fable-v1`.
 
 ## Checks run
-Filled by coordinator.
+Seen on 2026-11-29, at commit `80b31cf` (the root files already removed):
+- `studio guard check-docs`: PASS.
+- `studio verify unit`: PASS, exit 0, 67.89 s.
+- `studio verify scene1-probe` (a voiced clip of the first three shots of one example film): PASS, exit 0, 129.74 s.
+- `git diff --stat fable-v1 -- plugin-fable`: empty.
+- Not run: the full reference build (it passed for `fable-v1`, and the plugin folder is unchanged), and the `merge-stable` gate, which needs the owner's `studio approve`.

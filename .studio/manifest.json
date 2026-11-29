@@ -6,10 +6,10 @@
   "northStarPath": ".studio/NORTH-STAR.md",
   "decisionsPath": ".studio/DECISIONS.md",
   "northStarSha256": "deeddcb6c0195bb5aa1dd124f8db6bdf88dc9d55f7c5ff98cab6d2ea842fbbd7",
-  "decisionsBaselineBytes": 2556,
-  "decisionsPrefixSha256": "25197befdd4c702d4dc2f44d0a7d20d102e0870449efa5b2acc29e7d3dcd4f89",
+  "decisionsBaselineBytes": 9099,
+  "decisionsPrefixSha256": "5d18dc9b92b4315d9e1d8d11f065b3a532ac546599b44e4a56d0f814a71e79bc",
   "northStarLockedAt": "2026-11-27T12:48:57.604Z",
-  "baseRef": "main",
+  "baseRef": "version-2",
   "limits": {
     "maxWriteFilesPerBrief": 8
   },

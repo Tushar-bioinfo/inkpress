@@ -88,25 +88,16 @@
     "scene1-probe": {
       "argv": [
         "node",
-        "bin/ink",
-        "video",
-        "build",
-        "episodes/scene1-probe",
-        "--format",
-        "clip",
-        "--first",
-        "1"
+        "tools/probe-check.mjs",
+        "build"
       ],
       "timeoutSec": 1800
     },
     "cut-strip": {
       "argv": [
         "node",
-        "bin/ink",
-        "video",
-        "verify",
-        "episodes/scene1-probe",
-        "--strip"
+        "tools/probe-check.mjs",
+        "strip"
       ],
       "timeoutSec": 900
     },

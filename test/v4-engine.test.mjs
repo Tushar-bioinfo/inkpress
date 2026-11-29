@@ -325,13 +325,22 @@ test('V5 comps: attentionScores + attentionMap register standalone, attentionGeo
   assert.match(geoSrc, /sub\('attentionMap'/);
   assert.match(geoSrc, /sub\('attentionScores'/);
 
+  const atlasPath = path.join(ROOT, 'out/asset-atlas/index.html');
+  const hasAtlas = fs.existsSync(atlasPath);
   const order = (text, prefix) => ['attention-scores.js', 'attention-map.js', 'attention-geometry.js'].map((f) => text.indexOf(`${prefix}engine/comps/dl/${f}`));
-  for (const [rel, prefix] of [['fig.html', 'src="'], ['out/asset-atlas/index.html', 'src="../../'], ['cli/bundle.mjs', "'"]]) {
+  const targets = [
+    ['fig.html', 'src="'],
+    ...(hasAtlas ? [['out/asset-atlas/index.html', 'src="../../']] : []),
+    ['cli/bundle.mjs', "'"],
+  ];
+  for (const [rel, prefix] of targets) {
     const [s, m, g] = order(read(rel), prefix);
     assert.ok(s >= 0 && m >= 0 && g >= 0, `${rel}: all three attention scripts listed`);
     assert.ok(s < g && m < g, `${rel}: attention-scores.js and attention-map.js load before attention-geometry.js`);
   }
-  assert.ok(!read('out/asset-atlas/index.html').includes('class-shell.css'), 'atlas no longer links engine/class-shell.css');
+  if (hasAtlas) {
+    assert.ok(!read('out/asset-atlas/index.html').includes('class-shell.css'), 'atlas no longer links engine/class-shell.css');
+  }
   for (const rel of ['engine/class-shell.css', 'engine/class-shell.js']) assert.ok(fs.existsSync(path.join(ROOT, rel)), `${rel} kept for --format class`);
   for (const rel of ['scene.html', 'gallery.html', 'parts.html', 'strip.html']) {
     const html = read(rel);

@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import cp from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../cli/main.mjs';
 import { withBrowser } from '../tools/chrome.mjs';
 import {
   collectTimelineCuts,
   initVideoEpisode,
+  narrateVideoEpisode,
   runVideo,
   verifyVideoEpisode,
 } from '../cli/video.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const PROBE_CHECK = path.join(ROOT, 'tools', 'probe-check.mjs');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-cut-strip-test-'));
 
@@ -202,5 +209,37 @@ describe('ink video verify --strip cut-boundary contact strip', () => {
     const beforePos = parseArgs(['verify', '--strip', 'ep-dir']);
     assert.deepEqual(beforePos.pos, ['verify', 'ep-dir']);
     assert.equal(beforePos.flags.strip, true);
+  });
+
+  test('tools/probe-check.mjs strip fails closed on a 0-cut episode even when a stale cut-strip.png is on disk', async () => {
+    const zeroDir = path.join(TMP, 'probe-stale-zero-cut');
+    initVideoEpisode('probe-stale-zero-cut', { out: zeroDir });
+    const epPath = path.join(zeroDir, 'episode.json');
+    const ep = JSON.parse(fs.readFileSync(epPath, 'utf8'));
+    ep.scenes[0].beats[1].subCues[0] = {
+      at: 'clause:0',
+      retire: ['groupProp'],
+      reveal: ['formulaEq', 'pourTray', 'capacityJar'],
+      shot: { verb: 'back' },
+    };
+    fs.writeFileSync(epPath, JSON.stringify(ep, null, 2) + '\n', 'utf8');
+    await narrateVideoEpisode(zeroDir, { engine: 'espeak', preset: 'calm-tutor', offline: true });
+
+    const preVerify = await captureRunVideo(['verify', zeroDir, '--strip']);
+    assert.equal(preVerify.code, 0, `expected non-draft 0-cut verify --strip to exit 0:\n${preVerify.stdout}`);
+    assert.match(preVerify.stdout, /video cut-strip skipped/i);
+
+    const stalePath = path.join(zeroDir, 'out', 'stills', 'cut-strip.png');
+    fs.mkdirSync(path.dirname(stalePath), { recursive: true });
+    fs.writeFileSync(stalePath, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(96, 1)]));
+
+    const probeRes = cp.spawnSync(process.execPath, [PROBE_CHECK, 'strip'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, INKPRESS_PROBE_EPISODE: zeroDir },
+    });
+    assert.notEqual(probeRes.status, 0, `expected non-zero exit when cut-strip is skipped:\n${probeRes.stdout}\n${probeRes.stderr}`);
+    assert.match(`${probeRes.stdout}\n${probeRes.stderr}`, /cut-strip|skipped|missing/i);
+    assert.equal(fs.existsSync(stalePath), false, 'stale pre-planted cut-strip.png must be deleted before running ink');
   });
 });

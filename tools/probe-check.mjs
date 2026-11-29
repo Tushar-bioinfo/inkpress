@@ -26,10 +26,17 @@ function isValidPng(filePath) {
   }
 }
 
-/** Verify expected probe output artifact exists and is non-trivial. */
-function verifyArtifact(epDir, mode) {
+/** Return expected probe artifact path for a given episode directory and mode. */
+function artifactPathFor(epDir, mode) {
+  return mode === 'build'
+    ? path.join(epDir, 'out', 'clip.mp4')
+    : path.join(epDir, 'out', 'stills', 'cut-strip.png');
+}
+
+/** Verify expected probe output artifact exists, is fresh, and is non-trivial. */
+function verifyArtifact(epDir, mode, { minMtimeMs = null } = {}) {
+  const artifactPath = artifactPathFor(epDir, mode);
   if (mode === 'build') {
-    const artifactPath = path.join(epDir, 'out', 'clip.mp4');
     if (!fs.existsSync(artifactPath)) {
       throw new Error(`expected build artifact missing: ${artifactPath}`);
     }
@@ -37,24 +44,46 @@ function verifyArtifact(epDir, mode) {
     if (!stat.isFile() || stat.size <= 1000) {
       throw new Error(`expected build artifact ${artifactPath} > 1000 bytes, got ${stat.size}`);
     }
+    if (minMtimeMs !== null && stat.mtimeMs < minMtimeMs) {
+      throw new Error(`stale build artifact on disk (mtime=${Math.round(stat.mtimeMs)} < ${Math.round(minMtimeMs)}): ${artifactPath}`);
+    }
     return { artifactPath, bytes: stat.size };
   }
-  const artifactPath = path.join(epDir, 'out', 'stills', 'cut-strip.png');
   if (!isValidPng(artifactPath)) {
     throw new Error(`expected valid cut-boundary strip PNG missing or invalid: ${artifactPath}`);
   }
-  return { artifactPath, bytes: fs.statSync(artifactPath).size };
+  const stat = fs.statSync(artifactPath);
+  if (minMtimeMs !== null && stat.mtimeMs < minMtimeMs) {
+    throw new Error(`stale strip artifact on disk (mtime=${Math.round(stat.mtimeMs)} < ${Math.round(minMtimeMs)}): ${artifactPath}`);
+  }
+  return { artifactPath, bytes: stat.size };
 }
 
-/** Invoke bin/ink directly without a shell and return its exit code. */
+/** Invoke bin/ink directly without a shell, mirroring stdio while capturing stdout/stderr. */
 function runInk(args, env) {
   const res = cp.spawnSync(process.execPath, [INK_BIN, ...args], {
     cwd: ROOT,
-    stdio: 'inherit',
+    encoding: 'utf8',
     env,
   });
+  if (res.stdout) process.stdout.write(res.stdout);
+  if (res.stderr) process.stderr.write(res.stderr);
   if (res.error) throw res.error;
-  return res.status ?? 1;
+  return { status: res.status ?? 1, stdout: res.stdout || '', stderr: res.stderr || '' };
+}
+
+/** Clear stale artifacts, invoke bin/ink, and require a freshly produced non-skipped artifact. */
+function runAndVerify(epDir, mode, env, { isFallback = false } = {}) {
+  const targetPath = artifactPathFor(epDir, mode);
+  fs.rmSync(targetPath, { force: true });
+  const startedAtMs = Date.now();
+  const { status, stdout } = runInk(buildInkArgs(epDir, mode, { isFallback }), env);
+  if (status !== 0) return { ok: false, status };
+  if (mode === 'strip' && /\bvideo cut-strip skipped\b/i.test(stdout)) {
+    throw new Error('cut-boundary strip was skipped (0 cuts found); a fresh cut-strip.png is required');
+  }
+  const info = verifyArtifact(epDir, mode, { minMtimeMs: startedAtMs - 1000 });
+  return { ok: true, status: 0, ...info };
 }
 
 /** Split the two scaffolded beats into scenes s01 + s02 so both --first 1 and --strip are exercised. */
@@ -106,19 +135,17 @@ function main() {
       process.stderr.write(`[probe-check] error: INKPRESS_PROBE_EPISODE directory does not exist: ${epDir}\n`);
       return 2;
     }
-    const status = runInk(buildInkArgs(epDir, mode), process.env);
-    if (status !== 0) return status;
-    const { artifactPath, bytes } = verifyArtifact(epDir, mode);
-    console.log(`[probe-check] verified (${mode}) using INKPRESS_PROBE_EPISODE=${epDir} (${artifactPath}, ${bytes} bytes)`);
+    const res = runAndVerify(epDir, mode, process.env);
+    if (!res.ok) return res.status;
+    console.log(`[probe-check] verified (${mode}) using INKPRESS_PROBE_EPISODE=${epDir} (${res.artifactPath}, ${res.bytes} bytes)`);
     return 0;
   }
 
   const defaultEpDir = path.join(ROOT, 'episodes', 'scene1-probe');
   if (fs.existsSync(defaultEpDir) && fs.statSync(defaultEpDir).isDirectory()) {
-    const status = runInk(buildInkArgs(defaultEpDir, mode), process.env);
-    if (status !== 0) return status;
-    const { artifactPath, bytes } = verifyArtifact(defaultEpDir, mode);
-    console.log(`[probe-check] verified (${mode}) using episodes/scene1-probe (${artifactPath}, ${bytes} bytes)`);
+    const res = runAndVerify(defaultEpDir, mode, process.env);
+    if (!res.ok) return res.status;
+    console.log(`[probe-check] verified (${mode}) using episodes/scene1-probe (${res.artifactPath}, ${res.bytes} bytes)`);
     return 0;
   }
 
@@ -132,15 +159,14 @@ function main() {
   };
 
   try {
-    const initStatus = runInk(['video', 'init', 'probe-check', '--out', epDir], fallbackEnv);
+    const { status: initStatus } = runInk(['video', 'init', 'probe-check', '--out', epDir], fallbackEnv);
     if (initStatus !== 0) {
       process.stderr.write(`[probe-check] error: failed to initialize fallback episode (exit ${initStatus})\n`);
       return 1;
     }
     splitScaffoldIntoTwoScenes(epDir);
-    const status = runInk(buildInkArgs(epDir, mode, { isFallback: true }), fallbackEnv);
-    if (status !== 0) return status;
-    verifyArtifact(epDir, mode);
+    const res = runAndVerify(epDir, mode, fallbackEnv, { isFallback: true });
+    if (!res.ok) return res.status;
     console.log(`[probe-check] verified (${mode}) using generated 2-scene init scaffold (test/fixtures/subset-seam fails full video lint; set INKPRESS_PROBE_EPISODE=<dir> for a sprint episode)`);
     return 0;
   } finally {

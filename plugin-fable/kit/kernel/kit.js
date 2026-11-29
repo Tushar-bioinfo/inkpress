@@ -48,7 +48,7 @@
   /* K.words(v, d) — a number as spoken English, for a beat's `say`. v: a number (formatted with K.fmt(v, d) first)
      or an already formatted string. words(-1.22, 2) = 'minus one point two two'; words('64') = 'sixty-four';
      words('105') = 'one hundred and five'; words('24%') = 'twenty-four percent'; words('×3') = 'times three'.
-     Whole part 0..999999 in words, decimals digit by digit. A string that is not a number comes back unchanged. */
+     Whole part in words up to the trillions (words('1,000,000') = 'one million'), decimals digit by digit. A string that is not a number comes back unchanged. */
   K.words = function (v, d) {
     var s = typeof v === 'number' ? K.fmt(v, d) : String(v).trim(), pre = '', post = '';
     var ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
@@ -67,12 +67,15 @@
       return out.join(' and ');
     }
     function whole(t) {
-      var n = +(t || '0');
-      if (n > 999999) return digits(t);
-      if (n === 0) return 'zero';
-      var th = Math.floor(n / 1000), r = n % 1000, out = [];
-      if (th) out.push(small(th) + ' thousand');
-      if (r) out.push((th && r < 100 ? 'and ' : '') + small(r));
+      t = (t || '0').replace(/^0+(?=\d)/, '');
+      if (t.length > 15) return digits(t);
+      if (+t === 0) return 'zero';
+      var NAMES = ['', ' thousand', ' million', ' billion', ' trillion'], out = [], g = [], i;
+      for (i = t.length; i > 0; i -= 3) g.push(+t.slice(Math.max(0, i - 3), i));   /* groups of three, smallest first */
+      for (i = g.length - 1; i >= 0; i--) {
+        if (!g[i]) continue;
+        out.push((i === 0 && out.length && g[i] < 100 ? 'and ' : '') + small(g[i]) + NAMES[i]);
+      }
       return out.join(' ');
     }
     return pre + whole(m[1]) + (m[2] ? ' point ' + digits(m[2]) : '') + post;

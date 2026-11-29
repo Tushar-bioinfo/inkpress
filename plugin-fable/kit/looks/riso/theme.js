@@ -263,6 +263,11 @@
     var w = o.w || Math.max(m.w + size * 1.6, size * 5.5), h = o.h || size * 2.5;
     var b = L.block(S, cx - w / 2, cy - h / 2, w, h, { color: c, tone: o.tone, seed: o.seed || seedOf('ch', cx, cy) });
     var knock = (c === 'a2' || (pal(S).night && isPink(S, c))) && !(o.tone < 0.6);
+    /* a pale plate is a dot screen: the word gets a clean paper window so its letters do not merge with the dots */
+    if (o.tone < 0.6 && String(text).length) {
+      var pw = Math.min(w - size * 0.36, m.w + size * 0.7), ph = Math.min(h - size * 0.36, size * 1.5);
+      S.shape(cut(cx - pw / 2, cy - ph / 2, pw, ph, (o.seed || seedOf('ch', cx, cy)) + 'w'), { stroke: false, fill: { kind: 'flat', color: 'paper', tex: null, blend: null }, lint: false });
+    }
     L.label(S, text, cx, cy, { size: size, caps: o.caps, color: knock ? 'paper' : 'ink', on: knock ? c : undefined });
     return b;
   };

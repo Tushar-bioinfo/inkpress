@@ -133,7 +133,7 @@ resets all of it; a scene that comes back starts fresh.
 | `c.dim(alpha, fn)` | draws `fn` at that alpha (a cross-fade, a faint route). Words inside it still count as lit: to fade names, give them their own part and leave it out of `focus` |
 | `Fable.filmEase(t)` | cubic ease in-out, clamped to 0..1 |
 | `Fable.kit.fmt(v, d)` | `v` with `d` decimals and a true minus sign: every number on screen |
-| `Fable.kit.words(text)` | a shown number as spoken words: `'−1.22'` gives "minus one point two two". An address or a code: speak each piece, `'45.12.8.19'.split('.').map(words).join(' dot ')` |
+| `Fable.kit.words(text)` | a shown number as spoken words: `'−1.22'` gives "minus one point two two", `'1,000,000'` gives "one million". An address or a code: speak each piece, `'45.12.8.19'.split('.').map(words).join(' dot ')` |
 | `S.measure(text, { role: 'num' or 'label', size })` | `{ w, h }` before drawing |
 
 **Timing.** A beat lasts its voice + 0.3 s + `pause`. A shot adds a 0.6 s hold and lasts at least `min` (default 2.5).
@@ -187,7 +187,7 @@ screen. Points are `[[x, y], ...]`.
 | `L.label(S, text, x, y, { size: 44, anchor, caps })` | a name. It prints in CAPITALS unless `caps: false`: pass that for a symbol, a unit or a lower-case word (`w`, `x = 3`, `ms`) |
 | `L.term(S, text, x, y, { size: 56 })` | a textbook term: caps word on a pink bar, centred. Only for terms (section 2) |
 | `L.tag(S, text, x, y)` | one short lower-case pointer word |
-| `L.chip(S, text, cx, cy, { color: 'a1', tone, size: 68, w, h, caps })` | a named box (a stage, a place, an actor): word on a plate, centred, about 370 x 170 px by default (wider for a long word). CAPITALS unless `caps: false`. Four or five fit a frame; with more, show the ones talking and cut |
+| `L.chip(S, text, cx, cy, { color: 'a1', tone, size: 68, w, h, caps })` | a named box (a stage, a place, an actor): word on a plate, centred, about 370 x 170 px by default (wider for a long word). CAPITALS unless `caps: false`. A low `tone` gives a pale dotted plate with the word on a clean window ("not yet", "less"). Four or five fit a frame; with more, show the ones talking and cut |
 | `L.row(S, items, cx, cy, { size: 110, maxW: 1680, color })` | a row of chips sized to fill the frame: the words of a sentence, stages in order, a queue. Draws nothing; returns `[{ text, box, draw({ color, tone, dx, dy }) }]`, one per item, so each can be its own part and can move (`dx`, `dy`) |
 | `L.link(S, boxA, boxB, { color, bend })` | an arrow from one box to another, edge to edge |
 | `L.eq(S, tex, x, y, { size: 72 })` | bold KaTeX centred on (x, y) |

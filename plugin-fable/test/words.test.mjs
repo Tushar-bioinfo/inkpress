@@ -12,6 +12,8 @@ const cases = [
   [['0.87'], 'zero point eight seven'], [['24%'], 'twenty-four percent'], [['105'], 'one hundred and five'],
   [['2000'], 'two thousand'], [['×3'], 'times three'], [['−0.5'], 'minus zero point five'], [[6.71, 2], 'six point seven one'],
   [['1005'], 'one thousand and five'], [['999999'], 'nine hundred and ninety-nine thousand nine hundred and ninety-nine'],
+  [['1,000,000'], 'one million'], [['1073741824'], 'one billion seventy-three million seven hundred and forty-one thousand eight hundred and twenty-four'],
+  [['2000005'], 'two million and five'], [['250,000'], 'two hundred and fifty thousand'], [['007'], 'seven'],
   [[0, 0], 'zero'], [['12,400'], 'twelve thousand four hundred'], [['abc'], 'abc'],
 ];
 let bad = 0;

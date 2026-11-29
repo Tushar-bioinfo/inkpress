@@ -1,3 +1,0 @@
-{"id":"pat-one-driver","pattern":"one-driver","form":"plot","variant":"projections",
- "data":{"points":[[-2.1,-1.6],[-1.4,-1.5],[-1.1,-0.4],[-0.5,-0.8],[-0.2,0.3],[0.3,0.1],[0.6,1.0],[1.1,0.6],[1.5,1.6],[2.0,1.4]]},"params":{"angle":45},"driver":{"param":"angle","from":-45,"to":45},
- "question":"Which angle keeps the most spread?","topic":"pca","look":"plate","pal":"rose","seed":3}

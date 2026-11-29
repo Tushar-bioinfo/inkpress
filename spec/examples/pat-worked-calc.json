@@ -1,2 +1,0 @@
-{"id":"pat-worked-calc","pattern":"worked-calc","form":"plot","variant":"projections",
- "data":{"points":[[-2.1,-1.6],[-1.4,-1.5],[-1.1,-0.4],[-0.5,-0.8],[-0.2,0.3],[0.3,0.1],[0.6,1.0],[1.1,0.6],[1.5,1.6],[2.0,1.4]]},"params":{"angle":45},"question":"How much spread does this line keep?","topic":"pca","look":"plate","pal":"rose","seed":4}

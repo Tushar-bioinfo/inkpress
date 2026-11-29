@@ -26,3 +26,5 @@ names them as its sources.
 
 Older exploration (ten look samples, first engine prototype) was removed after `fable-v1`. `plugin-fable/` replaced it.
 To see it, run `git show fable-v1:atelier/fable/<path>`, or list it with `git ls-tree -r fable-v1 atelier/fable`.
+
+The Inkpress files that sat at the branch root (595 files, a different Inkpress version from `source-engine/`) were removed after `fable-v1` too. List them with `git ls-tree --name-only fable-v1`.

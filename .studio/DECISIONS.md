@@ -95,3 +95,13 @@ Number entries in order: DEC-001, DEC-002, ...
 **Alternatives:** Keep citing "sprint 6" by name: lost, because a new session cannot find it in the branch.
 
 **Reversible?** Yes. Any removed file can be read with `git show fable-v1:<path>`.
+
+## [2026-11-29] DEC-009: Root Inkpress files removed from the Fable branch
+
+**Context:** The coordinator asked: "Should I also remove the Inkpress files at the branch root". The owner answered "yes" and later "alright commit & push all". Those files were a different Inkpress version from the one Fable was derived from; that copy is `reference/source-engine/`.
+
+**Decision:** The 595 tracked root files are removed from `fable/plugin`. The kept folders and files are `plugin-fable/`, `reference/`, `atelier/`, `.studio/`, `AGENTS.md`, `CLAUDE.md` and `.gitignore`. `plugin-fable/` is byte-identical to `fable-v1`. This change was merged at the owner's direct request without the `merge-stable` gate, because that gate needs the owner's `studio approve`.
+
+**Alternatives:** Keep them read-only (the state before): lost, because they are noise for a Fable session and are not the version Fable came from.
+
+**Reversible?** Yes. List them with `git ls-tree -r fable-v1` and read any file with `git show fable-v1:<path>`. The cost: this branch can no longer be merged into `main` as a whole. Only the `plugin-fable/` folder can be copied.

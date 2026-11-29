@@ -1,2 +1,0 @@
-{"id":"pat-worked-calc-bar","pattern":"worked-calc","form":"plot","variant":"bar",
- "data":{"bars":[{"name":"wheat","value":42},{"name":"rice","value":31},{"name":"maize","value":57},{"name":"barley","value":12},{"name":"oats","value":8}]},"look":"plate","pal":"rose","seed":8}

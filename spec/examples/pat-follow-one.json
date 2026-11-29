@@ -1,2 +1,0 @@
-{"id":"pat-follow-one","pattern":"follow-one","form":"plot","variant":"bar",
- "data":{"bars":[{"name":"wheat","value":42},{"name":"rice","value":31},{"name":"maize","value":57},{"name":"barley","value":12},{"name":"oats","value":8}]},"question":"Which crop is grown most?","look":"plate","pal":"rose","seed":7}

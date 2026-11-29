@@ -89,7 +89,8 @@ after a result (`pause: 0.6`).
 
 ## 3. Film API
 
-`Fable.film({ id, name, voice: 'af_heart', shots: [...] })`; optional film fields `speed`, `seed`, `allow`.
+`Fable.film({ id, name, voice: 'af_heart', shots: [...] })`; optional film fields `speed`, `seed`, `allow`, and
+`theme: 'night'` (dark paper, cyan in place of violet; the film code is the same, so use it only when asked).
 Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional `scene`, `card: true` (a card of 5 words at most), `min`
 (least seconds), `allow`. A shot without `beats` may carry one beat's fields itself. An unknown field is an error.
 

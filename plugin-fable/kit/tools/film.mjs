@@ -138,7 +138,7 @@ export function needFilm(fp) {
   if (!existsSync(fp.file)) throw new UsageError(`no film ${show(fp.file)} | fix: fable new ${fp.id}, or cp "$(fable example <name>)" films/ (project = cwd or --dir)`);
 }
 function filmUrl(fp, q = {}) {
-  return pathToFileURL(join(KIT, 'film.html')).href + '?' + new URLSearchParams({ film: pathToFileURL(fp.file).href, f: fp.id, t: LOOK, shot: '1', ...q }).toString();
+  return pathToFileURL(join(KIT, 'film.html')).href + '?' + new URLSearchParams({ film: pathToFileURL(fp.file).href, f: fp.id, ...(process.env.FABLE_THEME ? { t: process.env.FABLE_THEME } : {}), shot: '1', ...q }).toString();
 }
 export async function openPage(b, fp, q = {}) {
   const pg = b.pg || (b.pg = await b.page());

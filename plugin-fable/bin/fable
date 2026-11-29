@@ -16,9 +16,9 @@ const USAGE = `usage: fable <command> [--dir <project>]   (project = cwd; films/
   voice <id>                          local Kokoro voice, cached by text/voice/speed
   build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
   example [name]                      list the example films, or print one's path
-flags: --verbose (all lines), --dir <project>. Docs: ${join(ROOT, 'AUTHOR.md')}`;
+flags: --verbose (all lines), --dir <project>, --theme day|night (night = dark paper; or theme: 'night' in the film). Docs: ${join(ROOT, 'AUTHOR.md')}`;
 
-const VALUE = new Set(['dir', 'only', 'workers', 'p', 'title', 'crf', 'max-mb']);
+const VALUE = new Set(['dir', 'only', 'workers', 'p', 'title', 'crf', 'max-mb', 'theme']);
 const BOOL = new Set(['verbose', 'brief', 'table', 'help']);
 function parse(argv) {
   const pos = [], o = {};
@@ -50,6 +50,10 @@ function parse(argv) {
   numOpt(o, 'crf', 0, 51, true);
   numOpt(o, 'max-mb', 1, 4000, false);
   numOpt(o, 'p', 0, 1, false);
+  if (o.theme !== undefined) {
+    if (o.theme !== 'day' && o.theme !== 'night') throw usage(`--theme takes day or night (got ${o.theme}) | fix: --theme night`);
+    process.env.FABLE_THEME = o.theme;   /* wins over the film's own `theme` key */
+  }
   return { pos, o };
 }
 function numOpt(o, k, min, max, intOnly) {

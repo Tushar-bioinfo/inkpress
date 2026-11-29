@@ -61,6 +61,16 @@
   var MIS = [6, 5];
   var SANS = "'Space Grotesk'", COND = "'Big Shoulders Display'";
   var PINKS = [PINK.toLowerCase()];
+  /* NIGHT (theme id `riso-night`): the same two plates on dark paper. Pink stays; the second ink is cyan. Light adds
+     where ink used to multiply: cyan screens, pink lightens, and the overlap of the two prints pale instead of plum.
+     Words on a flat plate are knocked out in the paper colour (cyan on pink cannot be read). */
+  var N_PAPER = '#15122E', N_INK = '#5CCBF2', N_HI = '#7A2452';
+  function scr(a, b) { var A = C.parse(a), B = C.parse(b); return C.hex([0, 1, 2].map(function (i) { return 255 - (255 - A[i]) * (255 - B[i]) / 255; })); }
+  var PALS = {
+    'riso': { paper: PAPER, pink: PINK, ink: VIO, plum: PLUM, mul: 'multiply', dk: 'darken', night: false },
+    'riso-night': { paper: N_PAPER, pink: PINK, ink: N_INK, plum: scr(PINK, N_INK), mul: 'screen', dk: 'lighten', night: true }
+  };
+  function pal(S) { return PALS[S.theme.id] || PALS.riso; }
 
   /* ink speckle: alpha = bias - gain * noise. Fine (high freq) and calm (only the top of the noise opens holes).
      disp = edge roughness in px; kept under 1 so type edges stay clean. P = pink plate, same recipe, other seed. */
@@ -69,13 +79,14 @@
   var DOT = { freq: 1.1, oct: 1, gain: 2.2, bias: 2.2, disp: 0.45 };
   function plate(t, seed) { return Object.assign({}, t, seed ? { seed: seed } : {}); }
 
-  var pen = function (w, extra) { return Object.assign({ w: w, amp: 0.3, freq: 0.45, tex: 'inkV', blend: 'multiply', cap: 'butt', color: 'a2' }, extra || {}); };
+  var penB = function (mul) { return function (w, extra) { return Object.assign({ w: w, amp: 0.3, freq: 0.45, tex: 'inkV', blend: mul, cap: 'butt', color: 'a2' }, extra || {}); }; };
+  var pen = penB('multiply'), penN = penB('screen');
 
-  var T = F.theme({
-    id: 'riso', name: 'Riso', kind: 'light',
-    paper: { color: PAPER, tooth: { freq: 1.05, depth: 0.22, k: 1.1 } },
-    ink: { ink: VIO, soft: VIO, faint: FAINT, paper: PAPER, a1: PINK, a1t: VIO, a2: VIO, a3: VIO, a4: PINK,
-      hi: PINK, mix: PLUM, plum: PLUM, math: VIO },
+  function make(id, name, kind, P, pn) { return F.theme({
+    id: id, name: name, kind: kind,
+    paper: { color: P.paper, tooth: { freq: 1.05, depth: 0.22, k: 1.1 } },
+    ink: { ink: P.ink, soft: P.ink, faint: C.mix(P.ink, P.paper, 0.55), paper: P.paper, a1: PINK, a1t: P.ink, a2: P.ink, a3: P.ink, a4: PINK,
+      hi: P.night ? N_HI : PINK, mix: P.plum, plum: P.plum, math: P.ink },
     fonts: {
       display: { family: COND, weight: 900, caps: true, tracking: 0.015, size: 180 },
       num: { family: COND, weight: 900, size: 220 },
@@ -85,7 +96,7 @@
       hand: { family: SANS, weight: 600, size: 44 },
       math: { size: 72, bold: true }
     },
-    blend: 'multiply',
+    blend: P.mul,
     tex: {
       inkV: plate(INK), inkP: plate(INK, 11),
       inkBigV: plate(INKBIG), inkBigP: plate(INKBIG, 11),
@@ -93,7 +104,7 @@
     },
     texText: null, texDisplay: 'inkBigV',
     pens: {
-      outline: pen(8), data: pen(12), guide: pen(4), hair: pen(3), hand: pen(5, { cap: 'round' }), accent: pen(14, { color: 'a1', tex: 'inkP' })
+      outline: pn(8), data: pn(12), guide: pn(4), hair: pn(3), hand: pn(5, { cap: 'round' }), accent: pn(14, { color: 'a1', tex: 'inkP' })
     },
     shadow: null,
     bases: { A: 'a1', T: 'a2', U: 'a2', G: 'a3', C: 'mix' },
@@ -101,7 +112,9 @@
     film: { dim: 0.3 },
     furniture: function (S) { reg(S, 40, 40); reg(S, S.W - 46, S.H - 45); },
     filmFurniture: function (S) { reg(S, 40, 40); reg(S, S.W - 46, S.H - 45); }
-  });
+  }); }
+  var T = make('riso', 'Riso', 'light', PALS.riso, pen);
+  var TN = make('riso-night', 'Riso Night', 'dark', PALS['riso-night'], penN);
 
   /* ------------------------------------------------------------------ plates */
   function hexOf(S, c) { var h = S.col(c || 'a2'); return String(h).toLowerCase(); }
@@ -110,13 +123,13 @@
   /* the pink plate prints with `darken`: over paper it is pink, over pink it stays one pink (same plate), and a violet
      thing printed after it multiplies to plum. The violet plate multiplies. So: draw pink things before violet ones
      where they overlap (light ink first, as a riso does). */
-  function blendOf(S, c) { return isPink(S, c) ? 'darken' : 'multiply'; }
+  function blendOf(S, c) { return isPink(S, c) ? pal(S).dk : pal(S).mul; }
   function flat(S, c) { return { kind: 'flat', color: isPink(S, c) ? 'a1' : (c === 'mix' || c === 'plum' ? 'a2' : (c || 'a2')), tex: tex(S, c), blend: blendOf(S, c) }; }
   function penFor(S, c, w, extra) { return pen(w, Object.assign({ tex: tex(S, c), blend: blendOf(S, c) }, extra || {})); }
   function screen(S, c, tone, o) {
     o = o || {};
     var pink = isPink(S, c), pitch = o.pitch || 12, t = Math.max(0.04, Math.min(0.9, tone));
-    return { kind: 'halftone', color: pink ? 'a1' : 'a2', pitch: pitch, r: pitch * Math.sqrt(t / Math.PI), angle: pink ? 67 : 22, tex: 'dot' + (pink ? 'P' : 'V'), blend: pink ? 'darken' : 'multiply' };
+    return { kind: 'halftone', color: pink ? 'a1' : 'a2', pitch: pitch, r: pitch * Math.sqrt(t / Math.PI), angle: pink ? 67 : 22, tex: 'dot' + (pink ? 'P' : 'V'), blend: pink ? pal(S).dk : pal(S).mul };
   }
   /* one screen per plate across the whole page: the kernel lays halftone dots around the centre of the box it is
      given, so hand it a box whose centre sits on the page-wide screen lattice (grown so it still covers the shape) */
@@ -153,7 +166,7 @@
 
   /* registration target on both plates: violet at (x, y), pink at + MIS */
   function reg(S, x, y) {
-    [['a1', MIS[0], MIS[1], 'darken'], ['a2', 0, 0, 'multiply']].forEach(function (p) {
+    [['a1', MIS[0], MIS[1], pal(S).dk], ['a2', 0, 0, pal(S).mul]].forEach(function (p) {
       var cx = x + p[1], cy = y + p[2], so = { pen: pen(2, { tex: null, blend: p[3] }), color: p[0], w: 2, lint: false, tex: null, wobble: 0, blend: p[3] };
       S.circle(cx, cy, 7, Object.assign({ smooth: true, stroke: true }, so));
       S.line(cx - 12, cy, cx + 12, cy, so);
@@ -174,13 +187,13 @@
     o = o || {};
     var size = o.size || 220, c = o.color || 'a2', pinkLead = isPink(S, c);
     if (o.maxW) { var mw = S.measure(String(text), { role: o.role || 'num', size: size, caps: o.caps, tracking: o.tracking }).w; if (mw > o.maxW) size = size * o.maxW / mw; }
-    var base = { role: o.role || 'num', size: size, anchor: o.anchor || 'middle', baseline: o.baseline || 'middle', blend: 'multiply', caps: o.caps, tracking: o.tracking };
+    var base = { role: o.role || 'num', size: size, anchor: o.anchor || 'middle', baseline: o.baseline || 'middle', blend: pal(S).mul, caps: o.caps, tracking: o.tracking };
     var b;
     if (pinkLead) {
-      S.text(text, x + MIS[0], y + MIS[1], Object.assign({}, base, { color: 'a1', tex: 'inkBigP', lint: false, blend: 'darken' }));
+      S.text(text, x + MIS[0], y + MIS[1], Object.assign({}, base, { color: 'a1', tex: 'inkBigP', lint: false, blend: pal(S).dk }));
       b = S.text(text, x, y, Object.assign({}, base, { color: 'url(#' + htPattern(S, 0.42) + ')', tex: 'inkBigV' }));
     } else {
-      S.text(text, x + MIS[0], y + MIS[1], Object.assign({}, base, { color: 'a1', tex: 'inkBigP', lint: false, blend: 'darken' }));
+      S.text(text, x + MIS[0], y + MIS[1], Object.assign({}, base, { color: 'a1', tex: 'inkBigP', lint: false, blend: pal(S).dk }));
       b = S.text(text, x, y, Object.assign({}, base, { color: c === 'mix' ? 'a2' : c, tex: 'inkBigV' }));
     }
     b.plates = 2;
@@ -188,10 +201,10 @@
   };
   /* a violet dot screen usable as a text fill (one per stage and tone) */
   function htPattern(S, tone) {
-    var id = 'riso-ht' + Math.round(tone * 100);
+    var id = 'riso-ht' + (pal(S).night ? 'n' : '') + Math.round(tone * 100);
     if (!S.defs.querySelector('#' + id)) {
       var p = 8, r = p * Math.sqrt(tone / Math.PI);
-      S.defs.insertAdjacentHTML('beforeend', '<pattern id="' + id + '" width="' + p + '" height="' + p + '" patternUnits="userSpaceOnUse" patternTransform="rotate(22)"><circle cx="' + p / 2 + '" cy="' + p / 2 + '" r="' + r.toFixed(2) + '" fill="' + VIO + '"/></pattern>');
+      S.defs.insertAdjacentHTML('beforeend', '<pattern id="' + id + '" width="' + p + '" height="' + p + '" patternUnits="userSpaceOnUse" patternTransform="rotate(22)"><circle cx="' + p / 2 + '" cy="' + p / 2 + '" r="' + r.toFixed(2) + '" fill="' + pal(S).ink + '"/></pattern>');
     }
     return id;
   }
@@ -223,7 +236,7 @@
     var c = o.color || 'ink', knock = c === 'paper';
     if (!knock) c = 'a2';
     return S.text(text, x, y, { role: o.role || 'label', size: o.size || 44, color: c, anchor: o.anchor || 'middle', baseline: o.baseline || 'middle',
-      caps: o.caps, tracking: o.tracking, tex: null, blend: knock ? null : 'multiply', on: o.on, lint: o.lint });
+      caps: o.caps, tracking: o.tracking, tex: null, blend: knock ? null : pal(S).mul, on: o.on, lint: o.lint });
   };
 
   /* a short pointer word (same call as the lab look's handwritten tag): label face, lower case, 46 px */
@@ -247,8 +260,8 @@
     var size = o.size || 68, c = o.color || 'a1', m = S.measure(String(text), { role: 'label', size: size, caps: o.caps });
     var w = o.w || Math.max(m.w + size * 1.6, size * 5.5), h = o.h || size * 2.5;
     var b = L.block(S, cx - w / 2, cy - h / 2, w, h, { color: c, tone: o.tone, seed: o.seed || seedOf('ch', cx, cy) });
-    var knock = c === 'a2' && !(o.tone < 0.6);
-    L.label(S, text, cx, cy, { size: size, caps: o.caps, color: knock ? 'paper' : 'ink', on: knock ? 'a2' : undefined });
+    var knock = (c === 'a2' || (pal(S).night && isPink(S, c))) && !(o.tone < 0.6);
+    L.label(S, text, cx, cy, { size: size, caps: o.caps, color: knock ? 'paper' : 'ink', on: knock ? c : undefined });
     return b;
   };
 
@@ -275,7 +288,7 @@
     var b = S.math(prepTex(tex, bold), x, y, { size: o.size || 72, color: isPink(S, o.color) ? 'a2' : (o.color || 'a2'), anchor: o.anchor || 'middle', baseline: o.baseline || 'middle', bold: bold, on: o.on, lint: o.lint });
     /* violet ink overprints: the math group multiplies, so math on a pink mark prints plum */
     var fos = S.svg.querySelectorAll('foreignObject'), fo = fos[fos.length - 1];
-    if (fo && fo.parentNode) fo.parentNode.style.mixBlendMode = 'multiply';
+    if (fo && fo.parentNode) fo.parentNode.style.mixBlendMode = pal(S).mul;
     return b;
   };
   /* measure KaTeX the way the kernel does (same probe styles), without drawing */
@@ -365,7 +378,7 @@
       (x.ticks || []).slice(0, 11).forEach(function (v, i) {
         var px = sx(v);
         L.line(S, px, box.b - tl, px, box.b + tl, { w: 4, seed: 'tx' + i });
-        S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: 'multiply' });
+        S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul });
       });
       if (x.label) { if (x.label.tex) L.eq(S, x.label.tex, box.r + ov + 18, box.b, { size: x.label.size || 64, anchor: 'start' }); else L.label(S, x.label, box.r + ov + 18, box.b, { size: 44, anchor: 'start', caps: false }); }
       return { sx: sx, sy: sy, box: box };
@@ -375,12 +388,12 @@
     (x.ticks || []).slice(0, 4).forEach(function (v, i) {
       var px = sx(v);
       L.line(S, px, box.b, px, box.b + tl, { w: 3, seed: 'tx' + i });
-      S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: 'multiply' });
+      S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul });
     });
     (y.ticks || []).slice(0, 4).forEach(function (v, i) {
       var py = sy(v);
       L.line(S, box.x - tl, py, box.x, py, { w: 3, seed: 'ty' + i });
-      S.text(fmt(y, v), box.x - tl - 14, py, { role: 'mono', size: ts, anchor: 'end', baseline: 'middle', color: 'a2', tex: null, blend: 'multiply' });
+      S.text(fmt(y, v), box.x - tl - 14, py, { role: 'mono', size: ts, anchor: 'end', baseline: 'middle', color: 'a2', tex: null, blend: pal(S).mul });
     });
     function name(l, px, py, anchor) {
       if (l && l.tex) return L.eq(S, l.tex, px, py, { size: l.size || 64, anchor: anchor });
@@ -487,9 +500,9 @@
     var w = size, h = size * 1.2, bx = x - w / 2, by = y - h / 2, sd = o.seed || ('lt' + ch + Math.round(x));
     paint(S, cut(bx, by, w, h, sd), c, tone, sd, false);
     var fs = size * 0.98, lo = { role: 'num', size: fs, anchor: 'middle', baseline: 'middle', caps: true };
-    if (tone != null && tone < 1) S.text(ch, x, y, Object.assign(lo, { color: 'a2', tex: 'inkBigV', blend: null, on: C.mix(PAPER, VIO, Math.min(0.9, tone)) }));
-    else if (isPink(S, c)) S.text(ch, x, y, Object.assign(lo, { color: 'a2', tex: 'inkBigV', blend: 'multiply', on: PINK }));
-    else S.text(ch, x, y, Object.assign(lo, { color: 'paper', tex: null, blend: null, on: c === 'mix' || c === 'plum' ? PLUM : VIO }));
+    if (tone != null && tone < 1) S.text(ch, x, y, Object.assign(lo, { color: 'a2', tex: 'inkBigV', blend: null, on: C.mix(pal(S).paper, pal(S).ink, Math.min(0.9, tone)) }));
+    else if (isPink(S, c) && !pal(S).night) S.text(ch, x, y, Object.assign(lo, { color: 'a2', tex: 'inkBigV', blend: 'multiply', on: PINK }));
+    else S.text(ch, x, y, Object.assign(lo, { color: 'paper', tex: null, blend: null, on: isPink(S, c) ? PINK : c === 'mix' || c === 'plum' ? pal(S).plum : pal(S).ink }));
     return G.box(bx, by, w, h);
   };
 
@@ -639,5 +652,7 @@
   T.fills = Object.assign({}, T.fills, { body: fillFn('flat'), part: fillFn('flat'), block: fillFn('flat'), tint: fillFn('tint'), tone: fillFn('tint'), shade: fillFn('shade'), absent: fillFn('absent') });
 
   T.look = L;
+  TN.look = L;
+  TN.fills = T.fills;
   F.riso = L;
 })();

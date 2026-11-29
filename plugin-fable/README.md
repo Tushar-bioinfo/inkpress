@@ -32,6 +32,7 @@ Run from your project folder (or add `--dir <project>`); films live in `films/<i
 | `fable still <id> <shot>[.<beat>] [--p 0.5]` | one full-size PNG of one beat, or mid-motion |
 | `fable voice <id>` | speaks each beat with the local voice; cached by text |
 | `fable build <id> [--only 3,4] [--workers 4] [--crf 18] [--max-mb N]` | check, voice, MP4, proof image; `--only` makes `<id>-clip.mp4`. No size limit unless `--max-mb` asks for one |
+| `--theme day\|night` on `check`, `still`, `build` | `night` = the same film on dark paper with cyan in place of violet; `theme: 'night'` in the film file does the same |
 | `fable example [name]` | lists the example films, or prints one's path |
 
 Exit codes: 0 ok, 1 lint or build failed, 2 usage or environment. Voice and speed are set in the film

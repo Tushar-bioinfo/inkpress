@@ -112,10 +112,12 @@
           if (e && e.text === b.say && e.voice === wantVoice && Number(e.speed) === wantSpeed && d[k] > 0) { D[k] = d[k]; AU[k] = e.file; }
         });
       });
+      /* one look, two themes: day (riso) and night (riso-night). A --theme flag (t) wins over the film's own `theme` */
       theme = theme || L.theme || 'riso';
-      return F.themes[theme] ? true : load('looks/' + theme + '/theme.js');
+      theme = ({ day: 'riso', night: 'riso-night' })[theme] || theme;
+      return F.themes[theme] ? true : load('looks/riso/theme.js');
     }).then(function () {
-      if (!F.themes[theme]) throw new Error('Fable: no look "' + theme + '" (one look only: riso)');
+      if (!F.themes[theme]) throw new Error('Fable: no theme "' + theme + '" | fix: theme is "day" or "night"');
     });
   }
   function fonts() {

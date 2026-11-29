@@ -18,4 +18,8 @@ The v1 freeze: the plugin as it is now is tagged `fable-v1` on `fable/plugin`, a
 - In the pale-tile sample: whether the word now reads cleanly on the paper window.
 
 ## Checks run
-Filled by coordinator.
+Seen on 2026-11-29:
+- `studio verify unit` at commit `aa618e5`: PASS, exit 0, 71.02 s.
+- `studio verify refs-build` at commit `de9be4e`: PASS, exit 0, 2557.20 s. The four example films built with voice: spread of data 194.1 s, least squares 184.8 s, softmax 193.2 s, DNA to protein 194.1 s. The plugin folder is identical in `de9be4e` and `aa618e5`.
+- `studio guard check-docs`: PASS.
+- Not checked: nobody has watched a whole film with sound yet. That is the owner's part.

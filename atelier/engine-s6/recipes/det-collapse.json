@@ -1,0 +1,57 @@
+{
+  "id": "det-collapse",
+  "op": "transform",
+  "in": "matrix",
+  "use": "Blend the identity into a singular matrix: the unit square flattens and its area goes to 0.",
+  "pattern": "break-it",
+  "form": "vectors",
+  "variant": "transform",
+  "data": {
+    "vectors": [
+      {
+        "name": "a",
+        "v": [
+          1,
+          0
+        ]
+      },
+      {
+        "name": "b",
+        "v": [
+          0,
+          1
+        ]
+      }
+    ],
+    "m": [
+      [
+        1,
+        0.5
+      ],
+      [
+        1,
+        0.5
+      ]
+    ]
+  },
+  "params": {
+    "k": 1
+  },
+  "driver": {
+    "param": "k",
+    "from": 0,
+    "to": 1
+  },
+  "question": "What happens when det reaches 0?",
+  "answer": "At k = 1 both columns of the matrix are (1, 1) and (0.5, 0.5), the same direction: det = {num:det}, the square is flattened to a line.",
+  "topic": "determinant",
+  "tags": [
+    "linear-algebra"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

@@ -1,0 +1,57 @@
+{
+  "id": "shear-area",
+  "op": "transform",
+  "in": "matrix",
+  "use": "A shear leans the grid but keeps every area: det stays 1.",
+  "pattern": "one-driver",
+  "form": "vectors",
+  "variant": "transform",
+  "data": {
+    "vectors": [
+      {
+        "name": "a",
+        "v": [
+          1,
+          0
+        ]
+      },
+      {
+        "name": "b",
+        "v": [
+          0,
+          1
+        ]
+      }
+    ],
+    "m": [
+      [
+        1,
+        0.5
+      ],
+      [
+        0,
+        1
+      ]
+    ]
+  },
+  "params": {
+    "k": 1
+  },
+  "driver": {
+    "param": "k",
+    "from": 0,
+    "to": 1
+  },
+  "question": "Does a shear change area?",
+  "answer": "However far the shear leans the square, its area stays det = {num:det}.",
+  "topic": "shear",
+  "tags": [
+    "linear-algebra"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

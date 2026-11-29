@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress Video Stage</title>
+  <link rel="stylesheet" href="engine/vendor/fonts.css">
+  <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="engine/type.css">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0B0C0E;
+    }
+    #stage-root {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      overflow: hidden;
+    }
+  </style>
+  <script src="engine/vendor/katex/katex.min.js"></script>
+  <script src="engine/tokens.js"></script>
+  <script src="engine/riso.js"></script>
+  <script src="engine/ink.js"></script>
+  <script src="engine/looks.js"></script>
+  <script src="engine/micro.js"></script>
+  <script src="engine/fx.js"></script>
+  <script src="engine/cue.js"></script>
+  <script src="engine/video-stage.js"></script>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var scriptParam = params.get('script');
+      var sceneParam = params.get('scene');
+      var dirParam = params.get('dir') || '';
+      var safeDir = /^file:\/\/\/[^"<>]*\/$/.test(dirParam) ? dirParam : '';
+
+      function loadSafeScript(src) {
+        if (!src || /["'<>]/.test(src)) return;
+        document.write('<script src="' + src + '"><\/script>');
+      }
+
+      if (scriptParam && /^[a-z0-9_./-]+$/i.test(scriptParam) && !/\.\./.test(scriptParam)) {
+        loadSafeScript(safeDir ? safeDir + scriptParam : scriptParam);
+      } else if (sceneParam && /^[a-z0-9_-]+$/i.test(sceneParam)) {
+        var prefix = safeDir || 'scenes/';
+        loadSafeScript(prefix + sceneParam + '.js');
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var root = document.getElementById('stage-root');
+
+      function getParams() {
+        var lookId = Ink.look(params.get('look') || 'plate').id;
+        var palId = Ink.palette(params.get('pal') || Ink.look(lookId).defaultPalettes[0]).id;
+        var tParam = params.get('t');
+        var uiParam = params.get('ui');
+        var ui = uiParam === '0' ? false : uiParam === '1' ? true : (tParam == null);
+        return {
+          scene: params.get('scene') || null,
+          look: lookId,
+          pal: palId,
+          t: tParam != null ? parseFloat(tParam) : 0,
+          hasT: tParam != null,
+          ui: ui,
+          seed: params.get('seed'),
+        };
+      }
+
+      function mount(mountOpts) {
+        var cfg = getParams();
+        var o = Object.assign({
+          scene: cfg.scene,
+          look: cfg.look,
+          pal: cfg.pal,
+          t: cfg.t,
+          ui: cfg.ui,
+          seed: cfg.seed,
+          clipToPlate: true,
+        }, mountOpts || {});
+        if (!o.scene) return null;
+        var ctrl = Ink.mount(root, o);
+        if (o.ui && !cfg.hasT && !(mountOpts && mountOpts.t != null)) {
+          ctrl.ready.then(function () { ctrl.play(); });
+        }
+        return ctrl;
+      }
+
+      function registerAndMount(episodeSpec, assetsModule, cuesData, regOpts, mountOpts) {
+        var reg = Ink.video.register(episodeSpec, assetsModule, cuesData, regOpts);
+        return mount(Object.assign({ scene: reg.id }, mountOpts || {}));
+      }
+
+      window.__inkVideo = {
+        root: root,
+        getParams: getParams,
+        mount: mount,
+        registerAndMount: registerAndMount,
+      };
+
+      var initial = getParams();
+      if (initial.scene && Ink._scenes && Ink._scenes[initial.scene]) {
+        mount({ scene: initial.scene });
+      }
+    })();
+  </script>
+</body>
+</html>

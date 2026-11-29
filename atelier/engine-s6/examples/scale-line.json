@@ -1,0 +1,4 @@
+{"id":"scale-line","pattern":"build-up","form":"scale","variant":"line","seed":3,
+ "data":{"min":32,"max":43,"marks":[{"name":"cold","value":34},{"name":"normal","value":37},{"name":"flu","value":39.5}],
+         "thresholds":[{"name":"fever","value":38},{"name":"danger","value":41}],"sym":"T"},
+ "params":{"value":37}}

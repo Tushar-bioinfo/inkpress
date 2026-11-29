@@ -1,0 +1,49 @@
+# Fable backlog
+
+One item per session. Owner picks. New finding = new line here, not a fix now.
+
+Each item says what is wrong and what proof to show the owner before the branch merges.
+
+## 1. The owner's own improvement list
+- What is wrong: this slot is empty. The owner fills it in at the start of the next session.
+- Proof to show: set by the owner for each item they add.
+
+## 2. Open owner verdicts
+- What is wrong: three owner verdicts are still open: the v1 cold-run films watched with sound (pace, cuts, voice); the night theme, yes or no; and the paper window behind the word on a pale tile, yes or no.
+- Proof to show: the cold-run films listed in `atelier/cold/README.md`, `atelier/probe-spread/night-before-after.png` and `atelier/cold/pale-tile-before-after.png`.
+
+## 3. Cold runs on the current kit
+- What is wrong: no cold run (a fresh agent that gets only the plugin and a one-line topic) has run since `L.row`, the pale-tile fix and the `words` fix went in. Nobody knows yet whether agents use `L.row` or whether the two fixes hold.
+- Proof to show: one film from a fresh Opus 5.5 medium agent and one from a fresh Gemini Hydrogen high agent, on a new topic, with the frames where `L.row`, a pale tile and a spoken large number appear.
+
+## 4. GPT Sol draws timid boxes
+- What is wrong: the GPT Sol cold run drew a row of small pale boxes; the lit thing filled 37 % of the frame. The bolder chip default came after that run and has not been retested on GPT Sol.
+- Proof to show: a new GPT Sol cold-run film beside the old one, with the "lit thing fills" read-out of `fable check` for both.
+
+## 5. Spacing in `L.eqRow`
+- What is wrong: in an equation row (`L.eqRow`), the spacing of `2` and `^n` is off when each term has its own label.
+- Proof to show: a before / after frame of one equation with per-term labels.
+
+## 6. Chips, marks and late parts
+- What is wrong: the camera cuts chips (`L.chip`, a named tile) in the frame corners. `L.mark` draws behind `L.chip`. The `L.under` and `L.mark` boxes do not fit a part that is drawn later.
+- Proof to show: before / after frames for each of the three cases.
+
+## 7. Time estimate of `fable plan`
+- What is wrong: the time estimate of `fable plan` does not match the real pace. For the Opus website film it estimated 292 s for 62 beats; the built film is 241.0 s.
+- Proof to show: the estimate and the built length for the same film after the change.
+
+## 8. Lint hints
+- What is wrong: `noLean` fires on formula walks; `textOverlap` misses faded text; there is no warning when a part is shown again; problem lines are not grouped; number tokens are counted as words; the pause at a predict stop is long; `L.num` ignores unknown options silently.
+- Proof to show: `fable check` output before and after on a film that has each case, plus a short clip for the predict-stop pause.
+
+## 9. Guide gaps
+- What is wrong: the guide (`plugin-fable/AUTHOR.md`) has no example of grammar notation; it does not say that numbers are not required for topics without numbers; and it does not cover digit grouping in `fmt` (1,000,000).
+- Proof to show: a cold-run film on a grammar topic, and a frame with a grouped large number.
+
+## 10. Cloud render speed and size
+- What is wrong: cloud frames are lossless PNG and there is no cache for the back image. Short clips are slow (593 frames took 6 m 17 s), and files are larger (0.24 to 0.43 MB/s against 0.16 to 0.28 MB/s local). `test/refs.sh` cannot use `--cloud` yet.
+- Proof to show: the time and size of the same short clip before and after, and a frame from each to show the picture did not get worse.
+
+## 11. Broken paths in the film index
+- What is wrong: `atelier/fable/films.html` has broken paths.
+- Proof to show: the page open in a browser with every film loading.

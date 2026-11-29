@@ -1,0 +1,260 @@
+/* Inkpress V5.5 Warm Math Typography & Sharp Wax Crayon Finish (Decision 1: 1B + C1-0).
+   Scope: stage math items (.ink-math-item), L3+ InkClassShell (.icls), and .eq / .lab.
+   - Digits, operators, brackets, \mathrm text: Shantell Sans 600 (normal).
+   - Latin & Greek .mathnormal variables: KaTeX_Math 400 italic in warm ink.
+   - Metric-bound KaTeX pieces stay on KaTeX_Main / KaTeX_Size1..4 (weight 400).
+   - Sharp wax crayon finish: #crayon-c1-0 on .katex (Rose & Night). */
+:root {
+  --ink-warm: #2B1A4F;
+  --math-edge: 0.4px 0.4px 0 rgba(43, 26, 79, 0.14);
+  --ink-island-scale: 1.12em;
+  --ink-island-stem: 0.027em;
+}
+
+.ink-math-item.ink-dark,
+.icls.ink-dark,
+.icls[data-pal="night"],
+[data-paper="night"] {
+  --ink-warm: #F5EAD3;
+  --math-edge: 0.5px 0.5px 0 rgba(7, 5, 18, 0.55);
+}
+
+/* Warm default ink on outer containers so explicit token colors and \textcolor still win */
+:is(.eq, .lab, .icls .eq, .icls .mb) {
+  color: var(--ink-warm);
+}
+
+/* C1-0 sharp wax crayon finish on both Rose and Night.
+   Fallback uses ASCII case-insensitive CSS URL(#crayon-c1-0) so standalone CSS works without JS
+   while avoiding legacy lowercase fragment-path inliners. */
+:is(.ink-math-item, .icls, .eq, .lab) .katex {
+  filter: var(--ink-crayon-filter, URL(#crayon-c1-0));
+}
+
+/* 1B shared hand rule (:where keeps low specificity so .mathnormal overrides cleanly without !important) */
+:is(.ink-math-item, .icls, .eq, .lab) .katex :where(
+  .mord, .text, .mathrm, .mathit, .mbin, .mrel,
+  .mopen, .mclose, .mpunct, .minner, .mop:not(.op-symbol)
+) {
+  font-family: var(--ink-math-font, 'Shantell Sans'), KaTeX_Main, serif;
+  font-weight: 600;
+  font-style: normal;
+  text-shadow: var(--ink-glow, var(--math-edge));
+}
+
+/* 1B italic Latin & Greek variables in warm ink */
+:is(.ink-math-item, .icls, .eq, .lab) .katex .mathnormal {
+  font-family: var(--ink-math-var-font, KaTeX_Math), serif;
+  font-weight: 400;
+  font-style: italic;
+  text-shadow: var(--ink-glow, none);
+}
+
+/* Explicit \boldsymbol{...} uses vendored KaTeX_Math-BoldItalic (700 italic), never clobbered by :where(.mord) */
+:is(.ink-math-item, .icls, .eq, .lab) .katex .boldsymbol {
+  font-family: var(--ink-math-var-font, KaTeX_Math), serif;
+  font-weight: 700;
+  font-style: italic;
+  text-shadow: var(--ink-glow, none);
+}
+
+/* Metric-bound KaTeX structural pieces stay on KaTeX fonts (weight 400) */
+:is(.ink-math-item, .icls, .eq, .lab) .katex :is(
+  .sqrt > .root, .sqrt > .root *, .sqrt .hide-tail,
+  .accent-body, .accent-body *,
+  .delimcenter, .delimcenter *
+) {
+  font-family: KaTeX_Main, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+:is(.ink-math-item, .icls, .eq, .lab) .katex .delimsizing.size1,
+:is(.ink-math-item, .icls, .eq, .lab) .katex .delimsizing.mult .delim-size1 > span {
+  font-family: KaTeX_Size1, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+:is(.ink-math-item, .icls, .eq, .lab) .katex .delimsizing.size2 {
+  font-family: KaTeX_Size2, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+:is(.ink-math-item, .icls, .eq, .lab) .katex .delimsizing.size3 {
+  font-family: KaTeX_Size3, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+:is(.ink-math-item, .icls, .eq, .lab) .katex .delimsizing.size4,
+:is(.ink-math-item, .icls, .eq, .lab) .katex .delimsizing.mult .delim-size4 > span {
+  font-family: KaTeX_Size4, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+:is(.ink-math-item, .icls, .eq, .lab) .katex .delimsizing.mult {
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+:is(.ink-math-item, .icls, .eq, .lab) .katex .op-symbol.large-op {
+  font-weight: 400;
+  text-shadow: var(--ink-glow, none);
+}
+
+:is(.ink-math-item, .icls, .eq, .lab) .katex :is(.stretchy, svg) {
+  font-weight: 400;
+  text-shadow: none;
+}
+
+:is(.ink-math-item, .icls, .eq, .lab) .katex .frac-line {
+  border-bottom-color: currentColor;
+}
+
+/* V6 S1: Crayon Space Mono 700 everywhere + optically matched 1B KaTeX symbol islands.
+   One wax tooth on the .lab/.ink-lab-item line (islands inherit it with filter:none so they never double-filter).
+   Small/muted text (<= 30 px or muted <= 36 px) uses the lighter #crayon-c1-sm tooth so diagonals stay crisp. */
+:is(.ink-lab-item, .lab) {
+  font-family: var(--ink-lab-font, 'Space Mono'), monospace;
+  font-weight: 700;
+  letter-spacing: 0;
+  filter: var(--ink-crayon-filter, URL(#crayon-c1-0));
+}
+
+:is(.ink-lab-item, .lab).ink-crayon-sm {
+  filter: var(--ink-crayon-filter-sm, URL(#crayon-c1-sm));
+}
+
+:is(.ink-lab-item, .lab) .katex {
+  font-size: var(--ink-island-scale, 1.12em) !important;
+  margin-inline: -0.04em;
+  filter: none;
+  vertical-align: baseline;
+}
+
+:is(.ink-lab-item, .lab) .katex :is(.mopen, .mclose, .mpunct) {
+  font-size: calc(1em / 1.12);
+}
+
+:is(.ink-lab-item, .lab) .katex .mpunct + .mspace {
+  margin-right: 0.34em !important;
+}
+
+/* Label symbol islands use vendored KaTeX_Math-BoldItalic (700 italic) + subtle stem reinforcement to match Space Mono 700 */
+:is(.ink-lab-item, .lab) .katex :is(.mathnormal, .boldsymbol) {
+  font-family: var(--ink-math-var-font, KaTeX_Math), serif;
+  font-weight: 700;
+  font-style: italic;
+  -webkit-text-stroke: var(--ink-island-stem, 0.027em) currentColor;
+}
+
+/* Sprint 3: Night G4/G3 KaTeX clone glow layers & Rose flipped duotone print clones */
+.ink-math-fx {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  pointer-events: none;
+}
+
+.ink-glow-clone,
+.ink-glow-clone * {
+  color: var(--ink-gc) !important;
+  -webkit-text-stroke: var(--ink-gsw, 0px) var(--ink-gc) !important;
+  text-shadow: none !important;
+  --ink-glow: none !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+.ink-glow-clone * {
+  filter: none !important;
+  opacity: 1 !important;
+}
+
+.ink-glow-clone {
+  pointer-events: none;
+}
+
+.ink-glow-clone.ink-lvonly * {
+  color: transparent !important;
+  -webkit-text-stroke-color: transparent !important;
+}
+
+.ink-glow-clone.ink-lvonly .ink-math-lv,
+.ink-glow-clone.ink-lvonly .ink-math-lv * {
+  color: var(--ink-gc) !important;
+  -webkit-text-stroke-color: var(--ink-gc) !important;
+}
+
+.ink-duotone-clone,
+.ink-duotone-clone * {
+  color: var(--ink-dc) !important;
+  -webkit-text-stroke-color: var(--ink-dc) !important;
+  text-shadow: none !important;
+  --ink-glow: none !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+.ink-duotone-clone * {
+  filter: none !important;
+  opacity: 1 !important;
+}
+
+.ink-duotone-clone {
+  pointer-events: none;
+}
+
+.ink-duotone-clone.ink-lvonly * {
+  color: transparent !important;
+  -webkit-text-stroke-color: transparent !important;
+}
+
+.ink-duotone-clone.ink-lvonly .ink-math-lv,
+.ink-duotone-clone.ink-lvonly .ink-math-lv * {
+  color: var(--ink-dc) !important;
+  -webkit-text-stroke-color: var(--ink-dc) !important;
+}
+
+.ink-duotone-clone.ink-nonlvonly .ink-math-lv,
+.ink-duotone-clone.ink-nonlvonly .ink-math-lv * {
+  color: transparent !important;
+  -webkit-text-stroke-color: transparent !important;
+}
+
+.ink-math-item.ink-duotone-primary,
+.ink-math-item.ink-duotone-primary * {
+  color: var(--ink-dp) !important;
+}
+
+.ink-math-item.ink-duotone-lv .ink-math-dimq {
+  opacity: 1 !important;
+}
+
+.ink-math-item.ink-duotone-lv,
+.ink-math-item.ink-duotone-lv * {
+  color: var(--ink-drest) !important;
+}
+
+.ink-math-item.ink-duotone-lv .ink-math-lv,
+.ink-math-item.ink-duotone-lv .ink-math-lv * {
+  color: var(--ink-dp) !important;
+  opacity: 1 !important;
+}
+
+/* Sprint 6 §2.3 E-B2: Rose lit equation term takes twin's text-accent hue (scoped to Rose [data-eq-accent]; Night untouched) */
+.ink-math-item[data-eq-accent] .ink-math-lv.ink-lvw-1000,
+.ink-math-item[data-eq-accent] .ink-math-lv.ink-lvw-1000 * {
+  color: var(--ink-eq-accent) !important;
+}

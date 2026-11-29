@@ -1,0 +1,61 @@
+{
+  "id": "bayes-path",
+  "op": "hierarchy",
+  "in": "tree",
+  "use": "Follow one branch of a test tree: the chance of ill and positive is the product along it.",
+  "pattern": "follow-one",
+  "form": "tree",
+  "variant": "topdown",
+  "data": {
+    "root": {
+      "name": "people",
+      "children": [
+        {
+          "name": "ill",
+          "p": 0.05,
+          "children": [
+            {
+              "name": "positive",
+              "p": 0.9
+            },
+            {
+              "name": "negative",
+              "p": 0.1
+            }
+          ]
+        },
+        {
+          "name": "well",
+          "p": 0.95,
+          "children": [
+            {
+              "name": "false alarm",
+              "p": 0.1
+            },
+            {
+              "name": "clear",
+              "p": 0.9
+            }
+          ]
+        }
+      ]
+    },
+    "path": [
+      "people",
+      "ill",
+      "positive"
+    ]
+  },
+  "question": "How likely is ill and positive?",
+  "answer": "Only {num:path} of people are ill and test positive, against 0.095 who are well and test positive, so P(ill | positive) is 0.045 / 0.14 = 0.32.",
+  "topic": "bayes rule",
+  "tags": [
+    "statistics"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

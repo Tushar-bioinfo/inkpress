@@ -1,0 +1,39 @@
+{
+  "id": "vector-sum",
+  "op": "relate",
+  "in": "vectors",
+  "use": "Put b's tail on a's tip: the arrow from start to end is a + b.",
+  "pattern": "build-up",
+  "form": "vectors",
+  "variant": "add",
+  "data": {
+    "vectors": [
+      {
+        "name": "a",
+        "v": [
+          2,
+          1
+        ]
+      },
+      {
+        "name": "b",
+        "v": [
+          1,
+          3
+        ]
+      }
+    ]
+  },
+  "question": "Where does a + b land?",
+  "answer": "Tip to tail, a = (2, 1) and b = (1, 3) land at (3, 4).",
+  "topic": "vector addition",
+  "tags": [
+    "linear-algebra"
+  ],
+  "title": null,
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

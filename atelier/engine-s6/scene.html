@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress Scene</title>
+  <link rel="stylesheet" href="engine/vendor/fonts.css">
+  <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="engine/type.css">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0B0C0E;
+    }
+    #stage-root {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      overflow: hidden;
+    }
+  </style>
+  <script src="engine/vendor/katex/katex.min.js"></script>
+  <script src="engine/tokens.js"></script>
+  <script src="engine/riso.js"></script>
+  <script src="engine/ink.js"></script>
+  <script src="engine/looks.js"></script>
+  <script src="engine/parts.js"></script>
+  <script src="stickers/stickers.js"></script>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var sceneId = params.get('scene') || 'cosine';
+      if (/^[a-z0-9_-]+$/i.test(sceneId)) {
+        document.write('<script src="scenes/' + sceneId + '.js"><\/script>');
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var sceneId = params.get('scene') || 'cosine';
+      // Locked set: looks plate | poster, palettes rose | night. An unknown or parked name
+      // falls back to plate / rose (the engine warns once).
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || Ink.look(lookId).defaultPalettes[0]).id;
+      var tParam = params.get('t');
+      var uiParam = params.get('ui');
+      var ui = uiParam === '0' ? false : uiParam === '1' ? true : (tParam == null);
+      var t = tParam != null ? parseFloat(tParam) : 0;
+
+      var root = document.getElementById('stage-root');
+      var ctrl = Ink.mount(root, {
+        scene: sceneId,
+        look: lookId,
+        pal: palId,
+        t: t,
+        ui: ui,
+        seed: params.get('seed'),
+      });
+      if (ui && tParam == null) {
+        ctrl.ready.then(function () { ctrl.play(); });
+      }
+    })();
+  </script>
+</body>
+</html>

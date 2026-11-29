@@ -1,0 +1,203 @@
+1
+00:00:00,000 --> 00:00:03,567
+The window was broken. So who broke it?
+
+2
+00:00:03,567 --> 00:00:07,100
+Start with a plain sentence: Sam broke the window.
+
+3
+00:00:07,100 --> 00:00:09,467
+Sam is the one who does something,
+
+4
+00:00:09,467 --> 00:00:12,600
+And the window is what it happens to.
+
+5
+00:00:12,600 --> 00:00:14,267
+Call Sam the doer,
+
+6
+00:00:14,267 --> 00:00:16,567
+And the window the thing done to.
+
+7
+00:00:16,567 --> 00:00:22,000
+Doer first, then the action: the books call that active voice.
+
+8
+00:00:22,000 --> 00:00:24,800
+Now flip it, so the window comes first.
+
+9
+00:00:24,800 --> 00:00:27,133
+The window was broken by Sam.
+
+10
+00:00:27,133 --> 00:00:30,833
+Same news, but the thing done to now leads.
+
+11
+00:00:30,833 --> 00:00:34,133
+To make that work, English adds two small words:
+
+12
+00:00:34,133 --> 00:00:36,767
+Was, a helper in front of the action,
+
+13
+00:00:36,767 --> 00:00:40,433
+And by, which brings the doer in at the back.
+
+14
+00:00:40,433 --> 00:00:43,200
+The books call this order the passive voice.
+
+15
+00:00:43,200 --> 00:00:46,200
+And the doer after by is called the agent.
+
+16
+00:00:46,200 --> 00:00:51,433
+Active voice puts the doer first; passive voice, the thing.
+
+17
+00:00:51,433 --> 00:00:54,233
+But the part with the agent is optional.
+
+18
+00:00:54,233 --> 00:00:56,833
+Drop it, and the sentence still works.
+
+19
+00:00:56,833 --> 00:01:01,967
+The window was broken. By whom? It never says.
+
+20
+00:01:01,967 --> 00:01:05,233
+Count the words: Sam broke the window is four.
+
+21
+00:01:05,233 --> 00:01:08,067
+The window was broken is also four.
+
+22
+00:01:08,067 --> 00:01:12,033
+Same length, yet the doer has vanished.
+
+23
+00:01:12,033 --> 00:01:15,433
+Sometimes that is fair: nobody saw who did it.
+
+24
+00:01:15,433 --> 00:01:19,967
+But sometimes the writer would rather you not ask.
+
+25
+00:01:19,967 --> 00:01:23,933
+So how do you spot one? A common guess is the word was.
+
+26
+00:01:23,933 --> 00:01:28,333
+The cake was eaten: someone ate it, so yes, passive.
+
+27
+00:01:28,333 --> 00:01:31,167
+But try it on: the cake was sweet.
+
+28
+00:01:31,167 --> 00:01:34,533
+Same was, yet nobody did anything to the cake.
+
+29
+00:01:34,533 --> 00:01:38,967
+Sweet only describes it, so the guess fails.
+
+30
+00:01:38,967 --> 00:01:42,467
+The real sign is two pieces, side by side.
+
+31
+00:01:42,467 --> 00:01:45,367
+First a form of be, like is, was or were,
+
+32
+00:01:45,367 --> 00:01:49,167
+Then the action in its done form, like broken.
+
+33
+00:01:49,167 --> 00:01:52,400
+The books call that done form the past participle.
+
+34
+00:01:52,400 --> 00:01:55,600
+Were made, is eaten: the same two pieces.
+
+35
+00:01:55,600 --> 00:02:00,567
+Be, plus the past participle: that is the passive.
+
+36
+00:02:00,567 --> 00:02:03,867
+Test it on a famous one: mistakes were made.
+
+37
+00:02:03,867 --> 00:02:06,933
+Were is the helper, made is the participle.
+
+38
+00:02:06,933 --> 00:02:12,033
+So it is passive, and the doer, the agent, is missing.
+
+39
+00:02:12,033 --> 00:02:15,767
+A handy check: add by zombies after the action.
+
+40
+00:02:15,767 --> 00:02:19,000
+Mistakes were made by zombies still makes sense,
+
+41
+00:02:19,000 --> 00:02:22,533
+So the zombie test says passive.
+
+42
+00:02:22,533 --> 00:02:25,967
+Now the edge of the rule: the window got broken.
+
+43
+00:02:25,967 --> 00:02:29,067
+There is no be here, only got.
+
+44
+00:02:29,067 --> 00:02:36,067
+Is it passive? Try the zombie test yourself.
+
+45
+00:02:36,067 --> 00:02:39,367
+The window got broken by zombies: it works.
+
+46
+00:02:39,367 --> 00:02:45,033
+So be plus participle is the usual sign, not the only one.
+
+47
+00:02:45,033 --> 00:02:47,167
+Back to Sam and the window.
+
+48
+00:02:47,167 --> 00:02:50,167
+Passive puts the thing done to first,
+
+49
+00:02:50,167 --> 00:02:53,167
+And lets the doer slip off the end.
+
+50
+00:02:53,167 --> 00:02:57,267
+So when you read one, ask: by whom?
+
+51
+00:02:57,267 --> 00:02:59,933
+That is the passive voice.

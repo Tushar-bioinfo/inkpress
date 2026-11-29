@@ -1,0 +1,9 @@
+{
+  "schema": "studio.prices/1",
+  "_note": "Placeholder values only. These are NOT real prices. A human must calibrate every entry before use. Studio never invents prices; an unpriced model fails closed with UNPRICED_MODEL.",
+  "prices": {
+    "claudeAgent/claude-opus-5-5@high": { "usdPerCall": 0, "source": "estimate", "asOf": "YYYY-MM-DD" },
+    "antigravity/gemini-pro-orchestrator-neon@high": { "usdPerCall": 0, "source": "estimate", "asOf": "YYYY-MM-DD" },
+    "codex/gpt-6.2-sol@medium": { "usdPerCall": 0, "source": "estimate", "asOf": "YYYY-MM-DD" }
+  }
+}

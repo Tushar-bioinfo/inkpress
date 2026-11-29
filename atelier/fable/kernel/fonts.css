@@ -1,0 +1,13 @@
+/* Fonts for the Fable kernel. Files are the ones already vendored with the sprint-6 engine. */
+@font-face { font-family: 'Big Shoulders Display'; font-weight: 900; src: url('../../engine-s6/engine/vendor/fonts/big-shoulders-display-900.woff2') format('woff2'); }
+@font-face { font-family: 'Shantell Sans'; font-weight: 600; src: url('../../engine-s6/engine/vendor/fonts/shantell-sans-600.woff2') format('woff2'); }
+@font-face { font-family: 'Space Grotesk'; font-weight: 600; src: url('../../engine-s6/engine/vendor/fonts/space-grotesk-600.woff2') format('woff2'); }
+@font-face { font-family: 'Space Mono'; font-weight: 700; src: url('../../engine-s6/engine/vendor/fonts/space-mono-700.woff2') format('woff2'); }
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 800; src: url('../../engine-s6/engine/vendor/fonts/bricolage-grotesque-800.woff2') format('woff2'); }
+@font-face { font-family: 'Fraunces'; font-weight: 800; src: url('../../engine-s6/engine/vendor/fonts/fraunces-800.woff2') format('woff2'); }
+@font-face { font-family: 'Inter Tight'; font-weight: 100 900; src: url('../../engine-s6/engine/vendor/fonts/inter-tight.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 600; src: url('../../engine-s6/engine/vendor/fonts/jetbrains-mono-600.woff2') format('woff2'); }
+html, body { margin: 0; padding: 0; background: #111; }
+#stage { width: 1920px; height: 1080px; overflow: hidden; position: relative; }
+#stage svg { display: block; }
+.katex { font-size: 1em !important; }

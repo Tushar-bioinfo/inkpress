@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress biology tiles</title>
+  <!-- Four biology picture tiles: helix, strand, chain, cell.
+       ?scene=dogma|cells|half|small&look=plate|poster&pal=rose|night [&q=0.5] [&t=1] [&ui=0] -->
+  <link rel="stylesheet" href="engine/vendor/fonts.css">
+  <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0B0C0E; }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+  </style>
+  <script src="engine/vendor/katex/katex.min.js"></script>
+  <script src="engine/tokens.js"></script>
+  <script src="engine/ink.js"></script>
+  <script src="engine/looks.js"></script>
+  <script src="engine/tiles.js"></script>
+  <script src="engine/tiles-bio.js"></script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var qParam = params.get('q');
+      var tParam = params.get('t');
+      var hasFrozenQ = qParam != null && qParam !== '' && isFinite(parseFloat(qParam));
+      var frozenQ = hasFrozenQ ? Math.max(0, Math.min(1, parseFloat(qParam))) : null;
+      var isFrozen = hasFrozenQ || tParam != null;
+      var dur = isFrozen ? 1 : 3;
+
+      function qFor(S, t) {
+        if (frozenQ != null) return frozenQ;
+        if (tParam != null) return S.clamp(t, 0, 1);
+        return S.clamp(t / 2.2, 0, 1);
+      }
+
+      function drawDogmaRow(S, y, T, q, subject, withNames) {
+        var gap = Math.round(0.36 * T);
+        var wHelix = 1.6 * T;
+        var wStrand = 1.6 * T;
+        var wChain = 1.2 * T;
+        var totalW = wHelix + wStrand + wChain + gap * 2;
+        var left = 960 - totalW / 2;
+        var xHelix = left + wHelix / 2;
+        var xStrand = left + wHelix + gap + wStrand / 2;
+        var xChain = left + wHelix + gap + wStrand + gap + wChain / 2;
+        var aPad = Math.max(12, Math.round(0.06 * T));
+
+        S.hero(function () {
+          S.g({ x: xHelix, y: y }, function () {
+            Ink.tile('helix').draw(S, {}, T, q, { subject: subject, main: 'c1', minFont: 34, index: 0 });
+          });
+          S.arrow(xHelix + wHelix / 2 + aPad, y, xStrand - wStrand / 2 - aPad, y, {
+            c: 'mute', w: Math.max(4, 0.02 * T), draw: S.clamp(q * 2, 0, 1),
+          });
+          S.g({ x: xStrand, y: y }, function () {
+            Ink.tile('strand').draw(S, {}, T, q, { subject: subject, main: 'c1', minFont: 34, index: 1 });
+          });
+          S.arrow(xStrand + wStrand / 2 + aPad, y, xChain - wChain / 2 - aPad, y, {
+            c: 'mute', w: Math.max(4, 0.02 * T), draw: S.clamp(q * 2, 0, 1),
+          });
+          S.g({ x: xChain, y: y }, function () {
+            Ink.tile('chain').draw(S, {}, T, q, { subject: subject, main: 'c1', minFont: 34, index: 2 });
+          });
+        });
+
+        if (withNames) {
+          var ly = y + T * 0.56 + 44;
+          S.label(xHelix, ly, 'helix', { size: 36, c: 'mute' });
+          S.label(xStrand, ly, 'strand', { size: 36, c: 'mute' });
+          S.label(xChain, ly, 'chain', { size: 36, c: 'mute' });
+        }
+      }
+
+      function drawCellsRow(S, y, T, q) {
+        var phases = ['G1', 'S', 'G2', 'M'];
+        var step = Math.round(1.36 * T);
+        var x0 = 960 - 1.5 * step;
+        var halfTile = 0.5 * T;
+        var aPad = Math.max(12, Math.round(0.05 * T));
+
+        S.hero(function () {
+          phases.forEach(function (phase, i) {
+            var cx = x0 + i * step;
+            S.g({ x: cx, y: y }, function () {
+              Ink.tile('cell').draw(S, { phase: phase }, T, q, { subject: {}, main: 'c1', minFont: 34, index: i });
+            });
+            if (i < phases.length - 1) {
+              S.arrow(cx + halfTile + aPad, y, cx + step - halfTile - aPad, y, {
+                c: 'mute', w: Math.max(4, 0.02 * T), draw: S.clamp(q * 2, 0, 1),
+              });
+            }
+          });
+        });
+      }
+
+      // Frame 1: helix, strand, chain from ATGGCCTGG at T = 300
+      Ink.scene({
+        id: 'dogma', dur: dur, seed: 5, layout: 'solo', title: null,
+        draw: function (S, t) {
+          drawDogmaRow(S, 505, 300, qFor(S, t), { dna: 'ATGGCCTGG' }, true);
+        },
+      });
+
+      // Frame 2: four cell cycle phases at T = 300 with no words
+      Ink.scene({
+        id: 'cells', dur: dur, seed: 5, layout: 'solo', title: null,
+        draw: function (S, t) {
+          drawCellsRow(S, 540, 300, qFor(S, t));
+        },
+      });
+
+      // Half draw-on view of all 7 views
+      Ink.scene({
+        id: 'half', dur: dur, seed: 5, layout: 'solo', title: null,
+        draw: function (S, t) {
+          var q = (frozenQ == null && tParam == null) ? 0.5 : qFor(S, t);
+          drawDogmaRow(S, 320, 240, q, { dna: 'ATGGCCTGG' }, false);
+          drawCellsRow(S, 740, 240, q);
+        },
+      });
+
+      // Small view: all 7 views at T = 170
+      Ink.scene({
+        id: 'small', dur: dur, seed: 5, layout: 'solo', title: null,
+        draw: function (S, t) {
+          var q = qFor(S, t);
+          drawDogmaRow(S, 340, 170, q, { dna: 'ATGGCC' }, false);
+          drawCellsRow(S, 710, 170, q);
+        },
+      });
+
+      // Chain6 view: 6-bead chain at T = 300 and T = 170
+      Ink.scene({
+        id: 'chain6', dur: dur, seed: 5, layout: 'solo', title: null,
+        draw: function (S, t) {
+          var q = qFor(S, t);
+          var seq6 = ['Met', 'Ala', 'Trp', 'Phe', 'Lys', 'Gly'];
+          S.hero(function () {
+            S.g({ x: 660, y: 515 }, function () {
+              Ink.tile('chain').draw(S, { seq: seq6 }, 300, q, { subject: {}, main: 'c1', minFont: 34, index: 0 });
+            });
+            S.g({ x: 1340, y: 515 }, function () {
+              Ink.tile('chain').draw(S, { seq: seq6 }, 170, q, { subject: {}, main: 'c1', minFont: 34, index: 1 });
+            });
+          });
+          S.label(660, 755, 'T = 300', { size: 36, c: 'mute' });
+          S.label(1340, 755, 'T = 170', { size: 36, c: 'mute' });
+        },
+      });
+
+      var rawScene = params.get('scene') || 'dogma';
+      var sceneId = ['dogma', 'cells', 'half', 'small', 'chain6'].indexOf(rawScene) >= 0 ? rawScene : 'dogma';
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || Ink.look(lookId).defaultPalettes[0]).id;
+      var initialT = hasFrozenQ ? frozenQ : (tParam != null ? parseFloat(tParam) : (sceneId === 'half' ? 0.5 : 0));
+
+      var ctrl = Ink.mount(document.getElementById('stage-root'), {
+        scene: sceneId,
+        look: lookId,
+        pal: palId,
+        t: initialT,
+        ui: params.get('ui') === '1' || (!isFrozen && params.get('ui') !== '0'),
+      });
+      if (!isFrozen && sceneId !== 'half') {
+        ctrl.ready.then(function () { ctrl.play(); });
+      }
+    })();
+  </script>
+</body>
+</html>

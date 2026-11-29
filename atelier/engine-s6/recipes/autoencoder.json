@@ -1,0 +1,28 @@
+{
+  "id": "autoencoder",
+  "op": "sequence",
+  "in": "steps",
+  "use": "Compress an image down to a latent vector, then decode it back into a soft reconstruction.",
+  "pattern": "build-up",
+  "form": "blocks",
+  "data": {
+    "scene": "digit",
+    "blocks": [
+      { "kind": "image", "name": "image" },
+      { "kind": "encoder", "name": "encoder", "sizes": [784, 256] },
+      { "kind": "vector", "name": "latent", "values": [0.11, 0.52, 0.71, 0.32] },
+      { "kind": "decoder", "name": "decoder", "sizes": [256, 784] },
+      { "kind": "image", "name": "rebuilt", "soft": true }
+    ]
+  },
+  "title": null,
+  "question": "How does an autoencoder rebuild its input?",
+  "answer": "An encoder compresses the 784-pixel digit into a compact latent column of four numbers, and a decoder expands those numbers back into a soft reconstruction.",
+  "topic": "autoencoder",
+  "tags": ["ml"],
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "vary": 0,
+  "motion": "calm"
+}

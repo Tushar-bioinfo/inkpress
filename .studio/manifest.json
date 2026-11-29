@@ -1,0 +1,112 @@
+{
+  "schema": "studio.manifest/2",
+  "project": "t3-4b8cd8fb-1cbfa1742480a263",
+  "pack": "creative",
+  "activeSprintId": "default",
+  "northStarPath": ".studio/NORTH-STAR.md",
+  "decisionsPath": ".studio/DECISIONS.md",
+  "northStarSha256": null,
+  "limits": {
+    "maxWriteFilesPerBrief": 8
+  },
+  "checks": {
+    "unit": {
+      "argv": [
+        "bash",
+        "-c",
+        "bash plugin-fable/test/smoke.sh && bash plugin-fable/test/regress.sh"
+      ],
+      "timeoutSec": 900
+    },
+    "scene1-probe": {
+      "argv": [
+        "bash",
+        "plugin-fable/test/refs.sh",
+        "--first"
+      ],
+      "timeoutSec": 1800
+    },
+    "refs-build": {
+      "argv": [
+        "bash",
+        "plugin-fable/test/refs.sh"
+      ],
+      "timeoutSec": 7200
+    }
+  },
+  "decisions": {
+    "night-theme": {
+      "requires": [
+        "unit"
+      ],
+      "owner": "user",
+      "artifact": "atelier/probe-spread/night-before-after.png"
+    },
+    "cold-signoff": {
+      "requires": [
+        "unit",
+        "refs-build"
+      ],
+      "owner": "user",
+      "artifact": "atelier/cold/README.md"
+    },
+    "merge-stable": {
+      "requires": [
+        "unit",
+        "refs-build"
+      ],
+      "owner": "user",
+      "artifact": "atelier/SHOW.md"
+    }
+  },
+  "computeBudget": {
+    "minFreeRamMb": 2000,
+    "maxHeavyWorkers": 1,
+    "forbidPathPrefixes": []
+  },
+  "docs": {
+    "ceilings": [
+      {
+        "path": ".studio/NORTH-STAR.md",
+        "maxLines": 80,
+        "maxBytes": 6000,
+        "required": true
+      },
+      {
+        "path": "AGENTS.md",
+        "maxLines": 60,
+        "maxBytes": 5000,
+        "required": true
+      },
+      {
+        "path": "plugin-fable/AUTHOR.md",
+        "maxLines": 340,
+        "maxBytes": 27000,
+        "required": true
+      },
+      {
+        "path": "plugin-fable/SKILL.md",
+        "maxLines": 70,
+        "maxBytes": 4500,
+        "required": true
+      },
+      {
+        "path": ".studio/backlog.md",
+        "maxLines": 90,
+        "maxBytes": 8000,
+        "required": true
+      }
+    ],
+    "retiredTerms": []
+  },
+  "hardcoding": {
+    "forbiddenStrings": []
+  },
+  "visualPatterns": [
+    "**/*.png",
+    "**/*.mp4",
+    "**/*.svg",
+    "**/*.html",
+    "**/*.webm"
+  ]
+}

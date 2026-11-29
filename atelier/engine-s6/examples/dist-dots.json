@@ -1,0 +1,38 @@
+{
+  "id": "dist-dots",
+  "pattern": "build-up",
+  "look": "plate",
+  "pal": "rose",
+  "seed": 3,
+  "motion": "calm",
+  "form": "dist",
+  "variant": "dots",
+  "question": "How far apart are the two groups?",
+  "data": {
+    "values": [
+      3.1,
+      4.2,
+      4.4,
+      5,
+      5.1,
+      5.3,
+      5.9,
+      6,
+      6.2,
+      6.8,
+      7.4
+    ],
+    "b": [
+      5.2,
+      6.1,
+      6.6,
+      7,
+      7.1,
+      7.5,
+      7.9,
+      8.3,
+      8.4,
+      9.6
+    ]
+  }
+}

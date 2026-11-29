@@ -1,0 +1,34 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>fable</title>
+<link rel="stylesheet" href="../engine-s6/engine/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="kernel/fonts.css">
+<script src="../engine-s6/engine/vendor/katex/katex.min.js"></script>
+<script src="kernel/fable.js"></script>
+<script src="kernel/kit.js"></script>
+<script src="kernel/bio.js"></script>
+<script src="content/data.js"></script>
+<script src="content/figs.js"></script>
+<script>
+  // page.html?d=<direction>&p=<page number>
+  var Q = new URLSearchParams(location.search), D = Q.get('d') || 'plate', P = Q.get('p') || '1';
+  document.write('<script src="directions/' + D + '/theme.js"><\/script>');
+  document.write('<script src="directions/' + D + '/p' + P + '.js"><\/script>');
+</script>
+</head><body><div id="stage"></div>
+<script>
+(function () {
+  var out = { ok: false, issues: [], error: null };
+  function done() {
+    var s = document.createElement('script'); s.type = 'application/json'; s.id = 'fable-result';
+    s.textContent = JSON.stringify(out); document.body.appendChild(s); document.title = 'READY';
+  }
+  var faces = []; document.fonts.forEach(function (f) { faces.push(f.load().catch(function () {})); });
+  Promise.all(faces).then(function () { return document.fonts.ready; }).then(function () {
+    try {
+      var r = Fable.run(D + '-p' + P, D, document.getElementById('stage'));
+      out.ok = true; out.issues = r.issues;
+    } catch (e) { out.error = String(e && e.stack || e); document.getElementById('stage').textContent = out.error; document.getElementById('stage').style.color = '#fff'; }
+    done();
+  });
+})();
+</script></body></html>

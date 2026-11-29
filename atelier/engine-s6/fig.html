@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Inkpress Figure</title>
+  <!-- One built figure: ?scene=<figure id> loads <dir>/<id>.fig.js (ink build passes dir=, a file:// URL of
+       its run folder) or out/.ink/<id>.fig.js (tools/fig.mjs). Optional: look, pal, t, ui, seed, comp=static|timed, target=slide|...
+       With no t and an n (tools/shot.sh without --t), it shows a filmstrip of n frames.
+       scene=a,b:poster:night,... shows a sheet: each figure at t (default its last frame). -->
+  <link rel="stylesheet" href="engine/vendor/fonts.css">
+  <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="engine/type.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0B0C0E; }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+    .strip-wrap { width: 1920px; height: 1080px; display: grid; align-content: center; justify-content: center; }
+    .tile { display: flex; flex-direction: column; }
+    .tile-frame { position: relative; overflow: hidden; background: #0B0C0E; outline: 1px solid rgba(255, 255, 255, 0.14); }
+    .tile-meta { height: 30px; display: flex; align-items: center; justify-content: space-between; padding: 6px 4px 0 4px;
+      font: 700 16px 'Space Mono', monospace; letter-spacing: 0.04em; color: #B4B0A8; }
+  </style>
+  <script src="engine/vendor/katex/katex.min.js"></script>
+  <script src="engine/tokens.js"></script>
+  <script src="engine/riso.js"></script>
+  <script src="engine/ink.js"></script>
+  <script src="engine/looks.js"></script>
+  <script src="engine/parts.js"></script>
+  <script src="stickers/stickers.js"></script>
+  <script src="engine/tiles.js"></script>
+  <script src="engine/tiles-core.js"></script>
+  <script src="engine/tiles-bio.js"></script>
+  <script src="engine/detail-net.js"></script>
+  <script src="engine/detail-tissue.js"></script>
+  <script src="engine/micro.js"></script>
+  <script src="engine/cue.js"></script>
+  <script src="engine/comp.js"></script>
+  <script src="engine/fx.js"></script>
+  <script src="engine/comps/stats/roc-linked.js"></script>
+  <script src="engine/comps/stats/bayes-population.js"></script>
+  <script src="engine/comps/dl/conv-window.js"></script>
+  <script src="engine/comps/dl/attention-scores.js"></script>
+  <script src="engine/comps/dl/attention-map.js"></script>
+  <script src="engine/comps/dl/attention-geometry.js"></script>
+  <script src="engine/comps/math/basis-warp.js"></script>
+  <script src="engine/comps/bio/tissue-specimen.js"></script>
+  <script src="engine/comps/bio/toggle-switch.js"></script>
+  <script src="engine/comps/bio/phase-portrait.js"></script>
+  <script src="engine/story.js"></script>
+  <script src="engine/tour.js"></script>
+  <script src="kit.index.js"></script>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      Ink.pageOpts = {};
+      if (params.get('comp')) Ink.pageOpts.comp = params.get('comp');
+      if (params.get('target')) Ink.pageOpts.target = params.get('target');
+      var files = Ink.kitFiles || [];
+      for (var i = 0; i < files.length; i++) document.write('<script src="' + files[i] + '"><\/script>');
+      // scene = one figure id, or a sheet: id[:look[:pal]],id2... (several figures as tiles).
+      // dir=<file:// URL>: one build's own folder (under the state dir, outside the kit), so two builds at once
+      // never share a file. Without it (tools/fig.mjs while developing): out/.ink/ next to this page.
+      var seen = {}, dirParam = params.get('dir') || '';
+      var dir = /^file:\/\/\/[^"<>]*\/$/.test(dirParam) ? dirParam : 'out/.ink/';
+      (params.get('scene') || '').split(',').forEach(function (it) {
+        var id = it.split(':')[0];
+        if (/^[a-z0-9-]+$/.test(id) && !seen[id]) { seen[id] = 1; document.write('<script src="' + dir + id + '.fig.js"><\/script>'); }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var list = (params.get('scene') || '').split(',');
+      var figId = list[0].split(':')[0];
+      var lookId = Ink.look(params.get('look') || 'plate').id;
+      var palId = Ink.palette(params.get('pal') || Ink.look(lookId).defaultPalettes[0]).id;
+      var tParam = params.get('t');
+      var root = document.getElementById('stage-root');
+
+      var tiles = null;
+      if (list.length > 1) {
+        // Sheet: every listed figure at t (default: its last frame), each with its own look and palette.
+        tiles = list.map(function (it) {
+          var p = it.split(':'), lk = Ink.look(p[1] || lookId).id;
+          var dur = Ink.scene(p[0]).dur || 12;
+          return { id: p[0], look: lk, pal: Ink.palette(p[2] || palId).id, t: tParam != null ? Math.min(parseFloat(tParam), dur) : dur };
+        });
+      } else if (tParam == null && params.get('n')) {
+        // Filmstrip: n frames at (i + 0.5) / n of the duration, as strip.html does.
+        var n = Math.max(1, Math.min(12, parseInt(params.get('n'), 10) || 6));
+        var dur = Ink.scene(figId).dur || 12;
+        tiles = [];
+        for (var i = 0; i < n; i++) tiles.push({ id: figId, look: lookId, pal: palId, t: (dur * (i + 0.5)) / n });
+      }
+      if (tiles) {
+        var n = tiles.length;
+        root.className = 'strip-wrap';
+        var cols = n <= 4 ? Math.min(n, 2) : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols);
+        var PAD = 24, GAPX = 16, GAPY = 12, META = 30;
+        var tw = Math.floor((1920 - 2 * PAD - (cols - 1) * GAPX) / cols);
+        var th = Math.min(Math.round(tw * 9 / 16), Math.floor((1080 - 2 * PAD - (rows - 1) * GAPY) / rows) - META);
+        tw = Math.round(th * 16 / 9);
+        root.style.width = '1920px';
+        root.style.height = '1080px';
+        root.style.gridTemplateColumns = 'repeat(' + cols + ', ' + tw + 'px)';
+        root.style.gridTemplateRows = 'repeat(' + rows + ', ' + (th + META) + 'px)';
+        root.style.columnGap = GAPX + 'px';
+        root.style.rowGap = GAPY + 'px';
+        var readies = [];
+        tiles.forEach(function (tl, i) {
+          var tile = document.createElement('div'); tile.className = 'tile'; tile.style.width = tw + 'px';
+          var frame = document.createElement('div'); frame.className = 'tile-frame';
+          frame.style.width = tw + 'px'; frame.style.height = th + 'px';
+          var meta = document.createElement('div'); meta.className = 'tile-meta';
+          meta.innerHTML = '<span>#' + (i + 1) + ' &middot; ' + tl.id + ' / ' + tl.look + ' / ' + tl.pal + '</span><span>t = ' + tl.t.toFixed(2) + 's</span>';
+          tile.appendChild(frame); tile.appendChild(meta); root.appendChild(tile);
+          readies.push(Ink.mount(frame, { scene: tl.id, look: tl.look, pal: tl.pal, t: tl.t, ui: false, skipGlobal: true }).ready);
+        });
+        window.__ink = {
+          dur: Ink.scene(figId).dur,
+          meta: (Ink._meta && Ink._meta[figId]) || null,
+          ready: Promise.all(readies).then(function () {
+            return new Promise(function (res) { requestAnimationFrame(function () { requestAnimationFrame(res); }); });
+          }),
+        };
+        return;
+      }
+
+      var uiParam = params.get('ui');
+      var ui = uiParam === '0' ? false : uiParam === '1' ? true : (tParam == null);
+      var ctrl = Ink.mount(root, {
+        scene: figId, look: lookId, pal: palId, t: tParam != null ? parseFloat(tParam) : 0, ui: ui, seed: params.get('seed'),
+      });
+      if (ui && tParam == null) ctrl.ready.then(function () { ctrl.play(); });
+    })();
+  </script>
+</body>
+</html>

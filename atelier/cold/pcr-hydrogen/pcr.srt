@@ -1,0 +1,163 @@
+1
+00:00:00,000 --> 00:00:04,600
+How does one piece of DNA become a billion copies?
+
+2
+00:00:04,600 --> 00:00:08,000
+A swab holds a long double strand of DNA.
+
+3
+00:00:08,000 --> 00:00:11,567
+Hidden inside is one short piece you want to test.
+
+4
+00:00:11,567 --> 00:00:16,400
+One molecule is invisible, so you need a billion copies.
+
+5
+00:00:16,400 --> 00:00:20,467
+Suppose you copy that original strand one piece at a time.
+
+6
+00:00:20,467 --> 00:00:24,167
+After thirty rounds, you have added only thirty more.
+
+7
+00:00:24,167 --> 00:00:28,700
+Thirty-one copies is nowhere near enough to see.
+
+8
+00:00:28,700 --> 00:00:32,500
+Instead, make every new copy act as a template too.
+
+9
+00:00:32,500 --> 00:00:36,167
+First, heat the tube to ninety-five degrees Celsius.
+
+10
+00:00:36,167 --> 00:00:41,167
+The paired strands separate, and books call that step denaturing.
+
+11
+00:00:41,167 --> 00:00:44,667
+Next, cool the tube down to fifty-five degrees.
+
+12
+00:00:44,667 --> 00:00:48,667
+Short matching tags snap onto the edges of your target.
+
+13
+00:00:48,667 --> 00:00:52,767
+Each short starting tag is called a primer.
+
+14
+00:00:52,767 --> 00:00:56,533
+Warm to seventy-two degrees so the builder can work.
+
+15
+00:00:56,533 --> 00:01:00,500
+It walks from each primer, snapping in matching partners.
+
+16
+00:01:00,500 --> 00:01:04,533
+The books call that strand builder polymerase.
+
+17
+00:01:04,533 --> 00:01:08,667
+The primer marks where to start; polymerase builds the copy.
+
+18
+00:01:08,667 --> 00:01:12,733
+One double strand has just become two.
+
+19
+00:01:12,733 --> 00:01:17,067
+Ninety-five degrees denatures, splitting the two strands apart.
+
+20
+00:01:17,067 --> 00:01:20,933
+Fifty-five degrees lands the short tags, the primers.
+
+21
+00:01:20,933 --> 00:01:26,600
+Seventy-two degrees lets the builder, polymerase, finish both copies.
+
+22
+00:01:26,600 --> 00:01:30,433
+Send the tube round that loop again, and both copies double.
+
+23
+00:01:30,433 --> 00:01:35,300
+Repeating that loop is the polymerase chain reaction.
+
+24
+00:01:35,300 --> 00:01:38,067
+Start with one copy before any heat.
+
+25
+00:01:38,067 --> 00:01:41,267
+Round one makes two, and round two makes four.
+
+26
+00:01:41,267 --> 00:01:46,167
+By round four you already have sixteen, doubling each step.
+
+27
+00:01:46,167 --> 00:01:49,967
+Copying one by one crawls along the bottom to thirty-one.
+
+28
+00:01:49,967 --> 00:01:54,200
+Doubling climbs slowly at first, then rockets off the page.
+
+29
+00:01:54,200 --> 00:01:58,600
+At round thirty, you cross a billion copies.
+
+30
+00:01:58,600 --> 00:02:01,700
+C is the final number of copies you get.
+
+31
+00:02:01,700 --> 00:02:05,300
+Two is how many strands each copy makes per round.
+
+32
+00:02:05,300 --> 00:02:09,533
+And n is the number of heating and cooling cycles.
+
+33
+00:02:09,533 --> 00:02:14,733
+Ten rounds give one thousand and twenty-four copies, just over a thousand.
+
+34
+00:02:14,733 --> 00:02:19,967
+Before it shows, guess what thirty rounds will make.
+
+35
+00:02:19,967 --> 00:02:24,500
+Two to the thirty is over a billion copies.
+
+36
+00:02:24,500 --> 00:02:27,967
+Now push the cycle count past thirty to forty.
+
+37
+00:02:27,967 --> 00:02:31,400
+The primers and free letters in your tube get used up.
+
+38
+00:02:31,400 --> 00:02:36,933
+Without spare parts, the curve flattens instead of growing forever.
+
+39
+00:02:36,933 --> 00:02:42,000
+Heat splits the pair, primers mark the target, and polymerase doubles it.
+
+40
+00:02:42,000 --> 00:02:47,533
+Thirty rounds turn one hidden strand into a billion copies.
+
+41
+00:02:47,533 --> 00:02:50,933
+That is the polymerase chain reaction.

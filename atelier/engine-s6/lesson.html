@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inkpress Lesson</title>
+  <!-- Step-player mode (V4 Set 7 lock): the stage on a cream plate, the narration line (#say) and the controls (#bar) below it,
+       all scaled together with the viewport. Keys: ← / → move, space plays, t think stops on / off, h hides the bar, n notes.
+       ?lesson=<id> ?look= ?pal= ?mode=play|step ?t=<s> ?beat=<n> ?ui=0 ?think=0 ?bar=0 ?notes=1
+       play mode (and ?ui=0) keeps the full-bleed stage used by stills and video. -->
+  <link rel="stylesheet" href="engine/vendor/fonts.css">
+  <link rel="stylesheet" href="engine/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="engine/type.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--paper, #0B0C0E); }
+    #stage-root { width: 100%; height: 100%; position: relative; overflow: hidden; }
+    #say { display: none; position: absolute; left: 50%; transform: translateX(-50%); width: var(--ui-w, 100%); bottom: calc(var(--bar-h, 118px) + 2 * var(--g, 0px));
+      min-height: var(--say-h, 68px); max-height: calc(var(--say-h, 68px) + 14px);
+      align-items: center; justify-content: center; text-align: center; gap: 14px;
+      background: var(--paper); color: var(--ink); font-family: var(--font); font-size: clamp(15px, min(1.5vw, 2.4vh), 22px);
+      line-height: 1.3; letter-spacing: 0.02em; white-space: normal; overflow-wrap: break-word; text-wrap: balance;
+      overflow: hidden; padding: 8px 36px; box-sizing: border-box; }
+    body.step #say { display: flex; }
+    #say.think { color: var(--c3); background: var(--c3t); border-color: var(--c3); box-shadow: 4px 4px 0 var(--c3s); }
+    #bar { display: none; position: absolute; left: 50%; transform: translateX(-50%); width: var(--ui-w, 100%); bottom: var(--g, 0px); height: var(--bar-h, 118px); box-sizing: border-box;
+      padding: 10px 18px 8px; background: var(--paper); color: var(--ink); font-family: var(--font);
+      font-weight: 700; font-size: clamp(12px, min(1vw, 1.6vh), 15px); letter-spacing: 0.06em; border-top: 3px solid var(--ink); }
+    body.step #bar { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: 1fr 1fr; gap: 6px 22px; align-items: center; }
+    /* V4 chrome: cream paper stock, 2.5 px ink, wobbly radii, a riso plate shadow (never bright white) */
+    .wob { border: 2.5px solid var(--ink); border-radius: 15px 9px 16px 8px / 9px 16px 8px 15px; box-shadow: 4px 4px 0 var(--c1s); }
+    body.step { background: var(--paper2); }
+    body.step { --g: clamp(6px, 1.4vh, 16px); --say-h: clamp(52px, 7.5vh, 84px); --bar-h: clamp(100px, 12.5vh, 136px);
+      --avail: calc(100vh - var(--say-h) - var(--bar-h) - 4 * var(--g));
+      --st-w: min(calc(100vw - 2 * var(--g) - 8px), calc(var(--avail) * 16 / 9));
+      --ui-w: min(calc(100vw - 2 * var(--g) - 8px), max(var(--st-w), 880px)); }
+    body.step #stage-root { position: absolute; top: var(--g); left: 50%; transform: translateX(-50%); width: var(--st-w); height: calc(var(--st-w) * 9 / 16);
+      max-height: var(--avail); background: var(--paper); box-sizing: border-box; border: 2.5px solid var(--ink);
+      border-radius: 6px 4px 7px 3px; box-shadow: 6px 6px 0 var(--c1s); }
+    body.step #bar { border: 2.5px solid var(--ink); border-radius: 15px 9px 16px 8px / 9px 16px 8px 15px; box-shadow: 4px 4px 0 var(--c1s); }
+    body.step #say { border: 2.5px solid var(--ink); border-radius: 15px 9px 16px 8px / 9px 16px 8px 15px; box-shadow: 4px 4px 0 var(--c1s); }
+    body.step #say.think { border-color: var(--c3); box-shadow: 4px 4px 0 var(--c3s); font-weight: 700; }
+    /* h: hide the bar; the stage takes the whole window, one chip stays to bring the bar back */
+    body.step.nobar { --say-h: 0px; --bar-h: 0px; --avail: calc(100vh - 2 * var(--g)); }
+    body.step.nobar #say, body.step.nobar #bar { display: none; }
+    .btn { font: inherit; color: var(--ink); background: var(--paper); border: 2.5px solid var(--ink); cursor: pointer;
+      border-radius: 13px 9px 14px 8px / 9px 14px 8px 13px; padding: 5px 14px; box-shadow: 4px 4px 0 var(--c1s); }
+    .btn:hover { background: var(--paper2); }
+    .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--c1s); }
+    .btn:focus { outline: none; } .btn:focus-visible { outline: 3px solid var(--c1); outline-offset: 2px; }
+    #nav { display: flex; gap: 10px; grid-row: 1; grid-column: 1; }
+    #nav .btn { font-size: 1.35em; padding: 4px 16px; }
+    #tog { display: flex; gap: 8px; grid-row: 2; grid-column: 1; }
+    #tog .btn { font-size: 0.82em; padding: 3px 10px; box-shadow: 3px 3px 0 var(--c1s); text-transform: var(--case); }
+    #tog .btn.on { color: var(--c3); border-color: var(--c3); background: var(--c3t); box-shadow: 3px 3px 0 var(--c3s); }
+    #rail { display: flex; gap: 6px; flex-wrap: nowrap; overflow: hidden; grid-row: 1; grid-column: 2; }
+    .dot { font: inherit; font-size: 0.92em; color: var(--mute); background: none; border: 2px solid transparent; cursor: pointer;
+      padding: 4px 8px; border-radius: 10px 7px 11px 6px; white-space: nowrap; text-transform: var(--case); }
+    .dot.on { color: var(--ink); border-color: var(--ink); background: var(--c1t); }
+    .dot.done { color: var(--ink); }
+    .dot.think::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50% 40% 55% 45%; background: var(--c3); vertical-align: middle; }
+    #scrubWrap { display: flex; align-items: center; gap: 12px; grid-row: 2; grid-column: 2; }
+    #knobs { display: flex; gap: 16px; grid-row: 1 / span 2; grid-column: 3; align-items: center; flex-wrap: wrap; max-width: 560px; }
+    .knob { display: flex; align-items: center; gap: 6px; font-family: var(--numfont); font-size: 1.35em; }
+    .knob b { font-family: 'KaTeX_Math', serif; font-style: italic; font-weight: 400; font-size: 1.1em; color: var(--kc); }
+    .knob span { min-width: 44px; text-align: right; }
+    /* sliders: a paper2 track inside an ink wobble, the filled part in tint, thumbs with a plate shadow */
+    input[type=range] { -webkit-appearance: none; appearance: none; background: none; height: 26px; margin: 0; --f: 0%; }
+    input[type=range]::-webkit-slider-runnable-track { height: 10px; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 8px 5px 9px 4px / 5px 9px 4px 8px;
+      background: linear-gradient(90deg, var(--c1t) 0 var(--f), var(--paper2) var(--f) 100%); }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 52% 46% 50% 44% / 46% 52% 44% 50%;
+      background: var(--c4); border: 2.5px solid var(--ink); box-shadow: 3px 3px 0 var(--c1s); }
+    #scrub { width: 100%; }
+    #scrub::-webkit-slider-thumb { background: var(--c1); }
+    .knob input { width: 92px; }
+    #bchip { display: none; position: absolute; right: 12px; bottom: 12px; z-index: 5; font-family: var(--font); font-weight: 700; font-size: 13px; opacity: 0.85; text-transform: var(--case); }
+    body.step.nobar #bchip { display: block; }
+    /* n: notes, a cream sheet over the right side (summary of every beat + the symbols on the page) */
+    #notes { display: none; position: absolute; top: var(--g, 12px); right: var(--g, 12px); bottom: var(--g, 12px); width: min(520px, calc(100vw - 48px)); z-index: 6;
+      box-sizing: border-box; padding: 18px 22px; overflow: auto; background: var(--paper); color: var(--ink);
+      font-family: var(--font); font-size: 16px; line-height: 1.45; }
+    body.step.notes #notes { display: block; }
+    #notes h2 { margin: 0 0 8px; font-size: 18px; letter-spacing: 0.12em; text-transform: uppercase; }
+    #notes h3 { margin: 16px 0 6px; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--c3); }
+    #notes ol { margin: 0; padding-left: 22px; } #notes li { margin: 4px 0; }
+    #notes li.on { color: var(--c3); }
+    #notes table { width: 100%; border-collapse: collapse; } #notes td { padding: 5px 6px; border-bottom: 1.5px dashed var(--line); }
+    #notes td.sym { width: 70px; text-align: center; }
+    #notes .x { float: right; font-size: 12px; padding: 3px 10px; }
+  </style>
+  <script src="engine/vendor/katex/katex.min.js"></script>
+  <script src="engine/tokens.js"></script>
+  <script src="engine/riso.js"></script>
+  <script src="engine/ink.js"></script>
+  <script src="engine/looks.js"></script>
+  <script src="engine/parts.js"></script>
+  <script src="engine/micro.js"></script>
+  <script src="engine/cue.js"></script>
+  <script src="engine/comp.js"></script>
+  <script src="engine/fx.js"></script>
+  <script src="engine/comps/stats/roc-linked.js"></script>
+  <script src="engine/comps/stats/bayes-population.js"></script>
+  <script src="engine/comps/dl/conv-window.js"></script>
+  <script src="engine/comps/dl/attention-scores.js"></script>
+  <script src="engine/comps/dl/attention-map.js"></script>
+  <script src="engine/comps/dl/attention-geometry.js"></script>
+  <script src="engine/comps/math/basis-warp.js"></script>
+  <script src="engine/comps/bio/tissue-specimen.js"></script>
+  <script src="engine/comps/bio/toggle-switch.js"></script>
+  <script src="engine/comps/bio/phase-portrait.js"></script>
+  <script src="engine/tour.js"></script>
+  <script src="engine/lmath.js"></script>
+  <script src="engine/lesson.js"></script>
+  <script>
+    (function () {
+      var id = new URLSearchParams(location.search).get('lesson') || 'dense-layer';
+      if (/^[a-z0-9_-]+$/i.test(id)) document.write('<script src="lessons/' + id + '.js"><\/script>');
+    })();
+  </script>
+</head>
+<body>
+  <div id="stage-root"></div>
+  <div id="say"></div>
+  <div id="bar">
+    <div id="nav"><button class="btn" id="prev" title="previous beat (←)">◀</button><button class="btn" id="pp" title="play / pause (space)">play</button><button class="btn" id="next" title="next beat (→)">▶</button></div>
+    <div id="tog"><button class="btn" id="tThink" title="pause at think stops (t)">think</button><button class="btn" id="tNotes" title="summary and symbols (n)">notes</button><button class="btn" id="tBar" title="hide the bar (h)">hide</button></div>
+    <div id="rail"></div>
+    <div id="knobs"></div>
+    <div id="scrubWrap"><input type="range" id="scrub" min="0" max="1000" value="0"></div>
+  </div>
+  <button class="btn" id="bchip" title="show the bar (h)">show bar</button>
+  <div id="notes" class="wob"></div>
+  <script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var les = Ink.lesson(q.get('lesson') || 'dense-layer');
+    var lookId = Ink.look(q.get('look') || 'plate').id;
+    var palId = Ink.palette(q.get('pal') || 'rose').id;
+    var mode = q.get('mode') === 'step' ? 'step' : 'play';
+    var tParam = q.get('t');
+    var pal = Ink.palette(palId), look = Ink.look(lookId);
+    les.dark = !!pal.dark;   // film halos glow on dark palettes
+
+    // Controls take the palette tokens and the look's label font.
+    var R = document.documentElement.style;
+    var mix = function (a, b, k) { var A = parseInt(a.slice(1, 7), 16), B = parseInt(b.slice(1, 7), 16), o = '#'; for (var s = 16; s >= 0; s -= 8) { var x = (A >> s) & 255, y = (B >> s) & 255; o += ('0' + Math.round(x + (y - x) * k).toString(16)).slice(-2); } return o; };
+    ['paper', 'paper2', 'ink', 'mute', 'c1', 'c2', 'c3', 'c4'].forEach(function (k) { R.setProperty('--' + k, pal[k]); });
+    R.setProperty('--c1s', pal.c1 + '66'); R.setProperty('--c1t', pal.c1 + '2e');
+    R.setProperty('--c3s', pal.c3 + '55'); R.setProperty('--c3t', mix(pal.paper, pal.c3, 0.1)); R.setProperty('--line', mix(pal.paper, pal.ink, 0.22));
+    R.setProperty('--font', look.fonts.label); R.setProperty('--numfont', look.fonts.num);
+    R.setProperty('--case', look.capsLabel ? 'uppercase' : 'none');
+    var body = document.body;
+    if (mode === 'step' && q.get('ui') !== '0') body.classList.add('step');
+    if (body.classList.contains('step') && q.get('bar') === '0') body.classList.add('nobar');
+
+    var ctrl = Ink.mount(document.getElementById('stage-root'), { scene: les.scene, look: lookId, pal: palId, t: 0, ui: false });
+    var t = 0, playing = false, stopAt = les.dur, raf = 0, last = 0;
+    var beats = les.beats;
+    var think = q.get('think') !== '0';
+    var beatOf = function (tt) { for (var i = 0; i < beats.length; i++) if (tt < beats[i].t1 - 1e-6) return i; return beats.length - 1; };
+    // Segments: a beat with a think stop splits at its pause (question shown, answer hidden). Think stops off: one per beat.
+    var segs = [];
+    function buildSegs() {
+      segs.length = 0;
+      beats.forEach(function (b, k) { var cut = [b.t0].concat(think ? (b.pauses || []) : [], [b.t1]); for (var i = 0; i + 1 < cut.length; i++) segs.push({ k: k, a: cut[i], b: cut[i + 1] }); });
+    }
+    buildSegs();
+    var segOf = function (tt) { for (var i = 0; i < segs.length; i++) if (tt < segs[i].b - 1e-5) return i; return segs.length - 1; };
+    var sayEl = document.getElementById('say');
+    var notesEl = document.getElementById('notes');
+    var SILENT_WAV = 'data:audio/wav;base64,UklGRmQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    var audioClips = Array.isArray(window.__inkAudioClips) ? window.__inkAudioClips : null;
+    var hasAudioClips = Boolean(audioClips && audioClips.some(function (c) { return c && c.dataUri; }));
+    var voiceOn = hasAudioClips && q.get('voice') !== '0';
+    var audioPlayer = hasAudioClips ? new Audio() : null;
+    var activeAudioBeat = -1;
+    var audioUnlocked = false;
+    var audioBlocked = false;
+    var playPending = false;
+    var audioReqId = 0;
+    var voiceSyncBtns = [];
+    function syncVoiceControls() {
+      voiceSyncBtns.forEach(function (fn) { try { fn(); } catch (e) {} });
+    }
+    function unlockAudio(retrySync) {
+      if (!audioPlayer || !voiceOn) return;
+      if (retrySync && audioBlocked) {
+        audioBlocked = false;
+        syncVoiceControls();
+      }
+      var curK = beatOf(t);
+      var curClip = audioClips[curK];
+      var curOff = curClip ? (t - beats[curK].t0 - (curClip.lead || 0)) : -1;
+      var inClipNow = Boolean(playing && curClip && curClip.dataUri && curOff >= -0.02 && curOff < (curClip.dur || 0) - 0.05);
+      if (!audioUnlocked && !inClipNow) {
+        try {
+          if (activeAudioBeat < 0 || !audioPlayer.src) audioPlayer.src = SILENT_WAV;
+          var req = ++audioReqId;
+          var pr = audioPlayer.play();
+          if (pr && pr.then) {
+            pr.then(function () {
+              audioUnlocked = true;
+              if (audioBlocked) { audioBlocked = false; syncVoiceControls(); }
+              if (req === audioReqId && !playing && activeAudioBeat < 0) try { audioPlayer.pause(); } catch (e) {}
+              if (retrySync && playing) syncVoice(beatOf(t), false);
+            }).catch(function () {
+              if (req === audioReqId) audioUnlocked = false;
+            });
+          } else {
+            audioUnlocked = true;
+          }
+        } catch (e) {}
+        return;
+      }
+      if (retrySync && playing) syncVoice(curK, false);
+    }
+    if (hasAudioClips) {
+      document.addEventListener('pointerdown', function () { unlockAudio(true); }, { passive: true });
+      document.addEventListener('keydown', function () { unlockAudio(true); }, { passive: true });
+    }
+    function stopVoice() {
+      if (!audioPlayer) return;
+      playPending = false;
+      ++audioReqId;
+      try { audioPlayer.pause(); } catch (e) {}
+      activeAudioBeat = -1;
+    }
+    function syncVoice(k, forcePlay) {
+      if (!audioPlayer || !voiceOn || (!playing && !forcePlay)) return;
+      var clip = audioClips[k];
+      if (!clip || !clip.dataUri) { stopVoice(); return; }
+      var lead = clip.lead || 0;
+      var offset = t - beats[k].t0 - lead;
+      if (offset < -0.02 || offset >= (clip.dur || 0) - 0.05) {
+        if (activeAudioBeat >= 0 && !audioPlayer.paused) { try { audioPlayer.pause(); } catch (e) {} }
+        return;
+      }
+      var switched = false;
+      if (activeAudioBeat !== k) {
+        activeAudioBeat = k;
+        audioPlayer.src = clip.dataUri;
+        audioPlayer.currentTime = Math.max(0, offset);
+        switched = true;
+        playPending = false;
+      } else if (Math.abs((audioPlayer.currentTime || 0) - offset) > 0.35) {
+        try { audioPlayer.currentTime = Math.max(0, Math.min(clip.dur || 0, offset)); } catch (e) {}
+      }
+      if (!switched && (!audioPlayer.paused || playPending)) return;
+      var req = ++audioReqId;
+      playPending = true;
+      var playPromise = audioPlayer.play();
+      if (playPromise && playPromise.then) {
+        playPromise.then(function () {
+          if (req === audioReqId) playPending = false;
+          audioUnlocked = true;
+          if (audioBlocked) { audioBlocked = false; syncVoiceControls(); }
+        }).catch(function (err) {
+          if (req === audioReqId) playPending = false;
+          if (req !== audioReqId) return;
+          activeAudioBeat = -1;
+          if (err && err.name === 'NotAllowedError') {
+            audioBlocked = true;
+            audioUnlocked = false;
+            syncVoiceControls();
+          }
+        });
+      } else {
+        playPending = false;
+        audioUnlocked = true;
+      }
+    }
+
+    function show(tt) {
+      t = Math.max(0, Math.min(les.dur, tt));
+      ctrl.seek(t);
+      if (mode !== 'step') return;
+      var k = beatOf(t), b = beats[k];
+      rail.forEach(function (el, i) { el.className = 'dot' + (i === k ? ' on' : i < k ? ' done' : '') + ((b && beats[i].pauses && beats[i].pauses.length) ? ' think' : ''); });
+      scrub.value = Math.round(1000 * (t - b.t0) / (b.t1 - b.t0));
+      scrub.style.setProperty('--f', (scrub.value / 10) + '%');
+      var atStop = think && (b.pauses || []).some(function (p) { return Math.abs(t - p) < 0.05; });
+      sayEl.textContent = atStop ? 'Think first. Next shows the answer.' : (b.say || '');
+      sayEl.className = atStop ? 'think' : '';
+      pp.textContent = playing ? 'pause' : 'play';
+      if (body.classList.contains('notes')) markNotes(k);
+    }
+    function tick(ts) {
+      if (!playing) return;
+      var dt = last ? Math.min(0.1, (ts - last) / 1000) : 0; last = ts;
+      var nt = t + dt;
+      if (nt >= stopAt) { nt = stopAt - 1e-4; playing = false; stopVoice(); }
+      show(nt);
+      if (playing) { syncVoice(beatOf(t), false); raf = requestAnimationFrame(tick); }
+    }
+    function play(until) { stopAt = until; if (t >= stopAt - 0.01) return; playing = true; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); unlockAudio(false); show(t); syncVoice(beatOf(t), false); }
+    function pause() { playing = false; cancelAnimationFrame(raf); stopVoice(); show(t); }
+    function goSeg(i) {
+      i = Math.max(0, Math.min(segs.length - 1, i));
+      pause(); show(segs[i].a); play(segs[i].b);
+    }
+    function goBeat(k) {
+      k = Math.max(0, Math.min(beats.length - 1, k));
+      for (var i = 0; i < segs.length; i++) if (segs[i].k === k) return goSeg(i);
+    }
+    var frame = function () { return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); }); };
+
+    // ---- toggles: t think stops, h the bar, n notes ----
+    var tThink = document.getElementById('tThink'), tNotes = document.getElementById('tNotes'), tBar = document.getElementById('tBar');
+    function syncToggles() {
+      tThink.classList.toggle('on', think); tThink.textContent = think ? 'think: on' : 'think: off';
+      tNotes.classList.toggle('on', body.classList.contains('notes'));
+    }
+    function setThink(on) { think = on == null ? !think : !!on; var keep = t; buildSegs(); syncToggles(); pause(); show(keep); return think; }
+    function setBar(on) { body.classList.toggle('nobar', on == null ? !body.classList.contains('nobar') : !on); return !body.classList.contains('nobar'); }
+    function notesHtml() {
+      var esc = function (s) { return String(s || '').replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+      var K = function (tex) { try { return katex.renderToString(String(tex), { throwOnError: false, strict: false }); } catch (e) { return esc(tex); } };
+      var objs = (les.spec && les.spec.objects) || {}, rows = [];
+      Object.keys(objs).forEach(function (id) { var o = objs[id]; if (o && o.sym && o.role && !rows.some(function (r) { return r[0] === o.sym; })) rows.push([o.sym, o.role, o.c]); });
+      return '<button class="btn x" id="nx">close ✕</button><h2>Notes · ' + esc(les.id) + '</h2>'
+        + '<h3>Beats</h3><ol>' + beats.map(function (b, i) { return '<li data-k="' + i + '"><b>' + esc(b.name) + '</b>' + (b.say ? ' — ' + esc(b.say) : '') + '</li>'; }).join('') + '</ol>'
+        + (rows.length ? '<h3>Symbols</h3><table>' + rows.map(function (r) { var c = pal[r[2]] || pal.ink; return '<tr><td class="sym" style="color:' + c + '">' + K(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' : '');
+    }
+    function markNotes(k) { notesEl.querySelectorAll('li[data-k]').forEach(function (li) { li.classList.toggle('on', +li.dataset.k === k); }); }
+    function setNotes(on) {
+      var open = on == null ? !body.classList.contains('notes') : !!on;
+      body.classList.toggle('notes', open);
+      if (open) { notesEl.innerHTML = notesHtml(); document.getElementById('nx').onclick = function () { setNotes(false); }; markNotes(beatOf(t)); }
+      syncToggles(); return open;
+    }
+
+    // Step mode: beat rail, prev / next, scrub inside the beat, knobs bound to toy inputs.
+    var rail = [], scrub = document.getElementById('scrub'), pp = document.getElementById('pp');
+    if (mode === 'step') {
+      var railEl = document.getElementById('rail');
+      beats.forEach(function (b, i) {
+        var el = document.createElement('button');
+        el.className = 'dot'; el.textContent = (i + 1) + ' ' + b.name; el.onclick = function () { goBeat(i); };
+        railEl.appendChild(el); rail.push(el);
+      });
+      document.getElementById('prev').onclick = function () { goSeg(segOf(t) - 1); };
+      document.getElementById('next').onclick = function () { goSeg(segOf(t) + 1); };
+      pp.onclick = function () { if (playing) pause(); else { var g = segs[segOf(t)]; if (t >= g.b - 0.05) show(g.a); play(g.b); } };
+      scrub.oninput = function () { pause(); var b = beats[beatOf(t)]; show(b.t0 + (b.t1 - b.t0 - 1e-3) * scrub.value / 1000); };
+      tThink.onclick = function () { setThink(); };
+      tNotes.onclick = function () { setNotes(); };
+      tBar.onclick = function () { setBar(false); };
+      if (hasAudioClips) {
+        var tVoice = document.createElement('button');
+        tVoice.className = 'btn';
+        tVoice.id = 'tVoice';
+        tVoice.title = 'voice narration on / off (v)';
+        var syncVoiceBtn = function () {
+          tVoice.classList.toggle('on', voiceOn && !audioBlocked);
+          tVoice.textContent = audioBlocked ? 'voice: click' : (voiceOn ? 'voice: on' : 'voice: off');
+        };
+        voiceSyncBtns.push(syncVoiceBtn);
+        tVoice.onclick = function () {
+          if (audioBlocked) {
+            voiceOn = true;
+            unlockAudio(true);
+            syncVoice(beatOf(t), true);
+            return;
+          }
+          voiceOn = !voiceOn;
+          if (!voiceOn) stopVoice();
+          else {
+            unlockAudio(false);
+            syncVoice(beatOf(t), true);
+          }
+          syncVoiceBtn();
+        };
+        syncVoiceBtn();
+        document.getElementById('tog').appendChild(tVoice);
+      }
+      document.getElementById('bchip').onclick = function () { setBar(true); };
+      var kEl = document.getElementById('knobs');
+      les.knobs.forEach(function (k) {
+        var row = document.createElement('label'); row.className = 'knob';
+        var o = les.spec.objects[k.path[0]];
+        row.style.setProperty('--kc', pal[o && o.c && o.c !== 'ink' ? o.c : 'ink']);
+        var sub = { '1': '₁', '2': '₂', '3': '₃', '4': '₄' };
+        var name = (k.tex || k.id).replace(/_\{?(\d)\}?/, function (m, d) { return sub[d] || d; });
+        row.innerHTML = '<b>' + name + '</b><input type="range" min="' + k.min + '" max="' + k.max + '" step="' + (k.step || 0.01) + '" value="' + k.base + '"><span>' + k.base.toFixed(2) + '</span>';
+        var inp = row.querySelector('input'), val = row.querySelector('span');
+        var fill = function () { inp.style.setProperty('--f', ((inp.value - k.min) / (k.max - k.min) * 100) + '%'); };
+        fill();
+        inp.oninput = function () { les.setKnob(k.id, +inp.value); val.textContent = (+inp.value).toFixed(2); fill(); show(t); };
+        kEl.appendChild(row);
+      });
+      var reset = document.createElement('button'); reset.className = 'btn'; reset.textContent = 'reset';
+      reset.onclick = function () { les.resetKnobs(); kEl.querySelectorAll('.knob').forEach(function (r, i) { var k = les.knobs[i], inp = r.querySelector('input'); inp.value = k.base; inp.style.setProperty('--f', ((k.base - k.min) / (k.max - k.min) * 100) + '%'); r.querySelector('span').textContent = k.base.toFixed(2); }); show(t); };
+      kEl.appendChild(reset);
+      syncToggles();
+      if (q.get('notes') === '1') setNotes(true);
+      window.addEventListener('keydown', function (ev) {
+        if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+        if (ev.key === 'ArrowRight') { ev.preventDefault(); goSeg(segOf(t) + 1); }
+        else if (ev.key === 'ArrowLeft') { ev.preventDefault(); goSeg(segOf(t) - 1); }
+        else if (ev.code === 'Space') { ev.preventDefault(); pp.onclick(); }
+        else if (ev.key === 't' || ev.key === 'T') setThink();
+        else if (ev.key === 'h' || ev.key === 'H') setBar();
+        else if (ev.key === 'n' || ev.key === 'N') setNotes();
+        else if ((ev.key === 'v' || ev.key === 'V') && hasAudioClips) {
+          var vb = document.getElementById('tVoice');
+          if (vb) vb.click();
+        }
+        else if (ev.key === 'Escape') setNotes(false);
+      });
+    }
+
+    // seek: pause, show t, and resolve after two frames (stills and shots capture after it).
+    // state: what the page shows now, so a capture can check itself without reloading.
+    function seek(tt) { pause(); show(tt); return frame(); }
+    function state() {
+      var k = beatOf(t), b = beats[k];
+      return { t: t, beat: k, name: b.name, seg: segOf(t), playing: playing, think: think,
+        atStop: think && (b.pauses || []).some(function (p) { return Math.abs(t - p) < 0.05; }),
+        say: mode === 'step' ? sayEl.textContent : (b.say || ''), bar: !body.classList.contains('nobar'), notes: body.classList.contains('notes'),
+        ready: ctrl.frameReady, pending: ctrl.pendingAssets };
+    }
+    if (mode !== 'step' && q.get('ui') !== '0' && hasAudioClips) {
+      var pVoice = document.createElement('button');
+      pVoice.className = 'btn';
+      pVoice.id = 'pVoice';
+      pVoice.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:20;font-size:12px;opacity:0.9;';
+      var syncPV = function () { pVoice.textContent = audioBlocked ? 'voice: click' : (voiceOn ? 'voice: on' : 'voice: off'); pVoice.classList.toggle('on', voiceOn && !audioBlocked); };
+      voiceSyncBtns.push(syncPV);
+      pVoice.onclick = function () {
+        if (audioBlocked) {
+          voiceOn = true;
+          unlockAudio(true);
+          syncVoice(beatOf(t), true);
+          return;
+        }
+        voiceOn = !voiceOn;
+        if (!voiceOn) stopVoice();
+        else {
+          unlockAudio(false);
+          syncVoice(beatOf(t), true);
+        }
+        syncPV();
+      };
+      syncPV();
+      document.body.appendChild(pVoice);
+    }
+    window.__lesson = { les: les, show: show, seek: seek, state: state, goBeat: goBeat, beats: beats.map(function (b) { return { name: b.name, t0: b.t0, t1: b.t1, pauses: b.pauses, say: b.say, mid: b.mid }; }), segs: segs, goSeg: goSeg, setThink: setThink, setBar: setBar, setNotes: setNotes, warnings: les.warnings, audioState: function () { return { hasAudio: hasAudioClips, voiceOn: voiceOn, blocked: audioBlocked, unlocked: audioUnlocked, activeBeat: activeAudioBeat, playing: playing }; }, get t() { return t; } };
+    ctrl.ready.then(function () {
+      if (tParam != null) { show(parseFloat(tParam)); return; }
+      if (mode === 'step') goBeat(+(q.get('beat') || 1) - 1);
+      else { show(0); play(les.dur); }
+    });
+  })();
+  </script>
+</body>
+</html>

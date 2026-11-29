@@ -1,0 +1,8 @@
+{
+  "id": "cli-pca-compare",
+  "recipe": "pca-axis",
+  "look": "poster",
+  "pal": "night",
+  "question": "Which axis preserves more variance?",
+  "vary": 1
+}

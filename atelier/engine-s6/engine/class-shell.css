@@ -1,0 +1,1613 @@
+/* Inkpress class shell (V5.5 L3+ Notebook & V4 compatibility):
+   A pinned left column (16:9 figure, boxless sliders, Back / dots / Next / mobile Expand) beside a 19 px
+   notebook reading column split by a 20 px 70 / 30 drag divider.
+   Cream paper by default (--paper / --paper2, never pure white); explicit Night palette via [data-pal="night"] / .ink-dark
+   (never OS auto-dark). Pair with engine/class-shell.js. */
+@font-face { font-family: 'Inter Read'; src: url('vendor/fonts/inter-tight.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+
+:root {
+  --paper: #F4ECDD;
+  --paper2: #EADFCB;
+  --ink: #2B1A4F;
+  --ink-warm: #2B1A4F;
+  --math-edge: 0.4px 0.4px 0 rgba(43, 26, 79, 0.14);
+  --c1: #6A4BA8;
+  --c2: #6B0F2E;
+  --c3: #3D1E7A;
+  --c4: #C2187E;
+  --c1-top: #6A4BA8;
+  --c2-top: #FF5FA2;
+  --c3-top: #C9A0FF;
+  --c4-top: #D9C2FF;
+  --cz: var(--c1);
+  --ce: var(--c2);
+  --cs: var(--c3);
+  --cp: var(--c4);
+  --soft: #7B6E88;
+  --accent: var(--c1);
+  --card: #EEE4D3;
+  --line: #DACFC6;
+  --c1s: #6A4BA855;
+  --c1t: #6A4BA82a;
+  --c3t: #F1E7DF;
+  --c4t: #F2E9E0;
+  --pill-bg: #C5B5CB;
+  --page-w: min(1400px, calc(100vw - 48px));
+  --m-hover: 180ms;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --chrome-h: 175px;
+}
+
+.icls.ink-dark,
+.icls[data-pal="night"],
+html.icls-dark {
+  --paper: #15122B;
+  --paper2: #1F1A3D;
+  --ink: #F5EAD3;
+  --ink-warm: #F5EAD3;
+  --math-edge: 0.5px 0.5px 0 rgba(7, 5, 18, 0.55);
+  --c1: #6880F1;
+  --c2: #4CC9F0;
+  --c3: #F8348D;
+  --c4: #B95AF7;
+  --c1-top: #6880F1;
+  --c2-top: #4CC9F0;
+  --c3-top: #F8348D;
+  --c4-top: #B95AF7;
+  --soft: #9D94BC;
+  --accent: var(--c1);
+  --card: #1D1838;
+  --line: #433D52;
+  --c1s: #070512cc;
+  --c1t: #6880F138;
+  --c3t: #351738;
+  --c4t: #2C1B47;
+  --pill-bg: #2E2E61;
+}
+
+html.icls-page,
+html.icls-page body {
+  margin: 0;
+  background: var(--paper);
+  overflow-x: clip;
+}
+
+html.icls-page body {
+  color: var(--ink);
+  font: 430 19px/1.65 'Inter Read', 'Inter Tight', system-ui, sans-serif;
+  letter-spacing: .003em;
+  -webkit-font-smoothing: antialiased;
+}
+
+.icls {
+  width: var(--page-w);
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 40px 0 120px;
+  color: var(--ink);
+  background: var(--paper);
+  font: 430 19px/1.65 'Inter Read', 'Inter Tight', system-ui, sans-serif;
+}
+
+/* ---------- Decision 1 (1B + C1-0): warm wax-crayon KaTeX across .icls (rose + night) ---------- */
+.icls .eq {
+  white-space: nowrap;
+  line-height: 1;
+  color: var(--ink-warm);
+}
+
+.icls .mb,
+.icls .icls-worked-eq,
+.icls .icls-sym-cell {
+  color: var(--ink-warm);
+}
+
+.icls .eq .katex {
+  font-size: 1em !important;
+  line-height: 1.2 !important;
+}
+
+.icls .eq .katex-display {
+  margin: 0 !important;
+  text-align: left;
+}
+
+.icls .eq .katex-display > .katex {
+  display: inline-block;
+  text-align: left;
+}
+
+/* Uppercase URL(#crayon-c1-0) keeps standalone CSS working without tripping legacy lowercase CSS url inliners */
+.icls .katex {
+  filter: var(--ink-crayon-filter, URL(#crayon-c1-0));
+}
+
+.icls .katex :where(
+  .mord, .text, .mathrm, .mathit, .mbin, .mrel,
+  .mopen, .mclose, .mpunct, .minner, .mop:not(.op-symbol)
+) {
+  font-family: var(--ink-math-font, 'Shantell Sans'), KaTeX_Main, serif;
+  font-weight: 600;
+  font-style: normal;
+  text-shadow: var(--ink-glow, var(--math-edge));
+}
+
+.icls .katex .mathnormal {
+  font-family: var(--ink-math-var-font, KaTeX_Math), serif;
+  font-weight: 400;
+  font-style: italic;
+  text-shadow: var(--ink-glow, none);
+}
+
+.icls .katex :is(
+  .sqrt > .root, .sqrt > .root *, .sqrt .hide-tail,
+  .accent-body, .accent-body *,
+  .delimcenter, .delimcenter *
+) {
+  font-family: KaTeX_Main, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+.icls .katex .delimsizing.size1,
+.icls .katex .delimsizing.mult .delim-size1 > span {
+  font-family: KaTeX_Size1, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+.icls .katex .delimsizing.size2 {
+  font-family: KaTeX_Size2, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+.icls .katex .delimsizing.size3 {
+  font-family: KaTeX_Size3, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+.icls .katex .delimsizing.size4,
+.icls .katex .delimsizing.mult .delim-size4 > span {
+  font-family: KaTeX_Size4, serif;
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+.icls .katex .delimsizing.mult,
+.icls .katex .op-symbol.large-op {
+  font-weight: 400;
+  font-style: normal;
+  text-shadow: var(--ink-glow, none);
+}
+
+.icls .katex :is(.stretchy, svg) {
+  font-weight: 400;
+  text-shadow: none;
+}
+
+.icls .katex .frac-line {
+  border-bottom-color: currentColor;
+}
+
+/* ---------- cover & header tools ---------- */
+.icls .cover {
+  margin: 0 0 40px;
+}
+
+.icls .cover h1,
+.icls .cover .lead {
+  max-width: 980px;
+}
+
+.icls-cover-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.icls-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.icls-cover-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.icls-pal-btn,
+.icls-auto-btn {
+  font: 700 12px 'Space Mono', monospace;
+  letter-spacing: .10em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--card);
+  border: 1.5px solid var(--ink);
+  border-radius: 10px 6px 11px 5px / 6px 11px 5px 10px;
+  box-shadow: 3px 3px 0 var(--c1s);
+  padding: 5px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--m-hover) var(--ease), transform var(--m-hover) var(--ease);
+}
+
+.icls-auto-btn[aria-pressed="true"] {
+  border-color: var(--c1);
+  color: var(--c1);
+}
+
+.icls-pal-btn:focus-visible,
+.icls-auto-btn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.icls .kick {
+  font: 700 13px 'Space Mono', monospace;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--c3);
+}
+
+.icls .cover h1 {
+  margin: 10px 0 12px;
+  font: 800 46px/1.12 'Bricolage Grotesque', sans-serif;
+  letter-spacing: -.01em;
+  color: var(--ink);
+}
+
+.icls .cover p {
+  margin: 0;
+  font-size: 21px;
+  color: var(--ink);
+  max-width: 66ch;
+}
+
+.icls .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin-top: 20px;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.icls .legend span,
+.icls .legend .icls-sym-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.icls .legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50% 44% 52% 46%;
+  background: var(--c);
+  display: inline-block;
+  flex: none;
+}
+
+.icls-sym-chip,
+.icls-sym-ref {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 1px 2px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  border-bottom: 1.5px dotted var(--sc, var(--soft));
+  text-align: left;
+}
+
+.icls-sym-chip:hover,
+.icls-sym-ref:hover {
+  background: var(--c1t);
+  border-radius: 4px;
+}
+
+.icls-sym-chip:focus-visible,
+.icls-sym-ref:focus-visible {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ---------- the block: figure beside its text (70 / 30, gap 20 px) ---------- */
+.icls .fb {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--fig, 70%) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.icls .ffig {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  min-width: 0;
+}
+
+.icls .fside {
+  min-width: 0;
+  padding-left: 18px;
+}
+
+/* room after the last step, so the reader can scroll the closing notes up to the reading line */
+.icls .fside::after {
+  content: "";
+  display: block;
+  height: max(0px, calc(45vh - 120px));
+}
+
+.icls .fb:not(.beside) {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.icls .fb:not(.beside) .ffig,
+.icls .fb.unpin .ffig {
+  position: static;
+}
+
+.icls .fb:not(.beside) > .ffig,
+.icls .fb:not(.beside) > .fside {
+  align-self: stretch;
+}
+
+/* the split: a handle in the 20 px gap, its grip held mid-window; past either end the wider side covers the other */
+.icls .fsplit {
+  display: none;
+}
+
+.icls .fb.beside > .fsplit {
+  display: block;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 20px;
+  z-index: 3;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.icls .fsplit::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--m-hover) var(--ease);
+}
+
+.icls .fsplit .fgrip {
+  position: sticky;
+  top: calc(50vh - 22px);
+  display: block;
+  margin: 0 auto;
+  width: 6px;
+  height: 44px;
+  border-radius: 3px;
+  background: var(--line);
+  transition: background var(--m-hover) var(--ease);
+}
+
+.icls .fsplit:hover::before,
+.icls .fsplit.on::before,
+.icls .fsplit:focus-visible::before {
+  opacity: .45;
+}
+
+.icls .fsplit:hover .fgrip,
+.icls .fsplit.on .fgrip,
+.icls .fsplit:focus-visible .fgrip {
+  background: var(--accent);
+}
+
+.icls .fsplit:focus {
+  outline: none;
+}
+
+html.splitting,
+html.splitting * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.icls .fb.beside.cover-fig > .ffig {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  z-index: 2;
+  background: var(--paper);
+}
+
+.icls .fb.beside.cover-fig > .fside,
+.icls .fb.beside.cover-text > .ffig {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.icls .fb.beside.cover-text > .ffig {
+  grid-column: 1;
+}
+
+.icls .fb.beside.cover-text > .fside {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  z-index: 2;
+  background: var(--paper);
+  padding-left: 28px;
+}
+
+.icls .fb.beside.cover-text > .fside > * {
+  max-width: 780px;
+}
+
+.icls .fb.beside.cover-fig > .fside,
+.icls .fb.beside.cover-text > .ffig {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icls .fb.beside.cover-fig > .ffig,
+  .icls .fb.beside.cover-text > .fside {
+    animation: icls-sheet var(--m-hover) var(--ease) both;
+  }
+}
+
+@keyframes icls-sheet {
+  from { opacity: .6; }
+  to { opacity: 1; }
+}
+
+/* ---------- the figure plate: strictly 16:9, zero stretching at every width ---------- */
+.icls .plate {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  border: 2.5px solid var(--ink);
+  border-radius: 14px 9px 15px 8px / 9px 15px 8px 14px;
+  box-shadow: 6px 6px 0 var(--c1s);
+  padding: 10px;
+  background: var(--paper);
+}
+
+.icls .stagebox,
+.icls .icls-inline-fig {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--paper);
+  box-sizing: border-box;
+}
+
+/* Direct children only: keeps Ink.mount internal KaTeX SVGs and stage sub-layers unstretched */
+.icls .stagebox > canvas,
+.icls .stagebox > svg,
+.icls .stagebox > img,
+.icls .icls-inline-fig > canvas,
+.icls .icls-inline-fig > svg,
+.icls .icls-inline-fig > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.icls .stagebox > .ink-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.icls-stage-placeholder {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 13px 'Space Mono', monospace;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+
+/* the figure, its sliders and its bar are one column the figure's width, sized so all three stay on screen while pinned;
+   --chrome-h is the measured height of the sliders + bar (the script keeps it current), 25 px the plate's padding + border */
+.icls .fg {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(100%, max(360px, calc((100vh - 48px - var(--chrome-h)) * 16 / 9 + 25px)));
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+.icls .fg > .controls {
+  margin-top: 14px;
+}
+
+.icls .fg > .controls + .stage {
+  margin-top: 8px;
+}
+
+.icls .fg > .controls:empty {
+  display: none;
+}
+
+/* boxless 3-column slider rows: symbol | one aligned filled track | mono value */
+.icls .controls {
+  display: grid;
+  grid-template-columns: [lab] max-content [trk] minmax(50px, 1fr) [val] minmax(5ch, max-content) [end];
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  min-width: 0;
+}
+
+.icls .ctl {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  min-width: 0;
+  padding: 1px 0;
+}
+
+.icls .ctl > .clab {
+  grid-column: lab;
+  font: 400 16px 'Inter Read', sans-serif;
+  white-space: nowrap;
+  color: var(--kc, var(--cz));
+}
+
+.icls .ctl > .clab .katex {
+  font-size: 1.45em;
+}
+
+.icls .ctl > input {
+  grid-column: trk;
+}
+
+.icls .ctl > output {
+  grid-column: val;
+  text-align: right;
+  font: 600 17px 'JetBrains Mono', 'Space Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.icls .ctl input[type=range] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 50px;
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.icls .ctl input[type=range]::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%));
+}
+
+.icls .ctl input[type=range]::-moz-range-track {
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%));
+}
+
+.icls .ctl input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin-top: -8.5px;
+  background: var(--paper);
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+}
+
+.icls .ctl input[type=range]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  background: var(--paper);
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+}
+
+.icls .ctl input[type=range]:focus {
+  outline: none;
+}
+
+.icls .ctl input[type=range]:focus-visible::-webkit-slider-thumb {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Back, a dot per move, Next, and mobile Expand */
+.icls .stage {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.icls .sb {
+  flex: none;
+  font: 650 17px 'Inter Read', sans-serif;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  box-shadow: 3px 3px 0 var(--line);
+  padding: 4px 16px;
+  cursor: pointer;
+}
+
+.icls .sb.next {
+  color: var(--accent);
+  border: 1.5px solid var(--accent);
+}
+
+.icls .sb:disabled {
+  opacity: .38;
+  box-shadow: none;
+  cursor: default;
+}
+
+.icls .sb:focus {
+  outline: none;
+}
+
+.icls .sb:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.icls .dots {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  min-width: 72px;
+}
+
+.icls .sdot {
+  flex: 1 1 0;
+  min-width: 0;
+  box-sizing: content-box;
+  height: 3px;
+  padding: 10px 0;
+  background: var(--line) content-box;
+  border: 0;
+  cursor: pointer;
+}
+
+.icls .sdot.on {
+  background-color: var(--soft);
+}
+
+.icls .sdot.now {
+  background-color: var(--accent);
+}
+
+.icls-expand-btn {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font: 650 14.5px/1.2 'Inter Read', sans-serif;
+  color: var(--ink);
+  background: var(--card);
+  border: 1.5px solid var(--ink);
+  border-radius: 10px 6px 11px 5px / 6px 11px 5px 10px;
+  box-shadow: 3px 3px 0 var(--c1s);
+  padding: 6px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.icls .fb:not(.beside) .stage {
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.icls .fb:not(.beside) .icls-expand-btn {
+  display: inline-flex;
+  margin-left: auto;
+}
+
+.icls-expand-btn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Mobile Expand Figure Full-Screen Sheet (M8 fix) ---------- */
+.icls-expand-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: none;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.icls-expand-sheet.open {
+  display: flex;
+}
+
+.icls-expand-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1.5px solid var(--line);
+  background: var(--paper);
+}
+
+.icls-expand-close {
+  font: 650 16px/1.2 'Inter Read', sans-serif;
+  color: var(--ink);
+  background: var(--card);
+  border: 2px solid var(--ink);
+  border-radius: 10px 6px 11px 5px / 6px 11px 5px 10px;
+  box-shadow: 3px 3px 0 var(--c1s);
+  padding: 8px 16px;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.icls-expand-close:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.icls-expand-hint {
+  font: 700 11.5px 'Space Mono', monospace;
+  letter-spacing: .10em;
+  text-transform: uppercase;
+  color: var(--soft);
+  text-align: right;
+}
+
+.icls-expand-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px;
+  box-sizing: border-box;
+  display: block;
+  background: var(--paper);
+}
+
+.icls-expand-stage-wrap {
+  width: max(840px, 100%);
+  min-width: 820px;
+  height: auto;
+  margin: 0 auto;
+  box-sizing: border-box;
+  border: 2px solid var(--ink);
+  border-radius: 10px 7px 11px 6px;
+  box-shadow: 5px 5px 0 var(--c1s);
+  background: var(--paper);
+  overflow: hidden;
+}
+
+.icls-expand-stage-wrap > .stagebox {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+/* ---------- reading column: notebook rules, layout variants & comfortable reading measure ---------- */
+.icls .scene {
+  margin: 0 0 60px;
+}
+
+.icls .scene + .scene::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 0 0 28px;
+  background: var(--soft);
+  opacity: .42;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='6' viewBox='0 0 64 6'%3E%3Cpath d='M0 3 Q8 1.4 16 3 T32 3 T48 3 T64 3' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='6' viewBox='0 0 64 6'%3E%3Cpath d='M0 3 Q8 1.4 16 3 T32 3 T48 3 T64 3' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: repeat-x;
+  mask-repeat: repeat-x;
+  -webkit-mask-size: 64px 6px;
+  mask-size: 64px 6px;
+}
+
+.icls .scene[data-layout="spacious"] {
+  margin-bottom: 84px;
+}
+
+.icls .scene[data-layout="spacious"] .st {
+  margin-bottom: 36px;
+}
+
+.icls .scene[data-layout="compact"] {
+  margin-bottom: 44px;
+}
+
+.icls .scene[data-layout="compact"] .st {
+  margin-bottom: 20px;
+}
+
+.icls .scene[data-layout="solo-hero"] {
+  padding: 16px 0;
+}
+
+.icls .scene h2 {
+  margin: 0 0 20px;
+  font: 700 13px 'Space Mono', monospace;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--c3);
+}
+
+.icls .scene h2 b {
+  display: block;
+  margin-top: 6px;
+  font: 800 28px/1.2 'Bricolage Grotesque', sans-serif;
+  letter-spacing: -.005em;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.icls .st {
+  position: relative;
+  margin: 0 0 30px;
+  color: var(--ink);
+  opacity: 1;
+}
+
+.icls .st::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 2px;
+  bottom: 2px;
+  width: 4px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background .25s var(--ease);
+}
+
+.icls .st.now::before {
+  background: var(--c1);
+}
+
+.icls .st.think.now::before {
+  background: var(--c3);
+}
+
+.icls .st.listening::after {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 2px;
+  width: 4px;
+  height: calc((100% - 4px) * var(--listen-frac, 0));
+  border-radius: 2px;
+  background: var(--c1);
+  pointer-events: none;
+}
+
+.icls .st[data-layout="callout"] {
+  background: var(--card);
+  border-left: 4px solid var(--kc, var(--c4));
+  border-radius: 4px 12px 10px 4px;
+  box-shadow: 4px 4px 0 var(--line);
+  padding: 16px 20px;
+}
+
+.icls .st[data-layout="compact"] {
+  margin-bottom: 18px;
+}
+
+.icls .st[data-layout="spacious"] {
+  margin-bottom: 40px;
+}
+
+.icls .st[data-layout="solo-hero"] {
+  padding: 14px 0;
+}
+
+.icls-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.icls-step-head .tag {
+  margin-bottom: 0;
+}
+
+.icls-listen-btn {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--pill-bg);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 14px 10px 15px 9px / 10px 15px 9px 14px;
+  box-shadow: 3px 3px 0 var(--c1s);
+  font: 650 14.5px/1.2 'Inter Read', sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.icls-listen-btn.playing {
+  background: var(--card);
+  border-color: var(--c1);
+}
+
+.icls-listen-btn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.icls .say,
+.icls .ta,
+.icls .icls-fold-body,
+.icls .icls-prose {
+  max-width: 66ch;
+  overflow-wrap: break-word;
+}
+
+.icls .say {
+  margin: 0;
+}
+
+.icls .say b {
+  font-weight: 650;
+}
+
+.icls .say .katex {
+  font-size: 1.1em;
+}
+
+/* keyed symbols keep one colour in the text, the maths and the figure */
+.icls .z { color: var(--cz); font-weight: 650; }
+.icls .e { color: var(--ce); font-weight: 650; }
+.icls .s { color: var(--cs); font-weight: 650; }
+.icls .p { color: var(--cp); font-weight: 650; }
+.icls .k { color: var(--kc, var(--ink)); font-weight: 650; }
+.icls .mk { background: linear-gradient(transparent 58%, var(--c1t) 58%); padding: 0 2px; border-radius: 2px; }
+
+/* padded cream equation cards: centred, generous padding, zero horizontal scaling distortion */
+.icls .mb {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 18px 0 8px;
+  padding: 18px 20px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 12px 8px 13px 7px / 8px 13px 7px 12px;
+  box-shadow: 4px 4px 0 var(--c1s);
+  text-align: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.icls .mb .katex-display {
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.icls .mb .katex {
+  font-size: 1.28em;
+}
+
+.icls .mb.sm .katex {
+  font-size: 1.16em;
+}
+
+.icls .mb .cap {
+  display: block;
+  margin: 0 0 10px;
+  font: 700 11px 'Space Mono', monospace;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--soft);
+  text-align: left;
+}
+
+.icls .mb .cap:not(:first-child) {
+  margin-top: 18px;
+}
+
+.icls .terms {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 16px;
+  margin: 16px 0 0;
+  align-items: baseline;
+  font-size: 17.5px;
+}
+
+.icls .terms dt {
+  text-align: right;
+}
+
+.icls .terms dd {
+  margin: 0;
+  color: var(--ink);
+}
+
+.icls .terms .katex {
+  font-size: 1.15em;
+}
+
+/* ---------- notebook variability blocks: callouts, comparisons, hand-drawn diagrams ---------- */
+.icls-callout {
+  margin: 16px 0;
+  padding: 14px 18px;
+  background: var(--card);
+  border-left: 4px solid var(--kc, var(--c4));
+  border-radius: 4px 12px 10px 4px;
+  box-shadow: 4px 4px 0 var(--line);
+  max-width: 64ch;
+}
+
+.icls-callout-title {
+  font: 700 12px 'Space Mono', monospace;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--kc, var(--c4));
+  margin-bottom: 6px;
+}
+
+.icls-comp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.icls-comp-card {
+  padding: 14px 16px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 12px 8px 13px 7px / 8px 13px 7px 12px;
+  box-shadow: 3px 3px 0 var(--line);
+}
+
+.icls-comp-card h4 {
+  margin: 0 0 6px;
+  font: 700 12px 'Space Mono', monospace;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--kc, var(--c3));
+}
+
+.icls-diagram {
+  margin: 16px 0;
+  padding: 14px 18px;
+  background: var(--paper);
+  border: 1.5px dashed var(--soft);
+  border-radius: 10px 7px 11px 6px;
+  font: 600 15px/1.5 'JetBrains Mono', 'Space Mono', monospace;
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* ---------- wavy margin-bracket <details> folds (Refresher c4 & Go Deeper c1) ---------- */
+.icls-fold {
+  margin: 14px 0;
+  max-width: 66ch;
+}
+
+.icls-refresher {
+  --fold-c: var(--c4);
+}
+
+.icls-more {
+  --fold-c: var(--c1);
+}
+
+.icls-fold-sum {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  font: 650 17px/1.4 'Inter Read', 'Inter Tight', system-ui, sans-serif;
+  color: var(--ink);
+  padding: 6px 0;
+}
+
+.icls-fold-sum::-webkit-details-marker {
+  display: none;
+}
+
+.icls-fold-arrow {
+  display: inline-block;
+  color: var(--fold-c);
+  transition: transform var(--m-hover) var(--ease);
+}
+
+.icls-fold[open] > .icls-fold-sum .icls-fold-arrow {
+  transform: rotate(90deg);
+}
+
+.icls-fold-kick {
+  font: 700 11px 'Space Mono', monospace;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--fold-c);
+}
+
+.icls-fold-body {
+  position: relative;
+  margin: 6px 0 8px 6px;
+  padding: 6px 0 8px 20px;
+  font-size: 17.5px;
+  line-height: 1.6;
+}
+
+.icls-fold-body::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  width: 6px;
+  background: var(--fold-c);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='32' viewBox='0 0 6 32'%3E%3Cpath d='M3 0 Q1.2 4 3 8 T3 16 T3 24 T3 32' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='32' viewBox='0 0 6 32'%3E%3Cpath d='M3 0 Q1.2 4 3 8 T3 16 T3 24 T3 32' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: repeat-y;
+  mask-repeat: repeat-y;
+  -webkit-mask-size: 6px 32px;
+  mask-size: 6px 32px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icls-fold[open] > .icls-fold-body {
+    animation: icls-fold-in var(--m-hover) var(--ease) both;
+  }
+}
+
+@keyframes icls-fold-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- think stops & Exam Angles ---------- */
+.icls .tag {
+  display: block;
+  margin-bottom: 6px;
+  font: 700 12px 'Space Mono', monospace;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--c3);
+}
+
+.icls .tb,
+.icls-move-link {
+  margin-top: 12px;
+  font: 650 15px 'Inter Read', sans-serif;
+  color: var(--c3);
+  background: transparent;
+  border: 1.5px solid var(--c3);
+  border-radius: 10px 6px 11px 5px;
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: background var(--m-hover) var(--ease);
+}
+
+.icls-move-link {
+  color: var(--c1);
+  border-color: var(--c1);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icls .tb:hover {
+  background: var(--c3t);
+}
+
+.icls-move-link:hover {
+  background: var(--c1t);
+}
+
+.icls .ta {
+  display: none;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-left: 3px solid var(--c3);
+  background: var(--c3t);
+  border-radius: 2px 10px 10px 2px;
+}
+
+.icls .ta .mb {
+  background: var(--paper);
+  margin: 10px 0 0;
+}
+
+.icls .think.open .ta {
+  display: block;
+}
+
+.icls .think.open .tb {
+  display: none;
+}
+
+/* L9 fix: keep (?) masks strictly single-line */
+.icls .icls-mask-nowrap {
+  white-space: nowrap;
+  display: inline-block;
+  font: 600 0.92em 'JetBrains Mono', 'Space Mono', monospace;
+  color: var(--c3);
+  padding: 0 2px;
+}
+
+/* the one control the text holds: put the sliders back */
+.icls .rs {
+  font: 600 15px 'Inter Read', sans-serif;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-top: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ---------- Ruled L3+ Ledgers & Tables (strictly dark --ink headers, never pale lavender) ---------- */
+.icls-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 14px 0 8px;
+}
+
+.icls-table,
+.icls .notes table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16.5px;
+  margin: 0;
+}
+
+.icls-table th,
+.icls .notes th {
+  text-align: left;
+  font: 700 11.5px 'Space Mono', monospace;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--ink);
+  padding: 0 10px 9px;
+  border-bottom: 1.5px solid var(--ink);
+}
+
+.icls-table th.r,
+.icls .notes th.r {
+  text-align: right;
+}
+
+.icls-table td,
+.icls .notes td {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: baseline;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+/* Worked Calculation Breakdown */
+.icls-worked td.icls-worked-step {
+  font: 700 12px 'Space Mono', monospace;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--kc, var(--c3));
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.icls-worked {
+  table-layout: auto;
+  width: 100%;
+  max-width: 100%;
+}
+
+.icls-worked td.icls-worked-mid {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+
+.icls-worked-eq.mb {
+  margin: 2px 0;
+  padding: 10px 12px;
+  text-align: left;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.icls-worked-eq .katex {
+  font-size: 1.28em;
+}
+
+.icls-worked-eq .katex .frac-line {
+  border-bottom-width: 0.065em;
+  min-height: 1.6px;
+}
+
+.icls-worked-prefix {
+  font: 700 12.5px 'Space Mono', monospace;
+  color: var(--soft);
+  margin-right: 6px;
+}
+
+.icls-worked-note {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--soft);
+}
+
+.icls-worked td.icls-worked-res {
+  font: 600 16px 'JetBrains Mono', 'Space Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: break-word;
+  color: var(--kc, var(--ink));
+  vertical-align: middle;
+}
+
+/* Do Not Confuse ledger */
+.icls-dnc-neq {
+  text-align: center;
+  width: 36px;
+  font: 700 22px/1 'Shantell Sans', serif;
+  color: var(--c2);
+  user-select: none;
+}
+
+/* Errata table */
+.icls-errata-star {
+  color: var(--c3);
+  font-weight: 700;
+  margin-right: 6px;
+}
+
+/* Symbol Ledger & Rule Sentence */
+.icls-rule-sentence {
+  margin: 0 0 18px;
+  padding: 16px 20px;
+  background: var(--card);
+  border-left: 4px solid var(--c3);
+  border-radius: 4px 12px 10px 4px;
+  box-shadow: 4px 4px 0 var(--c1s);
+  max-width: 64ch;
+}
+
+.icls-rule-sentence-kick {
+  font: 700 11px 'Space Mono', monospace;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--c3);
+  margin-bottom: 6px;
+}
+
+.icls .notes td.sym,
+.icls-ledger td.sym {
+  white-space: nowrap;
+  text-align: center;
+}
+
+.icls .notes td.sym .katex,
+.icls-ledger td.sym .katex {
+  font-size: 1.15em;
+}
+
+.icls .notes td.now,
+.icls-ledger td.now {
+  font: 600 16.5px 'JetBrains Mono', 'Space Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--ink);
+}
+
+.icls-ledger td.unit {
+  font-size: 15px;
+  color: var(--soft);
+  white-space: nowrap;
+}
+
+.icls .moves {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.icls .moves div {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--card);
+  border-radius: 11px 7px 12px 6px;
+}
+
+.icls .moves b {
+  font: 700 12px 'Space Mono', monospace;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--c3);
+}
+
+.icls .moves .katex {
+  font-size: 1.15em;
+}
+
+/* Read Next + Provenance + Sources */
+.icls .nextl {
+  margin-top: 10px;
+  padding: 16px 18px;
+  border: 1.5px dashed var(--soft);
+  border-radius: 12px 8px 13px 7px;
+  color: var(--ink);
+  max-width: 64ch;
+}
+
+.icls .nextl b {
+  color: var(--ink);
+}
+
+.icls-provenance td.pk {
+  font: 700 11.5px 'Space Mono', monospace;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--c3);
+  white-space: nowrap;
+  width: 132px;
+}
+
+.icls-sources {
+  margin: 14px 0 0;
+  padding-left: 20px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ink);
+  max-width: 64ch;
+}
+
+/* Tap-to-explain symbol chip popover */
+.icls-chip-pop {
+  position: fixed;
+  z-index: 800;
+  max-width: min(320px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 12px 14px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 12px 8px 13px 7px / 8px 13px 7px 12px;
+  box-shadow: 5px 5px 0 var(--c1s);
+  font: 430 15.5px/1.45 'Inter Read', sans-serif;
+}
+
+.icls-chip-pop[hidden] {
+  display: none;
+}
+
+.icls-chip-pop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.icls-chip-pop-sym {
+  font-weight: 700;
+  color: var(--sc, var(--c1));
+}
+
+.icls-chip-pop-now {
+  font: 600 15px 'JetBrains Mono', 'Space Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--sc, var(--c1));
+}
+
+.icls-chip-pop-name {
+  color: var(--ink);
+}
+
+/* ---------- Mobile layout floor & comfort ---------- */
+@media (max-width: 640px) {
+  :root {
+    --page-w: calc(100vw - 32px);
+  }
+  html.icls-page body,
+  .icls {
+    font-size: 17px;
+    line-height: 1.6;
+  }
+  .icls {
+    padding: 24px 0 80px;
+  }
+  .icls .cover {
+    margin-bottom: 28px;
+  }
+  .icls .cover h1 {
+    font-size: clamp(28px, 7.6vw, 40px);
+  }
+  .icls .cover p {
+    font-size: 18px;
+  }
+  .icls .fside {
+    padding-left: 12px;
+  }
+  .icls .fg {
+    width: 100%;
+  }
+  .icls .st::before,
+  .icls .st.listening::after {
+    left: -12px;
+  }
+}
+
+/* capture (?still=1): every fade and sheet animation lands at once */
+html.icls-still .icls *,
+html.icls-still .icls *::before {
+  transition: none !important;
+  animation: none !important;
+}

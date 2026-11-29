@@ -1,0 +1,183 @@
+1
+00:00:00,000 --> 00:00:04,800
+How can a computer find one name among a million in twenty looks?
+
+2
+00:00:04,800 --> 00:00:07,967
+Imagine a list holding one million names.
+
+3
+00:00:07,967 --> 00:00:11,567
+Hidden inside is one name you want, Kai.
+
+4
+00:00:11,567 --> 00:00:14,133
+You get only twenty looks to find it.
+
+5
+00:00:14,133 --> 00:00:18,367
+How can twenty looks ever cover so many names?
+
+6
+00:00:18,367 --> 00:00:21,600
+Test the obvious guess on fifteen names first.
+
+7
+00:00:21,600 --> 00:00:25,100
+Suppose you are hunting for Kai near the right.
+
+8
+00:00:25,100 --> 00:00:28,167
+You start at the front and check one by one.
+
+9
+00:00:28,167 --> 00:00:31,667
+It takes eleven looks just to reach Kai.
+
+10
+00:00:31,667 --> 00:00:35,367
+On one million names, that takes one million looks.
+
+11
+00:00:35,367 --> 00:00:40,100
+Checking one by one fails our budget completely.
+
+12
+00:00:40,100 --> 00:00:42,967
+Why did we check every name along the way?
+
+13
+00:00:42,967 --> 00:00:47,200
+Look closer: these names run in order from A to O.
+
+14
+00:00:47,200 --> 00:00:50,233
+The books call an ordered list a sorted list.
+
+15
+00:00:50,233 --> 00:00:54,233
+Because it is sorted, one look splits the whole list.
+
+16
+00:00:54,233 --> 00:00:57,767
+Hunt for Kai again in these fifteen sorted names.
+
+17
+00:00:57,767 --> 00:01:00,833
+Skip the front and look right at the middle, Hal.
+
+18
+00:01:00,833 --> 00:01:04,100
+The books call this middle spot the midpoint.
+
+19
+00:01:04,100 --> 00:01:06,700
+Kai comes after Hal in the alphabet.
+
+20
+00:01:06,700 --> 00:01:10,533
+So all eight names up to Hal drop out at once.
+
+21
+00:01:10,533 --> 00:01:14,067
+Seven names remain, and the new midpoint is Leo.
+
+22
+00:01:14,067 --> 00:01:18,067
+Kai comes before Leo, so drop the right side.
+
+23
+00:01:18,067 --> 00:01:21,467
+Only three names remain; the midpoint is Joe.
+
+24
+00:01:21,467 --> 00:01:25,500
+Kai comes after Joe, leaving just one spot.
+
+25
+00:01:25,500 --> 00:01:27,767
+Look four lands straight on Kai.
+
+26
+00:01:27,767 --> 00:01:32,533
+Cutting the list in half each look is binary search.
+
+27
+00:01:32,533 --> 00:01:35,767
+Now test binary search on Dan near the left.
+
+28
+00:01:35,767 --> 00:01:39,667
+Checking Hal rules out the right half on look one.
+
+29
+00:01:39,667 --> 00:01:43,667
+The next midpoint is Dan himself: found in two looks.
+
+30
+00:01:43,667 --> 00:01:47,800
+At worst it needs four looks, and often fewer.
+
+31
+00:01:47,800 --> 00:01:51,067
+Now watch what halving does to one million names.
+
+32
+00:01:51,067 --> 00:01:54,467
+Look one cuts it down to five hundred thousand.
+
+33
+00:01:54,467 --> 00:01:58,433
+Look two leaves only two hundred and fifty thousand.
+
+34
+00:01:58,433 --> 00:02:03,000
+By look ten, under a thousand remain; look twenty reaches one.
+
+35
+00:02:03,000 --> 00:02:07,200
+Twenty looks conquer over one million names.
+
+36
+00:02:07,200 --> 00:02:10,533
+Call N the number of names in your sorted list.
+
+37
+00:02:10,533 --> 00:02:13,800
+Call k the most looks you could ever need.
+
+38
+00:02:13,800 --> 00:02:17,000
+How many times N halves is log base two of N.
+
+39
+00:02:17,000 --> 00:02:19,933
+The books call that halving count a logarithm.
+
+40
+00:02:19,933 --> 00:02:24,267
+For one million, that logarithm is twenty.
+
+41
+00:02:24,267 --> 00:02:27,867
+Now break one rule: scramble the fifteen names.
+
+42
+00:02:27,867 --> 00:02:31,800
+Kai sits on the left, out of alphabetical order.
+
+43
+00:02:31,800 --> 00:02:34,767
+Binary search still checks the midpoint, Hal.
+
+44
+00:02:34,767 --> 00:02:38,000
+K comes after H, so it throws away Kai.
+
+45
+00:02:38,000 --> 00:02:43,033
+Without sorted order, binary search misses the target.
+
+46
+00:02:43,033 --> 00:02:47,200
+Binary search halves a sorted list on every look.

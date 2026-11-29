@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fable lesson</title>
+<link rel="stylesheet" href="../engine-s6/engine/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="kernel/fonts.css">
+<style>
+  /* player chrome: small, quiet, system font, always below the stage (never on top of it) */
+  :root { --s: 0.5; --bg: #2a2630; --fg: #f2eee8; --line: rgba(242, 238, 232, 0.35); }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); }
+  body { font: 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #player { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  #frame { position: relative; flex: none; width: calc(1920px * var(--s)); height: calc(1080px * var(--s)); box-shadow: 0 2px 18px rgba(0, 0, 0, 0.28); }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform: scale(var(--s)); transform-origin: 0 0; background: var(--bg); cursor: pointer; }
+  #stage svg { position: absolute; left: 0; top: 0; display: block; }
+  #stage .leaving { animation: fb-out 220ms ease forwards; pointer-events: none; }
+  #stage .enter .fresh { animation: fb-in 450ms ease 220ms both; }
+  @keyframes fb-out { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes fb-in { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #stage .leaving { animation: none; opacity: 0; } #stage .enter .fresh { animation: none; } }
+
+  #live { display: flex; align-items: center; gap: 14px; flex: none; }
+  #live[hidden] { display: none; }
+  #live label { font-weight: 600; font-size: 15px; }
+  #knobOut { min-width: 4.5em; font: 600 18px/1 ui-monospace, Menlo, Consolas, monospace; }
+  #knob { -webkit-appearance: none; appearance: none; width: min(620px, 70vw); height: 34px; background: transparent; margin: 0; }
+  #knob::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); }
+  #knob::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
+  #knob::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -12px; border-radius: 50%; background: var(--fg); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--line); cursor: grab; }
+  #knob::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%; background: var(--fg); border: 3px solid var(--bg); cursor: grab; }
+
+  #bar { display: flex; align-items: center; gap: 8px; flex: none; opacity: 0.85; }
+  #bar button { font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--line); border-radius: 6px; height: 32px; min-width: 32px; padding: 0 10px; cursor: pointer; }
+  #bar button:hover { border-color: var(--fg); }
+  #bar button[disabled] { opacity: 0.35; cursor: default; }
+  #dots { display: flex; gap: 2px; }
+  #dots button { border: 0; min-width: 0; width: 24px; height: 24px; padding: 0; border-radius: 50%; position: relative; }
+  #dots button::after { content: ""; position: absolute; left: 7px; top: 7px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--fg); box-sizing: border-box; opacity: 0.6; }
+  #dots button.done::after { background: var(--fg); opacity: 0.6; }
+  #dots button[aria-current="step"]::after { background: var(--fg); opacity: 1; transform: scale(1.3); }
+  #prev, #next { font-size: 18px; line-height: 1; }
+  #count { min-width: 3.5em; text-align: center; font-variant-numeric: tabular-nums; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* shot=1: the bare 1920 x 1080 stage, no chrome */
+  html.shot #player { position: static; display: block; }
+  html.shot #frame { width: 1920px; height: 1080px; box-shadow: none; }
+  html.shot #stage { transform: none; cursor: default; }
+  html.shot #live, html.shot #bar { display: none !important; }
+</style>
+<script src="../engine-s6/engine/vendor/katex/katex.min.js"></script>
+<script src="kernel/fable.js"></script>
+<script src="kernel/kit.js"></script>
+<script src="kernel/bio.js"></script>
+<script src="content/data.js"></script>
+<script src="content/figs.js"></script>
+<script src="kernel/lesson.js"></script>
+<!--fable:bundle-->
+</head><body>
+<main id="player" aria-label="Lesson player">
+  <div id="frame"><div id="stage" role="img" aria-label="Lesson figure"></div></div>
+  <div id="live" hidden>
+    <label for="knob" id="knobLabel">value</label>
+    <input type="range" id="knob" aria-describedby="knobHint">
+    <output id="knobOut" for="knob"></output>
+    <span id="knobHint" class="vh">Drag or press Up and Down to change the value.</span>
+  </div>
+  <nav id="bar" aria-label="Lesson steps">
+    <button id="prev" type="button" aria-label="Previous step">&#8592;</button>
+    <div id="dots" role="group" aria-label="Go to step"></div>
+    <button id="next" type="button" aria-label="Next step">&#8594;</button>
+    <span id="count" aria-live="polite"></span>
+    <button id="themeBtn" type="button" hidden aria-pressed="false">Night</button>
+  </nav>
+</main>
+<script>
+/* Fable lesson player.  lesson.html?l=<lesson>&t=<theme>&s=<step>[&v=<live value>][&shot=1][&selftest=1] */
+(function () {
+  'use strict';
+  var F = window.Fable, Q = new URLSearchParams(location.search), B = window.FABLE_BUNDLE || null;
+  var SAFE = /^[\w-]+$/;
+  function param(k, d) { var v = Q.get(k); return v && SAFE.test(v) ? v : d; }
+  var shot = Q.get('shot') === '1', selftest = Q.get('selftest') === '1';
+  var state = { l: param('l', B ? B.lesson : '_demo'), t: param('t', 'press'), s: +Q.get('s') || 1, v: Q.get('v') != null && Q.get('v') !== '' ? +Q.get('v') : null };
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $('stage'), knob = $('knob'), cur = null, L = null;
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var stats = (window.__fableStats = { draft: [], full: [] });
+  var out = { ok: false, issues: [], error: null };
+  if (shot) document.documentElement.classList.add('shot');
+
+  function load(src) {
+    return new Promise(function (res) {
+      var s = document.createElement('script'); s.src = src;
+      s.onload = function () { res(true); };
+      s.onerror = function () { s.remove(); res(false); };
+      document.head.appendChild(s);
+    });
+  }
+  function seq(list) { return list.reduce(function (p, src) { return p.then(function () { return load(src); }); }, Promise.resolve()); }
+  /* tolerant: a missing theme file is skipped. press is loaded before pressnight (night may build on day). */
+  function loadAll() {
+    if (B) return Promise.resolve();
+    var want = ['press', 'pressnight'];
+    if (want.indexOf(state.t) < 0) want.push(state.t);
+    return seq(want.map(function (t) { return 'directions/' + t + '/theme.js'; }))
+      .then(function () { if (!F.themes[state.t] && !F.themes.press && !F.themes.plate) return load('directions/plate/theme.js'); })
+      .then(function () { if (!F.lessons[state.l]) return load('lessons/' + state.l + '.js'); });
+  }
+  function pickTheme() {
+    if (!F.themes[state.t]) state.t = F.themes.press ? 'press' : F.themes.plate ? 'plate' : Object.keys(F.themes)[0];
+  }
+  var twin = { press: 'pressnight', pressnight: 'press' };
+
+  function setUrl() {
+    if (shot || selftest) return;
+    var q = new URLSearchParams({ l: state.l, t: state.t, s: state.s });
+    var st = L.steps[state.s - 1];
+    if (st.live && state.v != null && state.v !== st.live.value) q.set('v', state.v);
+    try { history.replaceState(null, '', '?' + q.toString()); } catch (e) { /* sandboxed or opaque origin */ }
+  }
+  function colours() {
+    var T = F.themes[state.t], paper = T.paper.color, C = F.color;
+    var bg = C.mix(paper, '#000000', T.kind === 'dark' ? 0.25 : 0.16);
+    var fg = C.lum(bg) > 0.3 ? '#1d1a22' : '#f2eee8';
+    var r = document.documentElement.style;
+    r.setProperty('--bg', bg); r.setProperty('--fg', fg);
+    r.setProperty('--line', fg === '#1d1a22' ? 'rgba(29,26,34,0.35)' : 'rgba(242,238,232,0.35)');
+  }
+  function fit() {
+    if (shot) { document.documentElement.style.setProperty('--s', 1); return; }
+    var chrome = $('bar').offsetHeight + ($('live').hidden ? 0 : $('live').offsetHeight + 12) + 12 + 24;
+    var s = Math.min((innerWidth - 24) / 1920, (innerHeight - chrome) / 1080);
+    document.documentElement.style.setProperty('--s', Math.max(0.05, s));
+  }
+
+  /* draw one step. mode: 'step' (cross-fade + fresh fade-in), 'draft' or 'full' (live redraw in place) */
+  function draw(mode) {
+    var t0 = performance.now(), draft = mode === 'draft', r;
+    r = F.runStep(state.l, state.s, state.t, null, { v: state.v, draft: draft });
+    var svg = r.S.svg, ms = performance.now() - t0;
+    stage.querySelectorAll('.leaving').forEach(function (e) { e.remove(); });
+    if (mode === 'step' && cur && !shot && !reduce) {
+      stage.insertBefore(svg, cur);
+      var old = cur; old.classList.add('leaving');
+      setTimeout(function () { old.remove(); }, 260);
+    } else { if (cur) cur.remove(); stage.appendChild(svg); }
+    if ((mode === 'step' || mode === 'init') && !shot) svg.classList.add('enter');
+    cur = svg;
+    if (mode === 'draft' || mode === 'full') {
+      requestAnimationFrame(function () { requestAnimationFrame(function () {   /* 2nd frame: the new svg was painted */
+        var tf = performance.now() - t0;
+        stats[draft ? 'draft' : 'full'].push({ build: +ms.toFixed(1), frame: +tf.toFixed(1) });
+        console.info('[fable] ' + (draft ? 'draft' : 'full') + ' render: build ' + ms.toFixed(1) + ' ms, to painted frame ' + tf.toFixed(1) + ' ms');
+      }); });
+    }
+    return r;
+  }
+
+  function buildChrome() {
+    var dots = $('dots'); dots.innerHTML = '';
+    L.steps.forEach(function (st, i) {
+      var b = document.createElement('button'); b.type = 'button';
+      b.setAttribute('aria-label', 'Step ' + (i + 1) + ': ' + st.title);
+      b.title = (i + 1) + '. ' + st.title;
+      b.addEventListener('click', function () { go(i + 1); });
+      dots.appendChild(b);
+    });
+    var tb = $('themeBtn');
+    tb.hidden = !(twin[state.t] && F.themes.press && F.themes.pressnight);
+  }
+  function syncChrome() {
+    var n = L.steps.length, st = L.steps[state.s - 1];
+    $('count').textContent = state.s + ' / ' + n;
+    $('prev').disabled = state.s <= 1; $('next').disabled = state.s >= n;
+    Array.prototype.forEach.call($('dots').children, function (b, i) {
+      b.classList.toggle('done', i + 1 < state.s);
+      if (i + 1 === state.s) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+    });
+    var tb = $('themeBtn'), night = state.t === 'pressnight';
+    tb.textContent = night ? 'Day' : 'Night'; tb.setAttribute('aria-pressed', String(night));
+    tb.setAttribute('aria-label', night ? 'Switch to day theme' : 'Switch to night theme');
+    var live = $('live');
+    if (st.live) {
+      var lv = st.live; live.hidden = false;
+      $('knobLabel').textContent = lv.label || lv.name || 'value';
+      knob.min = lv.min; knob.max = lv.max; knob.step = lv.step || (lv.max - lv.min) / 100;
+      knob.value = state.v != null ? state.v : lv.value;
+      showValue();
+    } else live.hidden = true;
+    stage.setAttribute('aria-label', 'Step ' + state.s + ' of ' + n + ': ' + st.title + '. ' + (st.how || ''));
+    fit();
+  }
+  function decimals(lv) { var s = String(lv.step || 0.01); return s.indexOf('.') < 0 ? 0 : s.length - s.indexOf('.') - 1; }
+  function showValue() { var lv = L.steps[state.s - 1].live; if (lv) $('knobOut').textContent = (+knob.value).toFixed(decimals(lv)); }
+
+  function go(s, mode) {
+    var n = L.steps.length; s = Math.max(1, Math.min(n, s));
+    if (s === state.s && mode !== 'theme') return;
+    var st = L.steps[s - 1];
+    if (s !== state.s) state.v = st.live ? st.live.value : null;
+    state.s = s;
+    cancelLive();
+    syncChrome(); draw('step'); setUrl();
+  }
+
+  /* live knob: draft render at most once per animation frame while it moves; full render on release
+     and 150 ms after the last input */
+  var rafId = 0, fullT = 0;
+  function cancelLive() { if (rafId) cancelAnimationFrame(rafId); rafId = 0; clearTimeout(fullT); }
+  function onKnob(release) {
+    state.v = +knob.value; showValue();
+    clearTimeout(fullT);
+    if (release) { if (rafId) cancelAnimationFrame(rafId); rafId = 0; draw('full'); setUrl(); return; }
+    if (!rafId) rafId = requestAnimationFrame(function () { rafId = 0; draw('draft'); });
+    fullT = setTimeout(function () { if (rafId) cancelAnimationFrame(rafId); rafId = 0; draw('full'); setUrl(); }, 150);
+  }
+  function nudge(dir, big) {
+    var lv = L.steps[state.s - 1].live; if (!lv) return;
+    var step = +knob.step * (big ? 10 : 1), v = Math.max(lv.min, Math.min(lv.max, +knob.value + dir * step));
+    knob.value = v; onKnob(false);
+  }
+
+  function wire() {
+    knob.addEventListener('input', function () { onKnob(false); });
+    knob.addEventListener('change', function () { onKnob(true); });
+    $('prev').addEventListener('click', function () { go(state.s - 1); });
+    $('next').addEventListener('click', function () { go(state.s + 1); });
+    $('themeBtn').addEventListener('click', function () {
+      if (!twin[state.t] || !F.themes[twin[state.t]]) return;
+      state.t = twin[state.t]; colours(); go(state.s, 'theme');
+    });
+    stage.addEventListener('click', function (e) {
+      var r = stage.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+      if (x < 1 / 3) go(state.s - 1); else if (x > 2 / 3) go(state.s + 1);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      var tg = e.target, k = e.key;
+      if (tg === knob) return;                                     /* the range input handles its own keys */
+      if (tg && tg.tagName === 'BUTTON' && (k === ' ' || k === 'Enter')) return;
+      var done = true;
+      if (k === 'ArrowRight' || k === ' ' || k === 'PageDown') go(state.s + 1);
+      else if (k === 'ArrowLeft' || k === 'PageUp') go(state.s - 1);
+      else if (k === 'Home') go(1);
+      else if (k === 'End') go(L.steps.length);
+      else if (k === 'ArrowUp') nudge(1, e.shiftKey);
+      else if (k === 'ArrowDown') nudge(-1, e.shiftKey);
+      else done = false;
+      if (done) e.preventDefault();
+    });
+    addEventListener('resize', fit);
+  }
+
+  function result(extra) {
+    var s = $('fable-result') || document.createElement('script');
+    s.type = 'application/json'; s.id = 'fable-result';
+    s.textContent = JSON.stringify(Object.assign(out, extra || {}));
+    document.body.appendChild(s); document.title = 'READY';
+  }
+  function frames(k) { return new Promise(function (res) { (function f() { if (k-- <= 0) res(); else requestAnimationFrame(f); })(); }); }
+  function sig() { return cur ? cur.querySelectorAll('path').length + ':' + F.hash(cur.innerHTML) : ''; }
+
+  /* selftest=1: drive the real handlers (Right key, then the knob) and record whether the stage changed */
+  function runSelftest() {
+    var t = {}, a = sig(), s0 = state.s;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    t.rightKey = { from: s0, to: state.s, stageChanged: sig() !== a, url: location.search };
+    var live = L.steps.findIndex(function (st) { return st.live; }) + 1;
+    if (!live) return Promise.resolve(t);
+    if (state.s !== live) go(live);
+    var b = sig(), lv = L.steps[live - 1].live;
+    knob.value = lv.min + (lv.max - lv.min) * 0.6;
+    knob.dispatchEvent(new Event('input', { bubbles: true }));
+    return frames(3).then(function () {
+      t.knobInput = { value: +knob.value, v: state.v, stageChanged: sig() !== b, drafts: stats.draft.length };
+      return new Promise(function (res) { setTimeout(res, 260); });
+    }).then(function () {
+      t.knobSettled = { fulls: stats.full.length, filtersAfterFull: cur.querySelectorAll('filter').length };
+      return t;
+    });
+  }
+
+  function start() {
+    var faces = []; document.fonts.forEach(function (f) { faces.push(f.load().catch(function () {})); });
+    return Promise.all(faces).then(function () { return document.fonts.ready; });
+  }
+
+  loadAll().then(start).then(function () {
+    try {
+      pickTheme();
+      L = F.lessons[state.l];
+      if (!L) throw new Error('Fable: no lesson "' + state.l + '" (lessons/' + state.l + '.js missing?)');
+      state.s = Math.max(1, Math.min(L.steps.length, Math.round(state.s)));
+      if (state.v == null && L.steps[state.s - 1].live) state.v = L.steps[state.s - 1].live.value;
+      colours(); buildChrome(); syncChrome(); wire();
+      var r = draw('init'); setUrl();
+      out.ok = true; out.issues = r.issues;
+      Object.assign(out, { lesson: state.l, theme: state.t, step: r.step, n: r.n, v: r.v == null ? null : r.v });
+    } catch (e) {
+      out.error = String(e && e.stack || e);
+      stage.textContent = out.error; stage.style.color = '#fff'; stage.style.font = '28px monospace'; stage.style.whiteSpace = 'pre-wrap';
+    }
+    if (selftest && out.ok) return runSelftest().then(function (t) { result({ selftest: t }); }, function (e) { result({ selftest: { error: String(e) } }); });
+    result();
+  });
+})();
+</script></body></html>

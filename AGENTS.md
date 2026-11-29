@@ -5,7 +5,7 @@
 - The tag `fable-v1` marks the first lock of the plugin. It is the rollback point.
 - Every change goes on a new branch `fable/<topic>`, cut from `fable/plugin`. One backlog topic per branch and per session.
 - Nobody commits directly on `fable/plugin`. The only exception is the merge of a topic branch that passed `studio gate --base <sha> --head <sha> --decision merge-stable`. After each merge, the next tag follows: `fable-v2`, `fable-v3`, and so on.
-- Never push without asking the owner. Nothing has been pushed so far.
+- Never push without asking the owner. The owner approved one push on 2026-11-29: `fable/plugin` and the tag `fable-v1` are on the private remote `origin`.
 
 ## Scope
 - In scope: `plugin-fable/` (the plugin: `SKILL.md`, the `AUTHOR.md` guide, the `bin/fable` command-line tool, `kit/`, `test/`), `.studio/`, `reference/` and `atelier/`.

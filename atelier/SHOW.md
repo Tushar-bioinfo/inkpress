@@ -20,4 +20,8 @@ After (`ls reference atelier`):
 - `plugin-fable/` is unchanged from `fable-v1`.
 
 ## Checks run
-Filled by coordinator.
+Seen on 2026-11-29:
+- `studio guard check-docs`: PASS.
+- `studio verify unit` at commit `ca04ac2`: PASS, exit 0, 69.93 s.
+- `git diff --stat fable-v1 -- plugin-fable`: empty, so the reference build that passed for `fable-v1` still stands.
+- Not run: the `merge-stable` gate, because it needs the owner's `studio approve`.

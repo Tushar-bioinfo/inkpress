@@ -1,0 +1,52 @@
+# fable-video
+
+Narrated teaching videos on any topic, in the Overprint look: pink and violet ink on warm paper. One picture per
+scene stays still; a light walks over it one part per spoken clause, the camera leans in and pulls back, and a calm
+local voice builds the idea by hand, then ties each piece to its textbook term and its symbol. Text on screen is
+names and numbers only. An AI agent writes one film file; the `fable` tool checks it, renders it and encodes it.
+
+**Output** per film, in `out/<id>/`: `<id>.mp4` (1920 x 1080, 30 fps, at most 19.8 MB) with voice, `<id>.srt`,
+`script.md` (the spoken text beside what is on screen), storyboard sheets (`sheet-N.png`) and `proof.png` (8 frames
+of the motion).
+
+## Needs
+
+- node 22 or newer (no npm packages)
+- Google Chrome (headless; set `CHROME_PATH` if it is not found)
+- ffmpeg
+- a local Kokoro voice: python with `kokoro_onnx` and the model files (`KOKORO_PYTHON`, `KOKORO_MODEL`,
+  `KOKORO_VOICES`; default: the Inkpress audio install under `~/.inkpress`)
+
+`fable doctor` checks each one and says how to point to it.
+
+## Commands
+
+Run from your project folder (or add `--dir <project>`); films live in `films/<id>.js`, output goes to `out/<id>/`.
+
+| command | does |
+|---|---|
+| `fable doctor` | checks node, Chrome, ffmpeg and the voice |
+| `fable new <id> [--title "..."]` | writes `films/<id>.js` from the template; never overwrites |
+| `fable plan <id> [--table]` | text only: story and pace problems, totals; `--table` adds one line per beat |
+| `fable check <id> [--only 3,4]` | one still per beat, picture lint, storyboard sheets |
+| `fable still <id> <shot>[.<beat>] [--p 0.5]` | one full-size PNG of one beat, or mid-motion |
+| `fable voice <id>` | speaks each beat with the local voice; cached by text |
+| `fable build <id> [--only 3,4] [--workers 4] [--crf 20]` | check, voice, MP4, proof image; `--only` makes `<id>-clip.mp4` |
+| `fable example [name]` | lists the example films, or prints one's path |
+
+Exit codes: 0 ok, 1 lint or build failed, 2 usage or environment. Voice and speed are set in the film
+(`Fable.film({ voice, speed })`). Temp files go to `$FABLE_TMP` (or the system temp folder) and are removed.
+Nothing is written inside this folder at run time. A 3-minute film builds in about 6 to 11 minutes on 6 cores.
+
+## Install
+
+Link or copy this folder as a skill named `fable-video` (for example `~/.claude/skills/fable-video`). To use the
+subagents, also link `agents/fable-author.md` and `agents/fable-critic.md` into your agents folder.
+
+## Files
+
+- `SKILL.md`: the agent's workflow. `AUTHOR.md`: the one guide for writing a film (form, teaching, API, drawing
+  kit, motion basics).
+- `agents/`: `fable-author` (makes one film from a topic) and `fable-critic` (fresh-eyes review of the sheets).
+- `bin/fable`, `kit/`: the tool and the drawing kit. `examples/`: finished films (`spread` is the teaching model).
+- `test/smoke.sh` (20 to 40 s), `test/regress.sh` (about 70 s), `test/refs.sh` (builds the examples in full).

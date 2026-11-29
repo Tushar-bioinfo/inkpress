@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+// fable: make a narrated teaching film from one film file. Project = current directory, or --dir <path>.
+// Exit 0 ok, 1 lint / check failed, 2 usage or environment.
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(HERE, '..'), KIT = join(ROOT, 'kit');
+const USAGE = `usage: fable <command> [--dir <project>]   (project = cwd; films/<id>.js in, out/<id>/ out)
+  doctor                              check node >= 22, Chrome, ffmpeg, Kokoro voice
+  new <id> [--title "..."]            write films/<id>.js from the template
+  plan <id> [--table|--brief]         beat table + plan lint, text only (fast; run until clean)
+  check <id> [--only a,b] [--workers N]   one still per beat, lint, sheets
+  still <id> <shot>[.<beat>] [--p 0.5]    one full-size PNG
+  voice <id>                          local Kokoro voice, cached by text/voice/speed
+  build <id> [--only a,b] [--workers N] [--crf 20]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
+  example [name]                      list the example films, or print one's path
+flags: --verbose (all lines), --dir <project>. Docs: ${join(ROOT, 'AUTHOR.md')}`;
+
+const VALUE = new Set(['dir', 'only', 'workers', 'p', 'title', 'crf']);
+const BOOL = new Set(['verbose', 'brief', 'table', 'help']);
+function parse(argv) {
+  const pos = [], o = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') { pos.push(...argv.slice(i + 1)); break; }
+    if (a === '-h' || a === '--help') { o.help = true; continue; }
+    if (a.startsWith('-') && !a.startsWith('--')) throw usage(`unknown flag ${a} | fix: use --flags (or -h for help)`);
+    if (a.startsWith('--')) {
+      const raw = a.slice(2), eq = raw.indexOf('='), hasEq = eq >= 0;
+      const k = hasEq ? raw.slice(0, eq) : raw;
+      if (k === 'look') throw usage('--look is not supported: one look only (riso) | fix: remove --look');
+      if (k === 'voice' || k === 'speed') throw usage(`--${k} was removed; set ${k} in Fable.film({ ${k} }) | fix: remove --${k}`);
+      if (!VALUE.has(k) && !BOOL.has(k)) throw usage(`unknown flag --${k} | fix: run fable --help`);
+      if (BOOL.has(k)) {
+        if (hasEq) throw usage(`boolean flag --${k} takes no value | fix: pass --${k} without =`);
+        o[k] = true;
+      } else {
+        let v;
+        if (hasEq) v = raw.slice(eq + 1);
+        else { if (i + 1 >= argv.length) throw usage(`--${k} needs a value | fix: pass --${k} <value>`); v = argv[++i]; }
+        o[k] = v;
+      }
+      continue;
+    }
+    pos.push(a);
+  }
+  numOpt(o, 'workers', 1, 16, true);
+  numOpt(o, 'crf', 0, 51, true);
+  numOpt(o, 'p', 0, 1, false);
+  return { pos, o };
+}
+function numOpt(o, k, min, max, intOnly) {
+  if (o[k] === undefined) return;
+  const raw = String(o[k]).trim();
+  if (!raw) throw usage(`--${k} needs a number (${min}..${max}) | fix: pass --${k} <number>`);
+  const n = Number(raw);
+  if (!Number.isFinite(n) || (intOnly && !Number.isInteger(n)) || n < min || n > max) {
+    throw usage(`--${k} "${o[k]}" must be ${intOnly ? 'an integer' : 'a number'} ${min}..${max} | fix: pass --${k} within ${min}..${max}`);
+  }
+  o[k] = n;
+}
+class Usage extends Error {}
+function usage(msg) { return new Usage(msg); }
+
+async function doctor() {
+  let bad = 0;
+  const line = (ok, name, msg) => { console.log(`${ok ? 'ok     ' : 'missing'} ${name.padEnd(8)} ${msg}`); if (!ok) bad++; };
+  const nv = +process.versions.node.split('.')[0];
+  line(nv >= 22, 'node', `v${process.versions.node}${nv >= 22 ? '' : ' (need >= 22 | fix: install Node 22+)'}`);
+  const { resolveChrome } = await import(join(KIT, 'tools', 'chrome.mjs'));
+  const chromeSpec = process.env.CHROME_PATH || '/usr/bin/google-chrome';
+  const chrome = resolveChrome(chromeSpec);
+  const cv = chrome ? spawnSync(chrome, ['--version'], { encoding: 'utf8', timeout: 15000 }) : null;
+  line(!!(cv && cv.status === 0), 'chrome', cv && cv.status === 0 ? `${cv.stdout.trim()} (${chrome})` : `${chromeSpec} not runnable | fix: set CHROME_PATH`);
+  for (const tool of ['ffmpeg', 'ffprobe']) {
+    const r = spawnSync(tool, ['-version'], { encoding: 'utf8' });
+    line(r.status === 0, tool, r.status === 0 ? r.stdout.split('\n')[0].split(' ').slice(0, 3).join(' ') : 'not on PATH | fix: install ffmpeg (needs libx264 + aac)');
+  }
+  const { VOICE } = await import(join(KIT, 'tools', 'voice.mjs'));
+  let pyOk = existsSync(VOICE.python), pyMsg = VOICE.python;
+  if (pyOk) {
+    const r = spawnSync(VOICE.python, ['-c', 'import kokoro_onnx, numpy'], { encoding: 'utf8', timeout: 60000 });
+    if (r.status !== 0) { pyOk = false; pyMsg += ' cannot import kokoro_onnx'; }
+  }
+  line(pyOk, 'voice-py', pyOk ? pyMsg : `${pyMsg} | fix: set KOKORO_PYTHON (a python with kokoro_onnx, numpy)`);
+  line(existsSync(VOICE.model), 'model', existsSync(VOICE.model) ? VOICE.model : `${VOICE.model} | fix: set KOKORO_MODEL (kokoro-v1.0.onnx)`);
+  line(existsSync(VOICE.voices), 'voices', existsSync(VOICE.voices) ? VOICE.voices : `${VOICE.voices} | fix: set KOKORO_VOICES (voices-v1.0.bin)`);
+  console.log(bad ? `${bad} missing (no voice = silent mp4 with estimated timing)` : 'all ok');
+  return bad ? 2 : 0;
+}
+
+function newFilm(dir, id, o) {
+  if (!id || !/^[\w-]+$/.test(id)) throw usage('usage: fable new <id> [--title "..."] | fix: use letters, digits, - or _ for id');
+  const f = join(dir, 'films', id + '.js');
+  if (existsSync(f)) { console.log(`exists, not overwritten: ${f} | fix: choose another id or remove the file`); return 1; }
+  const rawTitle = typeof o.title === 'string' ? o.title : id.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const safeTitle = rawTitle.replace(/[\r\n]+/g, ' ').replace(/\*\//g, '* /').trim() || id;
+  const jsTitle = safeTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const src = readFileSync(join(KIT, 'template', 'film.js'), 'utf8').replaceAll('__ID__', () => id).replaceAll('__TITLE__', () => jsTitle);
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f, src);
+  console.log(f);
+  return 0;
+}
+
+function example(name) {
+  const dir = join(ROOT, 'examples'), all = readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)).sort();
+  if (!name) {
+    for (const n of all) console.log(join(dir, n + '.js'));
+    console.log('use one: cp "$(fable example <name>)" films/ && fable plan <name>');
+    return 0;
+  }
+  if (!all.includes(name)) throw usage(`no example "${name}" (examples: ${all.join(', ')}) | fix: pick one of ${all.join(', ')}`);
+  console.log(join(dir, name + '.js'));
+  return 0;
+}
+
+async function main() {
+  const { pos, o } = parse(process.argv.slice(2));
+  const cmd = pos[0];
+  if (!cmd || o.help) { console.log(USAGE); return cmd || o.help ? 0 : 2; }
+  const dir = resolve(typeof o.dir === 'string' ? o.dir : process.cwd());
+  if (cmd === 'doctor') return doctor();
+  if (cmd === 'new') return newFilm(dir, pos[1], o);
+  if (cmd === 'example') return example(pos[1]);
+  if (!['plan', 'check', 'still', 'voice', 'build'].includes(cmd)) { console.log(`unknown command "${cmd}" | fix: run fable --help`); return 2; }
+  if (!pos[1]) throw usage(`fable ${cmd} needs <id> (films/<id>.js in ${dir}) | fix: pass a film id`);
+  const F = await import(join(KIT, 'tools', 'film.mjs'));
+  const fp = F.filmPaths(dir, pos[1]);
+  if (cmd === 'plan') return F.plan(fp, o);
+  if (cmd === 'check') return F.check(fp, o);
+  if (cmd === 'still') return F.still(fp, pos[2], o);
+  if (cmd === 'voice') return F.voice(fp, o);
+  if (cmd === 'build') return F.build(fp, o);
+}
+
+main().then((code) => process.exit(code || 0), (e) => {
+  const name = e && e.constructor && e.constructor.name;
+  const msg = String((e && e.message) || e).split('\n')[0];
+  const hasFix = /\bfix:/.test(msg);
+  if (e instanceof Usage || name === 'UsageError' || name === 'EnvError') {
+    console.log(`error: ${msg}${hasFix ? '' : ' | fix: run fable --help'}`);
+    process.exit(2);
+  }
+  if (name === 'FilmError') {
+    console.log(`error: ${msg}${hasFix ? '' : ' | fix: open the film file at that line; fable plan shows load errors fast'}`);
+    process.exit(1);
+  }
+  console.log(`error: ${msg}${hasFix ? '' : ' | fix: run with FABLE_DEBUG=1 for stack'}${process.env.FABLE_DEBUG ? '\n' + e.stack : ''}`);
+  process.exit(1);
+});

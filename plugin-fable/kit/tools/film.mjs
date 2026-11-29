@@ -1,0 +1,709 @@
+// Fable plugin engine: plan, check (beat stills + lint + sheets), still, build (voice -> mp4 -> proof).
+// Project layout: <dir>/films/<id>.js in, <dir>/out/<id>/ out. Nothing is written inside the plugin folder.
+// One look only: riso (Overprint). Speed: persistent warm Chrome workers, cached backs, identical frames linked.
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, linkSync, statSync, readdirSync, rmSync, copyFileSync, renameSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { cpus } from 'node:os';
+import { join, dirname, resolve, relative, isAbsolute } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { launch, tempDir, dropTemp, killAll, trackProc, onCleanup, EnvError, TMP, temps } from './chrome.mjs';
+import { planLint, LEAN } from './plan.mjs';
+import { speak, freshDurations, voiceMissing } from './voice.mjs';
+import { proofImage, pickMoments } from './proof.mjs';
+
+export const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const LOOK = 'riso';
+const FPS = 30, MAX_BYTES = 19.8e6, SHEET_PAGE = 24, MAX_LINES = 40;
+
+export class FilmError extends Error {}
+export class UsageError extends Error {}
+const pad2 = (n) => String(n).padStart(2, '0');
+const asList = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+const defaultWorkers = () => Math.max(1, Math.min(4, cpus().length - 2));
+export const show = (p) => { const r = relative(process.cwd(), p); return r && !r.startsWith('..') && !isAbsolute(r) ? r : p; };
+
+function rejectLook(o) {
+  if (o && o.look != null) throw new UsageError('--look is not supported: one look only (riso) | fix: remove --look');
+}
+function numOpt(v, name, min, max, intOnly) {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isFinite(n) || (intOnly && !Number.isInteger(n)) || n < min || n > max) {
+    throw new UsageError(`--${name} "${v}" must be ${intOnly ? 'an integer' : 'a number'} ${min}..${max} | fix: pass --${name} within ${min}..${max}`);
+  }
+  return n;
+}
+
+/* ------------------------------------------------------------------ hints */
+export const FIX = {
+  smallText: 'make it >= 40 px as seen (font size x camera zoom): bigger size or lean closer',
+  tooManyWords: 'light <= 6 words (card 5): fade labels with focus, or cut words; numbers and math are free',
+  crowded: '<= 5 top-level parts visible, <= 2 lit: hide old parts, or group names (dot:0..dot:5 = one)',
+  offCentre: 'centre the lit parts, or lean on them: cam { on: <lit part>, fit: 0.6 }',
+  tooSmall: 'lean on it (cam fit 0.6), or draw it 96+ px, or light it together with its neighbour',
+  offStage: 'lit text must sit inside the safe margin: move it in, or zoom less',
+  textOverlap: 'move one text, or hide the older part in this beat',
+  textOnLine: 'nudge the text off the stroke (or draw the stroke with lint: false)',
+  lowContrast: "use a text role (ink, a1t) or pass on: '<role behind it>'",
+  empty: 'draw at least one c.part; check the show / focus names',
+  cutText: 'text cut by the frame edge: move it in, zoom less, or hide its part in this beat',
+  edgeSliver: 'a faded part peeks in at the frame edge: hide it, or frame it fully',
+  stackedParts: 'two parts with text sit on top of each other: hide the old one or move one',
+  noFocus: '3+ parts visible and all lit: add focus',
+  focusMissing: 'focus names no drawn part: check the name (prefix rule: "dot" names dot:0..)',
+  camMissing: 'cam.on names no drawn part: check the name',
+  noLean: "lean once in the scene: cam { on: '<part>', fit: 0.6 } (zoom >= 1.3), then cam: 'wide'",
+  furnitureError: 'the look furniture threw: report it',
+  sayLength: 'one clause of 3..16 words: split the beat or join two',
+  sayDigit: 'write numbers as spoken words: build it with Fable.kit.words(fmt(v, d))',
+  camWords: 'say what it means, not where to look ("here we see", "as shown", "on screen", "look at the")',
+  manyNew: 'bring at most 2 new top-level parts per beat: split the beat',
+  filmSize: 'aim for 14..28 shots, 35..70 beats, 90..240 s',
+  allowMany: 'allow is for one deliberate exception: fix the layout instead',
+  firstCard: "open with a card: { id: 'card', card: true, say, draw: (S) => Fable.look.card(S, ['Title']) }",
+  error: 'the draw threw: fix the line named in the message',
+};
+const short = (s, n = 34) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+function detail(x) {
+  return Object.keys(x).filter((k) => !['rule', 'b', 'mid', 'note'].includes(k)).map((k) => {
+    const v = x[k];
+    if (k === 'text' || k === 'other') return `"${short(v)}"`;
+    if (Array.isArray(v)) return `${k}=${v.map((e) => (typeof e === 'string' ? short(e, 20) : e)).join(',')}`;
+    if (typeof v === 'string' && k === 'list') return `"${short(v, 40)}"`;
+    if (k === 'parts' && typeof v === 'string') return `${k}=${short(v, 90)}`;
+    return `${k}=${typeof v === 'string' ? short(v, 40) : v}`;
+  }).join(' ') + (x.mid ? ' (mid-beat)' : '');
+}
+
+/* group problems of one block: same shot, rule and message -> one line with every beat label; fails first */
+function groupProblems(list, verbose) {
+  const groups = [];
+  for (const p of list) {
+    if (p.sev === 'allow' && !verbose) continue;
+    const [lab, sh = lab] = p.at.split(' '), g = groups.find((x) => x.sh === sh && x.rule === p.rule && x.msg === p.msg && x.sev === p.sev);
+    if (g) g.at.push(lab); else groups.push({ sh, rule: p.rule, msg: p.msg, sev: p.sev, at: [lab], one: p.at });
+  }
+  const rank = { fail: 0, warn: 1, allow: 2 };
+  return groups.sort((a, b) => rank[a.sev] - rank[b.sev]);
+}
+function groupLine(g) {
+  const at = g.at.length === 1 ? g.one : `${g.at.length > 4 ? g.at[0] + '..' + g.at[g.at.length - 1] + ' (' + g.at.length + ' beats)' : g.at.join(',')} ${g.sh}`;
+  return `  ${at} ${g.sev.toUpperCase()} ${g.rule} ${g.msg} | fix: ${FIX[g.rule] || 'see AUTHOR.md lint table'}`;
+}
+
+/* shared 40-line output budget per command */
+class Out {
+  constructor(max = MAX_LINES, verbose = false) { this.max = verbose ? Infinity : max; this.used = 0; this.verbose = !!verbose; }
+  line(s) { console.log(s); this.used++; }
+  blocks(blocks, reserve = 0) {
+    const G = blocks.map((b) => ({ groups: groupProblems(b.list, this.verbose), keep: new Set(), tail: b.tail || [] }));
+    const tailLines = G.reduce((a, g) => a + g.tail.length, 0);
+    const needDrop = G.map((g) => g.groups.length > 0);
+    let left = this.max === Infinity ? Infinity : Math.max(0, this.max - this.used - reserve - tailLines - needDrop.filter(Boolean).length);
+    for (const sev of ['fail', 'warn', 'allow']) {
+      const qs = G.map((g) => g.groups.filter((x) => x.sev === sev));
+      for (let more = true; more && left >= 0;) {
+        more = false;
+        for (let k = 0; k < qs.length; k++) {
+          if (!qs[k].length) continue;
+          const g = G[k], rem = g.groups.length - (g.keep.size + 1);
+          const cost = rem === 0 ? 0 : 1;
+          if (left >= cost) {
+            g.keep.add(qs[k].shift());
+            needDrop[k] = rem > 0;
+            left -= cost;
+            more = true;
+          }
+        }
+        if (left === 0 && !more) break;
+      }
+    }
+    for (const g of G) {
+      const drop = g.groups.length - g.keep.size;
+      for (const x of g.groups) if (g.keep.has(x)) this.line(groupLine(x));
+      if (drop > 0) this.line(`  +${drop} more problem lines (--verbose shows all)`);
+      for (const t of g.tail) this.line(t);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ project + film page */
+export function filmPaths(dir, id) {
+  if (!/^[\w-]+$/.test(id || '')) throw new UsageError(`film id "${id}" must be letters, digits, - or _ | fix: use valid characters`);
+  const file = join(dir, 'films', id + '.js');
+  return { dir, id, file, out: join(dir, 'out', id) };
+}
+export function needFilm(fp) {
+  if (!existsSync(fp.file)) throw new UsageError(`no film ${show(fp.file)} | fix: fable new ${fp.id}, or cp "$(fable example <name>)" films/ (project = cwd or --dir)`);
+}
+function filmUrl(fp, q = {}) {
+  return pathToFileURL(join(KIT, 'film.html')).href + '?' + new URLSearchParams({ film: pathToFileURL(fp.file).href, f: fp.id, t: LOOK, shot: '1', ...q }).toString();
+}
+export async function openPage(b, fp, q = {}) {
+  const pg = b.pg || (b.pg = await b.page());
+  const res = await pg.goto(filmUrl(fp, { i: '0', p: '1', lint: '0', info: '1', ...q }));
+  if (!res || res.error || !res.ok) throw new FilmError((res && res.error ? String(res.error).split('\n')[0] : 'film page gave no result').replace(/^Error: /, ''));
+  return { pg, res };
+}
+/* film info with fresh audio durations set on the page (skips shot 0 draw via info=1) */
+export async function loadFilm(b, fp, { silent = false } = {}) {
+  const { pg, res } = await openPage(b, fp, { info: '1' });
+  const info0 = await pg.eval('__film.info()');
+  const fr = silent ? { durations: {}, files: {}, stale: [], missing: [] } : freshDurations(fp.out, info0);
+  await pg.eval(`__film.setDurations(${JSON.stringify(fr.durations)})`);
+  const info = await pg.eval('__film.info()');
+  return { pg, res, info, fr, filmAllow: info.allow || [], look: res.theme };
+}
+
+export function pickShots(arg, shots) {
+  if (arg == null) return shots.map((s) => s.i);
+  const tokens = String(arg).split(',').map((x) => x.trim()).filter(Boolean);
+  const valid = shots.map((s) => s.id).join(', ');
+  if (!tokens.length) throw new UsageError(`--only: empty shot list (valid: ${valid}) | fix: pass shot numbers or ids`);
+  const want = new Set();
+  for (const w of tokens) {
+    const s = /^\d+$/.test(w) ? shots[+w - 1] : shots.find((x) => x.id === w);
+    if (!s) throw new UsageError(`--only: no shot "${w}" (1..${shots.length}; valid: ${valid}) | fix: pick from valid shot ids`);
+    want.add(s.i);
+  }
+  return [...want].sort((a, b) => a - b);
+}
+
+/* ------------------------------------------------------------------ plan */
+export async function plan(fp, o = {}) {
+  rejectLook(o);
+  needFilm(fp);
+  const out = new Out(MAX_LINES, o.verbose);
+  const b = await launch();
+  try {
+    const { info, filmAllow } = await loadFilm(b, fp);
+    const r = planLint(info, filmAllow);
+    const showTable = !!o.table || (!o.brief && info.nbeats <= 30);
+    if (showTable) for (const row of r.rows) out.line(row);
+    const fails = r.problems.filter((p) => p.sev === 'fail').length, warns = r.problems.filter((p) => p.sev === 'warn').length;
+    const shortPrompt = !showTable && !o.brief;
+    const tail = [
+      ...(shortPrompt ? [`table: fable plan ${fp.id} --table`] : []),
+      `plan ${fp.id}: ${r.stats.shots} shots, ${r.stats.beats} beats, est ${r.stats.secs.toFixed(1)} s (voice ${r.stats.voiced}/${r.stats.beats}) | ${fails} fail, ${warns} warn`,
+    ];
+    out.blocks([{ list: r.problems, tail }]);
+    return fails ? 1 : 0;
+  } finally { await b.close(); }
+}
+
+/* ------------------------------------------------------------------ frame lint -> problems */
+function lintProblems(l, shots) {
+  const s = shots[l.i], at = `${pad2(l.i + 1)}.${l.m + 1} ${s.id}`, out = [];
+  if (l.error) out.push({ at, sev: 'fail', rule: 'error', msg: short(String(l.error).split('\n')[0], 120) });
+  for (const x of l.issues || []) out.push({ at, sev: 'fail', rule: x.rule, msg: detail(x) });
+  for (const x of l.allowed || []) out.push({ at, sev: 'allow', rule: x.rule, msg: detail(x) });
+  for (const x of l.warnings || []) if (x.rule !== 'sayLength') out.push({ at, sev: 'warn', rule: x.rule, msg: detail(x) });
+  return out;
+}
+/* measured noLean: a fully picked scene with 3+ top-level parts and no beat at zoom >= 1.3 (plan noLean not already said) */
+function leanProblems(lints, shots, picked, plannedRuns, filmAllow = []) {
+  const runs = new Map();
+  for (const l of lints) {
+    if (!l || l.error || l.run == null) continue;
+    const r = runs.get(l.run) || { top: new Set(), z: 1, scene: l.scene || l.id, last: l };
+    (l.top || []).forEach((t) => r.top.add(t)); r.z = Math.max(r.z, l.camZ || 1); r.last = l;
+    runs.set(l.run, r);
+  }
+  const out = [];
+  for (const [k, r] of runs) {
+    const runShots = shots.filter((s) => s.run === k);
+    const all = runShots.every((s) => picked.includes(s.i));
+    if (all && r.top.size >= 3 && r.z < LEAN && !plannedRuns.has(k) && !runShots.every((s) => s.card)) {
+      const lastBeat = runShots[runShots.length - 1]?.beats[r.last.m];
+      const allow = [...asList(filmAllow), ...runShots.flatMap((s) => asList(s.allow)), ...asList(lastBeat && lastBeat.allow)];
+      out.push({
+        at: `${pad2(r.last.i + 1)}.${r.last.m + 1} ${shots[r.last.i].id}`,
+        sev: allow.includes('noLean') ? 'allow' : 'warn',
+        rule: 'noLean',
+        msg: `scene ${r.scene}: max zoom ${r.z.toFixed(2)} < ${LEAN}`,
+      });
+    }
+  }
+  return out;
+}
+function tally(problemsByBeat, keys) {
+  const t = { ok: 0, allow: 0, fail: 0, warn: 0 };
+  for (const k of keys) {
+    const ps = problemsByBeat.get(k) || [];
+    t[ps.some((p) => p.sev === 'fail') ? 'fail' : ps.some((p) => p.sev === 'warn') ? 'warn' : ps.some((p) => p.sev === 'allow') ? 'allow' : 'ok']++;
+  }
+  return t;
+}
+function allowSummaryLine(list) {
+  const seen = new Set(), items = [];
+  for (const p of list) {
+    if (p.sev !== 'allow') continue;
+    const lab = p.at === 'film' ? 'film' : p.at.split(' ')[0];
+    const tag = `${lab} ${p.rule}`;
+    if (seen.has(tag)) continue;
+    seen.add(tag); items.push(tag);
+  }
+  if (!items.length) return null;
+  let line = 'allow: ';
+  for (let i = 0; i < items.length; i++) {
+    const next = (i ? ', ' : '') + items[i];
+    if (line.length + next.length > 130) { line += ` ... +${items.length - i} more`; break; }
+    line += next;
+  }
+  return line;
+}
+
+/* ------------------------------------------------------------------ storyboard sheet / tiles (drawn by Chrome) */
+const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export async function tiles(pg, items, outPng, title, o = {}) {
+  const cols = Math.min(o.cols || 4, items.length), tw = o.tw || 480, gap = 14, W = cols * tw + (cols + 1) * gap;
+  const html = `<!doctype html><meta charset="utf-8"><title>sheet</title><style>
+    html,body{margin:0;background:#18141e;color:#f2eee8;font:20px/1.3 system-ui,"DejaVu Sans",sans-serif}
+    body{width:${W}px} h1{font-size:20px;font-weight:600;margin:0;padding:${gap}px ${gap}px 0;opacity:.8}
+    .g{display:grid;grid-template-columns:repeat(${cols},${tw}px);gap:${gap}px;padding:${gap}px}
+    img{width:${tw}px;height:${Math.round(tw * 9 / 16)}px;display:block}
+    .h{display:flex;justify-content:space-between;gap:8px;font-size:18px;font-weight:700;margin-top:6px}
+    .ok{color:#8fe3a0}.bad{color:#ff8f8f}.allow,.warn{color:#ffd479}.s{font-size:20px;margin-top:2px}.w{font-size:16px;color:#ffd479;opacity:.9}
+    </style><h1>${escH(title)}</h1><div class="g">${items.map((it) => `<div><img src="${pathToFileURL(it.png).href}">
+    <div class="h"><span>${escH(it.head)}</span><span class="${it.tag === 'OK' ? 'ok' : it.tag === 'FAIL' ? 'bad' : 'warn'}">${escH(it.tag || '')}</span></div>
+    ${it.say != null ? `<div class="s">${escH(it.say || '(no voice)')}</div>` : ''}${it.warn ? `<div class="w">${escH(it.warn)}</div>` : ''}</div>`).join('')}</div>
+    <script>Promise.all([...document.images].map((i) => i.decode().catch(() => 0))).then(() => { document.title = 'READY'; });</script>`;
+  const d = tempDir('fable_sheet-'), hf = join(d, 'sheet.html');
+  writeFileSync(hf, html);
+  try {
+    await pg.size(W, 200);
+    await pg.goto(pathToFileURL(hf).href);
+    const H = await pg.eval('Math.ceil(document.body.getBoundingClientRect().bottom)');
+    await pg.size(W, H);
+    const r = await pg.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: W, height: H, scale: 1 } });
+    writeFileSync(outPng, Buffer.from(r.data, 'base64'));
+    return [W, H];
+  } finally { await pg.size(1920, 1080); dropTemp(d); }
+}
+
+/* ------------------------------------------------------------------ check */
+export async function check(fp, o = {}) {
+  rejectLook(o);
+  needFilm(fp);
+  const W = numOpt(o.workers, 'workers', 1, 16, true) ?? defaultWorkers();
+  const T0 = Date.now(), full = !o.only;
+  const b0 = await launch(), bs = [b0];
+  try {
+    const { info, fr, filmAllow } = await loadFilm(b0, fp);
+    const shots = info.shots, pick = pickShots(o.only, shots), stillsDir = join(fp.out, 'stills');
+    mkdirSync(fp.out, { recursive: true });
+    mkdirSync(stillsDir, { recursive: true });
+    if (full) for (const f of readdirSync(stillsDir)) if (/^shot-\d+(-b\d+)?\.png$/.test(f)) rmSync(join(stillsDir, f));
+    const jobs = [];
+    for (const i of pick) for (const bt of shots[i].beats) jobs.push({ i, bt });
+    const n = Math.max(1, Math.min(W, Math.ceil(jobs.length / 8))), per = Math.ceil(jobs.length / n);
+    for (let k = 1; k < n; k++) bs.push(await launch());
+    const res = new Array(jobs.length);
+    await Promise.all(bs.map(async (b, k) => {
+      if (k > 0) await loadFilm(b, fp);
+      const pg = b.pg;
+      for (let j = k * per; j < Math.min(jobs.length, (k + 1) * per); j++) {
+        const { i, bt } = jobs[j], s = shots[i], png = join(stillsDir, `shot-${pad2(i + 1)}-b${bt.m + 1}.png`);
+        let l;
+        try {
+          const bk = await pg.eval(`__film.backKey(${i})`);
+          if (!bk.have) {
+            const key = await pg.eval(`__film.showBack(${i})`), bpng = await pg.shot('png');
+            await pg.eval(`__film.setBack(${JSON.stringify(key)}, "data:image/png;base64,${bpng.toString('base64')}")`);
+          }
+          await pg.eval(`__film.frame(${i}, null, { beat: ${bt.m} })`);
+          writeFileSync(png, await pg.shot('png'));
+          l = await pg.eval(`__film.lintBeat(${i}, ${bt.m})`);
+        } catch (e) {
+          if (e instanceof EnvError) throw e;
+          l = { i, id: s.id, m: bt.m, nb: s.nb, error: e.message, issues: [], allowed: [], warnings: [] };
+        }
+        res[j] = { l, png };
+      }
+    }));
+    for (let k = 1; k < bs.length; k++) await bs[k].close();
+
+    const lints = [], items = [], rawProbs = [], keys = [];
+    jobs.forEach(({ i, bt }, j) => {
+      const { l, png } = res[j], s = shots[i], ps = lintProblems(l, shots), key = `${i}.${bt.m}`;
+      lints.push(l); keys.push(key); rawProbs.push(...ps.map((p) => ({ ...p, key })));
+      const tag = ps.some((p) => p.sev === 'fail') ? 'FAIL' : ps.some((p) => p.sev === 'warn') ? 'WARN' : ps.length ? 'ALLOW' : 'OK';
+      items.push({ png, head: `${pad2(i + 1)}.${bt.m + 1} ${s.id}`, say: bt.say, tag, warn: [...new Set(ps.filter((p) => p.sev !== 'allow').map((p) => p.rule))].join(' ') });
+    });
+
+    const pr = planLint(info, filmAllow);
+    const pickSet = new Set(pick), planProbs = pr.problems.filter((p) => p.at === 'film' || pickSet.has(parseInt(p.at, 10) - 1));
+    const pf = planProbs.filter((p) => p.sev === 'fail').length, pw = planProbs.filter((p) => p.sev === 'warn').length;
+    const planNoFocus = new Set(planProbs.filter((p) => p.rule === 'noFocus').map((p) => p.at));
+    const plannedRuns = new Set(planProbs.filter((p) => p.rule === 'noLean' && p.run != null).map((p) => p.run));
+    const leanProbs = leanProblems(lints, shots, pick, plannedRuns, filmAllow).map((p) => ({
+      ...p,
+      key: (() => { const [a, m] = p.at.split(' ')[0].split('.'); return `${+a - 1}.${+m - 1}`; })(),
+    }));
+    const probs = [...rawProbs.filter((p) => !(p.rule === 'noFocus' && planNoFocus.has(p.at))), ...leanProbs];
+    const byBeat = new Map();
+    for (const p of probs) { if (!byBeat.has(p.key)) byBeat.set(p.key, []); byBeat.get(p.key).push(p); }
+    const t = tally(byBeat, keys);
+
+    const pages = Math.ceil(items.length / SHEET_PAGE), sheetOut = [];
+    const sheetRx = full ? /^sheet-\d+\.png$/ : /^sheet-only-\d+\.png$/;
+    for (const f of readdirSync(fp.out)) if (sheetRx.test(f)) rmSync(join(fp.out, f));
+    for (let p = 0; p < pages; p++) {
+      const png = join(fp.out, full ? `sheet-${p + 1}.png` : `sheet-only-${p + 1}.png`);
+      await tiles(b0.pg, items.slice(p * SHEET_PAGE, (p + 1) * SHEET_PAGE), png, `${info.name} · page ${p + 1}/${pages} · ${items.length} stills`);
+      sheetOut.push(show(png));
+    }
+
+    const allowLine = allowSummaryLine([...planProbs, ...probs]);
+    const out = new Out(MAX_LINES, o.verbose);
+    out.blocks([
+      { list: planProbs, tail: [`plan: ${pf} fail, ${pw} warn`] },
+      { list: probs, tail: [`check: ${t.ok} ok, ${t.allow} allow, ${t.fail} fail, ${t.warn} warn`] },
+    ], 2 + (allowLine ? 1 : 0));
+    if (allowLine) out.line(allowLine);
+    if (full) writeScript(fp, info, lints, info.shots.flatMap((s) => s.beats.map((bt) => ({ s, bt, at: bt.abs }))), info.total, 'fable check');
+    const voiced = Object.keys(fr.durations).length;
+    out.line(`sheets: ${sheetOut.join(' ')}${full ? '  script: ' + show(join(fp.out, 'script.md')) : ''}`);
+    out.line(`stills: ${show(stillsDir)}/  (${items.length} beats, voice ${voiced}/${keys.length}${fr.stale.length ? ', ' + fr.stale.length + ' stale: run fable voice' : ''}) wall ${((Date.now() - T0) / 1000).toFixed(1)} s`);
+    return pf + t.fail ? 1 : 0;
+  } finally { await Promise.all(bs.map((b) => b.close())); }
+}
+
+/* ------------------------------------------------------------------ still */
+export async function still(fp, spec, o = {}) {
+  rejectLook(o);
+  needFilm(fp);
+  const pVal = numOpt(o.p, 'p', 0, 1, false);
+  if (!spec) throw new UsageError('usage: fable still <id> <shot>[.<beat>] [--p 0.5] | fix: pass shot id or number');
+  const parts = String(spec).split('.');
+  if (parts.length > 2 || !parts[0]) throw new UsageError(`invalid shot spec "${spec}" (want <shot> or <shot>.<beat>) | fix: pass shot or shot.beat`);
+  const [sw, bw] = parts;
+  const b = await launch();
+  try {
+    const { pg, info } = await loadFilm(b, fp);
+    const i = pickShots(sw, info.shots)[0], s = info.shots[i];
+    if (bw !== undefined && (!/^\d+$/.test(bw) || +bw < 1 || +bw > s.nb)) {
+      throw new UsageError(`shot ${s.id} has beats 1..${s.nb} | fix: pass ${s.id}.1..${s.id}.${s.nb}`);
+    }
+    const dir = join(fp.out, 'stills');
+    mkdirSync(dir, { recursive: true });
+    if (pVal !== undefined) {
+      let png;
+      if (bw !== undefined) {
+        const m = +bw - 1, bt = s.beats[m], t = Math.min(s.dur, bt.start + pVal * bt.dur);
+        png = join(dir, `still-${pad2(i + 1)}-b${m + 1}-p${pVal}.png`);
+        await pg.eval(`__film.frame(${i}, null, { t: ${t} })`);
+      } else {
+        png = join(dir, `still-${pad2(i + 1)}-p${pVal}.png`);
+        await pg.eval(`__film.frame(${i}, ${pVal})`);
+      }
+      writeFileSync(png, await pg.shot('png'));
+      console.log(show(png));
+      return 0;
+    }
+    const m = bw !== undefined ? +bw - 1 : s.nb - 1;
+    const png = join(dir, `still-${pad2(i + 1)}-b${m + 1}.png`);
+    await pg.eval(`__film.frame(${i}, null, { beat: ${m} })`);
+    writeFileSync(png, await pg.shot('png'));
+    const l = await pg.eval(`__film.lintBeat(${i}, ${m})`);
+    const ps = lintProblems(l, info.shots);
+    const out = new Out(MAX_LINES, o.verbose);
+    out.blocks([{ list: ps }], 1);
+    out.line(show(png));
+    return ps.some((p) => p.sev === 'fail') ? 1 : 0;
+  } finally { await b.close(); }
+}
+
+/* ------------------------------------------------------------------ voice */
+export async function voice(fp, o = {}) {
+  rejectLook(o);
+  needFilm(fp);
+  const miss = voiceMissing();
+  if (miss.length) { console.log(`voice: missing ${miss.map((m) => m.what + (m.env ? ' (' + m.env + ')' : '')).join(', ')} | fix: fable doctor`); return 2; }
+  const b = await launch();
+  let info;
+  try { info = (await loadFilm(b, fp)).info; } finally { await b.close(); }
+  const T0 = Date.now(), r = await speak(fp.out, info);
+  console.log(`voice ${r.voice} ${r.speed}: ${r.beats} beats, ${r.spoken} spoken, ${r.cached} cached, ${r.pruned} removed; ${r.seconds.toFixed(1)} s of voice; wall ${((Date.now() - T0) / 1000).toFixed(1)} s`);
+  return 0;
+}
+
+/* ------------------------------------------------------------------ script.md (the critic reads it) */
+function writeScript(fp, info, lints, rows, total, by) {
+  const esc = (x) => String(x == null ? '' : x).replace(/\|/g, '\\|');
+  const camTxt = (c) => !c ? '' : c.wide ? 'wide' : c.point ? `[${c.point.join(', ')}]${c.z != null ? ' z ' + c.z : ''}` : `on ${c.keys.join('+')}${c.fit != null ? ' fit ' + c.fit : ''}${c.z != null ? ' z ' + c.z : ''}`;
+  const lintOf = (i, m) => lints.find((l) => l && l.i === i && l.m === m) || {};
+  const md = [`# ${info.name} — script`, '', `Look ${LOOK}, ${info.shots.length} shots, ${rows.length} beats, ${total.toFixed(1)} s. Written by ${by}.`, '',
+    '| shot | beat | at s | say | show | focus | cam | on screen |', '|---|---|---|---|---|---|---|---|',
+    ...rows.map((c) => `| ${c.bt.m === 0 ? `${c.s.i + 1} ${esc(c.s.id)}${c.s.scene ? ' (' + esc(c.s.scene) + ')' : ''}` : ''} | ${c.bt.m + 1} | ${c.at.toFixed(1)} | ${esc(c.bt.say)} | ${esc((c.bt.show || []).join(', '))}${c.bt.hide && c.bt.hide.length ? ' −' + esc(c.bt.hide.join(', ')) : ''} | ${c.bt.focus === undefined ? '' : c.bt.focus === null ? 'all' : esc(c.bt.focus.join(', '))} | ${esc(camTxt(c.bt.cam))} | ${esc((lintOf(c.s.i, c.bt.m).screen || []).join(' · ')) || '—'} |`)].join('\n') + '\n';
+  writeFileSync(join(fp.out, 'script.md'), md);
+}
+
+/* ------------------------------------------------------------------ build helpers */
+function acquireLock(outDir, id) {
+  mkdirSync(outDir, { recursive: true });
+  const lockFile = join(outDir, '.lock');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      writeFileSync(lockFile, String(process.pid) + '\n', { flag: 'wx' });
+      const release = () => {
+        try { if (readFileSync(lockFile, 'utf8').trim() === String(process.pid)) rmSync(lockFile, { force: true }); } catch {}
+      };
+      const dropClean = onCleanup(release);
+      return () => { dropClean(); release(); };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let pid = 0;
+      try { pid = parseInt(readFileSync(lockFile, 'utf8').trim(), 10); } catch {}
+      let alive = false;
+      if (pid > 0 && pid !== process.pid) {
+        try { process.kill(pid, 0); alive = true; } catch (ke) { if (ke.code === 'EPERM') alive = true; }
+      } else if (!pid) {
+        try { if (Date.now() - statSync(lockFile).mtimeMs < 2000) alive = true; } catch {}
+      }
+      if (alive) throw new EnvError(`another fable run is building ${id} (pid ${pid || 'starting'}) | fix: wait for it or remove ${show(lockFile)} if stale`);
+      try { rmSync(lockFile, { force: true }); } catch {}
+    }
+  }
+  throw new EnvError(`another fable run is building ${id} | fix: remove ${show(lockFile)}`);
+}
+
+function linkOrCopy(src, dst) {
+  try { linkSync(src, dst); } catch { copyFileSync(src, dst); }
+}
+
+function moveFile(src, dst) {
+  try { renameSync(src, dst); }
+  catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    const tmp = `${dst}.tmp.${process.pid}`;
+    copyFileSync(src, tmp);
+    renameSync(tmp, dst);
+    rmSync(src, { force: true });
+  }
+}
+
+async function runCmd(cmd, args) {
+  return new Promise((res, rej) => {
+    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    trackProc(p);
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err = (err + d).slice(-8000); });
+    p.on('error', (e) => rej(new EnvError(`${cmd}: ${e.message} | fix: install ${cmd}`)));
+    p.on('close', (code) => {
+      if (code === 0) res(out);
+      else rej(new Error(`${cmd} failed (${code}): ${err.trim().split('\n').slice(-3).join(' / ')}`));
+    });
+  });
+}
+
+/* ------------------------------------------------------------------ build */
+export async function build(fp, o = {}) {
+  rejectLook(o);
+  needFilm(fp);
+  const wOpt = numOpt(o.workers, 'workers', 1, 16, true);
+  const crfOpt = numOpt(o.crf, 'crf', 0, 51, true);
+  const T0 = Date.now(), out = new Out(MAX_LINES, o.verbose);
+  const releaseLock = acquireLock(fp.out, fp.id);
+  let fdir = null, tmpMp4 = null;
+  const ws = [];
+  try {
+    /* 1. plan lint (text) */
+    const tPlan0 = Date.now();
+    let info, filmAllow;
+    const bPlan = await launch();
+    try { ({ info, filmAllow } = await loadFilm(bPlan, fp)); } finally { await bPlan.close(); }
+    const pick = pickShots(o.only, info.shots), pr = planLint(info, filmAllow);
+    const planProbs = pr.problems.filter((p) => p.at === 'film' || pick.includes(parseInt(p.at, 10) - 1));
+    const pf = planProbs.filter((p) => p.sev === 'fail');
+    const planLintS = (Date.now() - tPlan0) / 1000;
+    if (pf.length) {
+      out.blocks([{ list: pf, tail: [`build stopped: plan has ${pf.length} fail | fix: run fable plan ${fp.id}`] }]);
+      return 1;
+    }
+
+    /* 2. voice (voice and speed come only from Fable.film; silent means silent) */
+    const tVoice0 = Date.now();
+    let silent = false, voiceCached = 0;
+    const miss = voiceMissing();
+    if (miss.length) {
+      silent = true;
+      out.line(`voice: missing ${miss.map((m) => m.what).join(', ')}: silent mp4, estimated timing | fix: run fable doctor`);
+    } else {
+      try {
+        const v = await speak(fp.out, info);
+        voiceCached = v.cached;
+        out.line(`voice: ${v.beats} beats, ${v.spoken} spoken, ${v.cached} cached, ${v.seconds.toFixed(1)} s`);
+      } catch (e) {
+        if (e.constructor.name === 'UsageError') throw e;
+        /* a film without its voice is not a result: stop here (finished beats stay cached) */
+        throw new FilmError(`voice failed (${short(e.message, 120)}) | fix: run fable voice ${fp.id} again (finished beats are cached), then fable build ${fp.id}`);
+      }
+    }
+    const voiceS = (Date.now() - tVoice0) / 1000;
+
+    /* 3 + 4. launch warm workers once -> parallel beat lint -> frame render -> proof */
+    const tFrameLint0 = Date.now();
+    const b0 = await launch(); ws.push(b0);
+    const loaded = await loadFilm(b0, fp, { silent });
+    info = loaded.info;
+    const fr = loaded.fr, shots = info.shots;
+    if (!silent && fr.stale.length) out.line(`${fr.stale.length} beats changed since voice ran: silent there | fix: run fable voice ${fp.id}`);
+
+    const clip = !!o.only, P = pick.map((i) => shots[i]), nf = P.map((s) => Math.max(1, Math.round(s.dur * FPS))), start = [];
+    nf.reduce((a, k, j) => ((start[j] = a), a + k), 0);
+    const NF = nf.reduce((a, x) => a + x, 0);
+    const W = Math.max(1, Math.min(wOpt ?? defaultWorkers(), Math.max(1, Math.ceil(NF / 90))));
+    const jobs = [];
+    for (const i of pick) for (const bt of shots[i].beats) jobs.push({ i, bt });
+    const nLintW = Math.min(W, Math.max(1, jobs.length));
+    for (let k = 1; k < W; k++) ws.push(await launch());
+    await Promise.all(ws.slice(1).map((b) => loadFilm(b, fp, { silent })));
+
+    const lints = new Array(jobs.length), lintPer = Math.ceil(jobs.length / nLintW);
+    await Promise.all(ws.slice(0, nLintW).map(async (b, k) => {
+      for (let j = k * lintPer; j < Math.min(jobs.length, (k + 1) * lintPer); j++) {
+        const { i, bt } = jobs[j];
+        try { lints[j] = await b.pg.eval(`__film.lintBeat(${i}, ${bt.m})`); }
+        catch (e) {
+          if (e instanceof EnvError) throw e;
+          lints[j] = { i, id: shots[i].id, m: bt.m, nb: shots[i].nb, error: e.message, issues: [], allowed: [], warnings: [] };
+        }
+      }
+    }));
+    const frameLintS = (Date.now() - tFrameLint0) / 1000;
+    const lintS = planLintS + frameLintS;
+    const fails = lints.flatMap((l) => lintProblems(l, shots)).filter((p) => p.sev === 'fail');
+    if (fails.length) {
+      out.blocks([{ list: fails, tail: [`build stopped: ${fails.length} fail | fix: run fable check ${fp.id}`] }]);
+      return 1;
+    }
+
+    const ranges = Array.from({ length: W }, (_, w) => [Math.round(NF * w / W), Math.round(NF * (w + 1) / W)]).filter(([a, z]) => z > a);
+    const shotOf = (g) => { let j = 0; while (j + 1 < P.length && start[j + 1] <= g) j++; return j; };
+    fdir = tempDir(`fable_frames_${fp.id}_`);
+    const stat = { rendered: 0, reused: 0, backs: 0 };
+    const file = (g) => join(fdir, `f${String(g).padStart(6, '0')}.jpg`);
+    const tR = Date.now(), errs = [];
+    await Promise.all(ranges.map(async ([a, z], k) => {
+      const pg = ws[k].pg;
+      try {
+        let prev = null, pendingWrite = null;
+        for (let g = a; g < z; g++) {
+          const j = shotOf(g), k0 = g - start[j], i = P[j].i;
+          if (k0 === 0 || g === a) {
+            const bk = await pg.eval(`__film.backKey(${i})`);
+            if (!bk.have) {
+              const key = await pg.eval(`__film.showBack(${i})`), png = await pg.shot('png');
+              await pg.eval(`__film.setBack(${JSON.stringify(key)}, "data:image/png;base64,${png.toString('base64')}")`);
+              stat.backs++; prev = null;
+            }
+          }
+          const t = Math.min(P[j].dur, k0 / FPS);
+          const r = await pg.eval(`__film.frame(${i}, null, { t: ${t} })`);
+          if (r.same && prev) {
+            if (pendingWrite) { await pendingWrite; pendingWrite = null; }
+            linkOrCopy(prev, file(g));
+            stat.reused++;
+          } else {
+            const buf = await pg.shot('jpeg', 95);
+            if (pendingWrite) await pendingWrite;
+            pendingWrite = writeFile(file(g), buf);
+            stat.rendered++;
+          }
+          prev = file(g);
+        }
+        if (pendingWrite) await pendingWrite;
+      } catch (e) {
+        if (e instanceof EnvError) throw e;
+        errs.push(`frames ${a}-${z - 1}: ${String(e.message).split('\n')[0]}`);
+      }
+    }));
+    if (errs.length) {
+      for (const m of errs) out.line(`render failed: ${m} | fix: check the shot draw function`);
+      return 1;
+    }
+    const framesS = (Date.now() - tR) / 1000;
+
+    /* proof built on warm worker 0 before closing workers */
+    const moments = pickMoments(P, nf, start, 8);
+    const tmpProof = join(fdir, 'proof.png');
+    await proofImage(ws[0].pg, moments.map((mo) => ({ ...mo, png: file(mo.g) })), tmpProof, `${info.name}${clip ? ' · clip' : ''}`, tiles);
+    await Promise.all(ws.splice(0).map((b) => b.close()));
+
+    /* 5. audio: each beat's wav starts on the first frame that shows the beat; mixed over silence */
+    const tE = Date.now();
+    const TOT = (NF / FPS).toFixed(6), track = join(fdir, 'track.wav'), ins = [], chains = [], cues = [];
+    P.forEach((s, j) => s.beats.forEach((bt, m) => {
+      const g0 = start[j] + Math.min(nf[j] - 1, Math.ceil(bt.start * FPS - 1e-6));
+      const g1 = m + 1 < s.beats.length ? start[j] + Math.ceil(s.beats[m + 1].start * FPS - 1e-6) : start[j] + nf[j];
+      cues.push({ s, bt, a: g0 / FPS, b: g1 / FPS, g0, g1 });
+      if (silent || fr.durations[bt.key] == null) return;
+      ins.push('-i', fr.files[bt.key]);
+      const n = ins.length / 2 - 1;
+      chains.push(`[${n}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=mono,adelay=${Math.round(g0 / FPS * 1000)}:all=1[a${n}]`);
+    }));
+    const nA = ins.length / 2;
+    const fc = [`anullsrc=r=48000:cl=mono,atrim=0:${TOT},aformat=sample_fmts=fltp:channel_layouts=mono[base]`, ...chains,
+      `[base]${Array.from({ length: nA }, (_, n) => `[a${n}]`).join('')}amix=inputs=${nA + 1}:normalize=0:duration=first:dropout_transition=0,atrim=0:${TOT},asetpts=N/SR/TB[out]`].join(';');
+    await runCmd('ffmpeg', ['-y', '-v', 'error', ...ins, '-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-ac', '1', track]);
+
+    /* 6. E1 single-pass capped CRF encode (preset fast) + atomic move */
+    const mp4f = join(fp.out, clip ? `${fp.id}-clip.mp4` : `${fp.id}.mp4`);
+    tmpMp4 = join(fp.out, `.${clip ? `${fp.id}-clip` : fp.id}.tmp.${process.pid}.mp4`);
+    temps.add(tmpMp4);
+    const crf = crfOpt ?? 20, dur = NF / FPS, audioBytes = dur * (160000 / 8);
+    let maxKbps = Math.max(150, Math.floor(((MAX_BYTES * 0.96 - audioBytes) * 8) / dur / 1000));
+    const encodeOnce = async (kbps) => {
+      await runCmd('ffmpeg', ['-y', '-v', 'error', '-framerate', String(FPS), '-i', join(fdir, 'f%06d.jpg'), '-i', track, '-map', '0:v', '-map', '1:a',
+        '-c:v', 'libx264', '-preset', 'fast', '-crf', String(crf), '-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`,
+        '-pix_fmt', 'yuv420p', '-r', String(FPS), '-threads', '0', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4', tmpMp4]);
+      return statSync(tmpMp4).size;
+    };
+    let encodes = 1, size = await encodeOnce(maxKbps);
+    if (size > MAX_BYTES) {
+      const overBytes = size - MAX_BYTES * 0.96;
+      maxKbps = Math.max(100, Math.floor(maxKbps - (overBytes * 8) / dur / 1000));
+      encodes = 2;
+      size = await encodeOnce(maxKbps);
+    }
+    const encodeS = (Date.now() - tE) / 1000;
+    if (size > MAX_BYTES) {
+      try { rmSync(tmpMp4, { force: true }); } catch {}
+      temps.delete(tmpMp4);
+      out.line(`over 19.8 MB (${(size / 1e6).toFixed(2)} MB after ${encodes} encodes) | fix: shorter film, or --crf ${Math.min(51, crf + 6)}`);
+      return 1;
+    }
+
+    const proofPng = join(fp.out, clip ? 'proof-clip.png' : 'proof.png');
+    moveFile(tmpMp4, mp4f);
+    temps.delete(tmpMp4);
+    tmpMp4 = null;
+    moveFile(tmpProof, proofPng);
+
+    /* 7. captions (one cue per beat) and script */
+    const ts = (s) => { const ms = Math.round(s * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, ss = Math.floor(ms / 1000) % 60; return `${pad2(h)}:${pad2(m)}:${pad2(ss)},${String(ms % 1000).padStart(3, '0')}`; };
+    const srt = cues.filter((c) => c.bt.say).map((c, k) => `${k + 1}\n${ts(c.a)} --> ${ts(c.b)}\n${c.bt.say}\n`).join('\n');
+    writeFileSync(join(fp.out, clip ? `${fp.id}-clip.srt` : `${fp.id}.srt`), srt);
+    if (!clip) writeScript(fp, info, lints, cues.map((c) => ({ s: c.s, bt: c.bt, at: c.a })), NF / FPS, 'fable build');
+
+    const probe = JSON.parse(await runCmd('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name', '-of', 'json', mp4f]));
+    const v = probe.streams.find((s) => s.codec_type === 'video') || {}, a = probe.streams.find((s) => s.codec_type === 'audio');
+    const totalS = (Date.now() - T0) / 1000;
+    const fmtTot = (s) => { const r = Math.round(s); return r >= 60 ? `${Math.floor(r / 60)} m ${r % 60} s` : `${r} s`; };
+    const vStr = silent ? `${Math.round(voiceS)} s (silent)` : `${Math.round(voiceS)} s (${voiceCached} cached)`;
+    out.line(`mp4: ${show(mp4f)} ${(size / 1e6).toFixed(2)} MB ${(+probe.format.duration).toFixed(1)} s crf ${crf} cap ${maxKbps}k (${encodes} encode) ${v.codec_name}+${a ? a.codec_name : 'NO AUDIO'}, voice ${nA}/${cues.length} beats`);
+    out.line(`proof: ${show(proofPng)}`);
+    out.line(`time: lint ${Math.round(lintS)} s, voice ${vStr}, frames ${Math.round(framesS)} s (${stat.rendered} drawn, ${stat.reused} reused), encode ${Math.round(encodeS)} s, total ${fmtTot(totalS)}`);
+    return 0;
+  } finally {
+    await Promise.all(ws.map((b) => b.close()));
+    if (tmpMp4) dropTemp(tmpMp4);
+    if (fdir) dropTemp(fdir);
+    releaseLock();
+  }
+}
+
+export { killAll, TMP, temps };

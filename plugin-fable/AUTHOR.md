@@ -1,0 +1,286 @@
+# Writing a fable film
+
+A guide, read once. Sections 1 and 2 are the craft (what makes these films work); 3 to 5 are the tools; 6 to 8 are
+help. Past the few fixed points in section 1, the design is yours: pick the picture, the layout and the moves that
+make this topic clear.
+
+## 1. The form
+
+A **film** is one file, `films/<id>.js`, drawn on a 1920 x 1080 stage, in the Overprint look: pink and violet ink on
+warm paper, flat grainy shapes, no outlines.
+
+- A **scene** is one picture that stays put. A **shot** is one thought (a sentence or two) inside a scene. A **beat**
+  is one spoken clause. A **part** is a named piece of the picture (`dot:4`, `gap`, `eq:top`).
+- **One thing lit per clause.** Each beat lights the one thing its clause is about; the rest is gone or faded. The
+  picture stays and the light walks. This is the whole style: the viewer always knows where to look.
+- **The voice explains, the picture shows.** On screen only names and numbers, never sentences.
+- **Cut to a clean stage for each new idea.** When a scene has had its say, the next shot starts a new scene.
+  Nothing piles up.
+- **Motion is the explanation.** A thing arrives by doing what it means: a gap drops, a square grows out of its
+  side, cells fly into a pile, a number counts up. Each move ends before its clause does.
+- **Every number is computed** in the film file, and the spoken number is built from the shown one.
+
+Pace of the films this style comes from (measured, a feel to aim for, not a quota): about 3 seconds and 7 words per
+beat, 2 to 3 beats per shot, a clean stage about every 15 seconds, the camera moving on about half the beats,
+20 to 25 shots and 50 to 60 beats in about 3 minutes.
+
+## 2. Teaching
+
+The viewer should leave able to (1) say what the thing does in their own words, (2) follow every step with nothing
+assumed, (3) open a textbook and recognise each piece by its name and symbol, (4) say where it breaks. Cut scope
+before adding detail: one question, at most three new ideas.
+
+**The brief.** Write it as the top comment of the film file before any beat:
+
+```
+question:  the one question the film answers
+wrong:     the sensible wrong guess a beginner makes, and what on screen shows it fail
+toy:       the tiny example worked by hand, with its numbers (they must survive being checked by eye)
+picture:   the one drawn object they remember tomorrow
+terms:     3 to 5 textbook terms and symbols the viewer must leave with, each beside its plain word
+breaks:    where the idea stops working, shown on the same toy
+remember:  the one sentence they keep
+```
+
+**The order** ("build it by hand"): a concrete case that ends on the question → the wrong guess, tried for real and
+seen to fail → the toy worked by hand, every middle step shown and said → the rule in one sentence → the formula,
+built from what was just done → a second case to test it → where it breaks → the rule sentence once more. The toy
+never drifts: same objects, same places, same values in every scene.
+
+**Four angles, each with its own scene:** visual (see it happen), geometric (measure it: a length, an area, an
+angle), logical (why it must be so), mathematical (write it). A film that has all four leaves no hole.
+
+**Moves that teach**
+- Honour the wrong guess: state it, try it, name what failed.
+- Why before result: the cause or the need first, then the outcome.
+- Every middle step: never jump from input to output.
+- Predict, then check: ask for a guess before the reveal that matters and hold the picture still (`min: 7` on a
+  one-beat shot gives a long hold).
+- Change one thing: move one number and let the picture follow.
+- Growth is drawn: a count that grows shows more marks, not a bigger numeral.
+
+**Two names for one thing (the term bridge).** Plain words build the intuition; the book's words let the viewer
+carry it to a textbook, a paper or a lecture. Do both, in this order:
+1. Build the thing in plain words first ("the gap from the average").
+2. In the next clause hand over the book word, once, on the thing itself: `L.term(S, 'deviation', x, y)` draws the
+   term tag, and the voice says "The books call each of these gaps a deviation." One tag per term.
+3. Later, say the two names side by side at least once ("the gap: the deviation"), so they fuse.
+4. In the formula scene every symbol shows three things together: the symbol lit, a small copy of the picture it
+   stands for above it, and its term under it. Say what each letter is ("x is one score, and mu is the mean")
+   before naming the piece. Symbol = picture = word.
+5. Where two terms are easy to swap, tell them apart in one clause ("the variance is the area; the standard
+   deviation is its side").
+Tag only what the film has drawn. `fable example spread` is a film built this way.
+
+**Voice (`say`).** A calm friend at a desk, talking to one person: "you". One clause per beat, about 7 words, 3 to
+14. Connected talk: the clauses of a shot read as one or two flowing sentences ("so", "but", "because"), never a
+list of labels. Point at the picture; do not read it out. No hype, no road map, no camera words ("here we see").
+Numbers are spoken as words, never digits: build them from the shown string with `words(fmt(v, d))`. Rest the eye
+after a result (`pause: 0.6`).
+
+## 3. Film API
+
+`Fable.film({ id, name, voice: 'af_heart', shots: [...] })`; optional film fields `speed`, `seed`, `allow`.
+Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional `scene`, `card: true` (a card of 5 words at most), `min`
+(least seconds), `allow`. A shot without `beats` may carry one beat's fields itself. An unknown field is an error.
+
+| beat field | meaning |
+|---|---|
+| `say` | the spoken clause: one voice file, one caption |
+| `show` | a name or list: those parts appear (fade 0.4 s, or their wipe) |
+| `hide` | a name or list: those parts fade out and are gone |
+| `focus` | a name or list: what is lit. Left out = keep the last. `null` = all lit |
+| `cam` | `'wide'`, `{ on, fit }` or `{ on, z }`; stays until changed |
+| `set` | `{ m: 0.87 }`, `{ m: 0.87, over: 2 }` or `{ m: { to: 0.87, over: 2.5 } }` |
+| `pause` | seconds of hold after the clause |
+| `allow` | lint rules accepted for this beat |
+
+**Prefix rule.** Key `k` means part `k` and every part `k:...`. `show: 'dot'` shows `dot:0` to `dot:5`; `focus: 'eq:top'`
+leaves `eq:bottom` faded. Showing or focusing a parent also shows its hidden children: a piece that must come later
+gets its own top name, or you list keys one by one.
+
+**Parts.** `c.part(name, function (q, S, c) {...}, { wipe: 'right'|'left'|'up'|'down', dur: 0.6 })`. Hidden until a
+beat names it in `show` or `focus`; then `q` eases 0 to 1 over `dur` s and stays 1 for the rest of the scene: use `q`
+for the part's own motion. Visible but not lit = drawn at 0.3. Call every `c.part` every frame, in the same order,
+no `if` around it, never a part inside a part. Ink drawn outside any part is always visible and always lit: good
+for a scene's fixed ground. Draw order is print order.
+
+**Camera.** `cam: { on: 'gap', fit: 0.6 }` brings the box of those parts to the centre and makes it fill 0.6 of the
+stage. `{ on: [...], z: 2 }` = same centre, fixed zoom; `{ on: [x, y], z: 1.4 }` centres a point. Zoom 1 to 3; moves
+ease over 1.2 s.
+
+**Numbers that move.** `var m = c.v('m', 0.30)` reads a scene number that starts at 0.30. A beat's `set` eases it to
+a new value (default over 1.4 s). Draw with it: the line tilts, the dot rides, the cells fly.
+
+**Scene state.** Visible parts, focus, camera and numbers carry across the shots of one scene. A cut (a new `scene`)
+resets all of it; a scene that comes back starts fresh.
+
+| helper | gives |
+|---|---|
+| `c.since(name)` | seconds since that part appeared; -1 while hidden |
+| `c.beat`, `c.nb`, `c.bp` | beat index (0-based), beats in the shot, progress 0..1 inside the beat |
+| `c.p`, `c.t`, `c.dur` | shot progress 0..1, seconds into the shot, shot length |
+| `c.dim(alpha, fn)` | draws `fn` at that alpha (a cross-fade, a faint route) |
+| `Fable.filmEase(t)` | cubic ease in-out, clamped to 0..1 |
+| `Fable.kit.fmt(v, d)` | `v` with `d` decimals and a true minus sign: every number on screen |
+| `Fable.kit.words(text)` | a shown number as spoken words: `'−1.22'` gives "minus one point two two" |
+| `S.measure(text, { role: 'num' or 'label', size })` | `{ w, h }` before drawing |
+
+**Timing.** A beat lasts its voice + 0.3 s + `pause`. A shot adds a 0.6 s hold and lasts at least `min` (default 2.5).
+
+**Example**: a card and one scene of three shots.
+
+```js
+(function () {
+  var F = Fable, fmt = F.kit.fmt, words = F.kit.words;   // fmt = as shown, words = the same number as spoken
+  var H = [3, 5, 6, 2, 4], MEAN = H.reduce(function (a, b) { return a + b; }, 0) / H.length;    // computed, never typed
+  var U = 80, BASE = 840, W = 160, STEP = 240, X0 = 960 - (H.length * STEP - (STEP - W)) / 2;
+  function bx(k) { return X0 + k * STEP; }
+
+  function stacks(S, c) {
+    var L = F.look, y = BASE - c.v('lv', Math.max.apply(null, H)) * U;   // the level line's height, eased by `set`
+    c.part('level', function () {                                         // pink first: violet bars print over it
+      L.line(S, X0 - 40, y, bx(H.length - 1) + W + 40, y, { color: 'a1', w: 'data' });
+    }, { wipe: 'right', dur: 0.9 });
+    H.forEach(function (h, k) {
+      c.part('bar:' + k, function (q) { L.block(S, bx(k), BASE - h * U * q, W, h * U * q, { color: 'a2', seed: 'b' + k }); }, { dur: 0.6 + 0.15 * k });
+    });
+    c.part('mean:num', function () { L.num(S, fmt(MEAN, 0), bx(H.length - 1) + W + 80, y, { size: 200, color: 'a1', anchor: 'start' }); });
+    c.part('term', function () { L.term(S, 'mean', 960, 180); });
+  }
+
+  F.film({ id: 'mean', name: 'What is the mean?', voice: 'af_heart', shots: [
+    { id: 'title', card: true, say: 'What does the mean of some numbers tell you?', draw: function (S) { F.look.card(S, ['What is', 'the mean?']); } },
+    { id: 'stacks', scene: 'stacks', draw: stacks, beats: [
+      { say: 'Start with five stacks of blocks.', show: 'bar', focus: 'bar', cam: 'wide' },
+      { say: 'The tallest stack is ' + words(fmt(Math.max.apply(null, H), 0)) + ' high.', focus: 'bar:2', cam: { on: 'bar:2', z: 1.5 } } ] },
+    { id: 'level', scene: 'stacks', draw: stacks, beats: [
+      { say: 'Lay a line across its top.', show: 'level', focus: ['bar', 'level'], cam: 'wide' },
+      { say: 'Lower it until what sticks out fills the gaps.', set: { lv: MEAN, over: 1.6 }, focus: 'level' } ] },
+    { id: 'mean', scene: 'stacks', draw: stacks, beats: [
+      { say: 'It stops at ' + words(fmt(MEAN, 0)) + '.', show: 'mean:num', focus: ['level', 'mean:num'] },
+      { say: 'The books call that level the mean.', show: 'term', focus: ['level', 'term'], pause: 0.8 } ] }
+  ] });
+})();
+```
+
+## 4. Drawing kit (`var L = Fable.look;` inside each draw function)
+
+Every call takes the stage `S` first and returns the box it drew, `{ x, y, w, h, cx, cy, r, b }`: place the next
+thing by that box, never by a guessed width. Angles are in degrees, 0 = right, positive = counter-clockwise on
+screen. Points are `[[x, y], ...]`.
+
+| call | use; the options that matter |
+|---|---|
+| `L.card(S, lines, { size })` | chapter card: 1 to 3 short lines, centred |
+| `L.num(S, text, x, y, { size: 220, anchor, maxW })` | hero number; `y` = centre of the figures |
+| `L.label(S, text, x, y, { size: 44, anchor, caps })` | a name, caps by default |
+| `L.term(S, text, x, y, { size: 56 })` | a textbook term: caps word on a pink bar, centred. Only for terms (section 2) |
+| `L.tag(S, text, x, y)` | one short lower-case pointer word |
+| `L.eq(S, tex, x, y, { size: 72 })` | bold KaTeX centred on (x, y) |
+| `L.eqRow(S, [tex, ...], cx, cy, { size, gap })` | draws nothing; returns `[{ tex, box, draw() }]`, one per term, so each term can be its own part; a term starting `^` or `_` hangs on the one before |
+| `L.block(S, x, y, w, h, { color: 'a2', tone, seed })` | filled area from its top-left; `tone` 0..1 = pale ink for "less" or "not yet" |
+| `L.unit(S, x, y, s, { color })` | one unit square, for counting |
+| `L.cells(S, x, y, cols, rows, s, { gap, color, tone, fill(c, r) })` | a grid of squares; `fill` returns `null` (default), `{ color, tone }` or `false` (no cell); returns its box plus `cell(c, r)` and `pitch` |
+| `L.whole(S, x, y, size, counts, { colors })` | 10 x 10 block = one whole, filled row by row (`[66, 24, 10]`) |
+| `L.poly(S, pts, { color: 'a2', tone, seed })` | any filled shape: a triangle, a wedge, a region |
+| `L.disc(S, x, y, r, { color, hollow, tone })` | a data point; r 16 to 22 reads well |
+| `L.letter(S, ch, x, y, { size: 160, color, tone })` | a letter tile centred on (x, y) |
+| `L.line(S, x1, y1, x2, y2, { color, w, dash })` | `w`: `'data'`, `'thin'`, `'guide'` (dashed read-across) or px |
+| `L.path(S, pts, { color, w, closed, fill })` | curve or outline; `fill` = a role or `{ color, tone }` |
+| `L.arrow(S, x1, y1, x2, y2, { color, bend, w })` | pointer, straight by default; `bend: 0.15` bows it |
+| `L.arc(S, cx, cy, r, a0, a1, { color, w, dash })` | part of a circle |
+| `L.angle(S, cx, cy, a0, a1, { r: 90, color: 'a1', right, label })` | a filled angle wedge; `right: true` draws the square corner |
+| `L.gap(S, x, y1, y2, { color: 'a1', label, side })` | a vertical measured gap with end ticks |
+| `L.dim(S, x1, y1, x2, y2, text, { side: 1, off: 46, size: 56 })` | a measured length in any direction, with ticks and its number |
+| `L.brace(S, x1, y1, x2, y2, { side: 1, depth: 28, label, size })` | a brace over a span, with an optional name |
+| `L.mark(S, boxOrCircle, { pad })` | "look here": a pink plate; draw it before its subject |
+| `L.under(S, box)` | a pink bar under a hero number; draw it before the number |
+| `L.axes(S, box, { x: { dom, ticks, label, fmt }, y: {...} })` | quiet axes; returns `{ sx, sy, box }`: place data only with these. No `y` = a number line (up to 11 ticks). `measure: true` draws nothing and returns the same |
+| `L.snap(v)`, `L.union(a, b, ...)` | snap to the 40 px grid; one box around boxes |
+
+Shape moves, pure (they return new points, nothing is drawn): `Fable.geo.move(pts, dx, dy)`, `turn(pts, cx, cy,
+deg)`, `scale(pts, cx, cy, k)`, `tween(A, B, q)` (A and B the same point count), `centroid(pts)`, `regular(n, cx, cy,
+r, deg0)`, `along(x1, y1, x2, y2, t)`, `box(x, y, w, h)`, `fn(f, x0, x1, n)` (points of a curve). A shape that moves
+needs a fixed `seed`, or its grain flickers.
+
+**Ink.** Colours are role names: `a1` pink, `a2` violet, `ink`, `soft`, `faint`, `paper`, `hi`. Words always print
+violet. Give the two inks one meaning each and keep it for the whole film (for example pink = the thing being
+judged or the first try, violet = the result). Pink prints first: where pink and violet share space, draw the pink
+part first so the overlap prints plum.
+
+**Sizes that read.** Text 40+ px as seen (size x zoom) is the floor; names 44 to 64, formulas 110 to 140, hero
+numbers 200 to 320. A picture that fills about half the frame or more reads best; leave the paper its margins.
+
+## 5. Motion basics
+
+| move | how | says |
+|---|---|---|
+| reveal | `show` a part; its `q` runs 0 to 1 (`wipe`, or draw it growing) | "here is a new thing" |
+| light walk | a new `focus`, camera still | "now this piece" |
+| lean | `focus` + `cam: { on, fit }` or `z` 1.3+ | "look closer" |
+| back | `cam: 'wide'` | "now the whole again" |
+| change | `set` a scene number; the drawing follows | "watch what this does" |
+| ride | `set` over 2 s or more on a dot, a line, a reader | "all the cases in one sweep" |
+| count up | a number drawn as `fmt(V * q, d)` | "it adds up to this" |
+| fly | cells or shapes tween from where they were to where they go (`Fable.geo.tween`, `along`) | "the same stuff, rearranged" |
+| hold | `pause`, or `min` on the shot | "let that land" |
+| cut | the next shot names another `scene` | "new idea, clean stage" |
+
+Things that carry meaning move; nothing else does. When a picture comes back in a later scene, draw it where and
+how it was, so the eye knows it. Stagger a group's arrival inside one part with `q` and `Fable.filmEase`.
+
+## 6. Scene ideas (starting points; invent your own)
+
+- **Card.** `{ id: 'title', card: true, say: '<the question, spoken>', draw: function (S) { Fable.look.card(S, ['Same', 'average']); } }`.
+  First shot; the last shot is a card that names the thing.
+- **Number line with dots**, a mark for the centre, gaps as bars: for anything about spread, error, distance.
+- **Plot with one point leaned on**: axes, dots, a line; lean on one dot, its gap drops, a name for it, back wide.
+- **Gap grows into a shape**: a length becomes a square on that length (`L.cells`), so "squared" is seen.
+- **Pool and share**: cells fly out of their places into one pile, a total counts up, the pile splits evenly.
+- **Before and after in place**: one `set` changes the number and the whole picture follows.
+- **Curve with a riding dot**: the dot rides at `c.v('m')` with read-across guides to the axes; ride wide, axes in frame.
+- **Side by side**: two cases that differ in one thing, each with its number under it.
+- **Formula walk with twins**: own scene; `L.eqRow` at 110 to 140 px, each symbol a part; the light walks one symbol
+  per clause while its small picture shows above and its `L.term` under (section 2). Camera still.
+- **The break**: the toy again, one value pushed far; the picture visibly goes wrong.
+
+## 7. Engine facts that cost a round
+
+- `focus` or `show` on a parent key also brings back its hidden children: list the keys one by one.
+- Hiding the part that is in `focus` leaves nothing lit: set a new `focus` (or `focus: null`) in that beat.
+- A hidden part's function never runs: compute layout outside parts (`L.eqRow`, `S.measure`, `L.axes` with
+  `measure: true`), not from a box made inside another part.
+- A cut resets the scene: show its parts again. At a cut every part fades in over 0.4 s.
+- A lean that cuts a faded neighbour or a text at the frame edge reads as a mistake: hide it for that beat, zoom
+  less, or lean on the thing plus its context (`on: ['dot:4', 'line']`).
+- A stagger timed by `c.since` replays when the part is hidden and shown again; drive it from a `c.v` number instead.
+- Rounding a viewer can catch (1.22 x 1.22 shown as 1.48): pick toy numbers that survive the check.
+- Digits or symbols in `say` fail lint: use `words(fmt(v, d))`, same value as shown.
+
+## 8. Tool output
+
+**`fable plan <id>`** (text only): problems and totals; `--table` adds one line per beat:
+`04.2 one | scene plot | +gap | focus gap | lean | 6w 2.9s | Go straight down to the line.`
+
+**`fable check <id>`** prints only beats with a problem, each with its rule, measured numbers and a `fix:` hint, then
+`check: N ok, N allow, N fail, N warn` and the sheet paths.
+
+| FAIL (must fix) | means |
+|---|---|
+| `smallText` | a text under 40 px as seen |
+| `cutText`, `offStage` | a text cut by the frame, or lit text outside the safe margin |
+| `textOverlap`, `textOnLine`, `lowContrast` | text on text, on a line, or on a fill it cannot be read on |
+| `tooManyWords` | more than 6 words lit (card 5): names only, the rest belongs to the voice |
+| `crowded` | more than 5 top-level parts visible, or more than 2 lit: hide, or cut to a new scene |
+| `sayDigit` | a digit in `say` |
+
+| WARN (a hint: look at the sheet, then decide) | means |
+|---|---|
+| `offCentre`, `tooSmall` | what is lit sits off the middle, or is small in the frame. Fine when the picture as a whole is centred and the light is walking over it; worth a lean when a lone small thing is lit |
+| `edgeSliver`, `stackedParts` | a faded shape half in the frame; two text parts on top of each other |
+| `noFocus`, `noLean`, `focusMissing`, `camMissing` | 3+ parts all lit; a busy scene with no lean; a name with no part |
+| `sayLength`, `manyNew`, `filmSize`, `allowMany` | a clause over 16 words; 3+ new parts in one beat; film far from 14..28 shots, 35..70 beats, 90..240 s |
+
+**Sheets** are where you judge the film: on each still ask, is one thing lit, can I read it, does the number match
+the voice, is anything cut. **`fable still <id> <shot>.<beat>`** gives one full-size PNG (`--p 0.5` = mid-motion).

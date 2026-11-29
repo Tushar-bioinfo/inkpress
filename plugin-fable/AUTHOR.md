@@ -188,6 +188,7 @@ screen. Points are `[[x, y], ...]`.
 | `L.term(S, text, x, y, { size: 56 })` | a textbook term: caps word on a pink bar, centred. Only for terms (section 2) |
 | `L.tag(S, text, x, y)` | one short lower-case pointer word |
 | `L.chip(S, text, cx, cy, { color: 'a1', tone, size: 68, w, h, caps })` | a named box (a stage, a place, an actor): word on a plate, centred, about 370 x 170 px by default (wider for a long word). CAPITALS unless `caps: false`. Four or five fit a frame; with more, show the ones talking and cut |
+| `L.row(S, items, cx, cy, { size: 110, maxW: 1680, color })` | a row of chips sized to fill the frame: the words of a sentence, stages in order, a queue. Draws nothing; returns `[{ text, box, draw({ color, tone, dx, dy }) }]`, one per item, so each can be its own part and can move (`dx`, `dy`) |
 | `L.link(S, boxA, boxB, { color, bend })` | an arrow from one box to another, edge to edge |
 | `L.eq(S, tex, x, y, { size: 72 })` | bold KaTeX centred on (x, y) |
 | `L.eqRow(S, [tex, ...], cx, cy, { size, gap })` | draws nothing; returns `[{ tex, box, draw() }]`, one per term, so each term can be its own part; a term starting `^` or `_` hangs on the one before |
@@ -200,7 +201,7 @@ screen. Points are `[[x, y], ...]`.
 | `L.letter(S, ch, x, y, { size: 160, color, tone })` | a letter tile centred on (x, y) |
 | `L.line(S, x1, y1, x2, y2, { color, w, dash })` | `w`: `'data'`, `'thin'`, `'guide'` (dashed read-across) or px |
 | `L.path(S, pts, { color, w, closed, fill })` | curve or outline; `fill` = a role or `{ color, tone }` |
-| `L.arrow(S, x1, y1, x2, y2, { color, bend, w })` | pointer, straight by default; `bend: 0.15` bows it |
+| `L.arrow(S, x1, y1, x2, y2, { color, bend, w })` | pointer, straight by default; `bend: 0.15` bows it down when it points right and up when it points left; `-0.15` the other way |
 | `L.arc(S, cx, cy, r, a0, a1, { color, w, dash })` | part of a circle |
 | `L.angle(S, cx, cy, a0, a1, { r: 90, color: 'a1', right, label })` | a filled angle wedge; `right: true` draws the square corner |
 | `L.gap(S, x, y1, y2, { color: 'a1', label, side })` | a vertical measured gap with end ticks |
@@ -261,6 +262,9 @@ how it was, so the eye knows it. Stagger a group's arrival inside one part with 
   per clause while its small picture shows above and its `L.term` under (section 2). Camera still.
 - **Stages of a process**: `L.chip` boxes joined by `L.link` arrows, each stage its own part; the light walks stage
   by stage while a token (a disc, a letter tile) travels along. Lean on one stage to open it up in its own scene.
+- **Sentence or sequence of tiles**: `L.row` across the frame, each tile its own part under one prefix (`w:0`, `w:1`);
+  the light walks tile by tile, a tile changes ink when its job changes, tiles slide (`dx`) when the order changes.
+  For language, code, a sequence of bases, a queue. A lit tile in a wide row is small: that is fine, do not lean.
 - **Rearranging proof**: the same shapes (`L.poly`) fly to new places (`Fable.geo.tween`, `turn`, `move`); nothing
   is added or removed, so the areas must match.
 - **The break**: the toy again, one value pushed far; the picture visibly goes wrong.

@@ -48,6 +48,8 @@
      L.angle(S, cx, cy, a0, a1, { r=90, color='a1', tone, right, label, size=56, gap=16, seed })   wedge or square corner
      L.dim(S, x1, y1, x2, y2, text, { side=1, off=46, size=56, color='ink', ticks=true, seed })   a length's name
      L.brace(S, x1, y1, x2, y2, { side=1, depth=28, w=8, color='ink', tone, label, size=56, gap=14, seed })   flat bracket
+     L.row(S, items, cx, cy, { size=110, maxW=1680, gap, h, color, caps=false })   -> [{ text, box, draw({ color, tone, dx, dy }) }], draws nothing;
+                                                                          chips shrink together until the row fits maxW
      L.axes(S, box, { x, measure: true }) = scales only, draws nothing; no y (or y: false) = a number line at box.b
      tone everywhere = ink coverage of a halftone: 0.04 palest .. 0.9; 1 or left out = flat full ink (a3 alone: 0.32)
 */
@@ -263,6 +265,30 @@
     var knock = (c === 'a2' || (pal(S).night && isPink(S, c))) && !(o.tone < 0.6);
     L.label(S, text, cx, cy, { size: size, caps: o.caps, color: knock ? 'paper' : 'ink', on: knock ? c : undefined });
     return b;
+  };
+
+  /* a row of chips that sizes itself to fill the frame: the words of a sentence, stages in order, tokens in a queue.
+     Draws nothing; returns [{ text, box, draw(o) }], one per item, so each can be its own part (as L.eqRow does).
+     draw({ color, tone, dx, dy }) : dx, dy move that chip (a word changing places); the returned box moves with it. */
+  L.row = function (S, items, cx, cy, o) {
+    o = o || {};
+    var n = items.length, maxW = o.maxW || 1680, caps = o.caps == null ? false : o.caps, size = o.size || 110;
+    function lay(sz) {
+      var w = items.map(function (t) { return S.measure(String(t), { role: 'label', size: sz, caps: caps }).w + sz * 1.0; });
+      var gap = o.gap == null ? sz * 0.28 : o.gap;
+      return { w: w, gap: gap, tot: w.reduce(function (a, v) { return a + v; }, 0) + gap * (n - 1) };
+    }
+    var q = lay(size);
+    if (q.tot > maxW) { size = Math.max(44, Math.floor(size * maxW / q.tot)); q = lay(size); }
+    var h = o.h || size * 2, x = cx - q.tot / 2;
+    return items.map(function (t, i) {
+      var bx = G.box(x, cy - h / 2, q.w[i], h); x += q.w[i] + q.gap;
+      return { text: t, box: bx, size: size,
+        draw: function (oo) {
+          oo = oo || {};
+          return L.chip(S, t, bx.cx + (oo.dx || 0), bx.cy + (oo.dy || 0), { size: size, w: bx.w, h: h, caps: caps, color: oo.color || o.color, tone: oo.tone, seed: 'rw' + i + ':' + Math.round(cx) + ':' + Math.round(cy) });
+        } };
+    });
   };
 
   /* an arrow from box a to box b, edge to edge along the line between their centres (boxes as returned by any call) */

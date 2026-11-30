@@ -3,6 +3,30 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## Overhaul after the cricket-ball test: show what you say, real things, real motion (not committed yet)
+
+What changed: the kit can now draw a real thing in layers and a medium that moves; the guide asks for the hook and
+the cause chain; two new checks. The proof is a short probe film, `atelier/probe-overhaul/films/real.js` (stills
+and strips only; no voice, no video built).
+
+| Look at | File | What to watch |
+|---|---|---|
+| The whole probe, one still per beat | `atelier/probe-overhaul/sheet.png` | 14 beats, 0 fail |
+| The hero, close | `atelier/probe-overhaul/stills/thing.png` | Do you know it is a cricket ball at once? Seam, four rows of stitches, a polished half with a glint, a worn half with scuffs, a shaded side (plum = violet printed over pink) |
+| Air moving round the ball | `atelier/probe-overhaul/strip-air.png`, `atelier/probe-overhaul/strip-air-b3.png` | The streaks sit in a new place in each frame (the air runs all the time). In beat 3 the upper side holds on further round and the wake and its curls swing down. No name sits in the flow |
+| The cause, magnified | `atelier/probe-overhaul/strip-skin.png`, `atelier/probe-overhaul/stills/skin.png` | Two lenses on the same ball: the air follows the leather on the seam side and leaves it on the polished side. This scene is the roughest of the five |
+| The same ball, small, in flight | `atelier/probe-overhaul/strip-flight.png` | It is the same drawing as the hero, with the finest marks dropped; it keeps its grain while it moves |
+| Other materials, another medium | `atelier/probe-overhaul/strip-stuff.png`, `atelier/probe-overhaul/stills/stuff.png` | Wood, stone, steel and cloth from the same calls; blood cells that speed up where the vessel narrows |
+
+Taste questions for you:
+1. Is the hero ball at the level you call "should be in default"? Is the air scene plus the two lenses the level you call `adv`?
+2. Plum where violet prints over pink (seam, stitches, shade): keep, or should parts on a pink body stay pure violet?
+3. Should this probe, once you like it, become a fifth example film (`fable example real`) for `adv` runs? It is a line in the backlog, not done.
+
+The real test is a new blind cold run on a topic that is not a cricket ball. That run is not done.
+
+---
+
 ## Blind 3-way `adv` test ("How a cricket ball swings" — commit `99777ed`) — UNSEALED
 
 Owner verdict:

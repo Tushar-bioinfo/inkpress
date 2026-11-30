@@ -14,8 +14,8 @@ from the project folder (the user's current folder unless they name one), or add
 
 **Read once:** this file and `AUTHOR.md`, in one batch. That is all you need: do not open `kit/` source. `AUTHOR.md` is
 a guide, not a rule book: it gives the form, the teaching method, the drawing calls and the motion basics. The
-design of the film is yours. Only when the user asks for `adv`: read `ADV.md` too. It is for drawing real things
-(a tree, water, people, tissue); it changes nothing about plots, diagrams or formulas.
+design of the film is yours. Only when the user asks for `adv`: read `ADV.md` too. It puts the film's main effort
+into the real thing: close detail, real motion, the cause shown where it lives. Plots and formulas stay plain.
 
 ## Ask or not
 
@@ -26,8 +26,8 @@ is a curious beginner.
 
 1. **Tools.** `fable doctor`. Chrome, ffmpeg or the voice missing: give the user that line and stop.
 2. **Think first.** Choose a short `id`. Write the brief (`AUTHOR.md` section 2) as the top comment of
-   `films/<id>.js`: the question, the wrong guess, the toy with its numbers, the terms the viewer must leave with,
-   and for each scene the one move the viewer would rewind for.
+   `films/<id>.js`: the question, the real-world hook the answer hangs on, the wrong guess, the toy with its
+   numbers, the cause chain (each verb beside what on screen does it), the terms, and each scene's one move.
 3. **Beat sheet.** In the same file write every shot and beat (`say`, `show`, `hide`, `focus`, `cam`, `set`) with the
    scene functions as empty stubs and the numbers computed at the top. `fable plan <id>` checks the words and the
    pace with no pictures: finish the story here, while a change costs one edit.
@@ -38,7 +38,8 @@ is a curious beginner.
    `fable check <id> --only <shot>,<shot>` redraws only those shots (`sheet-only-N.png`).
 6. **Look at the motion.** A sheet shows only where a motion ends. For every shot where something moves, run
    `fable strip <id> <shot>` (five mid-motion frames in one image; several shots in one shell call) and look at
-   each once: is the mover large and lit, does it leave a trace, is any line on or near a name or a formula.
+   each once: is the mover large and lit, does it leave a trace, is any line on or near a name or a formula, and
+   does the picture do what the voice says in that beat.
 7. **Build.** `fable build <id>` as a background shell call, or a foreground one with the longest timeout your
    shell allows: a 3-minute film takes 6 to 12 minutes, and nothing else should render meanwhile. If the call is
    cut off, run the same command again: finished voice lines are kept, so the second run is faster. It refuses

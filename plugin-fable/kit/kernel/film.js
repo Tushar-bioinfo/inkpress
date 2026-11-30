@@ -250,7 +250,7 @@
         start: s.start, dur: s.dur, hold: s.hold, nb: s.beats.length,
         beats: s.beats.map(function (b) {
           return { m: b.m, key: b.key, say: b.say, words: b.words, audio: b.audio, start: b.start, abs: s.start + b.start, dur: b.dur,
-            pause: b.b.pause, show: b.b.show, hide: b.b.hide, focus: b.b.hasFocus ? b.b.focus : undefined, cam: b.b.cam, set: b.b.set, allow: b.b.allow };
+            acts: F.kit && F.kit.says ? F.kit.says(b.say) : [], pause: b.b.pause, show: b.b.show, hide: b.b.hide, focus: b.b.hasFocus ? b.b.focus : undefined, cam: b.b.cam, set: b.b.set, allow: b.b.allow };
         }) };
     });
     return { id: L.id, name: L.name, theme: L.theme || null, voice: L.voice || null, speed: L.speed || null, allow: L.allow || [], n: shots.length,
@@ -352,7 +352,8 @@
     if (o.upto == null) for (var k = 0; k < s.beats.length; k++) if (s.beats[k].start <= T + 1e-9) bi = k;
     var bt = s.beats[bi];
     var c = { p: p, t: T, dur: dur, i: s.i, n: L.shots.length, still: !!o.still, draft: !!o.draft, id: sh.id,
-      beat: bi, nb: s.beats.length, bp: o.upto != null ? 1 : clamp((T - bt.start) / bt.dur, 0, 1), say: bt.say };
+      beat: bi, nb: s.beats.length, bp: o.upto != null ? 1 : clamp((T - bt.start) / bt.dur, 0, 1), say: bt.say,
+      now: st.Trun };          /* seconds on the scene's own clock: runs on through every beat and every shot of the scene */
     var scope = st.run.scope, curScope = scope, path = [], counters = [0], wipes = 0, inPart = null;
     c.at = function (a, b) {
       a = a == null ? 0 : a; b = b == null ? 1 : b;
@@ -411,11 +412,11 @@
       g.setAttribute('data-part', name);
       var restore = S.seedScope(scope + '/part:' + name), saved = [curScope, path, counters];
       curScope = scope + '/part:' + name; path = []; counters = [0]; inPart = name;
-      var t0 = S.texts.length, s0 = S.strokes.length, stop = S.track(), out, bb = null;
+      var t0 = S.texts.length, s0 = S.strokes.length, g0 = S.solids.length, stop = S.track(), out, bb = null;
       try { out = fn(q, S, c); }
       finally { inPart = null; curScope = saved[0]; path = saved[1]; counters = saved[2]; restore(); bb = stop(); S.pop(); }
       if (wipeK < 1 && po.wipe) clip(g, bb, wipeK, po.wipe);
-      rec.parts.push({ name: name, top: topOf(name), box: bb, t0: t0, t1: S.texts.length, s0: s0, s1: S.strokes.length, alpha: alpha, lit: litT, vis: vis });
+      rec.parts.push({ name: name, top: topOf(name), box: bb, t0: t0, t1: S.texts.length, s0: s0, s1: S.strokes.length, g0: g0, g1: S.solids.length, alpha: alpha, lit: litT, vis: vis });
       return out;
     };
     function clip(g, bb, k, dir) {
@@ -441,7 +442,7 @@
     F.look = Th.look || null;              /* again: a camera measure may have drawn in between */
     var meta = { film: L.name, shot: i + 1, n: n, mode: 'film', title: undefined, how: undefined };
     var S = F.stage({ theme: Th, seed: F.filmSeed(L), meta: meta, draft: !!o.draft }), warnings = st.warnings.slice();
-    var rec = { parts: [], f0: 0, f1: 0, fs0: 0, fs1: 0, c0: 0, c1: 0, cs0: 0, cs1: 0, box: null };
+    var rec = { parts: [], f0: 0, f1: 0, fs0: 0, fs1: 0, c0: 0, c1: 0, cs0: 0, cs1: 0, cg0: 0, cg1: 0, box: null };
     if (!o.measure && !o.noBack) {
       S.paper();
       /* furniture: theme.filmFurniture if the theme has one (false = none), else the page furniture, guarded */
@@ -461,11 +462,11 @@
     var cam = st.cam, ident = Math.abs(cam.z - 1) < 1e-4 && Math.abs(cam.x - CX) < 0.05 && Math.abs(cam.y - CY) < 0.05;
     var tf = ident ? null : 'translate(' + CX + ' ' + CY + ') scale(' + cam.z.toFixed(5) + ') translate(' + (-cam.x).toFixed(2) + ' ' + (-cam.y).toFixed(2) + ')';
     var c = makeC(S, L, sh, s, st, o, rec);
-    rec.c0 = S.texts.length; rec.cs0 = S.strokes.length;
+    rec.c0 = S.texts.length; rec.cs0 = S.strokes.length; rec.cg0 = S.solids.length;
     var stop = S.track(), rd = S.seedScope(st.run.scope);
     S.push({ cls: 'shot', transform: tf });
     try { sh.draw(S, c); } finally { rd(); rec.box = stop(); S.pop(); }
-    rec.c1 = S.texts.length; rec.cs1 = S.strokes.length;
+    rec.c1 = S.texts.length; rec.cs1 = S.strokes.length; rec.cg1 = S.solids.length;
     if (!o.measure) S.finish();
     return { L: L, S: S, st: st, c: c, rec: rec, warnings: warnings, s: s, sh: sh };
   }
@@ -505,6 +506,20 @@
       if (ows && !ows.vis) continue;
       strokes.push({ P: S.strokes[k].pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), hw: S.strokes[k].w / 2 * z, by: ows ? ows.name : null, k: k });
     }
+    /* the filled shapes of real things (L.figure, L.within, the window of an L.lens), in screen px */
+    var solids = [];
+    for (k = rec.cg0; k < rec.cg1; k++) {
+      var sd = S.solids[k], owg = null;
+      for (var gj = 0; gj < rec.parts.length; gj++) if (k >= rec.parts[gj].g0 && k < rec.parts[gj].g1) owg = rec.parts[gj];
+      if (owg && !owg.vis) continue;
+      solids.push({ P: sd.pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), fig: sd.fig, by: owg ? owg.name : null });
+    }
+    function inPoly(P, x, y) {
+      var c = false;
+      for (var i = 0, j = P.length - 1; i < P.length; j = i++)
+        if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+      return c;
+    }
     var all = opts.only ? null : true;
     function want(rule) { return all || opts.only.indexOf(rule) >= 0; }
     function hit(p, q, pad) { return p.x + pad < q.x + q.w && q.x + pad < p.x + p.w && p.y + pad < q.y + q.h && q.y + pad < p.y + p.h; }
@@ -534,6 +549,18 @@
          lint: false) reaches more than 5 px into the box of a text or a formula. Faded lines and faded text count:
          they are still on screen. Text that is out of frame does not. A KaTeX box is a 1.2 em line box with empty top
          and bottom rows, so math is inset more. The stroke's half width is added, so a thick line that only touches counts. */
+      /* textOnFigure: a name or a formula sits on the filled shape of a real thing (an L.figure, an L.within, the
+         window of an L.lens). Text drawn inside that figure's own function is its own and may sit on it. */
+      if (want('textOnFigure') && !t.furn && solids.length && inFrame(bb) >= 0.01 && bb.w > 12 && bb.h > 12) {
+        var fx0 = bb.x + 6, fy0 = bb.y + 6, fx1 = bb.x + bb.w - 6, fy1 = bb.y + bb.h - 6, onFig = null;
+        for (var g2 = 0; g2 < solids.length && !onFig; g2++) {
+          var so = solids[g2], SP = so.P;
+          if (a.fig && a.fig === so.fig) continue;
+          if (inPoly(SP, (fx0 + fx1) / 2, (fy0 + fy1) / 2)) onFig = so;
+          for (var e2 = 0, e1 = SP.length - 1; e2 < SP.length && !onFig; e1 = e2++) if (segHitsBox(SP[e1][0], SP[e1][1], SP[e2][0], SP[e2][1], fx0, fy0, fx1, fy1)) onFig = so;
+        }
+        if (onFig) out.push({ rule: 'textOnFigure', text: a.str, figure: onFig.fig, box: rb });
+      }
       if (!want('textOnLine') || inFrame(bb) < 0.01) return;
       var iy = a.math ? Math.max(5, t.size * 0.12) : 5;
       var inner = { x: bb.x + 5, y: bb.y + iy, w: bb.w - 10, h: bb.h - 2 * iy }, found = null, near = null;
@@ -687,8 +714,8 @@
     return Object.assign(res, { issues: l.issues, allowed: l.allowed, warnings: l.warnings, words: l.words, screen: l.screen, box: l.box, top: l.top, topLit: l.topLit });
   };
 
-  /* lint of beat m: every rule at its settled end, plus offStage and textOverlap at the middle of the beat. When a
-     `set` number is moving during the beat, offStage is also tested at 0.25 and 0.75, with the camera where this beat
+  /* lint of beat m: every rule at its settled end, plus offStage, textOverlap and textOnFigure at the middle of the
+     beat. When a `set` number is moving during the beat, offStage and textOnFigure are also tested at 0.25 and 0.75, with the camera where this beat
      puts it (so a camera move in transit is not reported, only a motion that leaves the stage as framed).
      manyDrivers (a hint): the beat sets > 3 numbers. */
   F.filmBeatLint = function (filmId, which, m, themeId, opts) {
@@ -706,14 +733,25 @@
     a.issues.concat(a.allowed).forEach(function (x) { seen[sig(x)] = true; });
     var issues = a.issues.slice(), allowed = a.allowed.slice(), warnings = a.warnings.slice(), allow = (L.allow || []).concat(a.shot.allow || [], bt.b.allow || []);
     (moving ? [0.5, 0.25, 0.75] : [0.5]).forEach(function (f) {
-      var b = F.filmShot(filmId, i, themeId, null, f === 0.5 ? { t: t0 + f * td, durations: opts.durations, only: ['offStage', 'textOverlap'] }
-        : { t: t0 + f * td, durations: opts.durations, only: ['offStage'], camRest: true });
+      var b = F.filmShot(filmId, i, themeId, null, f === 0.5 ? { t: t0 + f * td, durations: opts.durations, only: ['offStage', 'textOverlap', 'textOnFigure'] }
+        : { t: t0 + f * td, durations: opts.durations, only: ['offStage', 'textOnFigure'], camRest: true });
       b.issues.concat(b.allowed).forEach(function (x) {
         if (seen[sig(x)]) return;
         seen[sig(x)] = true;
         (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(Object.assign({ mid: true }, x));
       });
     });
+    /* saidNotShown (a hint): the voice names an action (K.says) and the picture is the same early, half way and late
+       in the beat: nothing is revealed, nothing moves, no medium runs. The walk of the light and the camera do not count. */
+    var acts = !a.shot.card && F.kit && F.kit.says ? F.kit.says(bt.say) : [];
+    if (acts.length && !(bt.b.show || []).length && !(bt.b.hide || []).length && !bt.b.set.length && !moving) {
+      var mark = function (f) {
+        var g = F.filmShot(filmId, i, themeId, null, { t: t0 + f * td, durations: opts.durations, lint: false }).S.svg.querySelector('g.shot');
+        return g ? g.innerHTML.replace(/ opacity="[^"]*"/g, '').replace(/url\(#[^)]*\)/g, '').replace(/ id="[^"]*"/g, '') : '';
+      };
+      var m0 = mark(0.31);              /* three uneven moments: a medium that loops cannot look the same at all of them */
+      if (m0 === mark(0.57) && m0 === mark(0.89)) (allow.indexOf('saidNotShown') >= 0 ? allowed : warnings).push({ rule: 'saidNotShown', says: acts.join(', ') });
+    }
     if (bt.b.set.length > 3) (allow.indexOf('manyDrivers') >= 0 ? allowed : warnings).push({ rule: 'manyDrivers', sets: bt.b.set.length, names: bt.b.set.map(function (x) { return x.key; }).join(',') });
     return { i: i, id: a.shot.id, n: a.n, m: m, nb: s.beats.length, key: bt.key, say: bt.say, dur: s.dur, beatDur: bt.dur, run: s.run, scene: s.scene,
       issues: issues, allowed: allowed, warnings: warnings, words: a.words, screen: a.screen, box: a.box, top: a.top, topLit: a.topLit, camZ: a.camZ, focus: a.focus, moving: moving };

@@ -56,6 +56,17 @@
                                                                           chips shrink together until the row fits maxW
      L.axes(S, box, { x, measure: true }) = scales only, draws nothing; no y (or y: false) = a number line at box.b
      tone everywhere = ink coverage of a halftone: 0.04 palest .. 0.9; 1 or left out = flat full ink (a3 alone: 0.32)
+     real things and the medium round them (each call has its full comment above its code, below):
+     L.figure(S, name, { x, y, k, turn }, fn(P))                          one real thing in its own units; stable grain
+     L.within(S, pts, fn, { smooth })                                     drawing cut to an outline
+     L.shade(S, pts, { light=135, depth=0.16, color='a2', tone })         the side away from the light, overprinted
+     L.shine(S, pts, { light=135, kind='glint'|'rim', size, at })         light on a smooth surface, cut out in paper
+     L.texture(S, pts, 'scuff'|'stipple'|'grain'|'hatch', { n, size, w, angle, gap, color='paper' })
+     L.along(S, pts, { pitch=40, mark='tick'|'slant'|'dash'|'dot'|fn, len, w=5, slant, side, shift, color })
+     L.lens(S, { at, r=36, to, R=250, color }, fn(Z))                     a magnifier window
+     L.flow(S, lines, { t, dash=0.22, every=0.9, w=6, color, base=0.22, dots, speed, via })   a medium that moves
+     L.eddies(S, path, { t, n=4, r=[10, 44], life=2.4, turns, rate, spin, wander, w=5, color })
+     colour 'paper' on a fill or a line = a knock-out (the paper as printed, laid over the ink)
 */
 (function () {
   'use strict';
@@ -130,8 +141,15 @@
      thing printed after it multiplies to plum. The violet plate multiplies. So: draw pink things before violet ones
      where they overlap (light ink first, as a riso does). */
   function blendOf(S, c) { return isPink(S, c) ? pal(S).dk : pal(S).mul; }
-  function flat(S, c) { return { kind: 'flat', color: isPink(S, c) ? 'a1' : (c === 'mix' || c === 'plum' ? 'a2' : (c || 'a2')), tex: tex(S, c), blend: blendOf(S, c) }; }
-  function penFor(S, c, w, extra) { return pen(w, Object.assign({ tex: tex(S, c), blend: blendOf(S, c) }, extra || {})); }
+  function flat(S, c) {
+    if (isKo(c)) return { kind: 'flat', color: koOf(S), tex: null, blend: 'normal' };   /* 'paper' = cut out of the ink */
+    return { kind: 'flat', color: isPink(S, c) ? 'a1' : (c === 'mix' || c === 'plum' ? 'a2' : (c || 'a2')), tex: tex(S, c), blend: blendOf(S, c) };
+  }
+  function penFor(S, c, w, extra) {
+    if (isKo(c)) return pen(w, Object.assign({ tex: null, blend: 'normal', color: koOf(S) }, extra || {}));
+    return pen(w, Object.assign({ tex: tex(S, c), blend: blendOf(S, c) }, extra || {}));
+  }
+  function penCol(S, c) { return isKo(c) ? koOf(S) : isPink(S, c) ? 'a1' : 'a2'; }
   function screen(S, c, tone, o) {
     o = o || {};
     var pink = isPink(S, c), pitch = o.pitch || 12, t = Math.max(0.04, Math.min(0.9, tone));
@@ -145,7 +163,21 @@
     var nx = u * cs - v * sn, ny = u * sn + v * cs, gx = Math.abs(nx - cx) + p, gy = Math.abs(ny - cy) + p;
     return { x: nx - bb.w / 2 - gx, y: ny - bb.h / 2 - gy, w: bb.w + 2 * gx, h: bb.h + 2 * gy };
   }
-  function seedOf(pre, x, y) { return pre + Math.round(x) + ':' + Math.round(y); }
+  /* inside L.figure a shape's default seed is its place in the figure's draw order, not its place on the stage: the
+     grain and the hand-cut edge of a figure stay the same while it moves, turns or is drawn at another size */
+  var FIGS = [], WITHIN = 0;
+  function seedOf(pre, x, y) {
+    var f = FIGS[FIGS.length - 1];
+    return f ? f.id + '/' + pre + (f.n++) : pre + Math.round(x) + ':' + Math.round(y);
+  }
+  /* the paper as it prints (paper colour x the light of its tooth): a knock-out is this colour, laid over the ink */
+  function koOf(S) { return C.mix(pal(S).paper, '#000000', 0.029); }
+  function isKo(c) { return c === 'paper'; }
+  /* a filled outline of a figure: the film lint keeps text off it (textOnFigure) */
+  function solid(S, pts) {
+    var f = FIGS[FIGS.length - 1];
+    if (f && !WITHIN && S.solids && pts.length > 2) S.solids.push({ pts: pts, fig: f.id });
+  }
   function rngOf(s) { return F.rng(F.hash(String(s))); }
   /* a block with hand-cut corners (about a pixel off square) */
   function cut(x, y, w, h, seed) {
@@ -156,6 +188,8 @@
   function paint(S, pts, c, tone, seed, smooth) {
     var o = { stroke: false, smooth: !!smooth, seed: seed };
     c = c || 'a2';
+    solid(S, pts);
+    if (isKo(c)) { S.shape(pts, Object.assign({}, o, { fill: flat(S, c) })); return; }
     if (c === 'a3' && tone == null) tone = 0.32;
     if (c === 'mix' || c === 'plum') {
       S.shape(pts.map(function (p) { return [p[0] + MIS[0], p[1] + MIS[1]]; }), Object.assign({}, o, { fill: flat(S, 'a1'), seed: seed + 'p' }));
@@ -384,7 +418,7 @@
   L.line = function (S, x1, y1, x2, y2, o) {
     o = o || {};
     var c = o.color || 'a2', w = W(o.w), dash = o.dash || (o.w === 'guide' ? [14, 11] : null);
-    var P = S.line(x1, y1, x2, y2, { pen: penFor(S, c, w), color: isPink(S, c) ? 'a1' : 'a2', dash: dash, seed: o.seed, lint: o.lint });
+    var P = S.line(x1, y1, x2, y2, { pen: penFor(S, c, w, o.cap ? { cap: o.cap } : null), color: penCol(S, c), dash: dash, seed: o.seed, lint: o.lint });
     var bb = G.bbox(P);
     return G.box(bb.x - w / 2, bb.y - w / 2, bb.w + w, bb.h + w);
   };
@@ -395,7 +429,7 @@
       var f = typeof o.fill === 'object' ? o.fill : { color: o.fill === true ? 'a2' : o.fill };
       paint(S, pts, f.color || c, f.tone, sd + 'f', o.smooth !== false);
     }
-    if (w) S.stroke(pts, { pen: penFor(S, c, w, { cap: 'round' }), color: isPink(S, c) ? 'a1' : 'a2', close: !!o.closed, dash: o.dash || (o.w === 'guide' ? [14, 11] : null), seed: sd, lint: o.lint, wobble: o.wobble });
+    if (w) S.stroke(pts, { pen: penFor(S, c, w, { cap: 'round' }), color: penCol(S, c), close: !!o.closed, dash: o.dash || (o.w === 'guide' ? [14, 11] : null), seed: sd, lint: o.lint, wobble: o.wobble });
     var bb = G.bbox(pts);
     return G.box(bb.x - w / 2, bb.y - w / 2, bb.w + w, bb.h + w);
   };
@@ -612,7 +646,7 @@
     if (Math.abs(a1 - a0) < 0.5 || r < 1) return G.box(cx + r * Math.cos(a0 * Math.PI / 180), cy - r * Math.sin(a0 * Math.PI / 180), 0, 0);
     var pts = full ? arcPts(cx, cy, r, a0, a0 + 360).slice(0, -1) : arcPts(cx, cy, r, a0, a1);
     var sd = o.seed || seedOf('ac', cx + r, cy);
-    S.stroke(pts, { pen: penFor(S, c, w), color: isPink(S, c) ? 'a1' : 'a2', close: full, dash: dash, seed: sd, lint: o.lint, wobble: o.wobble });
+    S.stroke(pts, { pen: penFor(S, c, w), color: penCol(S, c), close: full, dash: dash, seed: sd, lint: o.lint, wobble: o.wobble });
     return padBox(G.bbox(pts), w / 2);
   };
 
@@ -679,6 +713,281 @@
       out = union(out, nameAt(S, o.label, at[0], at[1], size));
     }
     return out;
+  };
+
+  /* ------------------------------------------------------------------ real things and the medium around them
+     A figure is a real thing drawn as itself: plates of the two inks, cuts in paper, a shaded side, a surface. A
+     medium is what moves around or through it: air, water, blood, a current, a signal. Both are pure functions of
+     their arguments (pass c.now, the scene clock, as t), so any frame renders alone. */
+  function outlineD(pts, smooth) { return smooth === false ? G.poly(pts, true) : G.smooth(G.resample(pts, 14, true), true); }
+  function inPoly(pts, x, y) {
+    var c = false;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      var a = pts[i], b = pts[j];
+      if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
+    }
+    return c;
+  }
+  function boxOf(pts) { var bb = G.bbox(pts); return G.box(bb.x, bb.y, bb.w, bb.h); }
+  function curFrame() { var f = FIGS[FIGS.length - 1]; return f ? f.P : G.frame(0, 0, 1, 0); }
+  var n1 = function (v) { return Math.round(v * 10) / 10; };
+  function polyD(pts) { return 'M' + pts.map(function (p) { return n1(p[0]) + ' ' + n1(p[1]); }).join('L'); }
+  /* many strokes as ONE path element (one group, one grain filter): d = path data, c = role, w = px */
+  function strokeRaw(S, d, c, w, bb, cap) {
+    if (!d) return;
+    var ko = isKo(c), col = ko ? koOf(S) : S.col(isPink(S, c) ? 'a1' : 'a2');
+    S.raw('<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + n1(w) + '" stroke-linecap="' + (cap || 'round') + '" stroke-linejoin="round"/>',
+      { tex: ko ? null : tex(S, c), blend: ko ? 'normal' : blendOf(S, c), bb: { x: bb.x - w, y: bb.y - w, w: bb.w + 2 * w, h: bb.h + 2 * w } });
+  }
+  function fillRaw(S, d, c, bb) {
+    if (!d) return;
+    var ko = isKo(c), col = ko ? koOf(S) : S.col(isPink(S, c) ? 'a1' : 'a2');
+    S.raw('<path d="' + d + '" fill="' + col + '"/>', { tex: ko ? null : tex(S, c), blend: ko ? 'normal' : blendOf(S, c), bb: bb });
+  }
+  function circleD(x, y, r) { return 'M' + n1(x - r) + ' ' + n1(y) + 'a' + n1(r) + ' ' + n1(r) + ' 0 1 0 ' + n1(2 * r) + ' 0a' + n1(r) + ' ' + n1(r) + ' 0 1 0 ' + n1(-2 * r) + ' 0'; }
+
+  /* L.figure(S, name, { x, y, k, turn }, function (P) {...}) : one real thing, drawn in its own units and placed by a
+     pose. P = Fable.geo.frame of the pose: L.path(S, P(pts), ...), widths as P.len(v). Inside it every shape takes its
+     grain and cut from its place in the draw order, so the thing looks the same in every scene, at every size, while
+     it moves and turns. Its filled shapes are kept clear of text by the check (textOnFigure); a name drawn inside
+     the function is the figure's own. Returns the box of everything drawn. */
+  L.figure = function (S, name, pose, fn) {
+    if (typeof pose === 'function') { fn = pose; pose = null; }
+    if (typeof name !== 'string' || !name) throw new Error("L.figure: give the figure a name: L.figure(S, 'ball', { x, y, k, turn }, function (P) {...})");
+    if (typeof fn !== 'function') throw new Error('L.figure("' + name + '"): the last argument is the function that draws it');
+    pose = pose || {};
+    var P = G.frame(pose.x || 0, pose.y || 0, pose.k == null ? 1 : pose.k, pose.turn || 0), t0 = S.texts.length, stop = S.track(), bb;
+    FIGS.push({ id: name, n: 0, P: P });
+    try { fn(P); } finally { FIGS.pop(); bb = stop(); }
+    for (var k = t0; k < S.texts.length; k++) if (!S.texts[k].fig) S.texts[k].fig = name;
+    return bb || G.box(P.x, P.y, 0, 0);
+  };
+
+  /* L.within(S, pts, function () {...}, { smooth }) : everything drawn in the function is cut to the outline pts: the
+     seam that stops at the edge of the ball, the grain of a plank, the shade of a form, the view through a window.
+     smooth: false for an outline of straight cuts. Lines drawn inside belong to the surface (not tested against
+     text); the outline itself is kept clear of text. */
+  var withinN = 0;
+  L.within = function (S, pts, fn, o) {
+    o = o || {};
+    if (!pts || pts.length < 3) return G.box(0, 0, 0, 0);
+    var f = FIGS[FIGS.length - 1], id = f ? f.id : 'within' + (++withinN), s0 = S.strokes.length, t0 = S.texts.length, bb = boxOf(pts);
+    if (!f && !WITHIN && S.solids) S.solids.push({ pts: pts, fig: id });
+    S.push({ clip: outlineD(pts, o.smooth) });
+    WITHIN++;
+    try { S.quiet(fn, bb); } finally { WITHIN--; S.pop(); }
+    S.strokes.length = Math.min(S.strokes.length, s0);
+    for (var k = t0; k < S.texts.length; k++) if (!S.texts[k].fig) S.texts[k].fig = id;
+    return bb;
+  };
+
+  /* L.shade(S, pts, { light: 135, depth: 0.16, color: 'a2', tone, smooth }) : the side of a form that faces away from
+     the light, printed in the OTHER ink over the form's plate, so it comes out plum: a2 on a pink form (default), a1 on
+     a violet one. light = the direction the light comes from, in degrees (135 = upper left). depth = how wide the
+     dark side is, as a share of the form's smaller side. A hard edge, like cut paper; tone < 1 prints it as dots. */
+  L.shade = function (S, pts, o) {
+    o = o || {};
+    if (!pts || pts.length < 3) return G.box(0, 0, 0, 0);
+    var bb = boxOf(pts), m = Math.min(bb.w, bb.h) * (o.depth == null ? 0.16 : o.depth), d = dirOf(o.light == null ? 135 : o.light), c = o.color || 'a2';
+    var lit = pts.map(function (p) { return [p[0] + d[0] * m, p[1] + d[1] * m]; }), pad = 6;
+    var frame = 'M' + n1(bb.x - pad) + ' ' + n1(bb.y - pad) + 'h' + n1(bb.w + 2 * pad) + 'v' + n1(bb.h + 2 * pad) + 'h' + n1(-bb.w - 2 * pad) + 'Z';
+    var spec = o.tone != null && o.tone < 1 ? screen(S, c, o.tone) : { kind: 'flat', color: isPink(S, c) ? 'a1' : 'a2', tex: tex(S, c) };
+    spec.blend = pal(S).mul; spec.rule = 'evenodd';
+    S.push({ clip: outlineD(pts, o.smooth) });
+    try { S.quiet(function () { S.fill({ d: frame + outlineD(lit, o.smooth), bb: { x: bb.x - pad, y: bb.y - pad, w: bb.w + 2 * pad, h: bb.h + 2 * pad } }, spec, { seed: o.seed || seedOf('sh', bb.x, bb.y) }); }, bb); }
+    finally { S.pop(); }
+    return bb;
+  };
+
+  /* L.shine(S, pts, { light: 135, kind: 'glint' | 'rim', size: 0.18, at: 0.55 }) : light caught by a smooth surface, cut
+     out of the ink in paper. glint = a short bright streak and a dot towards the light (polished leather, glass, a wet
+     leaf, an eye). rim = a thin bright edge on the lit side (metal, a bubble). A rough surface gets no shine: give it
+     L.texture instead, and the two read as different to the touch. */
+  L.shine = function (S, pts, o) {
+    o = o || {};
+    if (!pts || pts.length < 3) return G.box(0, 0, 0, 0);
+    var bb = boxOf(pts), side = Math.min(bb.w, bb.h), d = dirOf(o.light == null ? 135 : o.light), size = o.size == null ? 0.18 : o.size, sd = o.seed || seedOf('sn', bb.x, bb.y);
+    var cen = F.geo.centroid ? F.geo.centroid(pts) : [bb.cx, bb.cy];
+    S.push({ clip: outlineD(pts, o.smooth) });
+    try {
+      S.quiet(function () {
+        if (o.kind === 'rim') {
+          var inner = G.scale ? G.scale(pts, cen[0], cen[1], 0.9) : pts, m = side * size * 0.45;
+          var away = inner.map(function (p) { return [p[0] - d[0] * m, p[1] - d[1] * m]; });
+          S.push({ clip: outlineD(inner, o.smooth) });
+          try { S.fill({ d: outlineD(inner, o.smooth) + outlineD(away, o.smooth), bb: bb }, { kind: 'flat', color: koOf(S), tex: null, blend: 'normal', rule: 'evenodd' }, { seed: sd }); }
+          finally { S.pop(); }
+        } else {
+          var at = o.at == null ? 0.55 : o.at, cx = cen[0] + d[0] * side / 2 * at, cy = cen[1] + d[1] * side / 2 * at, la = Math.atan2(-d[1], d[0]) * 180 / Math.PI + 90;
+          var rx = side * size * 0.55, ry = side * size * 0.17;
+          S.shape(G.turn(G.ellipse(cx, cy, rx, ry, 28), cx, cy, la), { fill: flat(S, 'paper'), stroke: false, seed: sd });
+          var px = cx - d[1] * rx * 1.5 - d[0] * ry * 0.4, py = cy + d[0] * rx * 1.5 - d[1] * ry * 0.4;
+          S.shape(G.ellipse(px, py, ry * 0.95, ry * 0.95, 16), { fill: flat(S, 'paper'), stroke: false, seed: sd + 'd' });
+        }
+      }, bb);
+    } finally { S.pop(); }
+    return bb;
+  };
+
+  /* L.texture(S, pts, kind, { n, size, w, angle, gap, color: 'paper', seed }) : what a surface is like to the touch,
+     drawn inside the outline pts and fixed to it (it moves and turns with its figure).
+       'scuff'   short nicks at loose angles: worn leather, bark, rust, a scratched lens
+       'stipple' dots: pores, sand, skin, a rough stone
+       'grain'   long fibres along `angle`: wood, muscle, hair, brushed metal
+       'hatch'   even lines along `angle`, `gap` apart: cloth, a shaded face of a block, layers
+     Marks are few and large (never a fine noise: that shimmers on video). color 'paper' cuts them out of the ink;
+     'a1' / 'a2' prints them. Sizes in px; the defaults follow the size of the outline. */
+  L.texture = function (S, pts, kind, o) {
+    o = o || {};
+    if (!pts || pts.length < 3) return G.box(0, 0, 0, 0);
+    var P = curFrame(), loc = pts.map(function (p) { return P.inv(p[0], p[1]); }), lb = boxOf(loc), bb = boxOf(pts), k = P.k;
+    var side = Math.min(lb.w, lb.h), c = o.color || 'paper', r = rngOf(o.seed || seedOf('tx', lb.x, lb.y)), ang = (o.angle || 0) * Math.PI / 180, d = '';
+    var px = function (v, def) { return v == null ? def : v / k; };          /* option in stage px -> local units */
+    function seg(x1, y1, x2, y2) { var a = P.pt(x1, y1), b = P.pt(x2, y2); d += 'M' + n1(a[0]) + ' ' + n1(a[1]) + 'L' + n1(b[0]) + ' ' + n1(b[1]); }
+    kind = kind || 'scuff';
+    if (kind === 'scuff' || kind === 'stipple') {
+      var n = Math.max(1, Math.round(o.n || (kind === 'scuff' ? 34 : 60))), cell = Math.sqrt(lb.w * lb.h / (n * 1.3)), size = px(o.size, side * (kind === 'scuff' ? 0.075 : 0.014));
+      var w = o.w == null ? Math.max(3, size * k * 0.3) : o.w, rd = Math.max(2.5 / k, size);
+      for (var gy = lb.y + cell / 2; gy < lb.b; gy += cell) for (var gx = lb.x + cell / 2; gx < lb.r; gx += cell) {
+        var x = gx + (r() - 0.5) * cell * 0.8, y = gy + (r() - 0.5) * cell * 0.8, a = ang + (r() - 0.5) * (o.spread == null ? 2.2 : o.spread), l = size * (0.55 + r() * 0.7);
+        if (!inPoly(loc, x, y)) continue;
+        if (kind === 'scuff') seg(x - Math.cos(a) * l / 2, y + Math.sin(a) * l / 2, x + Math.cos(a) * l / 2, y - Math.sin(a) * l / 2);
+        else { var q = P.pt(x, y); d += circleD(q[0], q[1], rd * k * (0.75 + r() * 0.5)); }
+      }
+      S.push({ clip: outlineD(pts, o.smooth) });
+      try { S.quiet(function () { if (kind === 'scuff') strokeRaw(S, d, c, w, bb); else fillRaw(S, d, c, bb); }, bb); } finally { S.pop(); }
+      return bb;
+    }
+    /* grain, hatch: lines along `angle`, laid across the outline */
+    var gap = px(o.gap, side * (kind === 'hatch' ? 0.07 : 0.11)), lw = o.w == null ? Math.max(3, gap * k * (kind === 'hatch' ? 0.34 : 0.2)) : o.w;
+    var ux = Math.cos(ang), uy = -Math.sin(ang), vx = -uy, vy = ux, R = Math.hypot(lb.w, lb.h) / 2 + gap, jit = kind === 'grain' ? 1 : 0, lines = [];
+    for (var off = -R + gap / 2; off < R; off += gap) {
+      var o2 = off + jit * (r() - 0.5) * gap * 0.5, a0 = -R + jit * r() * R * 0.5, a1 = R - jit * r() * R * 0.5, pp = [], steps = jit ? 7 : 1, bow = jit ? (r() - 0.5) * gap * 0.9 : 0;
+      for (var j = 0; j <= steps; j++) {
+        var tt = a0 + (a1 - a0) * j / steps, bw = bow * Math.sin(Math.PI * j / steps);
+        pp.push(P.pt(lb.cx + ux * tt + vx * (o2 + bw), lb.cy + uy * tt + vy * (o2 + bw)));
+      }
+      lines.push(pp);
+    }
+    lines.forEach(function (pp) { d += pp.length > 2 ? G.smooth(pp) : polyD(pp); });
+    S.push({ clip: outlineD(pts, o.smooth) });
+    try { S.quiet(function () { strokeRaw(S, d, c, lw, bb, 'butt'); }, bb); } finally { S.pop(); }
+    return bb;
+  };
+
+  /* L.along(S, pts, { pitch: 40, mark: 'tick' | 'slant' | 'dash' | 'dot' | function (m, i) {...}, len, w: 5, slant: 55,
+     side: 0, shift: 0, color: 'a2' }) : the same small mark again and again along a path: the stitches of a seam, the
+     rungs of a ladder, sleepers, teeth, cilia, rivets, the turns of a coil. tick = across the path, slant = across at
+     an angle, dash = along it, dot = a disc. side 1 / -1 puts the mark on the left / right of the path only. shift
+     (px) slides them along the path: a belt that runs, a chain that is pulled. A function draws its own mark at
+     m = { x, y, tx, ty, nx, ny, ang, s }. Returns the box. */
+  L.along = function (S, pts, o) {
+    o = o || {};
+    if (!pts || pts.length < 2) return G.box(0, 0, 0, 0);
+    var pitch = o.pitch || 40, ms = F.kit.marks(pts, pitch, o.shift), len = o.len == null ? pitch * 0.5 : o.len, w = o.w == null ? 5 : o.w, c = o.color || 'a2';
+    var kind = o.mark || 'tick', side = o.side || 0, bb0 = G.bbox(pts), bb = G.box(bb0.x - len, bb0.y - len, bb0.w + 2 * len, bb0.h + 2 * len), d = '';
+    if (typeof kind === 'function') { ms.forEach(function (m, i) { kind(m, i); }); return bb; }
+    var sl = (o.slant == null ? 55 : o.slant) * Math.PI / 180;
+    ms.forEach(function (m) {
+      if (kind === 'dot') { d += circleD(m.x + m.nx * side * len / 2, m.y + m.ny * side * len / 2, Math.max(1.5, len / 2)); return; }
+      var ax, ay;
+      if (kind === 'dash') { ax = m.tx; ay = m.ty; }
+      else if (kind === 'slant') { ax = m.nx * Math.sin(sl) + m.tx * Math.cos(sl); ay = m.ny * Math.sin(sl) + m.ty * Math.cos(sl); }
+      else { ax = m.nx; ay = m.ny; }
+      var lo = side > 0 ? 0 : side < 0 ? -1 : -0.5, hi = lo + 1;
+      d += 'M' + n1(m.x + ax * len * lo) + ' ' + n1(m.y + ay * len * lo) + 'L' + n1(m.x + ax * len * hi) + ' ' + n1(m.y + ay * len * hi);
+    });
+    if (kind === 'dot') fillRaw(S, d, c, bb); else strokeRaw(S, d, c, w, bb, o.cap || 'round');
+    if (o.lint !== false && !WITHIN && !FIGS.length) S.strokes.push({ pts: pts, w: len + w, dash: false });
+    return bb;
+  };
+
+  /* L.lens(S, { at: [x, y], r: 36, to: [X, Y], R: 250, color: 'a2' }, function (Z) {...}) : a magnifier. A small ring at
+     the spot, a large round window elsewhere, two tie lines between them; the function draws what is seen there,
+     R / r times larger, cut to the window. Z = Fable.geo.frame that carries a stage point to its place in the
+     window (Z(pts), Z.pose({ x, y, k, turn }) for a figure). The thing stays whole on the stage while the lens shows
+     the skin of air on it, the pores of the leaf, the gap in the synapse. Returns the box of the window. */
+  L.lens = function (S, o, fn) {
+    o = o || {};
+    var at = o.at || [960, 540], to = o.to || [1400, 400], r = o.r || 36, R = o.R || 250, k = R / r, c = o.color || 'a2', w = o.w || 8;
+    var Z = G.frame(to[0] - at[0] * k, to[1] - at[1] * k, k, 0), dx = to[0] - at[0], dy = to[1] - at[1], D = Math.hypot(dx, dy) || 1;
+    var win = G.ellipse(to[0], to[1], R, R, 72), id = 'lens' + Math.round(to[0]) + ':' + Math.round(to[1]), t0 = S.texts.length, s0;
+    var ph = Math.asin(Math.max(-1, Math.min(1, (R - r) / D))), base = Math.atan2(dy, dx);
+    [1, -1].forEach(function (sg, i) {
+      var a = base + sg * (Math.PI / 2 + ph), ux = Math.cos(a), uy = Math.sin(a);
+      L.line(S, at[0] + ux * r, at[1] + uy * r, to[0] + ux * R, to[1] + uy * R, { color: c, w: 4, seed: id + 't' + i });
+    });
+    S.circle(at[0], at[1], r, { stroke: true, pen: penFor(S, c, 5), color: penCol(S, c), smooth: true, seed: id + 's', wobble: 0.2 });
+    S.shape(win, { fill: flat(S, 'paper'), stroke: false, seed: id + 'w' });
+    if (S.solids && !WITHIN) S.solids.push({ pts: win, fig: id });
+    s0 = S.strokes.length;
+    S.push({ clip: outlineD(win) });
+    WITHIN++;
+    try { if (fn) S.quiet(function () { fn(Z); }, boxOf(win)); } finally { WITHIN--; S.pop(); }
+    S.strokes.length = Math.min(S.strokes.length, s0);
+    for (var q = t0; q < S.texts.length; q++) if (!S.texts[q].fig) S.texts[q].fig = id;
+    S.circle(to[0], to[1], R, { stroke: true, pen: penFor(S, c, w), color: penCol(S, c), smooth: true, seed: id + 'r', wobble: 0.2 });
+    return G.box(to[0] - R - w / 2, to[1] - R - w / 2, 2 * R + w, 2 * R + w);
+  };
+
+  /* L.flow(S, lines, { t, dash: 0.22, every: 0.9, w: 6, color: 'a2', base: 0.22, dots, via, phase, seed }) : a medium that
+     moves. lines = stream lines ([[x, y], ...] each): from K.stream / K.streams (the real paths of a K.field), or
+     drawn by hand (then give speed: px per second). Each line shows faint and whole (base = its strength, 0 = none)
+     and bright streaks ride along it at the medium's own speed: a streak is the way the medium goes in `dash`
+     seconds, so it is long where the flow is fast and short where it is slow, and one is born every `every` seconds.
+     t = seconds (pass c.now). dots: true rides discs instead (blood cells, cars, charges). via: a Fable.geo.frame
+     (the Z of an L.lens) shows the same lines through that frame. The whole lines count for
+     the text check, so a name never sits in the flow. Returns the box. */
+  L.flow = function (S, lines, o) {
+    o = o || {};
+    if (!lines || !lines.length) return G.box(0, 0, 0, 0);
+    if (typeof lines[0][0] === 'number') lines = [lines];
+    var K = F.kit, c = o.color || 'a2', w = o.w == null ? 6 : o.w, t = +o.t || 0, base = o.base == null ? 0.22 : o.base, sd = o.seed || 'flow', all = null, d = '', dd = '';
+    lines = lines.filter(function (l) { return l && l.length > 1; }).map(function (l) {
+      var e = l;
+      if (!l.dt && o.speed) { e = K.evenly(l, 10); e.dt = 10 / Math.max(1, o.speed); }        /* a hand-drawn path: even speed */
+      if (o.via) { var dt = e.dt; e = o.via(e); e.dt = dt; }                                   /* seen through a frame (an L.lens) */
+      return e;
+    });
+    if (!lines.length) return G.box(0, 0, 0, 0);
+    lines.forEach(function (l) { var b = G.bbox(l); all = all ? union(all, G.box(b.x, b.y, b.w, b.h)) : G.box(b.x, b.y, b.w, b.h); });
+    if (base > 0) {
+      S.push({ alpha: base });
+      try { strokeRaw(S, lines.map(polyD).join(''), c, o.baseW || Math.max(3, w * 0.55), all); } finally { S.pop(); }
+    }
+    lines.forEach(function (l, i) {
+      var ph = o.phase != null ? o.phase : rngOf(sd + ':' + i)();
+      K.flowAt(l, t, { dash: o.dash, every: o.every, phase: ph, dt: o.dt }).forEach(function (s) {
+        var seg = K.cut(l, s[0], s[1]);
+        if (o.dots) { var h = seg[seg.length - 1]; dd += circleD(h[0], h[1], w); }
+        else if (seg.length > 1) d += polyD(seg);
+      });
+      if (o.lint !== false && !WITHIN) S.strokes.push({ pts: l.filter(function (p, j) { return j % 3 === 0 || j === l.length - 1; }), w: w, dash: false });
+    });
+    if (o.dots) fillRaw(S, dd, c, all); else strokeRaw(S, d, c, w, all);
+    return G.box(all.x - w, all.y - w, all.w + 2 * w, all.h + 2 * w);
+  };
+
+  /* L.eddies(S, path, { t, n: 4, r: [10, 44], life: 2.4, turns: 1.4, rate: 0.8, spin: 0, w: 5, color: 'a2', wander: 0 })
+     : curls that are born at the start of `path`, drift along it, grow and unwind: the churn behind a ball, smoke,
+     foam, two liquids mixing. n alive at once; each takes `life` seconds for the path and turns `rate` times a
+     second. spin 1 = all counter-clockwise, -1 = clockwise, 0 = they alternate (a wake). t = seconds (c.now). */
+  L.eddies = function (S, path, o) {
+    o = o || {};
+    if (!path || path.length < 2) return G.box(0, 0, 0, 0);
+    var n = Math.max(1, Math.round(o.n || 4)), rr = Array.isArray(o.r) ? o.r : [o.r ? o.r * 0.3 : 10, o.r || 44], life = o.life || 2.4, turns = o.turns == null ? 1.4 : o.turns;
+    var rate = o.rate == null ? 0.8 : o.rate, t = +o.t || 0, w = o.w == null ? 5 : o.w, c = o.color || 'a2', wander = o.wander || 0, P = F.kit.evenly(path, 12), N = P.length, d = '';
+    var rnd = rngOf(o.seed || 'eddies'), bb0 = G.bbox(path), pad = rr[1] + wander + w, bb = G.box(bb0.x - pad, bb0.y - pad, bb0.w + 2 * pad, bb0.h + 2 * pad);
+    for (var k = 0; k < n; k++) {
+      var off = (rnd() - 0.5) * 2 * wander, u = ((t / life + k / n) % 1 + 1) % 1, f = u * (N - 1), i = Math.min(N - 2, Math.floor(f)), q = f - i;
+      var x = P[i][0] + (P[i + 1][0] - P[i][0]) * q, y = P[i][1] + (P[i + 1][1] - P[i][1]) * q, tx = P[i + 1][0] - P[i][0], ty = P[i + 1][1] - P[i][1], h = Math.hypot(tx, ty) || 1;
+      var dir = o.spin ? (o.spin > 0 ? 1 : -1) : (k % 2 ? -1 : 1), rad = (rr[0] + (rr[1] - rr[0]) * u) * Math.min(1, u / 0.1), tn = turns * Math.min(1, (1 - u) / 0.22);
+      if (rad < 3 || tn < 0.15) continue;
+      d += G.smooth(G.spiral(x + ty / h * off, y - tx / h * off, rad, dir * tn, dir * 360 * rate * t + k * 137));
+    }
+    strokeRaw(S, d, c, w, bb);
+    if (o.lint !== false && !WITHIN) S.strokes.push({ pts: P.filter(function (p, j) { return j % 3 === 0 || j === N - 1; }), w: 2 * rr[1] + w, dash: false });
+    return bb;
   };
 
   /* kernel fill names (Fable.kit, Fable.figs, Fable.bio call these): plate-aware flat ink and ink halftones */

@@ -23,6 +23,10 @@ warm paper, flat grainy shapes, no outlines.
   lean on it. In the example films the lit thing spans 53 to 72 % of the frame at the median; `fable check` prints
   yours as `scale:`.
 - **Every number is computed** in the film file, and the spoken number is built from the shown one.
+- **What the voice says happens, the picture does.** "It clings", "it lets go", "it pushes": each of these is seen
+  happening, in that beat (section 2, "Show what you say").
+- **A real thing is drawn as itself.** A ball has its seam and its stitches, a leaf its veins, a coin its rim: a
+  stranger names it from the picture alone (section 4, "Real things").
 
 Pace of the example films (a feel to aim for, not a quota): about 3 seconds and 7 words per
 beat, 2 to 3 beats per shot, a clean stage about every 15 seconds, the camera moving on about half the beats,
@@ -38,9 +42,13 @@ before adding detail: one question, at most three new ideas.
 
 ```
 question:  the one question the film answers
+hook:      the real thing or fact the whole answer hangs on (the polished half of the ball, the gap between two
+           nerve cells). Find it before anything else: open on it, name it, keep it in the picture to the end
 wrong:     the sensible wrong guess a beginner makes, and what on screen shows it fail
 toy:       the tiny example worked by hand, with its numbers
 picture:   the one drawn object they remember tomorrow
+chain:     the cause, link by link, as verbs (meets -> slows -> lets go -> pushes); beside each verb, what on
+           screen does it. A link with nothing beside it is a hole: the viewer will ask about exactly that
 moments:   for each scene, the one move (or one large, held detail) the viewer would rewind for
 terms:     3 to 5 textbook terms and symbols the viewer must leave with, each beside its plain word
 breaks:    where the idea stops working, shown on the same toy
@@ -67,6 +75,19 @@ angle), logical (why it must be so), mathematical (write it). A film that has al
   one-beat shot gives a long hold).
 - Change one thing: move one number and let the picture follow.
 - Growth is drawn: a count that grows shows more marks, not a bigger numeral.
+
+**Show what you say.** If it can be shown, show it: that is what builds the right intuition.
+- A clause that names an action gets that action on screen in its beat: something moves, bends, parts, fills or
+  arrives. A lit arc and an arrow while the voice says "the air clings" teaches a word, not a mechanism.
+- A word the film leans on (clings, holds, pressure, charge) gets its own picture the first time it is said: what
+  clings, to what, and what that does. If you cannot draw it, you do not know it yet: find out, then draw it.
+- The thing that moves is the real thing, moving the real way: the air goes round the ball along its true paths,
+  fast where it is fast. A motion that is only a sign for the motion (a pulse, a wiggle, a glow) explains nothing.
+- **The doubt pass**, before the scenes are drawn and again on the sheets: read each clause as the viewer and write
+  the question they would ask ("clings to what?", "why does that push it?", "which side is the rough one?"). Each
+  question needs a frame that answers it. If none does, add the beat, or cut the word.
+`fable plan` counts the beats that name an action and change nothing (`shown:`); `fable check` tests them on the
+drawn frames (`saidNotShown`).
 
 **Two names for one thing (the term bridge).** Plain words build the intuition; the book's words let the viewer
 carry it to a textbook, a paper or a lecture. Do both, in this order:
@@ -132,6 +153,7 @@ resets all of it; a scene that comes back starts fresh.
 | helper | gives |
 |---|---|
 | `c.since(name)` | seconds since that part appeared; -1 while hidden |
+| `c.now` | seconds on the scene's own clock; it runs on through every beat and shot of the scene. Only for a medium that never stops (air, water, a crowd): pass it as `t` to `L.flow`, `L.eddies`, `K.wave` |
 | `c.beat`, `c.nb`, `c.bp` | beat index (0-based), beats in the shot, progress 0..1 inside the beat |
 | `c.p`, `c.t`, `c.dur` | shot progress 0..1, seconds into the shot, shot length |
 | `c.dim(alpha, fn)` | draws `fn` at that alpha (a cross-fade, a faint route). Words inside it still count as lit: to fade names, give them their own part and leave it out of `focus` |
@@ -225,6 +247,22 @@ A curve: `Fable.geo.fn(f, x0, x1, n)` calls `f(x)` (it returns y) at `n` steps a
 units. Map them through the axes before drawing:
 `L.path(S, Fable.geo.fn(f, 0, 6, 60).map(function (p) { return [ax.sx(p[0]), ax.sy(p[1])]; }), { color: 'a2' })`.
 
+**Real things.** When the topic has a real object, it is the hero: draw it so a stranger would name it, once, as a
+function, and call that function in every scene it is in, at every size. Ten lines do it: the outline, the two or
+three parts that make it itself, its surface where that matters to the answer.
+
+| call | use |
+|---|---|
+| `L.figure(S, name, { x, y, k, turn }, function (P) {...})` | one real thing, drawn in its own units (centre 0, 0) and placed by a pose. `P(pts)` maps points, `P.len(v)` a width, `P.pose({...})` a part of it. Its grain stays fixed while it moves, turns and changes size. Names go beside it (`textOnFigure`); a mark of its own (a stamp, a number on a shirt) is drawn inside the function |
+| `L.within(S, pts, function () {...})` | everything drawn inside is cut to the outline `pts`: a seam that ends at the edge of the ball, veins in a leaf, the view through a window |
+| `L.along(S, pts, { pitch, mark: 'tick', len, w, shift })` | one small mark again and again along a path: stitches, rungs, teeth, sleepers, cilia. `mark`: `'tick'`, `'slant'`, `'dash'`, `'dot'`; `shift` (px) runs them along it (a belt, a chain) |
+| `L.texture(S, pts, kind, { n, size, angle, gap, color: 'paper' })` | what a surface is like to the touch, fixed to it: `'scuff'` (worn, scratched), `'stipple'` (pores, sand), `'grain'` (wood, muscle, hair), `'hatch'` (cloth, layers). Few, large marks |
+| `L.shade(S, pts, { light: 135, depth: 0.16 })`, `L.shine(S, pts, { light: 135, kind: 'glint' })` | the side away from the light, printed in the other ink (plum); light caught by a smooth surface, cut out in paper (`'rim'` = a bright edge). Rough = texture, smooth = shine: the two then look different to the touch |
+| `L.lens(S, { at: [x, y], r: 36, to: [X, Y], R: 250 }, function (Z) {...})` | a magnifier: the thing stays whole while a round window shows one spot `R / r` times larger. `Z` carries stage points into the window: `Z(pts)`, `Z.pose({...})`, `via: Z` on `L.flow` |
+
+Colour `'paper'` on a fill or a line cuts it out of the ink under it. Drop the finest marks when the thing is small
+(`if (P.k > 1)`): detail that cannot be read is noise.
+
 **Ink.** Colours are role names: `a1` pink, `a2` violet, `ink`, `soft`, `faint`, `paper`, `hi`. Words always print
 violet. Give the two inks one meaning each and keep it for the whole film (for example pink = the thing being
 judged or the first try, violet = the result). Pink prints first: where pink and violet share space, draw the pink
@@ -251,6 +289,7 @@ its height) from the curve and both axis lines, faded ones too: use the empty re
 | step by step | `K.sim` for the states, `K.steps` for the counter, `K.hop` or `tween` between two states, `K.trail` behind | "this happens, then this" |
 | cause, then effect | two numbers in one `set`, the second with `after: 0.3` | "this makes that happen" |
 | count up | a number drawn as `fmt(V * q, d)` | "it adds up to this" |
+| a medium flows | `L.flow` along the stream lines of a `K.field`, at `t: c.now` | "this is how it really goes round" |
 | fly | cells or shapes tween from where they were to where they go (`Fable.geo.tween`, `along`) | "the same stuff, rearranged" |
 | hold | `pause`, or `min` on the shot | "let that land" |
 | cut | the next shot names another `scene` | "new idea, clean stage" |
@@ -273,8 +312,21 @@ Motion maps (`var K = Fable.kit`) draw nothing: a scene number goes in, a place 
 | `K.hop(a, b, u, height)` | one thrown hop from point `a` to point `b`: `{ x, y, vx, vy, ang, squash, air }`. It flies until `u` = 0.8, then lands. Draw the mover `1 + squash` long along `ang` and `1 - squash` across (negative = pressed flat): `L.path(S, G.turn(G.ellipse(x, y, r * (1 + q), r * (1 - q)), x, y, h.ang), { fill: 'a1', w: 0, closed: true, seed: 'ball' })` with `G = Fable.geo` |
 | `K.trail(map, uMax, samples)` | where the mover has been: the points `map(u)` for `u` from 0 to `uMax` (24 samples a unit of `u`), ready for `L.path` |
 
-Opt-in: when the user asks for `adv`, read `ADV.md` first. It is for drawing real things (a tree, water, people,
-tissue). Plots, diagrams and formulas stay as drawn here.
+A medium (air, water, blood, heat, a current, a crowd) is never still, so it runs on the scene clock, not on `set`:
+
+| call | gives |
+|---|---|
+| `K.field({ wind: [vx, vy], body: { x, y, r, skin, leave: [a, b] }, swirl, source })` | the velocity of the medium at every point, px per second. A `body` is a round thing the wind goes round; `skin` (px) slows the medium at its surface; `leave` = degrees round from the front where the flow lets go of each side (`a` counter-clockwise on screen, `b` clockwise): behind them lies a slow wake, bent to the side that let go first. `f.bodies[0]` has `sa`, `sb` (those two points) and `trail` (the middle line of the wake). A function `(x, y) -> [vx, vy]` is a field too |
+| `K.streams(field, K.rake(x1, y1, x2, y2, n), { n: 240, box })` | the true paths of the medium from `n` start points on a segment. They never cross. Keep the rake inside the picture band, so a strip of clear paper is left for the names |
+| `L.flow(S, lines, { t: c.now, w: 6, dash: 0.22, every: 0.9, dots, speed })` | draws the lines faint and whole, with bright streaks riding them at the medium's speed: long where it is fast, short where it is slow. `dots: true` = discs (cells, cars, charges). Hand-drawn lines need `speed` (px per second) |
+| `L.eddies(S, path, { t: c.now, n: 4, r: [10, 44], life: 2.4, spin })` | curls born at the start of a path that drift along it, grow and unwind: a wake, smoke, two liquids mixing |
+| `K.wave(pts, { amp, len, t: c.now, speed, from, rough })` | the path with a travelling wave on it: a ripple, a shaken rope, a churned layer, a flag |
+
+A change to the medium is still a `set` (the number that says how far round it holds on); only its ceaseless
+running uses `c.now`. Look at every scene with a medium on `fable strip`.
+
+Opt-in: when the user asks for `adv`, read `ADV.md` first. It turns the hero and its mechanism into the film's main
+effort: the real thing in close detail, in real motion, down to the cause. Plots and formulas stay as drawn here.
 
 ## 6. Scene ideas (starting points; invent your own)
 
@@ -314,6 +366,8 @@ tissue). Plots, diagrams and formulas stay as drawn here.
 
 **`fable plan <id>`** (text only): problems and totals; `--table` adds one line per beat:
 `04.2 one | scene plot | +gap | focus gap | lean | 6w 2.9s | Go straight down to the line.`
+Its `shown:` line counts the beats that name an action and how many of them change the picture (`show`, `hide`,
+`set`), and lists the rest: decide what moves in each (a medium on `c.now` counts; the sheet cannot know it).
 
 **`fable check <id>`** prints only beats with a problem, each with its rule, numbers and a `fix:` hint, then
 `check: N ok, N allow, N fail, N warn` and the sheet paths.
@@ -322,7 +376,8 @@ tissue). Plots, diagrams and formulas stay as drawn here.
 |---|---|
 | `smallText` | a text under 40 px as seen |
 | `cutText`, `offStage` | a text cut by the frame, or lit text outside the safe margin (`offStage`: also while a number moves) |
-| `textOverlap`, `textOnLine`, `textNearLine`, `lowContrast` | text on text; a line, curve, axis or arrow (lit or faded) through a text or formula, or within a quarter of its height (a pointer aimed at it is fine); text unreadable on its fill |
+| `textOverlap`, `textOnLine`, `textNearLine`, `lowContrast` | text on text; a line, curve, axis, arrow or stream line (lit or faded) through a text or formula, or within a quarter of its height (a pointer aimed at it is fine); text unreadable on its fill |
+| `textOnFigure` | a name or a formula on a real thing (`L.figure`, `L.within`, the window of an `L.lens`), also while it moves: put it on clear paper beside the thing and tie it with `L.link` |
 | `tooManyWords` | more than 6 words lit (card 5): names only, the rest is for the voice |
 | `crowded` | more than 5 top-level parts visible, or more than 2 lit: hide, or cut to a new scene. Counted by the name before the first `:` (`srv:root` and `srv:com` are one); ink drawn outside a part does not count |
 | `sayDigit` | a digit in `say` |
@@ -331,6 +386,7 @@ tissue). Plots, diagrams and formulas stay as drawn here.
 |---|---|
 | `offCentre`, `tooSmall` | what is lit sits off the middle, or is small in the frame. Fine when the whole picture is centred and the light walks over it; worth a lean when one small thing is lit |
 | `edgeSliver`, `stackedParts` | a faded shape half in the frame; two text parts on each other |
+| `saidNotShown` | the voice names an action and the picture is the same all through the beat: show it happen, or say what the still picture does show |
 | `noFocus`, `noLean`, `focusMissing`, `camMissing` | 3+ parts all lit; a busy scene with no lean (leave it when a lean would cut the neighbours of a wide diagram); a name with no part |
 | `sayLength`, `manyNew`, `manyDrivers`, `filmSize`, `allowMany` | a clause over 16 words; 3+ new parts in one beat; a beat setting over 3 numbers; film far from 14..28 shots, 35..70 beats, 90..240 s |
 

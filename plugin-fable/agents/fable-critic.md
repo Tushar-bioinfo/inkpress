@@ -28,9 +28,15 @@ Each sheet still is one beat: shot and beat number, the spoken clause and the li
    shows with its small picture and its term; no term for something the film never drew; look-alike terms told apart.
 9. Colour: each ink keeps one meaning for the whole film; a "look here" mark never has its subject's colour.
 10. Proof image: each move calm and landing on what is lit; nothing jumps.
+11. Said and shown: when a clause names an action (clings, pushes, mixes, lets go), that beat's still shows it
+    happening or just happened, on the real thing. A key word of the answer that never gets a picture of its own is a
+    defect; so is a question a first-time viewer is left with ("clings to what?").
+12. A real object in the topic is drawn as itself (a stranger would name it), with the feature the answer hangs on
+    visible; a plot stays plain (no filled ground, no backdrop).
 
 ## Severity
-- major: a viewer would misread or lose the thread (wrong number, cut text, two things lit, missing step, term before picture).
+- major: a viewer would misread or lose the thread (wrong number, cut text, two things lit, missing step, term before
+  picture, an action said and not shown, the hook of the answer missing).
 - minor: taste or polish that does not block understanding.
 
 ## Return (at most 15 lines, plain text, most severe first)

@@ -80,14 +80,20 @@
       },
       {
         "path": "plugin-fable/AUTHOR.md",
-        "maxLines": 340,
-        "maxBytes": 27000,
+        "maxLines": 400,
+        "maxBytes": 34500,
+        "required": true
+      },
+      {
+        "path": "plugin-fable/ADV.md",
+        "maxLines": 150,
+        "maxBytes": 9500,
         "required": true
       },
       {
         "path": "plugin-fable/SKILL.md",
         "maxLines": 70,
-        "maxBytes": 4500,
+        "maxBytes": 4700,
         "required": true
       },
       {

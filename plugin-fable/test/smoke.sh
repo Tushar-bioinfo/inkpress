@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Smoke test: words unit test, motion test (set laws, kit maps, fable strip, run journal), doctor, then new + plan +
-# check (riso) + still on the template film in a throw-away project. Exits 0 when all pass. Needs Chrome; does not
+# Smoke test: words unit test, motion test (set laws, kit maps, fable strip, run journal), real test (figure and
+# medium calls, textOnFigure, saidNotShown), doctor, then new + plan + check (riso) + still on the template film in a
+# throw-away project. Exits 0 when all pass. Needs Chrome; does not
 # need ffmpeg or the voice. About 1 minute.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,6 +17,7 @@ step() { local name="$1"; shift; local t0=$SECONDS out code; out="$("$@" 2>&1)";
 
 step "words test" node "$PLUGIN/test/words.test.mjs" || { echo "$LAST"; fail=1; }
 step "motion test" node "$PLUGIN/test/motion.test.mjs" || { echo "$LAST"; fail=1; }
+step "real test" node "$PLUGIN/test/real.test.mjs" || { echo "$LAST"; fail=1; }
 echo "$LAST" | tail -n 1
 step "doctor" "$FABLE" doctor; code=$?
 if [ $code -ne 0 ]; then

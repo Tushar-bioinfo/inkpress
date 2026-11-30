@@ -1,6 +1,7 @@
 /* __ID__ — __TITLE__. A Fable film (written by `fable new`; see AUTHOR.md).
 
-   BRIEF (AUTHOR.md section 2): question, wrong, toy, picture, terms, breaks, remember: one line each.
+   BRIEF (AUTHOR.md section 2): question, hook, wrong, toy, picture, chain, moments, terms, breaks, remember: one
+   line each. chain = the cause as verbs, each beside what on screen does it.
    This scaffold: card · bar (a whole bar, its length, cut in half) · end card.
 
    Run: fable plan __ID__ -> fable check __ID__ (read the sheets) -> fable build __ID__ */

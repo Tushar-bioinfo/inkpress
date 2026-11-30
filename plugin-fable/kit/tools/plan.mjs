@@ -1,5 +1,8 @@
 // Plan lint: text only, from the film's normalised beat list (Fable.filmInfo), no pictures.
 //   planLint(info, filmAllow) -> { rows: [beat table lines], problems: [{ at, sev, rule, msg }], stats }
+// stats.said / stats.shown / stats.still: beats whose clause names an action, how many of them change the sheet in the
+// same beat (show, hide, set, or a set still moving), and the labels of the rest (a count, never a problem: a motion
+// on the scene clock c.now is not on the sheet; `fable check` tests those beats on the drawn frames, saidNotShown).
 // sev 'fail' fails `fable plan` / `check` / `build`; 'warn' never fails. An `allow: ['rule']` on the beat, the shot or
 // the film (Fable.film({ allow })) moves a problem to 'allow'.
 export const LEAN = 1.3;
@@ -27,10 +30,11 @@ export function planLint(info, filmAllow) {
   const runs = new Map();
   for (const s of info.shots) { if (!runs.has(s.run)) runs.set(s.run, []); runs.get(s.run).push(s); }
   const seen = new Map();   /* scene name -> top-level parts already shown earlier in the film (a scene may come back) */
-  let allowBeats = 0;
+  let allowBeats = 0, said = 0, shown = 0;
+  const still = [];         /* beats where the voice names an action and the sheet has no show, hide or set for it */
   for (const [, shots] of runs) {
     const vis = new Set(), everTop = new Set();
-    let focus, lean = false, cam = null, legacy = true, last = null;
+    let focus, lean = false, cam = null, legacy = true, last = null, movingUntil = -1;
     const sname = shots[0].scene || shots[0].id, prior = seen.get(sname) || new Set();
     seen.set(sname, prior);
     for (const s of shots) for (const b of s.beats) if ((b.show && b.show.length) || (b.hide && b.hide.length) || (b.focus && b.focus.length)) legacy = false;
@@ -49,6 +53,13 @@ export function planLint(info, filmAllow) {
         if (b.focus !== undefined) focus = b.focus;
         if (b.cam) { cam = b.cam; if (isLean(b.cam)) lean = true; }
         const nTop = new Set([...vis].map(topOf)).size;
+        /* said and shown: an action word in the clause, and a change on the sheet in the same beat */
+        for (const x of b.set || []) movingUntil = Math.max(movingUntil, b.abs + (x.after || 0) + (x.as === 'step' ? 0.1 : x.over == null ? 1 : x.over));
+        if (!s.card && (b.acts || []).length) {
+          said++;
+          if ((b.show || []).length || (b.hide || []).length || (b.set || []).length || movingUntil > b.abs + 0.2) shown++;
+          else still.push(beatLabel(s, b.m));
+        }
         /* say */
         const w = b.words;
         if (w < RANGE.say[0] || w > RANGE.say[1]) add(at, 'warn', 'sayLength', `${w} words, want ${RANGE.say[0]}..${RANGE.say[1]}`, allow);
@@ -79,5 +90,5 @@ export function planLint(info, filmAllow) {
   if (allowBeats > 3) add('film', 'warn', 'allowMany', `${allowBeats} beats use allow (max 3)`, fAllow);
   if (!info.shots[0].card) add(`01.1 ${info.shots[0].id}`, 'warn', 'firstCard', 'first shot is not a card', [...fAllow, ...asList(info.shots[0].allow)]);
   const voiced = info.shots.reduce((a, s) => a + s.beats.filter((b) => b.audio).length, 0);
-  return { rows, problems, stats: { shots: nShots, beats: nBeats, secs, voiced } };
+  return { rows, problems, stats: { shots: nShots, beats: nBeats, secs, voiced, said, shown, still } };
 }

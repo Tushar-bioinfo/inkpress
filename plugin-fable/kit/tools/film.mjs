@@ -108,6 +108,8 @@ export const FIX = {
   textOverlap: 'move one text, or hide the older part in this beat',
   textOnLine: 'a line runs through this text: move the text (or the line) clear, or hide that part in this beat. lint: false on the stroke only when the crossing is meant (a strike-through, a figure outline)',
   textNearLine: 'a line sits too close to this text: leave a clear gap of a quarter of the text height (10 to 30 px) around every name, number and formula, or move it to an empty region. A pointer that ends at the text and aims at it is fine',
+  textOnFigure: "a name or a formula sits on a drawn thing: move it to clear paper beside the thing and tie it with L.link. A mark that belongs on the thing (a maker's stamp, a number on a shirt) is drawn inside its L.figure function",
+  saidNotShown: 'the voice names an action and the picture does not change during this beat: show it happen here (set the number that moves it, reveal the part that does it, or run the medium on c.now), or say what the still picture does show',
   lowContrast: "use a text role (ink, a1t) or pass on: '<role behind it>'",
   empty: 'draw at least one c.part; check the show / focus names',
   cutText: 'text cut by the frame edge: move it in, zoom less, or hide its part in this beat',
@@ -250,6 +252,8 @@ async function planRun(fp, o = {}) {
     const shortPrompt = !showTable && !o.brief;
     const tail = [
       ...(shortPrompt ? [`table: fable plan ${fp.id} --table`] : []),
+      ...(r.stats.said ? [`shown: ${r.stats.shown} of ${r.stats.said} beats that name an action change the picture in that beat (show, hide or set)` +
+        (r.stats.still.length ? `; decide what moves in: ${r.stats.still.slice(0, 12).join(' ')}${r.stats.still.length > 12 ? ' …' : ''}` : '')] : []),
       `plan ${fp.id}: ${r.stats.shots} shots, ${r.stats.beats} beats, est ${r.stats.secs.toFixed(1)} s (voice ${r.stats.voiced}/${r.stats.beats}) | ${fails} fail, ${warns} warn`,
     ];
     out.blocks([{ list: r.problems, tail }]);

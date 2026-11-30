@@ -47,3 +47,12 @@ Each item says what is wrong and what proof to show the owner before the branch 
 ## 11. The example set leans to formulas
 - What is wrong: three of the four example films are formula topics (spread of data, least squares, softmax) and one is a process (DNA to protein). `plugin-fable/AUTHOR.md` points authors to `fable example spread`. The owner doubts that examples help the plugin stay generic. Seven cold runs on a system, a lab method, a grammar rule and an algorithm had 0 failed checks, so no harm is measured yet. Whether the agents opened the examples is unknown.
 - Proof to show: an A/B test on one new topic: a cold-run film made with the pointer to the example removed, beside one made with it. If the examples stay, a set with one film per kind (formula, process, system, language rule, algorithm), made by promoting cold-run films that the owner approves.
+
+## 12. A worked `adv` example and a blind test of the overhaul
+- What is wrong: the new figure and medium tools (`L.figure`, `L.flow`, `L.lens` and the rest) are proved only by the probe film `atelier/probe-overhaul/films/real.js`, written by the same agent that built them. `ADV.md` has two short code samples and no full example film.
+- Proof to show: a blind cold run in `adv` on a topic that is not a cricket ball (for example how a wing lifts, or how a heart valve closes), rated by the owner. If the probe is liked: promote it to a fifth example.
+
+## 13. Loose ends of the figure tools
+- What is wrong: text drawn inside `L.within` or `L.lens` is not cut at the outline (only shapes and lines are). The night theme was not looked at with `L.shade`, `L.shine` and the paper knock-out. `K.field` knows round bodies only (no wing, no plate). The words `K.says` treats as actions are a fixed English list.
+- Proof to show: a frame of each case before and after.
+

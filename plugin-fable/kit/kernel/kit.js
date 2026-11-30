@@ -134,6 +134,285 @@
     if (out.length < 2) out.push([out[0][0], out[0][1]]);
     return out;
   };
+  /* ---- a real thing and the medium around it (pure: nothing drawn; L.figure, L.flow, L.eddies and L.along draw).
+     All of it is a pure function of its arguments: the same numbers give the same picture, in any frame order. */
+
+  /* Fable.geo.frame(x, y, k, deg) — a pose: local points -> stage points. Draw a thing once in its own units (centre
+     0, 0; size about 1; y down) and place it anywhere, at any size, turned by deg (counter-clockwise on screen).
+     P(pts) maps a point list; P.pt(x, y) one point (P.inv(X, Y) back again); P.len(v) a length; P.ang(a) an angle; P.pose(q) a pose given in
+     local units (q = { x, y, k, turn }) as a stage pose, so a part can carry its own parts. */
+  addGeo('frame', function (x, y, k, deg) {
+    x = +x || 0; y = +y || 0; k = k == null ? 1 : +k; deg = +deg || 0;
+    var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    function pt(px, py) { return [x + k * (px * c + py * s), y + k * (-px * s + py * c)]; }
+    function P(pts) { return pts.map(function (p) { return pt(p[0], p[1]); }); }
+    P.pt = pt; P.x = x; P.y = y; P.k = k; P.turn = deg;
+    P.inv = function (X, Y) { var dx = (X - x) / k, dy = (Y - y) / k; return [dx * c - dy * s, dx * s + dy * c]; };
+    P.len = function (v) { return v * k; };
+    P.ang = function (v) { return v + deg; };
+    P.pose = function (q) { q = q || {}; var o = pt(q.x || 0, q.y || 0); return { x: o[0], y: o[1], k: k * (q.k == null ? 1 : q.k), turn: deg + (q.turn || 0) }; };
+    return P;
+  });
+  /* Fable.geo.spiral(cx, cy, r, turns, deg0, n) — a curl from near the centre out to radius r, `turns` times round
+     (negative = clockwise), starting at angle deg0. */
+  addGeo('spiral', function (cx, cy, r, turns, deg0, n) {
+    turns = turns == null ? 1.5 : +turns; deg0 = +deg0 || 0;
+    n = n || Math.max(8, Math.round(Math.abs(turns) * 22));
+    var out = [];
+    for (var i = 0; i <= n; i++) {
+      var u = i / n, a = (deg0 + 360 * turns * u) * Math.PI / 180, q = r * (0.12 + 0.88 * u);
+      out.push([cx + q * Math.cos(a), cy - q * Math.sin(a)]);
+    }
+    return out;
+  });
+
+  function lens(pts) { var c = [0]; for (var i = 1; i < pts.length; i++) c.push(c[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return c; }
+  /* the point at length s along pts (cum = lens(pts)), with the unit tangent there */
+  function atLen(pts, cum, s) {
+    var n = pts.length, k = 0;
+    s = Math.max(0, Math.min(cum[n - 1], s));
+    while (k < n - 2 && cum[k + 1] < s) k++;
+    var d = cum[k + 1] - cum[k], t = d > 0 ? (s - cum[k]) / d : 0, tx = pts[k + 1][0] - pts[k][0], ty = pts[k + 1][1] - pts[k][1], h = Math.hypot(tx, ty) || 1;
+    return [pts[k][0] + tx * t, pts[k][1] + ty * t, tx / h, ty / h];
+  }
+  /* even steps of about `step` px along a polyline; both ends kept */
+  function evenly(pts, step) {
+    var cum = lens(pts), L = cum[cum.length - 1], n = Math.max(1, Math.round(L / Math.max(0.5, step))), out = [];
+    for (var i = 0; i <= n; i++) { var p = atLen(pts, cum, L * i / n); out.push([p[0], p[1]]); }
+    return out;
+  }
+  K.evenly = evenly;
+
+  /* K.marks(pts, pitch, shift) — places along a path, one every `pitch` px: [{ x, y, tx, ty, nx, ny, ang, s }].
+     (tx, ty) = the way the path runs, (nx, ny) = its left side, ang in degrees. shift (px) slides them all along the
+     path and wraps: stitches on a seam, rungs, sleepers, cilia, teeth, a belt that runs. */
+  K.marks = function (pts, pitch, shift) {
+    if (!pts || pts.length < 2) return [];
+    pitch = Math.max(1, +pitch || 40);
+    var cum = lens(pts), L = cum[cum.length - 1], out = [], s0 = ((pitch / 2 + (+shift || 0)) % pitch + pitch) % pitch;
+    for (var s = s0; s <= L + 1e-6; s += pitch) {
+      var p = atLen(pts, cum, s);
+      out.push({ x: p[0], y: p[1], tx: p[2], ty: p[3], nx: p[3], ny: -p[2], ang: Math.atan2(-p[3], p[2]) * DEG, s: s });
+    }
+    return out;
+  };
+  /* K.rake(x1, y1, x2, y2, n) — n start points spread evenly on a segment (ends included): where streamlines begin */
+  K.rake = function (x1, y1, x2, y2, n) {
+    n = Math.max(1, Math.round(n || 7));
+    var out = [];
+    for (var i = 0; i < n; i++) { var t = n > 1 ? i / (n - 1) : 0.5; out.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]); }
+    return out;
+  };
+
+  /* K.field(spec) — the velocity of a medium (air, water, a current, heat, charge) at every point of the stage, in px
+     per second: f(x, y) -> [vx, vy]. spec is a function (x, y) -> [vx, vy], or the sum of:
+       wind:   [vx, vy]                     the same everywhere
+       body:   { x, y, r, skin, leave }     a round thing the wind goes round (one or a list). Nothing flows inside it.
+               skin (px): the medium is slowed to rest at the surface over this depth (the boundary layer).
+               leave: [a, b] degrees round from the front (the point facing the wind), a counter-clockwise on screen,
+               b clockwise: where the flow lets go of each side. Behind those points lies a slow wake, as wide as the
+               gap between them, bent towards the side that let go first. No leave = the flow closes smoothly behind
+               the body.
+       swirl:  { x, y, v, r }               a vortex: speed v at radius r, counter-clockwise on screen (v < 0: clockwise)
+       source: { x, y, v, r }               flow out of a point: speed v at radius r (v < 0: a sink)
+     The flow round the bodies comes from one stream function, so its stream lines never cross and never pile up.
+     f.inside(x, y) is true in a body; f.wake(x, y) is true in a wake; f.bodies lists { x, y, r, sa, sb, w, trail }:
+     the two points where the flow leaves (sa, sb), the unit direction of the wake just behind the body (w) and the
+     middle line of the wake (trail: [[x, y], ...], the path for L.eddies). */
+  K.field = function (spec) {
+    if (typeof spec === 'function') {
+      var g = function (x, y) { var v = spec(x, y); return [+v[0] || 0, +v[1] || 0]; };
+      g.inside = function () { return false; }; g.wake = function () { return false; }; g.bodies = []; g.wind = [0, 0];
+      return g;
+    }
+    spec = spec || {};
+    function list(v) { return v == null ? [] : Array.isArray(v) ? v : [v]; }
+    var U = spec.wind || [0, 0], Um = Math.hypot(U[0], U[1]), ux = Um ? U[0] / Um : 1, uy = Um ? U[1] / Um : 0, ex = -uy, ey = ux;
+    /* per body: d = distance downwind of its centre, l = distance to the side (the `a` side is l > 0) */
+    var bodies = list(spec.body).map(function (b) {
+      var o = { x: +b.x, y: +b.y, r: +b.r, skin: +b.skin || 0, open: false };
+      if (b.leave && Um) {
+        var a = Math.max(20, Math.min(170, +b.leave[0])), c = Math.max(20, Math.min(170, +b.leave[1])), R = o.r;
+        o.open = true;
+        o.dsa = -R * Math.cos(a * Math.PI / 180); o.dsb = -R * Math.cos(c * Math.PI / 180);       /* where each side lets go */
+        o.ha = Math.sqrt(Math.max(0, R * R - o.dsa * o.dsa)); o.hb = Math.sqrt(Math.max(0, R * R - o.dsb * o.dsb));
+        o.d0 = Math.max(o.dsa, o.dsb); o.Ld = 1.5 * R; o.k = 0.12 * R;
+        o.A = Math.tan(0.25 * (c - a) * Math.PI / 180) * o.Ld / 0.368;                              /* how far the wake ends up to the side */
+      }
+      return o;
+    });
+    function bend(b, d, l) {             /* the sideways shift of the flow behind an open body */
+      var x = (d - b.d0) / b.Ld;
+      return x <= 0 ? 0 : b.A * (1 - (1 + x) * Math.exp(-x)) * Math.exp(-Math.abs(l) / (3 * b.r));
+    }
+    /* the body in its own flow frame: [squared distance from the (warped) centre, sideways distance]; inside the
+       obstacle (the body plus its wake) when the first is under r squared */
+    function warp(b, d, l) {
+      if (!b.open) return [d * d + l * l, l];
+      var lam = l - bend(b, d, l), ds = lam >= 0 ? b.dsa : b.dsb, z = (d - ds) / b.k, de = d - b.k * (z > 30 ? z : Math.log(1 + Math.exp(z)));
+      return [de * de + lam * lam, lam];
+    }
+    function psi(x, y) {                 /* the stream function of the wind round every body, per unit of wind speed */
+      var out = x * ex + y * ey;
+      for (var i = 0; i < bodies.length; i++) {
+        var b = bodies[i], rx = x - b.x, ry = y - b.y, d = rx * ux + ry * uy, l = rx * ex + ry * ey, w = warp(b, d, l);
+        out += w[1] * (1 - b.r * b.r / Math.max(w[0], b.r * b.r * 0.25)) - l;
+      }
+      return out;
+    }
+    function inBody(x, y) { for (var i = 0; i < bodies.length; i++) if (Math.hypot(x - bodies[i].x, y - bodies[i].y) < bodies[i].r) return true; return false; }
+    function inWake(x, y) {
+      for (var i = 0; i < bodies.length; i++) {
+        var b = bodies[i];
+        if (!b.open) continue;
+        var rx = x - b.x, ry = y - b.y, d = rx * ux + ry * uy;
+        if (d > Math.min(b.dsa, b.dsb) && warp(b, d, rx * ex + ry * ey)[0] < b.r * b.r) return b;
+      }
+      return null;
+    }
+    function slope(b, d) { var h = 2; return (bend(b, d + h, 0) - bend(b, d - h, 0)) / (2 * h); }
+    var swirls = list(spec.swirl), sources = list(spec.source), H = 0.5;
+    function f(x, y) {
+      var vx = 0, vy = 0, i, slow = 1;
+      if (inBody(x, y)) return [0, 0];
+      if (Um) {
+        var wk = bodies.length ? inWake(x, y) : null;
+        if (wk) {                        /* dead medium behind the body: it drifts slowly along the wake */
+          var sl = slope(wk, (x - wk.x) * ux + (y - wk.y) * uy), n = Math.hypot(1, sl);
+          vx = Um * 0.2 * (ux + ex * sl) / n; vy = Um * 0.2 * (uy + ey * sl) / n;
+        } else if (!bodies.length) { vx = U[0]; vy = U[1]; }
+        else {
+          var pd = (psi(x + ux * H, y + uy * H) - psi(x - ux * H, y - uy * H)) / (2 * H), pl = (psi(x + ex * H, y + ey * H) - psi(x - ex * H, y - ey * H)) / (2 * H);
+          vx = Um * (pl * ux - pd * ex); vy = Um * (pl * uy - pd * ey);
+        }
+      }
+      for (i = 0; i < bodies.length; i++) if (bodies[i].skin > 0) slow *= 1 - Math.exp(-Math.max(0, Math.hypot(x - bodies[i].x, y - bodies[i].y) - bodies[i].r) / bodies[i].skin);
+      for (i = 0; i < swirls.length; i++) {
+        var s = swirls[i], sx = x - s.x, sy = y - s.y, sr = Math.hypot(sx, sy), R = s.r || 100, sp = sr < R ? s.v * sr / R : s.v * R / sr;
+        if (sr > 1e-6) { vx += sp * sy / sr; vy -= sp * sx / sr; }
+      }
+      for (i = 0; i < sources.length; i++) {
+        var o = sources[i], ox = x - o.x, oy = y - o.y, or = Math.hypot(ox, oy), R2 = o.r || 100, op = or < R2 ? o.v * or / R2 : o.v * R2 / or;
+        if (or > 1e-6) { vx += op * ox / or; vy += op * oy / or; }
+      }
+      return [vx * slow, vy * slow];
+    }
+    f.inside = inBody;
+    f.wake = function (x, y) { return !inBody(x, y) && !!inWake(x, y); };
+    f.bodies = bodies.map(function (b) {
+      var o = { x: b.x, y: b.y, r: b.r, sa: null, sb: null, w: null, trail: null };
+      if (!b.open) return o;
+      function at(d, l) { return [b.x + ux * d + ex * l, b.y + uy * d + ey * l]; }
+      var mid = (b.ha - b.hb) / 2, sl = slope(b, b.d0 + b.Ld), n = Math.hypot(1, sl);
+      o.sa = at(b.dsa, b.ha); o.sb = at(b.dsb, -b.hb);
+      o.w = [(ux + ex * sl) / n, (uy + ey * sl) / n];
+      o.trail = [];
+      for (var d = b.r * 1.15; d <= b.r * 1.15 + 2400; d += 40) o.trail.push(at(d, mid + bend(b, d, 0)));
+      return o;
+    });
+    f.wind = [U[0], U[1]];
+    return f;
+  };
+  /* K.stream(field, x, y, { n: 240, dt: 1 / 30, back, box }) — the path a speck of the medium takes from (x, y): one
+     point every dt seconds, so the points lie far apart where the flow is fast. back: true traces where it came from
+     and puts the start point last. It stops in still medium, in a body, or outside box ([x0, y0, x1, y1], default the
+     stage plus 240 px). The list carries its dt (pts.dt), which L.flow reads. */
+  K.stream = function (field, x, y, o) {
+    o = o || {};
+    var n = Math.max(1, Math.round(o.n || 240)), dt = o.dt || 1 / 30, h = o.back ? -dt : dt, box = o.box || [-240, -240, 2160, 1320];
+    var f = typeof field === 'function' ? field : K.field(field), out = [[+x, +y]], px = +x, py = +y;
+    for (var i = 0; i < n; i++) {
+      var a = f(px, py), mx = px + a[0] * h / 2, my = py + a[1] * h / 2, b = f(mx, my);
+      if (Math.hypot(b[0], b[1]) < 1.5) break;
+      px += b[0] * h; py += b[1] * h;
+      if (px < box[0] || py < box[1] || px > box[2] || py > box[3]) break;
+      if (f.inside && f.inside(px, py)) break;
+      out.push([px, py]);
+    }
+    if (o.back) out.reverse();
+    out.dt = dt;
+    return out;
+  };
+  /* K.streams(field, seeds, o) — one K.stream from each seed point ([[x, y], ...], for example a K.rake) */
+  K.streams = function (field, seeds, o) {
+    var f = typeof field === 'function' ? field : K.field(field);
+    return seeds.map(function (p) { p = xy(p); return K.stream(f, p[0], p[1], o); });
+  };
+  /* K.wave(pts, { amp: 8, len: 60, t: 0, speed: 120, from: 0, ramp, rough: 0, seed }) — the path with a wave on it
+     that travels along it: a churning layer, a ripple, a shaken rope, a pulse. amp and len in px, t in seconds (pass
+     c.now), speed in px per second along the path. from = the share of the path (0..1) that stays calm before the
+     wave starts; it grows to full size over `ramp` px (default one wavelength). rough 0..1 makes it irregular. */
+  K.wave = function (pts, o) {
+    o = o || {};
+    if (!pts || pts.length < 2) return (pts || []).slice();
+    var amp = o.amp == null ? 8 : +o.amp, wl = Math.max(4, o.len || 60), t = +o.t || 0, speed = o.speed == null ? 120 : +o.speed;
+    var P = evenly(pts, Math.min(8, wl / 10)), cum = lens(P), L = cum[cum.length - 1] || 1, s0 = (o.from || 0) * L, ramp = Math.max(1, o.ramp == null ? wl : o.ramp);
+    var rough = Math.max(0, Math.min(1, +o.rough || 0)), r = F.rng ? F.rng(F.hash ? F.hash('wave' + (o.seed == null ? '' : o.seed)) : 7) : function () { return 0.5; };
+    var p1 = r() * 6.283, p2 = r() * 6.283, n = P.length;
+    return P.map(function (p, i) {
+      var a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], h = Math.hypot(tx, ty) || 1;
+      var env = Math.max(0, Math.min(1, (cum[i] - s0) / ramp)), ph = 6.283185307 * (cum[i] - speed * t) / wl;
+      var d = amp * env * (Math.sin(ph) + rough * (0.55 * Math.sin(2.3 * ph + p1) + 0.35 * Math.sin(3.7 * ph + p2))) / (1 + 0.5 * rough);
+      return [p[0] + ty / h * d, p[1] - tx / h * d];
+    });
+  };
+  /* K.flowAt(line, t, { dash: 0.22, every: 0.9, phase: 0 }) — where the streaks of one stream line are at second t:
+     [[i0, i1], ...] in point index (fractions allowed), each streak `dash` seconds long, one born every `every`
+     seconds, all riding the line at the medium's own speed (the line's dt). Used by L.flow. */
+  K.flowAt = function (line, t, o) {
+    o = o || {};
+    var n = line.length, dt = line.dt || o.dt || 1 / 30, dash = (o.dash == null ? 0.22 : o.dash) / dt, every = Math.max(1e-3, (o.every == null ? 0.9 : o.every)) / dt, out = [];
+    if (n < 2) return out;
+    var head = ((((+t || 0) / dt + (o.phase || 0) * every) % every) + every) % every;
+    for (var i1 = head; i1 - dash < n - 1; i1 += every) {
+      var a = Math.max(0, i1 - dash), b = Math.min(n - 1, i1);
+      if (b - a > 0.05) out.push([a, b]);
+    }
+    return out;
+  };
+  /* the points of a line between two (fractional) point indexes */
+  K.cut = function (line, i0, i1) {
+    var n = line.length, out = [];
+    function at(i) { var k = Math.max(0, Math.min(n - 2, Math.floor(i))), u = i - k; return [line[k][0] + (line[k + 1][0] - line[k][0]) * u, line[k][1] + (line[k + 1][1] - line[k][1]) * u]; }
+    if (n < 2) return out;
+    i0 = Math.max(0, i0); i1 = Math.min(n - 1, i1);
+    out.push(at(i0));
+    for (var k = Math.floor(i0) + 1; k < i1; k++) out.push([line[k][0], line[k][1]]);
+    out.push(at(i1));
+    return out;
+  };
+  /* K.says(text) — the action words in a spoken clause (clings, pushes, mixes, flows ...): what the screen owes it.
+     ACT counts in any form; ACT2 (words that are also everyday nouns or adjectives) only as a verb form: "holds",
+     "falling", "slowed", never "hold", "fall", "slow". */
+  var ACT = ('push pull cling stick grip grab hug drag squeeze flow stream rush pour spill leak drain spin swirl churn stir mix tumble ' +
+    'bend curve swerve swing trip peel slide glide slip roll bounce sink float drift pump stretch shrink swell merge bind ' +
+    'release collide knock slam absorb emit melt freeze boil burn vibrate shake wobble pulse spread diffuse accelerate twist ' +
+    'tilt lift carry deflect scatter reflect fold unfold wrap shove throw tear suck blow ' +
+    'climb jump leap hop fly travel bump rub scrape thicken detach attach').split(' ');
+  var ACT2 = 'hold fall rise grow split hit move enter reach open fill slow speed cool heat trap let press join catch strike snap thin cross separate'.split(' ');
+  var ACT_SET = {}, ACT2_SET = {};
+  ACT.forEach(function (w) { ACT_SET[w] = true; }); ACT2.forEach(function (w) { ACT2_SET[w] = true; });
+  var IRR = { clung: 'cling', stuck: 'stick', spun: 'spin', swung: 'swing', sank: 'sink', sunk: 'sink', flew: 'fly', flown: 'fly', threw: 'throw', thrown: 'throw',
+    tore: 'tear', torn: 'tear', blew: 'blow', blown: 'blow', bent: 'bend', bound: 'bind', shook: 'shake', froze: 'freeze', frozen: 'freeze', held: 'hold',
+    fell: 'fall', rose: 'rise', grew: 'grow', caught: 'catch', struck: 'strike' };
+  function stem(w) {
+    if (ACT_SET[w]) return w;
+    if (IRR[w]) return IRR[w];
+    var c = [];
+    if (/ies$/.test(w)) c.push(w.slice(0, -3) + 'y');
+    if (/es$/.test(w)) c.push(w.slice(0, -2));
+    if (/s$/.test(w)) c.push(w.slice(0, -1));
+    if (/ed$/.test(w)) { c.push(w.slice(0, -2)); c.push(w.slice(0, -1)); if (/(.)\1ed$/.test(w)) c.push(w.slice(0, -3)); }
+    if (/ing$/.test(w)) { c.push(w.slice(0, -3)); c.push(w.slice(0, -3) + 'e'); if (/(.)\1ing$/.test(w)) c.push(w.slice(0, -4)); }
+    for (var i = 0; i < c.length; i++) if (ACT_SET[c[i]] || ACT2_SET[c[i]]) return c[i];
+    return null;
+  }
+  K.says = function (text) {
+    var out = [];
+    String(text || '').toLowerCase().replace(/[a-z]+/g, function (w) { if (stem(w) && out.indexOf(w) < 0) out.push(w); return w; });
+    return out;
+  };
+
   /* K.words(v, d) — a number as spoken English, for a beat's `say`. v: a number (formatted with K.fmt(v, d) first)
      or an already formatted string. words(-1.22, 2) = 'minus one point two two'; words('64') = 'sixty-four';
      words('105') = 'one hundred and five'; words('24%') = 'twenty-four percent'; words('×3') = 'times three'.

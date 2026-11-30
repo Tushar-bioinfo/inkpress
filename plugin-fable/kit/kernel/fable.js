@@ -11,7 +11,8 @@
  * Drawing surface S (see API.md):
  *   S.stroke / S.line / S.shape / S.rect / S.circle / S.ellipse / S.arrow / S.fill
  *   S.text / S.textBlock / S.wrap / S.math / S.measure
- *   S.push / S.pop (groups: dimming, transforms), S.lint()
+ *   S.push / S.pop (groups: dimming, transforms, clip), S.lint()
+ *   S.solids: filled outlines a text must keep off (pushed by the look's figures; read by the film lint)
  */
 (function () {
   'use strict';
@@ -228,7 +229,7 @@
   function ctx2d() { return cv || (cv = document.createElement('canvas').getContext('2d')); }
 
   F.stage = function (opts) {
-    var T = opts.theme, S = { theme: T, seed: opts.seed || 1, W: F.W, H: F.H, texts: [], strokes: [], geo: G, meta: opts.meta || {}, draft: !!opts.draft };
+    var T = opts.theme, S = { theme: T, seed: opts.seed || 1, W: F.W, H: F.H, texts: [], strokes: [], solids: [], geo: G, meta: opts.meta || {}, draft: !!opts.draft };
     var svg = el('svg', { xmlns: NS, viewBox: '0 0 ' + F.W + ' ' + F.H, width: F.W, height: F.H });
     var defs = el('defs', {}, svg);
     var parent = svg, run = null, runs = [], uid = 0, autoSeed = 0, stack = [];
@@ -257,9 +258,12 @@
     function into(key) {
       var k = JSON.stringify(key);
       if (!run || run.k !== k || run.parent !== parent) {
-        var g = el('g', {}, parent);
-        if (key.blend && key.blend !== 'normal') g.style.mixBlendMode = key.blend;
-        if (key.alpha != null && key.alpha < 1) g.setAttribute('opacity', key.alpha);
+        var out = el('g', {}, parent), g = out;
+        if (key.blend && key.blend !== 'normal') out.style.mixBlendMode = key.blend;
+        if (key.alpha != null && key.alpha < 1) out.setAttribute('opacity', key.alpha);
+        /* inside S.push({ clip }) the cut sits on the run itself, never on a group around it: a group with a clip
+           is isolated, and the two plates could no longer print over what lies under it */
+        if (cut) { out.setAttribute('clip-path', 'url(#' + cut + ')'); if (key.clip || key.off) g = el('g', {}, out); }
         if (key.clip) g.setAttribute('clip-path', 'url(#' + key.clip + ')');
         if (key.off) g.setAttribute('transform', 'translate(' + key.off[0] + ' ' + key.off[1] + ')');
         run = { k: k, g: g, tex: key.tex, parent: parent, bb: null };
@@ -284,13 +288,20 @@
         return t.bb ? G.box(t.bb[0], t.bb[1], t.bb[2] - t.bb[0], t.bb[3] - t.bb[1]) : null;
       };
     };
+    /* S.quiet(fn, bb): what fn draws is left out of the tracked boxes (it is cut to a shape); bb is noted instead */
+    var muted = 0;
+    S.quiet = function (fn, bb) {
+      muted++;
+      try { return fn(); } finally { muted--; if (bb && tracks.length) note(bb); }
+    };
     function grow(r, bb, pad) {
-      if (tracks.length) note(bb);
+      if (tracks.length && !muted) note(bb);
       var x0 = bb.x - pad, y0 = bb.y - pad, x1 = bb.x + bb.w + pad, y1 = bb.y + bb.h + pad;
       if (!r.bb) r.bb = [x0, y0, x1, y1];
       else { r.bb[0] = Math.min(r.bb[0], x0); r.bb[1] = Math.min(r.bb[1], y0); r.bb[2] = Math.max(r.bb[2], x1); r.bb[3] = Math.max(r.bb[3], y1); }
     }
     /* groups: S.push({alpha:0.3}) ... S.pop() dims context; also takes transform, blend */
+    var cut = null, cuts = [];
     S.push = function (o) {
       o = o || {};
       var g = el('g', {}, parent);
@@ -299,10 +310,16 @@
       if (o.blend) g.style.mixBlendMode = o.blend;
       if (o.id) g.setAttribute('id', o.id);
       if (o.cls) g.setAttribute('class', o.cls);
+      cuts.push(cut);
+      if (o.clip) {                                   /* o.clip = an SVG path: every shape and line drawn in the group is cut to it (and to the cut around it) */
+        var cid = 'cl' + (uid++);
+        el('path', { d: o.clip }, el('clipPath', { id: cid, clipPathUnits: 'userSpaceOnUse', 'clip-path': cut ? 'url(#' + cut + ')' : null }, defs));
+        cut = cid;
+      }
       stack.push(parent); parent = g; run = null;
       return g;
     };
-    S.pop = function () { parent = stack.pop() || svg; run = null; };
+    S.pop = function () { parent = stack.pop() || svg; cut = cuts.length ? cuts.pop() : null; run = null; };
     /* raw escape hatch: put any SVG markup into the current group */
     S.raw = function (markup, o) {
       o = o || {};
@@ -428,9 +445,9 @@
       if (spec.kind === 'none') return;
       var color = col(spec.color), bb = shape.bb, seed = nextSeed(o.seed), clipId = null;
       var blend = spec.blend !== undefined ? spec.blend : (T.blend || null);
-      if (spec.kind !== 'flat') { clipId = 'fc' + (uid++); el('path', { d: shape.d }, el('clipPath', { id: clipId }, defs)); }
+      if (spec.kind !== 'flat') { clipId = 'fc' + (uid++); el('path', { d: shape.d, 'clip-rule': spec.rule || null }, el('clipPath', { id: clipId }, defs)); }
       var r = into({ tex: spec.tex || null, blend: blend, alpha: spec.alpha, clip: clipId, off: spec.off || null, u: clipId ? null : undefined });
-      if (spec.kind === 'flat') el('path', { d: shape.d, fill: color }, r.g);
+      if (spec.kind === 'flat') el('path', { d: shape.d, fill: color, 'fill-rule': spec.rule || null }, r.g);   /* rule: 'evenodd' = a shape with holes */
       else if (spec.kind === 'hatch') hatchLines(r.g, bb, spec, color, seed);
       else if (spec.kind === 'cross') { hatchLines(r.g, bb, spec, color, seed); hatchLines(r.g, bb, Object.assign({}, spec, { angle: (spec.angle != null ? spec.angle : -32) + (spec.cross || 68) }), color, seed + 5); }
       else if (spec.kind === 'crayon') {
@@ -613,7 +630,7 @@
       div.innerHTML = html;
       fo.appendChild(div);
       var out = G.box(x0, y0, w, h);
-      if (tracks.length) note(out);
+      if (tracks.length && !muted) note(out);
       if (o.lint !== false) S.texts.push({ str: tex, bb: out, size: size, color: color, on: o.on ? col(o.on) : null, big: size >= 60, math: true });
       return out;
     };

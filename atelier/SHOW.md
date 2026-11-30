@@ -3,7 +3,24 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
-## Overhaul after the cricket-ball test: show what you say, real things, real motion (not committed yet)
+## Overhaul cold-run suite — 4 domains × 2 models (commit `9b74a1d`, `adv`, all 8 built in 1080p with voice)
+
+Eight completely cold `adv` runs (zero edits by coordinator; `plugin-fable/` untouched at `9b74a1d`; `0 fail` across all 8; `T1` self-fixed 4 post-voice mid-beat overlap lines via its own thread — logged as backlog item 14):
+
+| ID | Topic | Model | Length / Size | Strips | Initial → Final fails | New kit tools used | Video (1080p voiced) | Proof |
+|---|---|---|---:|---:|---|---:|---|---|
+| **C1** | Cricket ball swing (before/after) | Opus 5.5 med | 196.9 s / 84.3 MB | 8 | 12 → 0 | 12 | `atelier/cold-overhaul/C1/out/swing/swing.mp4` | `atelier/cold-overhaul/C1/out/swing/proof.png` |
+| **C2** | Cricket ball swing (before/after) | Orchestrator Neon high | 197.4 s / 49.4 MB | 13 | 27 → 0 | 13 | `atelier/cold-overhaul/C2/out/swing/swing.mp4` | `atelier/cold-overhaul/C2/out/swing/proof.png` |
+| **T1** | DataFrame group-by & merge | Opus 5.5 med | 190.7 s / 91.7 MB | 12 | 15 → 0 (+4 post-voice → 0) | 0 (kept tables clean/geometric) | `atelier/cold-overhaul/T1/out/groupby/groupby.mp4` | `atelier/cold-overhaul/T1/out/groupby/proof.png` |
+| **T2** | DataFrame group-by & merge | Orchestrator Neon high | 207.4 s / 35.9 MB | 6 | 11 → 0 | 8 | `atelier/cold-overhaul/T2/out/groupby/groupby.mp4` | `atelier/cold-overhaul/T2/out/groupby/proof.png` |
+| **I1** | Immune T cells (Helper / Killer / Treg) | Opus 5.5 med | 220.5 s / 72.5 MB | 7 | 5 → 0 | 9 | `atelier/cold-overhaul/I1/out/tcells/tcells.mp4` | `atelier/cold-overhaul/I1/out/tcells/proof.png` |
+| **I2** | Immune T cells (Helper / Killer / Treg) | Orchestrator Neon high | 199.9 s / 56.3 MB | 14 | 53 → 0 | 10 | `atelier/cold-overhaul/I2/out/tcells/tcells.mp4` | `atelier/cold-overhaul/I2/out/tcells/proof.png` |
+| **G1** | 3D Gimbal lock | Opus 5.5 med | 207.0 s / 44.7 MB | 7 | 1 → 0 | 1 (+ custom 3D occluded gimbal + Rodrigues) | `atelier/cold-overhaul/G1/out/gimbal/gimbal.mp4` | `atelier/cold-overhaul/G1/out/gimbal/proof.png` |
+| **G2** | 3D Gimbal lock | Orchestrator Neon high | 187.9 s / 34.6 MB | 10 | 5 → 0 | 3 (+ custom 3D orbit cam, IK whip, freedom box) | `atelier/cold-overhaul/G2/out/gimbal/gimbal.mp4` | `atelier/cold-overhaul/G2/out/gimbal/proof.png` |
+
+---
+
+## Overhaul after the cricket-ball test: show what you say, real things, real motion (committed at `9b74a1d`)
 
 What changed: the kit can now draw a real thing in layers and a medium that moves; the guide asks for the hook and
 the cause chain; two new checks. The proof is a short probe film, `atelier/probe-overhaul/films/real.js` (stills

@@ -56,3 +56,7 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - What is wrong: text drawn inside `L.within` or `L.lens` is not cut at the outline (only shapes and lines are). The night theme was not looked at with `L.shade`, `L.shine` and the paper knock-out. `K.field` knows round bodies only (no wing, no plate). The words `K.says` treats as actions are a fixed English list.
 - Proof to show: a frame of each case before and after.
 
+## 14. Mid-beat overlap only caught after real voice timings arrive
+- What is wrong: `fable check` before `fable voice` passed `0 fail` on `atelier/cold-overhaul/T1/films/groupby.js`, but `fable build` stopped after voice synthesis with 4 mid-beat `textOverlap` fails in `20.1 home1` because real voice duration shifted the mid-beat sample point during a row-merge animation.
+- Proof to show: a unit test where a mid-beat crossing fails `fable check` before voice as well as during `fable build`.
+

@@ -3,7 +3,50 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
-## Change
+## Blind 3-way `adv` test ("How a cricket ball swings" — commit `99777ed`) — UNSEALED
+
+Owner verdict:
+- **Swing 2 (`A3`, Orchestrator Neon high, `adv`)**: best idea / story (shiny vs rough side, stumps, separation angles, speed-vs-force curve).
+- **Swing 3 (`A2`, Opus 5.5 med, `adv`)**: better animation (stitched rotating ball), **but** that level of detail belongs in **default**, not `adv` — and Opus missed the shiny vs rough side hook entirely.
+- **Swing 1 (`A1`, Opus 5.5 med, default no `adv`)**: plain circle with a bar, no shiny/rough hook.
+- **Core gap across all three:** visual intuition & mechanical depth fell short. After watching, *"clinging"* and *"hold"* were still unexplained visually; `adv` needs real physical detail on the hero object, real motion of the medium (wind/streamlines/eddies) and object across scenes, and a generic **"if you say it, show the mechanism"** craft discipline.
+
+| Blind ID | Source | Model & Mode | Length / Size | Strips | Initial → Final fails |
+|---|---|---|---:|---:|---|
+| **Swing 1** | `A1` | Opus 5.5 med (default, no `adv`) | 182.9 s / 100.8 MB | 5 | 6 → 0 |
+| **Swing 2** | `A3` | Orchestrator Neon high (`adv`) | 203.2 s / 101.0 MB | 11 | 10 → 0 |
+| **Swing 3** | `A2` | Opus 5.5 med (`adv`) | 202.7 s / 74.0 MB | 6 | 30 → 0 |
+
+---
+
+## Blind 4-way redo (Gradient Descent — baseline winners vs new default commit `99777ed`) — UNSEALED
+
+Owner ranking: **Cut 3 > Cut 4 > Cut 1 > Cut 2** (`3, 4, 1, 2`).
+- **#1 Cut 3** = Baseline Film 1 (`arm-A`, Opus 5.5 med, `763adef` tools only)
+- **#2 Cut 4** = Redo R2 (Orchestrator Neon high, `99777ed` new default, no `adv` — beat its own baseline Film 3 with 0 overlaps)
+- **#3 Cut 1** = Baseline Film 3 (`arm-D`, Orchestrator Neon high, `763adef` tools + old `ADV.md`)
+- **#4 Cut 2** = Redo R1 (Opus 5.5 med, `99777ed` new default, no `adv`)
+
+Two fresh cold runs (**R1** and **R2**, default mode, no `adv`) ran against commit `99777ed` (strict `textOnLine` + `textNearLine` hard fail, motion craft in default `AUTHOR.md` / `SKILL.md`, zero edits to either film file) and were built in full 1080p with voice on Google Cloud Run (`--cloud --tasks 24`).
+
+All four films — the two baseline winners (**Film 1** and **Film 3** from commit `763adef`) plus the two new default redo films (**R1** and **R2** from commit `99777ed`) — are shuffled into **Cut 1 – Cut 4** below. Identities and per-film telemetry are sealed in `.studio/out/cold-motion-redo/blind-key.json` until you rank them.
+
+| Blind ID | Video (1080p voiced) | Proof sheet |
+|---|---|---|
+| **Cut 1** | `atelier/cold-motion-redo/out/blind/cut-1.mp4` | `atelier/cold-motion-redo/out/blind/cut-1-proof.png` |
+| **Cut 2** | `atelier/cold-motion-redo/out/blind/cut-2.mp4` | `atelier/cold-motion-redo/out/blind/cut-2-proof.png` |
+| **Cut 3** | `atelier/cold-motion-redo/out/blind/cut-3.mp4` | `atelier/cold-motion-redo/out/blind/cut-3-proof.png` |
+| **Cut 4** | `atelier/cold-motion-redo/out/blind/cut-4.mp4` | `atelier/cold-motion-redo/out/blind/cut-4-proof.png` |
+
+**What to watch for:**
+1. **Zero text-on-line / too-close overlaps:** Any frame where words or math cross or crowd a curve, axis, or trail?
+2. **Look vs ideas:** Does a new default cut match or beat Film 1's clean look *and* Film 3's teaching ideas without needing `adv`?
+3. **Rank Cut 1 – Cut 4** (best to worst) + call out any frame or motion beat you liked or disliked. Once you rank them, I'll unseal the key and show the full `run.jsonl` telemetry table.
+4. **Next `adv` topic:** Which real-thing topic should we use for the first real-thing `adv` branch (Poster figure call + Canvas Grain plate call), e.g., *"How a tree lifts water"* or *"What an H&E slide shows"*?
+
+---
+
+## Change (commit `99777ed`)
 The owner ranked the four blind films on gradient descent. This change acts on that verdict. The full debrief
 and the plan for the next step are in `atelier/cold-motion/debrief-and-next.md`.
 

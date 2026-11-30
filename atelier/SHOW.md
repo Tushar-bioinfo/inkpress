@@ -3,6 +3,26 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## Fable v3 — Dry-Run Validation (3 New Topics × 2 Models, all 6 built in 1080p) + Cross-Harness `/fable-evolve`
+
+Six cold `adv` runs on commit `3a476f0` (zero coordinator edits, `0 fail, 0 allow` across all 6, zero post-voice lint fails, plus opt-in learner profile verified on `E1`/`E2` and live `fable harvest` + `fable note` telemetry collected):
+
+| ID | Topic | Model | Check (`ok/fail/warn`) | Length / Size | Harvested | Field notes | Video (1080p voiced) | Proof |
+|---|---|---|---|---:|---:|---:|---|---|
+| **X1** | Chi-square test | Opus 5.5 med | `56 / 0 / 14` | 227.9 s / 58.3 MB | 3 | 2 | `atelier/cold-v3/X1/out/chisquare/chisquare.mp4` | `atelier/cold-v3/X1/out/chisquare/proof.png` |
+| **X2** | Chi-square test | Neon high | `52 / 0 / 4` | 247.4 s / 66.9 MB | 2 | 2 | `atelier/cold-v3/X2/out/chisquare/chisquare.mp4` | `atelier/cold-v3/X2/out/chisquare/proof.png` |
+| **E1** | Image embeddings (+ profile) | Opus 5.5 med | `41 / 0 / 25` | 227.2 s / 58.7 MB | 3 (2 generic, 1 flagged) | 1 | `atelier/cold-v3/E1/out/embeddings/embeddings.mp4` | `atelier/cold-v3/E1/out/embeddings/proof.png` |
+| **E2** | Image embeddings (+ profile) | Neon high | `49 / 0 / 9` | 274.7 s / 46.3 MB | 1 (flagged) | 2 | `atelier/cold-v3/E2/out/embeddings/embeddings.mp4` | `atelier/cold-v3/E2/out/embeddings/proof.png` |
+| **P1** | Poisson distribution | Opus 5.5 med | `55 / 0 / 7` | 220.4 s / 60.0 MB | 1 | 1 | `atelier/cold-v3/P1/out/poisson/poisson.mp4` | `atelier/cold-v3/P1/out/poisson/proof.png` |
+| **P2** | Poisson distribution | Neon high | `62 / 0 / 0` | 265.8 s / 55.9 MB | 1 | 2 | `atelier/cold-v3/P2/out/poisson/poisson.mp4` | `atelier/cold-v3/P2/out/poisson/proof.png` |
+
+Cross-harness setup & project-specific self-improvement loop:
+- **Installer:** `plugin-fable/bin/fable-install` (`45/45` tests PASS, `4/4` harnesses linked & healthy: Claude Code + agents, Codex, Gemini/Antigravity, Grok).
+- **Project-only `/fable-evolve`:** `.claude/commands/fable-evolve.md`, `.agent/workflows/fable-evolve.md`, `.codex/prompts/fable-evolve.md`, `.agents/skills/fable-evolve/SKILL.md` → `atelier/EVOLVE.md`, `atelier/triage.mjs`, `atelier/TRIAGE-LOG.md` (scans ONLY this repo's `atelier/`, never `~/.fable/`).
+- **Checks:** `studio verify unit` PASS (`194.86s`, including `install.test.mjs`), `studio guard check-docs` PASS (`55420 bytes`).
+
+---
+
 ## Fable v3 — Editorial Surfaces, Book-Grade `L.table`, Series, Learner Profile & Recursive Loop
 
 Built from the 3-lab `/committee premium` roast ([CONVERGED-DESIGN.md](v3-design/CONVERGED-DESIGN.md)), implemented across Streams A/B (Opus 5.5 high), C (Fable 5.2 high), D (Neon high), audited by GPT-6.2 Astra high (5 reproduced bugs fixed + 64 new regression tests), and art-overhauled by a fresh Fable 5.2 (high).

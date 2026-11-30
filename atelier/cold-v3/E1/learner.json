@@ -1,0 +1,22 @@
+{
+  "knows": {
+    "dot_product": 2,
+    "matrix_multiplication": 2,
+    "vector": 2,
+    "mean": 3,
+    "variance": 3
+  },
+  "anchors": [
+    "microscopy and stained tissue patches (or real photographs cut into patches)"
+  ],
+  "prefers": [
+    "show the concrete object and numbers before symbols",
+    "do not re-teach dot product or matrix multiplication from scratch — recall in 1 beat and build straight into image patches and embedding space"
+  ],
+  "confusions": [
+    "formulas appearing without connecting back to pixels/patches"
+  ],
+  "history": [],
+  "voice": null,
+  "theme": null
+}

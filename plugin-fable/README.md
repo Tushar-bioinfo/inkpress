@@ -50,8 +50,9 @@ film builds in about 6 to 11 minutes on 6 cores.
 
 ## Install
 
-Link or copy this folder as a skill named `fable-video` (for example `~/.claude/skills/fable-video`). To use the
-subagents, also link `agents/fable-author.md` and `agents/fable-critic.md` into your agents folder.
+`bin/fable-install` links this folder as the skill `fable-video` for Claude Code, Codex, Gemini / Antigravity and Grok,
+plus the `fable-author` and `fable-critic` agents for Claude Code. It is safe to rerun and never replaces a real folder
+without `--force`. `bin/fable-install --check` reports each link and runs `fable doctor`; `--uninstall` removes the links.
 
 ## Files
 
@@ -59,4 +60,4 @@ subagents, also link `agents/fable-author.md` and `agents/fable-critic.md` into 
   kit, motion basics). `ADV.md`: the opt-in page for `adv` (close detail and real motion, down to the cause); plots stay plain.
 - `agents/`: `fable-author` (makes one film from a topic) and `fable-critic` (fresh-eyes review of the sheets and strips).
 - `bin/fable`, `kit/`: the tool and the drawing kit. `examples/`: finished films (`spread` is the teaching model).
-- `test/smoke.sh` (runs `words`, `motion`, `real`, `table`, `v3-cli` unit tests + template smoke), `test/regress.sh`, `test/refs.sh` (full example builds).
+- `test/smoke.sh` (runs `words`, `motion`, `real`, `table`, `v3-cli`, `install` unit tests + template smoke), `test/regress.sh`, `test/refs.sh` (full example builds).

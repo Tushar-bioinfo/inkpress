@@ -499,11 +499,11 @@
       if (ow && !ow.vis) continue;
       texts.push({ a: b, bb: scr(b.bb), size: b.size * z, lit: ow ? !!ow.lit : true, furn: false, part: ow });
     }
-    for (k = rec.fs0; k < rec.fs1; k++) strokes.push(S.strokes[k].pts);
+    for (k = rec.fs0; k < rec.fs1; k++) strokes.push({ P: S.strokes[k].pts, hw: S.strokes[k].w / 2, by: null, k: k });
     for (k = rec.cs0; k < rec.cs1; k++) {
       var ows = ownerS(k);
       if (ows && !ows.vis) continue;
-      strokes.push(S.strokes[k].pts.map(function (q) { return [X(q[0]), Y(q[1])]; }));
+      strokes.push({ P: S.strokes[k].pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), hw: S.strokes[k].w / 2 * z, by: ows ? ows.name : null, k: k });
     }
     var all = opts.only ? null : true;
     function want(rule) { return all || opts.only.indexOf(rule) >= 0; }
@@ -530,17 +530,49 @@
       var bg = a.on || Th.paper.color, cr = F.color.contrast(a.color, bg), need = a.big ? 3 : 4.5;
       if (want('lowContrast') && a.color.charAt(0) === '#' && cr < need) out.push({ rule: 'lowContrast', text: a.str, ratio: Math.round(cr * 100) / 100, need: need });
       if (want('textOverlap')) for (var j = ti + 1; j < texts.length; j++) if (hit(bb, texts[j].bb, 3)) out.push({ rule: 'textOverlap', text: a.str, other: texts[j].a.str });
-      if (a.math || !want('textOnLine')) return;
-      var inner = { x: bb.x + 5, y: bb.y + 5, w: bb.w - 10, h: bb.h - 10 }, found = false;
+      /* textOnLine: the ink of a line, a curve, an axis line, an arrow shaft or an arc (any stroke not drawn with
+         lint: false) reaches more than 5 px into the box of a text or a formula. Faded lines and faded text count:
+         they are still on screen. Text that is out of frame does not. A KaTeX box is a 1.2 em line box with empty top
+         and bottom rows, so math is inset more. The stroke's half width is added, so a thick line that only touches counts. */
+      if (!want('textOnLine') || inFrame(bb) < 0.01) return;
+      var iy = a.math ? Math.max(5, t.size * 0.12) : 5;
+      var inner = { x: bb.x + 5, y: bb.y + iy, w: bb.w - 10, h: bb.h - 2 * iy }, found = null, near = null;
+      /* textNearLine: the same strokes, not through the text but closer to it than a quarter of its height (10 to 30 px).
+         A pointer is left out: a stroke that only ends near the text and is aimed at it (an L.link, an arrow from a name). */
+      var gap = Math.max(10, Math.min(30, t.size * 0.25)), my = a.math ? iy : 0;
+      function strokeIn(st, x0, y0, x1, y1) {
+        var P = st.P;
+        if (P.length === 1) return P[0][0] > x0 && P[0][0] < x1 && P[0][1] > y0 && P[0][1] < y1;
+        for (var qn = 1; qn < P.length; qn++) if (segHitsBox(P[qn - 1][0], P[qn - 1][1], P[qn][0], P[qn][1], x0, y0, x1, y1)) return true;
+        return false;
+      }
+      function pointsAt(st, x0, y0, x1, y1) {
+        var P = st.P, n = P.length, lo = -1, hi = -1, runs = 0, was = false;
+        if (n < 2) return false;
+        for (var qn = 1; qn < n; qn++) {
+          var h = segHitsBox(P[qn - 1][0], P[qn - 1][1], P[qn][0], P[qn][1], x0, y0, x1, y1);
+          if (h) { if (!was) runs++; if (lo < 0) lo = qn; hi = qn; }
+          was = h;
+        }
+        if (runs !== 1) return false;
+        function aimed(e, f) {   /* the ray from end point e, away from inner point f, meets the text box (6 px of grace) */
+          var dx = e[0] - f[0], dy = e[1] - f[1], l = Math.hypot(dx, dy);
+          if (!l) return false;
+          var far = (x1 - x0) + (y1 - y0);
+          return segHitsBox(e[0], e[1], e[0] + dx / l * far, e[1] + dy / l * far, bb.x - 6, bb.y - 6, bb.x + bb.w + 6, bb.y + bb.h + 6);
+        }
+        return (lo === 1 && aimed(P[0], P[Math.min(n - 1, 3)])) || (hi === n - 1 && aimed(P[n - 1], P[Math.max(0, n - 4)]));
+      }
       if (inner.w > 0 && inner.h > 0) {
-        var rx0 = inner.x, ry0 = inner.y, rx1 = inner.x + inner.w, ry1 = inner.y + inner.h;
         for (var s2 = 0; s2 < strokes.length && !found; s2++) {
-          var P = strokes[s2];
-          if (P.length === 1) { if (P[0][0] > rx0 && P[0][0] < rx1 && P[0][1] > ry0 && P[0][1] < ry1) found = true; }
-          else for (var qn = 1; qn < P.length; qn++) if (segHitsBox(P[qn - 1][0], P[qn - 1][1], P[qn][0], P[qn][1], rx0, ry0, rx1, ry1)) { found = true; break; }
+          var st2 = strokes[s2], hw = st2.hw || 0, e = gap + hw;
+          if (a.ownS && st2.k >= a.ownS[0] && st2.k < a.ownS[1]) continue;   /* a kit-placed name against its own lines (an axis name, a tick number, the name of an L.dim) */
+          if (strokeIn(st2, inner.x - hw, inner.y - hw, inner.x + inner.w + hw, inner.y + inner.h + hw)) found = st2;
+          else if (!near && strokeIn(st2, bb.x - e, bb.y + my - e, bb.x + bb.w + e, bb.y + bb.h - my + e) && !pointsAt(st2, bb.x - e, bb.y + my - e, bb.x + bb.w + e, bb.y + bb.h - my + e)) near = st2;
         }
       }
-      if (found) out.push({ rule: 'textOnLine', text: a.str, box: rb });
+      if (found) out.push(found.by ? { rule: 'textOnLine', text: a.str, line: found.by, box: rb } : { rule: 'textOnLine', text: a.str, box: rb });
+      else if (near && want('textNearLine')) out.push({ rule: 'textNearLine', text: a.str, line: near.by || 'page', gap: 'under ' + Math.round(gap) + ' px', box: rb });
     });
     var words = [], screen = [];
     function rawScreen(t) {

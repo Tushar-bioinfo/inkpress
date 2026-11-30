@@ -4,93 +4,166 @@ Each topic branch rewrites this file for its own change. The owner approves it w
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
 ## Change
-Step 1 of `atelier/probe-adv-specimen/discussion-round4.md` is built in `plugin-fable/`: the motion tools.
-A film can now say how a number moves in time, and the tool can show a motion in one image.
+The owner ranked the four blind films on gradient descent. This change acts on that verdict. The full debrief
+and the plan for the next step are in `atelier/cold-motion/debrief-and-next.md`.
 
-1. **Time laws on `set`.** A beat's `set` takes `as` (`ease`, `linear`, `in`, `out`, `spring`, `step`) and
-   `after` (a delay in seconds). Films that use neither behave as before.
-2. **Five motion maps in the kit** (`Fable.kit`): `steps`, `sim`, `onCurve`, `hop`, `trail`. A scene number goes
-   in, a place comes out. `Fable.geo.tween` now also blends two outlines with different point counts.
-3. **`fable strip <id> <shot>[.<beat>] [--n 5]`**: 2 to 9 mid-motion frames of a shot or a beat in one PNG.
-4. **Run journal.** Every `plan`, `check`, `still`, `strip`, `voice` and `build` appends one line to
-   `out/<id>/run.jsonl`: command, seconds, a hash of the film file, check totals, which rule fired on which beat.
-5. **Check.** While a `set` number moves, `offStage` (lit text outside the safe margin) is also tested at one
-   quarter and three quarters of the beat. A new hint, `manyDrivers`, fires when one beat sets more than 3 numbers.
-6. **Docs.** `plugin-fable/AUTHOR.md` and `plugin-fable/SKILL.md` describe the above. `plugin-fable/ADV.md` is a
-   new opt-in craft page for a film that is asked to go further.
+1. **A line through a text now fails the check.** The rule `textOnLine` in `fable check` used to test a line
+   only when the author asked for it, and it skipped every formula. Now every line, curve, axis line, arrow shaft
+   and arc counts, lit or faded, and formulas are tested like words. A line that only touches a letter counts
+   too. The fail line names the part that owns the line (`line=axes`, `line=curve`). Left out on purpose: axis
+   ticks, the bar of `L.term`, `L.under`, the name of an axis against its own axis, and any stroke the author
+   marks `lint: false` (a strike-through, the outline of a figure).
+2. **A line too close to a text fails too: `textNearLine`.** The owner's verdict on the first version of this
+   page: "Yes fail that first i don't like too close text to figures". The rule fires when a line is not through
+   a text but closer to it than a quarter of the text height (10 to 30 px). It was a hint; it is now a fail, and
+   `fable build` refuses to build while it stands. Left out on purpose: a pointer (a stroke that only ends near
+   the text and is aimed at it, as `L.link` and a leader line are), the numbers and names that `L.axes` puts by
+   its own axis, and the name that `L.dim` puts by its own dimension line.
+3. **Motion craft is now in the default guide.** `plugin-fable/AUTHOR.md` and `plugin-fable/SKILL.md` tell every
+   film, with or without `adv`: name the one move each scene is for; one cause in a beat; a motion ends in a hold
+   and leaves a trace; look at each moving shot once with `fable strip`; a plot is lines on paper, with no filled
+   ground or backdrop.
+4. **`plugin-fable/ADV.md` has a new job.** It is no longer a page about effort. It is a page about drawing real
+   things: a tree, flowing water, an animal, people, a cell, tissue, an object, a place. Plots, diagrams and
+   formulas stay as the default draws them. The page names the filled violet hillside of Film 4 as the thing
+   not to do, and it has no cost caps.
+5. **A word on a pale dotted tile.** The owner's note on a frame of an older film: no clear window behind the
+   word. `L.chip` with a pale `tone` used to cut a hard paper window behind its word. Now the dots fade out softly
+   behind the word (a blurred paper patch). The four example films use no pale tile, so they did not change.
 
-A second, separate item: the gate test for the Layered register. Still 08 (people at a bus stop) was rendered
-once more with the skin as one flat tint.
+Two approved example films got one `lint: false` each, with no change to the picture:
+- `plugin-fable/examples/dogma.js`: the two strands of the helix. A strand grazes the base letters A and T in two
+  beats. The new check found it. It is marked as the outline of the figure; see decision 3.
+- `plugin-fable/examples/spread.js`: the hand-drawn root sign, which sits close to its formula on purpose.
+
+Two approved example films had a number too close to a line. Each number moved a little:
+- `plugin-fable/examples/least-squares.js`, shot 16: the score `0.94` beside the dot sat close to the curve at
+  the bottom of the bowl. It now rises 35 px as the dot nears the bottom. Shot 15 is unchanged.
+- `plugin-fable/examples/softmax.js`, shot 6: the sum `3.1` sat 29 px under its rule. It is 8 px lower.
 
 ## Before / After
 Open these first:
-- `atelier/probe-motion/out/bounce/bounce.mp4`: the proof clip. 6.4 s, 1920 x 1080, with voice. One valley, one
-  ball, a rate that is too big. The film file `atelier/probe-motion/films/bounce.js` reads no clock: two numbers
-  move, each by a beat's `set`.
-- `atelier/probe-motion/out/bounce/strip-leap-b2.png`: six frames of the leap beat, made by `fable strip`.
-- `atelier/probe-adv-specimen/before-after-flat-skin.png`: still 08 before and after, with four faces and two
-  hands at 4 times zoom.
+- `atelier/cold-motion/textonline-film2-caught.png`: the two frames of Film 2 that the owner marked. Left: shot
+  15, `step = 0.25 × slope` on the faded axis line and `LEARNING RATE` on the curve. Right: shot 6, `step = 1.5`
+  on the curve. The red boxes are the texts the check now fails. The film itself is not changed.
+- `atelier/cold-motion/pale-chip-before-after.png`: one frame of an older film, top with the hard paper window,
+  bottom with the soft backing.
+- `atelier/cold-motion/examples-nudge-before-after.png`: the two example frames before and after the numbers
+  moved.
 
-Also made:
-- `atelier/probe-motion/out/bounce/proof.png`: eight frames from the finished video.
-- `atelier/probe-motion/out/bounce/strip-leap-b1.png` (the rate beat) and
-  `atelier/probe-motion/out/bounce/strip-leap.png` (the whole shot, eight frames).
-- `atelier/probe-motion/out/bounce/run.jsonl`: the journal of every command run on this film.
-- `atelier/probe-adv-specimen/stills/08-people-B-layered-flat-skin.png`: the new still at full size. The earlier
-  still `atelier/probe-adv-specimen/stills/08-people-B-layered.png` is kept unchanged.
+`fable check` on a copy of the Film 2 film file (`atelier/cold-motion/arm-B/films/descent.js`):
 
-There is no "before" clip: before this change a film could only ease a number, and a bounce needed a hand-made
-clock in the film file (see `atelier/probe-adv-specimen/films/motion-probe.js`).
+Before (plugin at commit `763adef`), exit code 0:
+```
+check: 12 ok, 0 allow, 0 fail, 36 warn
+```
+
+After (this change), exit code 1:
+```
+  06.1,06.2 guess FAIL textOnLine "\boldsymbol{\text{step} = 1.5}" line=curve box=308,183,423,115
+  07.1 pingpong FAIL textOnLine "\boldsymbol{\text{step} = 1.5}" line=curve box=308,183,423,115
+  12.1,12.2 better FAIL textOnLine "\boldsymbol{\text{step} = 0.25 \t…" line=axes box=209,189,703,102
+  13.1,13.2,13.3 hops FAIL textOnLine "\boldsymbol{\text{step} = 0.25 \t…" line=axes box=209,189,703,102
+  14.1 settle FAIL textOnLine "\boldsymbol{\text{step} = 0.25 \t…" line=axes box=209,189,703,102
+  15.1,15.2 rate FAIL textOnLine "\boldsymbol{\text{step} = 0.25 \t…" line=axes box=209,189,703,102
+  15.2 rate FAIL textOnLine "LEARNING RATE" line=curve box=340,338,441,43
+  24.1,24.2 recap FAIL textOnLine "\boldsymbol{\text{step} = 0.25 \t…" line=axes box=209,189,703,102
+  24.1,24.2 recap FAIL textOnLine "LEARNING RATE" line=curve box=340,338,441,43
+check: 11 ok, 0 allow, 13 fail, 24 warn
+```
+Each fail line ends with the hint: `fix: a line runs through this text: move the text (or the line) clear, or
+hide that part in this beat. lint: false on the stroke only when the crossing is meant (a strike-through, a
+figure outline)`. `fable build` refuses to build while a beat fails.
+
+The same check on all four blind films and the four example films:
+
+| Film | Old check | New check | What it found |
+|---|---|---|---|
+| Film 1 (Opus 5.5 medium, tools only) | 0 fail | 13 beats fail | crossed (9 beats): `0.25 × 2 = 0.5` by the arrows of the ball's trail, `η = 1.25` by the curve. Too close (4 beats): the word `bottom` and two more formulas by the trail |
+| Film 2 (Opus 5.5 medium, tools and craft page) | 0 fail | 13 beats fail | the output above; all 13 are crossings |
+| Film 3 (Orchestrator Neon high, tools and craft page) | 0 fail | 4 beats fail | the pink trail touches the minus sign of `−3` in shots 4 and 5 |
+| Film 4 (Opus 5.5 medium, "go all out") | 0 fail | 0 fail | its fault is the filled hillside, which no check sees |
+| `spread`, `least-squares`, `softmax`, `dogma` (examples) | 0 fail | 0 fail | pass, after the two numbers moved; the totals are the same as with the old check |
 
 ## What to look for
-In `bounce.mp4`:
-- Seconds 0 to 2: the rate read-out goes from 0.15 past its target to about 1.04 and settles on 0.92. That is
-  `as: 'spring'`. Does the overshoot read as "it was just turned up", or as a wrong number on screen?
-- Seconds 2 to 5.3: the ball leaps from wall to wall five times and never reaches the bottom. It is a little
-  long in the air and pressed flat for a moment on each landing. Is the squash right for the calm look?
-- The ball leaves its path and a mark at every landing. After second 5.3 nothing moves for about one second. Can
-  you read the whole story from that last held frame alone?
-- The cause comes first (the rate, beat 1), the effect after it (the ball, beat 2). While the rate changes, the
-  ball is dim and still. Does one thing at a time feel right, or too slow?
-- The ball is 88 pixels wide on a 1920 pixel frame. Large enough?
+In `textonline-film2-caught.png`:
+- Are the red boxes exactly the overlaps you called a red flag? Is any overlap in these two frames not boxed?
+- Right frame: `step = 1.5` sits on the curve. This is the frame you marked "being this close to a figure does
+  not look good either". It now fails as a crossing.
 
-In `before-after-flat-skin.png`:
-- Top row, full scene: on the left the faces print as speckle. On the right each face, neck and hand is one even
-  pale pink. Do the faces now read at normal size?
-- Zoom rows: the flat faces have no shading at all. Next to the grainy coats, do they look clean, or like
-  stickers?
-- Bottom right (hand on the umbrella): at 4 times zoom a thin violet sliver sits on the edge of the hand.
+In `pale-chip-before-after.png`:
+- Bottom row: is the soft fade behind `MAYA`, `WAS`, `QUICK` and `BY SOMEONE` what you meant by "some minor
+  blur"? Is the word still easy to read on the bright pink tile?
+- Should the fade be wider, or weaker (more dots left under the letters)?
+
+In `examples-nudge-before-after.png`:
+- Left pair: is `0.94` now far enough from the curve? It is also further from its dot.
+- Right pair: the sum under its rule. Is the wider gap still one sum, or does `3.1` now float?
+
+In `plugin-fable/ADV.md` (64 lines): does the line between "plain plot" and "real thing" sit where you want it?
+The test it gives an agent: "would the viewer know this thing from its outline alone?"
 
 ## Owner decisions
-1. Motion tools: good enough to go on to the four cold runs that use them? (The cold runs were not started.)
-2. Spring on a number read-out: keep the overshoot, or should a read-out only ever move toward its target?
-3. Flat skin: does the Layered register pass its gate with this fix, or is it dropped?
+Decided by the owner on the first version of this page ("Yes fail that first ... Rest approved"): "too close"
+is a fail (done here); the soft backing on pale tiles and the next step are approved. The helix in `dogma` was
+an either-or question; "rest approved" is read here as "leave it as it is". Say so if it should be redrawn.
+
+Open:
+1. **The two moved numbers** in `least-squares` and `softmax` (frames above): yes, or adjust?
+2. **Text beside a filled shape.** The check knows lines and texts. It does not know filled shapes, so a name
+   that sits tight against a ball, a bar or a filled area is not caught (only text on a fill it cannot be read
+   on is, as `lowContrast`). A rule for it needs care: a word on a tile, a number on a bar and a highlighted term
+   are text on a shape on purpose. Proposed as its own backlog item, with frames, after the redo.
+3. Still open from the change before this one: the spring overshoot on a number read-out
+   (`atelier/probe-motion/out/bounce/bounce.mp4`) and the flat skin
+   (`atelier/probe-adv-specimen/before-after-flat-skin.png`).
+
+## The blind run this change answers (Gradient Descent, plugin commit `763adef`)
+The owner has ranked the films, so the key is open: Film 1 = Opus 5.5 medium with the motion tools only; Film 2 =
+Opus 5.5 medium with the tools and the craft page; Film 3 = Orchestrator Neon high with the tools and the craft
+page; Film 4 = Opus 5.5 medium with the tools and "go all out". Verdict: the look of Film 1, the ideas of Film 3,
+the overlaps of Film 2 are a red flag, Film 4 is overdone.
+
+| Blind ID | Video (1080p voiced) | Proof sheet | Length / Size | Check totals at build time | Motion strips | Revisions / Checks |
+|---|---|---|---|---|---:|---:|
+| **Film 1** | `atelier/cold-motion/blind/film-1.mp4` | `atelier/cold-motion/blind/proof-1.png` | 191.8 s / 65.81 MB | 28 ok, 0 allow, 0 fail, 28 warn | 1 | 3 / 4 |
+| **Film 2** | `atelier/cold-motion/blind/film-2.mp4` | `atelier/cold-motion/blind/proof-2.png` | 171.2 s / 67.44 MB | 12 ok, 0 allow, 0 fail, 36 warn | 10 | 3 / 4 |
+| **Film 3** | `atelier/cold-motion/blind/film-3.mp4` | `atelier/cold-motion/blind/proof-3.png` | 195.5 s / 70.35 MB | 21 ok, 0 allow, 0 fail, 35 warn | 24 | 8 / 5 |
+| **Film 4** | `atelier/cold-motion/blind/film-4.mp4` | `atelier/cold-motion/blind/proof-4.png` | 208.8 s / 165.54 MB | 23 ok, 0 allow, 0 fail, 34 warn | 5 | 8 / 6 |
 
 ## Checks run
 All on the working tree, nothing committed.
 
 | command | result |
 |---|---|
-| `node ~/.claude/skills/studio/bin/studio.mjs verify unit` | exit 0 (`PASS verify unit`) |
-| `node ~/.claude/skills/studio/bin/studio.mjs guard check-docs` | exit 0 (`PASS check-docs`) |
-| `node plugin-fable/test/motion.test.mjs` (also run inside the unit check) | exit 0, 70 of 70 checks |
-| `fable check` on the 4 example films and the 9 cold-run films, new plugin against the committed plugin | the same totals on all 13 films, 0 fail |
-| `fable check bounce --dir atelier/probe-motion` | exit 0: 1 ok, 0 fail, 1 hint (`offCentre` on the rate beat) |
-| `fable build bounce --dir atelier/probe-motion --workers 4` | exit 0: 6.4 s, h264 + aac, voice on 2 of 2 beats |
+| `node ~/.claude/skills/studio/bin/studio.mjs verify unit` | exit 0 (`PASS verify unit exit=0 134.18s`) |
+| `node ~/.claude/skills/studio/bin/studio.mjs guard check-docs` | exit 0 (`PASS check-docs (46415 bytes)`) |
+| `node plugin-fable/test/motion.test.mjs` (also run inside the unit check) | exit 0, 80 of 80 checks. 10 of them are new: 6 for a line through a text, 1 for a line too close (it must fail), 1 for the name of an `L.dim` and the ends of an `L.link` (they must not), 1 for an axis name, 1 for the pale tile |
+| An earlier version of that file (76 checks) against the plugin at commit `763adef` | 71 of 76: the 5 crossing tests fail, so the tests do detect the old hole |
+| `fable check` on the 4 example films | exit 0 each. `spread` 35 ok, 0 allow, 0 fail, 19 warn; `least-squares` 51 ok, 0 allow, 0 fail, 9 warn; `softmax` 49 ok, 1 allow, 0 fail, 9 warn; `dogma` 60 ok, 0 allow, 0 fail, 0 warn. These are the totals the four films had before this change |
+| `fable check` on copies of the 4 blind film files | Film 1 exit 1 (`17 ok, 0 allow, 13 fail, 26 warn`); Film 2 exit 1 (`11 ok, 0 allow, 13 fail, 24 warn`); Film 3 exit 1 (`18 ok, 0 allow, 4 fail, 34 warn`); Film 4 exit 0 (`23 ok, 0 allow, 0 fail, 34 warn`) |
+| `fable check` on copies of the 9 older cold-run films | 4 films 0 fail; 5 films fail 27 beats in all. 6 fail lines are crossings (an arc through the number `45`, a curve into the word `LOSS`, a tangent through a tick number, a strike line over an address, two cross-outs drawn on purpose); 17 fail lines are a line too close to a name. Of those 17 I looked at one frame only: a leader line under a formula, which was a wrong fail and is fixed by the 6 px of grace in the pointer rule |
 
-Sizes after this change: `plugin-fable/AUTHOR.md` 337 lines and 26,979 bytes (limits 340 and 27,000);
-`plugin-fable/SKILL.md` 62 lines and 4,020 bytes (limits 70 and 4,500); `plugin-fable/ADV.md` 41 lines.
+Sizes after this change: `plugin-fable/AUTHOR.md` 339 lines and 26,993 bytes (limits 340 and 27,000);
+`plugin-fable/SKILL.md` 67 lines and 4,492 bytes (limits 70 and 4,500); `plugin-fable/ADV.md` 64 lines;
+`atelier/cold-motion/debrief-and-next.md` 197 lines.
 
-One thing found on the way and fixed: the first version of the mid-motion test failed two example films
-(`dogma`, `spread`) that passed before. A camera move in transit, and text that crosses other text for a
-moment, were reported as faults. The two extra moments now test only `offStage`, with the camera where the
-beat puts it.
+Found on the way and handled inside this change:
+- The first version missed a thick curve that only touches a formula (`η = 1.25` in Film 1). The check now adds
+  half the width of the line.
+- With that, the example `softmax` failed: the name `e^z` at the top of its own axis. The picture is right, the
+  check was wrong. An axis name is no longer tested against its own axis.
+- When "too close" became a fail, three kinds of line that sit by a text on purpose had to stay clean: the tail
+  of an `L.link` (16 px from its name), the name of an `L.dim` beside its own line, and a leader line that starts
+  at a term. The first and the third are covered by the pointer rule, the second by the kit.
+- Moving the score `0.94` up for the whole film cut a tick number in shot 15 (`cutText`). The lift now happens
+  only near the bottom of the bowl.
 
 ## Not run
-- The four cold runs with the motion tools.
-- A cloud render. The clip was built on this machine.
-- `refs-build` (the full build of the reference films).
-- The flat-skin still was made by a helper agent (Opus 5.5, medium effort). Its report says the unchanged shot
-  still renders to the same file as before; that was not repeated here. Other tint values and the flat skin in
-  motion were not tried.
-- No taste judgement by a second viewer: only the frames above were looked at by the agent that built them.
+- No film was rebuilt and no cold run was made. The redo is the next step and needs the owner's go.
+- The soft backing was looked at on one frame of one older film, as a still. Not looked at: in motion, on the
+  night theme, on a tile smaller than the default.
+- `fable check` was run on copies of the cold-run film files, so the journals and sheets in
+  `atelier/cold-motion/` stay as the agents left them.
+- `refs-build` (the full build of the reference films) and any cloud render.
+- No taste judgement by a second viewer: only the frames above were looked at by the agent that made them.

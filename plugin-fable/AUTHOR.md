@@ -1,8 +1,7 @@
 # Writing a fable film
 
-A guide, read once. Sections 1 and 2 are the craft (what makes these films work); 3 to 5 are the tools; 6 to 8 are
-help. Past the few fixed points in section 1, the design is yours: pick the picture, the layout and the moves that
-make this topic clear.
+Read once. Sections 1 and 2 are the craft, 3 to 5 the tools, 6 to 8 help. Past the few fixed points in
+section 1, the design is yours.
 
 ## 1. The form
 
@@ -17,14 +16,15 @@ warm paper, flat grainy shapes, no outlines.
 - **Cut to a clean stage for each new idea.** When a scene has had its say, the next shot starts a new scene.
   Nothing piles up.
 - **Motion is the explanation.** A thing arrives by doing what it means: a gap drops, a square grows out of its
-  side, cells fly into a pile, a number counts up. Each move ends before its clause does.
+  side, cells fly into a pile, a number counts up. Each scene has one move the viewer would rewind for, and the rest
+  of the scene serves it.
 - **Big and few.** The stage is a poster, not a slide. The main picture spans most of the frame, a result is one
   hero number (not a table of read-outs), and a thing worth a clause is worth a third of the frame: draw it big or
   lean on it. In the example films the lit thing spans 53 to 72 % of the frame at the median; `fable check` prints
   yours as `scale:`.
 - **Every number is computed** in the film file, and the spoken number is built from the shown one.
 
-Pace of the films this style comes from (measured, a feel to aim for, not a quota): about 3 seconds and 7 words per
+Pace of the example films (a feel to aim for, not a quota): about 3 seconds and 7 words per
 beat, 2 to 3 beats per shot, a clean stage about every 15 seconds, the camera moving on about half the beats,
 20 to 25 shots and 50 to 60 beats in about 3 minutes.
 
@@ -39,8 +39,9 @@ before adding detail: one question, at most three new ideas.
 ```
 question:  the one question the film answers
 wrong:     the sensible wrong guess a beginner makes, and what on screen shows it fail
-toy:       the tiny example worked by hand, with its numbers (they must survive being checked by eye)
+toy:       the tiny example worked by hand, with its numbers
 picture:   the one drawn object they remember tomorrow
+moments:   for each scene, the one move (or one large, held detail) the viewer would rewind for
 terms:     3 to 5 textbook terms and symbols the viewer must leave with, each beside its plain word
 breaks:    where the idea stops working, shown on the same toy
 remember:  the one sentence they keep
@@ -53,8 +54,7 @@ never drifts: same objects, same places, same values in every scene.
 
 Not every topic has a formula. For a process, a mechanism, a system, an argument or a rule of language the
 "formula" step is the field's own formal picture: the labelled diagram, the rule in its notation, the named stages
-in order. The rest holds: a concrete case, the wrong guess, every middle step by
-hand on one small case, the terms, a second case, where it breaks.
+in order. The rest of the order holds.
 
 **Four angles, each with its own scene:** visual (see it happen), geometric (measure it: a length, an area, an
 angle), logical (why it must be so), mathematical (write it). A film that has all four leaves no hole.
@@ -231,7 +231,11 @@ judged or the first try, violet = the result). Pink prints first: where pink and
 part first so the overlap prints plum.
 
 **Sizes that read.** Text 40+ px as seen (size x zoom) is the floor; names 44 to 64, formulas 110 to 140, hero
-numbers 200 to 320. A picture that fills about half the frame or more reads best; leave the paper its margins.
+numbers 200 to 320.
+
+**A plot is lines on paper.** Fill a thing or an amount (a gap, a square, a bar), never the ground under a curve
+or a backdrop: a large filled plate shimmers on video. A name or a formula keeps a clear gap (a quarter of
+its height) from the curve and both axis lines, faded ones too: use the empty region, or its own scene.
 
 ## 5. Motion basics
 
@@ -251,11 +255,13 @@ numbers 200 to 320. A picture that fills about half the frame or more reads best
 | hold | `pause`, or `min` on the shot | "let that land" |
 | cut | the next shot names another `scene` | "new idea, clean stage" |
 
-Things that carry meaning move; nothing else does. **One cause in a beat:** the clause names one change; anything
-else that moves is computed from it or follows it with `after`, and what does not depend on it holds still. A motion
-ends in a hold and leaves a trace (a trail, marks, the new number), so it can be read after it stops. When a picture
-comes back in a later scene, draw it where and how it was, so the eye knows it. Stagger a group's arrival inside one
-part with `q` and `Fable.filmEase`.
+When a picture comes back in a later scene, draw it where and how it was, so the eye knows it. Stagger a group's
+arrival inside one part with `q` and `Fable.filmEase`. Three habits, in every film:
+- **One cause in a beat.** The clause names one change. Anything else that moves is computed from it or follows it
+  with `after`; what does not depend on it holds still. Things that carry meaning move; nothing else does.
+- **A motion ends in a hold and leaves a trace.** The mover is lit and large. It stops before its clause ends
+  (`pause`), and a trail, marks or the new number stay, so it can be read after it stops.
+- **Look at each moving shot once** on `fable strip`: a sheet shows only where a motion ends.
 
 Motion maps (`var K = Fable.kit`) draw nothing: a scene number goes in, a place comes out.
 
@@ -267,7 +273,8 @@ Motion maps (`var K = Fable.kit`) draw nothing: a scene number goes in, a place 
 | `K.hop(a, b, u, height)` | one thrown hop from point `a` to point `b`: `{ x, y, vx, vy, ang, squash, air }`. It flies until `u` = 0.8, then lands. Draw the mover `1 + squash` long along `ang` and `1 - squash` across (negative = pressed flat): `L.path(S, G.turn(G.ellipse(x, y, r * (1 + q), r * (1 - q)), x, y, h.ang), { fill: 'a1', w: 0, closed: true, seed: 'ball' })` with `G = Fable.geo` |
 | `K.trail(map, uMax, samples)` | where the mover has been: the points `map(u)` for `u` from 0 to `uMax` (24 samples a unit of `u`), ready for `L.path` |
 
-Opt-in: when the user asks for `adv` (a film that goes further), read `ADV.md` first.
+Opt-in: when the user asks for `adv`, read `ADV.md` first. It is for drawing real things (a tree, water, people,
+tissue). Plots, diagrams and formulas stay as drawn here.
 
 ## 6. Scene ideas (starting points; invent your own)
 
@@ -277,7 +284,6 @@ Opt-in: when the user asks for `adv` (a film that goes further), read `ADV.md` f
 - **Plot with one point leaned on**: axes, dots, a line; lean on one dot, its gap drops, a name for it, back wide.
 - **Gap grows into a shape**: a length becomes a square on that length (`L.cells`), so "squared" is seen.
 - **Pool and share**: cells fly out of their places into one pile, a total counts up, the pile splits evenly.
-- **Before and after in place**: one `set` changes the number and the whole picture follows.
 - **Curve with a riding dot**: the dot rides at `c.v('m')` with read-across guides to the axes; ride wide, axes in frame.
 - **Side by side**: two cases that differ in one thing, each with its number under it.
 - **Formula walk with twins**: own scene; `L.eqRow` at 110 to 140 px, each symbol a part; the light walks one symbol
@@ -293,11 +299,9 @@ Opt-in: when the user asks for `adv` (a film that goes further), read `ADV.md` f
 
 ## 7. Engine facts that cost a round
 
-- `focus` or `show` on a parent key also brings back its hidden children: list the keys one by one.
 - Hiding the part that is in `focus` leaves nothing lit: set a new `focus` (or `focus: null`) in that beat.
 - A hidden part's function never runs: compute layout outside parts (`L.eqRow`, `S.measure`, `L.axes` with
   `measure: true`), not from a box made inside another part.
-- A cut resets the scene: show its parts again. At a cut every part fades in over 0.4 s.
 - Tick labels and axis names drawn by `L.axes` are text like any other. Outside a part they stay lit and a lean
   cuts them (`cutText`): put the axes in their own part, and hide it (or lean less) when you zoom. That part counts
   as one of the 5 visible.
@@ -305,33 +309,31 @@ Opt-in: when the user asks for `adv` (a film that goes further), read `ADV.md` f
   less, or lean on the thing plus its context (`on: ['dot:4', 'line']`).
 - A stagger timed by `c.since` replays when the part is hidden and shown again; drive it from a `c.v` number instead.
 - Rounding a viewer can catch (1.22 x 1.22 shown as 1.48): pick toy numbers that survive the check.
-- Digits or symbols in `say` fail lint: use `words(fmt(v, d))`, same value as shown.
 
 ## 8. Tool output
 
 **`fable plan <id>`** (text only): problems and totals; `--table` adds one line per beat:
 `04.2 one | scene plot | +gap | focus gap | lean | 6w 2.9s | Go straight down to the line.`
 
-**`fable check <id>`** prints only beats with a problem, each with its rule, measured numbers and a `fix:` hint, then
+**`fable check <id>`** prints only beats with a problem, each with its rule, numbers and a `fix:` hint, then
 `check: N ok, N allow, N fail, N warn` and the sheet paths.
 
 | FAIL (must fix) | means |
 |---|---|
 | `smallText` | a text under 40 px as seen |
-| `cutText`, `offStage` | a text cut by the frame, or lit text outside the safe margin (`offStage`: also mid-motion, while a number moves) |
-| `textOverlap`, `textOnLine`, `lowContrast` | text on text, on a line, or on a fill it cannot be read on |
-| `tooManyWords` | more than 6 words lit (card 5): names only, the rest belongs to the voice |
+| `cutText`, `offStage` | a text cut by the frame, or lit text outside the safe margin (`offStage`: also while a number moves) |
+| `textOverlap`, `textOnLine`, `textNearLine`, `lowContrast` | text on text; a line, curve, axis or arrow (lit or faded) through a text or formula, or within a quarter of its height (a pointer aimed at it is fine); text unreadable on its fill |
+| `tooManyWords` | more than 6 words lit (card 5): names only, the rest is for the voice |
 | `crowded` | more than 5 top-level parts visible, or more than 2 lit: hide, or cut to a new scene. Counted by the name before the first `:` (`srv:root` and `srv:com` are one); ink drawn outside a part does not count |
 | `sayDigit` | a digit in `say` |
 
 | WARN (a hint: look at the sheet, then decide) | means |
 |---|---|
-| `offCentre`, `tooSmall` | what is lit sits off the middle, or is small in the frame. Fine when the picture as a whole is centred and the light is walking over it; worth a lean when a lone small thing is lit |
-| `edgeSliver`, `stackedParts` | a faded shape half in the frame; two text parts on top of each other |
+| `offCentre`, `tooSmall` | what is lit sits off the middle, or is small in the frame. Fine when the whole picture is centred and the light walks over it; worth a lean when one small thing is lit |
+| `edgeSliver`, `stackedParts` | a faded shape half in the frame; two text parts on each other |
 | `noFocus`, `noLean`, `focusMissing`, `camMissing` | 3+ parts all lit; a busy scene with no lean (leave it when a lean would cut the neighbours of a wide diagram); a name with no part |
-| `sayLength`, `manyNew`, `manyDrivers`, `filmSize`, `allowMany` | a clause over 16 words; 3+ new parts in one beat; a beat that sets more than 3 numbers; film far from 14..28 shots, 35..70 beats, 90..240 s |
+| `sayLength`, `manyNew`, `manyDrivers`, `filmSize`, `allowMany` | a clause over 16 words; 3+ new parts in one beat; a beat setting over 3 numbers; film far from 14..28 shots, 35..70 beats, 90..240 s |
 
 **Sheets** are where you judge the film: on each still ask, is one thing lit, can I read it, does the number match
-the voice, is anything cut. **`fable still <id> <shot>.<beat>`** gives one full-size PNG (`--p 0.5` = mid-motion).
-**`fable strip <id> <shot>[.<beat>]`** gives five mid-motion frames of a shot or a beat in one PNG (`--n` 2 to 9):
-look at each motion beat once this way: a sheet shows only where a motion ends.
+the voice, is anything cut. **`fable still <id> <shot>.<beat>`** gives one PNG (`--p 0.5` = mid-motion).
+**`fable strip <id> <shot>[.<beat>]`** gives five mid-motion frames of a shot or beat in one PNG (`--n` 2 to 9).

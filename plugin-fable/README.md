@@ -50,7 +50,7 @@ subagents, also link `agents/fable-author.md` and `agents/fable-critic.md` into 
 ## Files
 
 - `SKILL.md`: the agent's workflow. `AUTHOR.md`: the one guide for writing a film (form, teaching, API, drawing
-  kit, motion basics). `ADV.md`: an opt-in craft page for a film that is asked to go further (`adv`).
+  kit, motion basics). `ADV.md`: an opt-in page for drawing real things (`adv`); plots stay plain.
 - `agents/`: `fable-author` (makes one film from a topic) and `fable-critic` (fresh-eyes review of the sheets).
 - `bin/fable`, `kit/`: the tool and the drawing kit. `examples/`: finished films (`spread` is the teaching model).
 - `test/smoke.sh` (about 1 minute; it also runs `test/motion.test.mjs`), `test/regress.sh` (about 70 s), `test/refs.sh` (builds the examples in full).

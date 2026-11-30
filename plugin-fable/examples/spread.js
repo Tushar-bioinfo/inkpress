@@ -345,7 +345,8 @@
     ['gap', 'sq', 'sum', 'n', 'root'].forEach(function (k) { c.part('eq:p:' + k, function () { mini(S, k, at[k], PICY); }); });
     c.part('eq:t:sig', function () { lr[0].draw(); });
     c.part('eq:t:eq', function () { lr[1].draw(); });
-    c.part('eq:t:root', function () { L.path(S, root, { color: 'a2', w: 10, smooth: false, seed: 'root' }); });
+    /* lint: false: the root sign is part of the formula; it sits close to its terms on purpose */
+    c.part('eq:t:root', function () { L.path(S, root, { color: 'a2', w: 10, smooth: false, seed: 'root', lint: false }); });
     FKEY.forEach(function (k, i) { c.part('eq:t:' + k, function () { rr[i].draw(); }); });
     ['gap', 'sq', 'sum', 'n', 'sd'].forEach(function (k) {
       c.part('eq:n:' + k, function () { L.term(S, FTERM[k], at[k], bot + 110, { size: 60 }); });

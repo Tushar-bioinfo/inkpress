@@ -9,8 +9,8 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - Proof to show: set by the owner for each item they add.
 
 ## 2. Open owner verdicts
-- What is wrong: three owner verdicts are still open: the v1 cold-run films watched with sound (pace, cuts, voice); the night theme, yes or no; and the paper window behind the word on a pale tile, yes or no.
-- Proof to show: the cold-run films listed in `atelier/cold/README.md`, `atelier/probe-spread/night-before-after.png` and `atelier/cold/pale-tile-before-after.png`.
+- What is wrong: two owner verdicts are still open: the v1 cold-run films watched with sound (pace, cuts, voice); and the night theme, yes or no. (Resolved on 2026-11-30: the soft blurred fade behind words on pale dotted tiles in `atelier/cold-motion/pale-chip-before-after.png` was approved.)
+- Proof to show: the cold-run films listed in `atelier/cold/README.md` and `atelier/probe-spread/night-before-after.png`.
 
 ## 3. Cold runs on the current kit
 - What is wrong: no cold run (a fresh agent that gets only the plugin and a one-line topic) has run since `L.row`, the pale-tile fix and the `words` fix went in. Nobody knows yet whether agents use `L.row` or whether the two fixes hold.

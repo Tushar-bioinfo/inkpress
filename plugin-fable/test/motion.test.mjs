@@ -1,5 +1,5 @@
 // Motion tools: time laws and delay on `set`, the kit maps (onCurve, hop, steps, sim, trail), tween with unequal
-// point counts, the mid-beat lint, `fable strip` and the run journal.   node test/motion.test.mjs
+// point counts, the mid-beat lint, the text-on-a-line lint, `fable strip` and the run journal.   node test/motion.test.mjs
 // Part 1 needs Node only. Part 2 needs Chrome (as smoke.sh does). The throw-away project is made under $FABLE_TMP
 // or the system temp folder and removed at the end; nothing is written inside the plugin.
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
@@ -117,6 +117,42 @@ const offFilm = (id, set) => `Fable.film({ id: '${id}', name: 'Off', allow: ['fi
 film('off', offFilm('off', ", set: { z: { to: 1, over: 2, as: 'linear' } }"));
 film('still0', offFilm('still0', ''));
 
+/* textOnLine: a formula on a (faded) axis line, a term on a curve, a name on a line and a formula on an arrow shaft
+   fail, with the part that owns the line; axis ticks, the bar of L.term, L.under, an L.link arrow between two names
+   and a stroke drawn with lint: false do not. A line that is close but not through fails as textNearLine,
+   unless it is a pointer that ends at the text and aims at it, or the kit placed the text by that line. */
+film('online', `(function () {
+  var BOX = { x: 240, y: 140, w: 1440, h: 780 }, AX = { x: { dom: [0, 8], ticks: [0, 4, 8], label: 'w' }, y: { dom: [0, 20], ticks: [0, 10, 20], label: { tex: 'e^{z}' } } };
+  function plot(S, c) {
+    var L = Fable.look, A = L.axes(S, BOX, { x: AX.x, y: AX.y, measure: true });
+    c.part('axes', function () { L.axes(S, BOX, AX); });
+    c.part('curve', function () { L.path(S, Fable.geo.fn(function (w) { return (w - 4) * (w - 4); }, 0, 8, 60).map(function (p) { return [A.sx(p[0]), A.sy(p[1])]; }), { color: 'a2', w: 'data' }); });
+    c.part('onaxis', function () { L.eq(S, '\\\\text{step} = 0.25', 400, 620, { size: 80 }); });
+    c.part('oncurve', function () { L.term(S, 'learning rate', A.sx(1), A.sy(9)); });
+    c.part('online', function () { L.line(S, 700, 300, 1220, 300, { color: 'a1', w: 'data' }); L.label(S, 'CROSS', 960, 300, { size: 48 }); });
+    c.part('clear', function () {
+      var m = S.measure('7', { role: 'num', size: 200 });
+      L.eq(S, '\\\\text{step} = 0.25', 960, 300, { size: 80 });
+      L.term(S, 'minimum', 960, 470);
+      L.under(S, Fable.geo.box(1400 - m.w / 2, 420 - m.h / 2, m.w, m.h)); L.num(S, '7', 1400, 420, { size: 200 });
+      L.line(S, 800, 640, 1120, 640, { color: 'a1', w: 10, lint: false }); L.label(S, 'STRUCK', 960, 640, { size: 48 });
+      L.link(S, L.label(S, 'FROM', 420, 800, { size: 48 }), L.label(S, 'TO', 1500, 800, { size: 48 }), { color: 'a1' });
+    });
+    c.part('near', function () { L.label(S, 'NEAR', 560, 300, { size: 48 }); L.line(S, 470, 330, 650, 330, { color: 'a1', w: 4 }); });
+    c.part('dim', function () { L.dim(S, 1000, 700, 1400, 700, '400', { off: 14 }); });
+    c.part('pale', function () { L.chip(S, 'PALE', 960, 800, { color: 'a1', tone: 0.2 }); });
+    c.part('onarrow', function () { L.arrow(S, 500, 540, 1420, 540, { color: 'a1', w: 'thin' }); L.eq(S, '\\\\eta = 1.25', 960, 540, { size: 80 }); });
+  }
+  Fable.film({ id: 'online', name: 'On a line', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'], shots: [{ id: 'plot', scene: 's', draw: plot, beats: [
+    { say: 'A formula sits on the faded axis.', show: ['axes', 'onaxis'], focus: 'onaxis' },
+    { say: 'A term sits on the curve.', hide: ['axes', 'onaxis'], show: ['curve', 'oncurve'], focus: 'oncurve' },
+    { say: 'A name sits on a line.', hide: ['curve', 'oncurve'], show: 'online', focus: 'online' },
+    { say: 'Nothing here sits on a line.', hide: 'online', show: ['axes', 'curve', 'clear'], focus: 'clear' },
+    { say: 'A formula sits on an arrow.', hide: ['axes', 'curve', 'clear'], show: ['onarrow', 'pale'], focus: 'onarrow' },
+    { say: 'A name sits too close to a line.', hide: ['onarrow', 'pale'], show: ['near', 'dim'], focus: 'near' }
+  ] }] });
+})();`);
+
 const { launch } = await import(pathToFileURL(join(PLUGIN, 'kit', 'tools', 'chrome.mjs')).href);
 const T = await import(pathToFileURL(join(PLUGIN, 'kit', 'tools', 'film.mjs')).href);
 let chrome = true;
@@ -143,6 +179,11 @@ try {
     ok(l.moving === true && l.warnings.some((w) => w.rule === 'manyDrivers' && w.sets === 7), 'manyDrivers hint on a beat that sets 7 numbers', l.warnings);
     const l2 = await pg.eval('__film.lintBeat(0, 1)');
     ok(!l2.warnings.some((w) => w.rule === 'manyDrivers') && l2.moving === true, 'no manyDrivers on a beat that sets 1', l2.warnings);
+    /* a word on a pale (dotted) chip: the dots fade out behind it through a blur, with no hard paper window */
+    const { pg: p2 } = await T.loadFilm(b, T.filmPaths(PROJ, 'online'), { silent: true });
+    await p2.eval('__film.frame(0, null, { beat: 4 })');
+    const soft = await p2.eval(`(function () { var f = document.querySelectorAll('filter feGaussianBlur[stdDeviation="11"]'); return f.length; })()`);
+    ok(soft === 1, 'a pale chip backs its word with one blurred patch', soft);
   } finally { await b.close(); }
 } catch (e) {
   if (e && e.constructor && e.constructor.name === 'EnvError') { chrome = false; console.log(`motion engine: skipped, no Chrome (${String(e.message).split('|')[0].trim()})`); }
@@ -157,6 +198,18 @@ if (chrome) {
   ok(r.code === 0 && !/offStage/.test(r.out), 'a beat with no moving number is sampled at its middle only, as before', r.out);
   r = fable('check', 'mot');
   ok(r.code === 0 && /01\.1 a WARN manyDrivers sets=7 .*\| fix: one cause in a beat/.test(r.out), 'check prints manyDrivers as a hint and passes', r.out);
+
+  /* text on a line: math and words, on an axis line, a curve and a plain line */
+  r = fable('check', 'online', '--verbose');
+  ok(r.code === 1 && /01\.1 plot FAIL textOnLine "[^"]*step[^"]*" line=axes /.test(r.out), 'textOnLine: a formula across a faded axis line', r.out);
+  ok(/01\.2 plot FAIL textOnLine "LEARNING RATE" line=curve /.test(r.out), 'textOnLine: a term across a curve', r.out);
+  ok(/01\.3 plot FAIL textOnLine "CROSS" line=online /.test(r.out), 'textOnLine: a name across a plain L.line (no lint flag needed)', r.out);
+  ok(!/01\.4 plot FAIL/.test(r.out) && !/textOnLine "(0|4|8|10|20|w|MINIMUM|7|STRUCK|FROM|TO)"/.test(r.out), 'textOnLine: ticks, a term bar, L.under, a link arrow and a lint: false stroke are clean', r.out);
+  ok(/01\.6 plot FAIL textNearLine "NEAR" line=near gap=under 12 px/.test(r.out), 'textNearLine: a line 8 px under a name fails', r.out);
+  ok(!/text(On|Near)Line "(400|FROM|TO)"/.test(r.out), 'textNearLine: the name of an L.dim and the two ends of an L.link are clean', r.out);
+  ok(!/text(On|Near)Line "[^"]*e\^/.test(r.out), 'an axis name is not tested against its own axis line', r.out);
+  ok(/01\.5 plot FAIL textOnLine "[^"]*eta[^"]*" line=onarrow /.test(r.out), 'textOnLine: a formula across an arrow shaft', r.out);
+  ok(/check: \d+ ok, 0 allow, 5 fail, /.test(r.out), 'textOnLine, textNearLine: five beats fail, the clean one does not', r.out);
 
   /* fable strip */
   r = fable('strip', 'mot', 'a');

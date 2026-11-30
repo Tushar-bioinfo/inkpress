@@ -253,7 +253,8 @@
     });
     c.part('rider:pt', function () {              /* the dot and its score, apart so a lean can light them alone */
       L.disc(S, x, y, 22, { color: 'a1', seed: 'rider' });
-      L.num(S, fmt(v, 2), x + 40, y - 110, { size: 90, anchor: 'start', color: 'a1' });
+      /* the score rises a little as the dot nears the bottom, where the curve turns up under it */
+      L.num(S, fmt(v, 2), x + 40, y - 110 - 35 * Math.max(0, Math.min(1, (m - BAD) / (BEST - BAD))), { size: 90, anchor: 'start', color: 'a1' });
     });
     c.part('axes', function () {
       L.axes(S, PBOX, { x: { dom: BX, ticks: [0, 0.5, 1, 1.5], label: 'tilt' }, y: { dom: BY, ticks: [5, 10, 15], label: 'score' } });

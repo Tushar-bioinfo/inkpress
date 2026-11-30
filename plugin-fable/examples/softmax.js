@@ -171,7 +171,7 @@
     });
     c.part('col:rule', function () { L.line(S, TR_X - wsc - 40 - wPlus - 20, 772, TR_X + 20, 772, { w: 'thin', color: 'ink', seed: 'rule' }); });
     c.part('sum', function (q) {
-      L.num(S, fmt(ZSUM * q, 1), TR_X, 900, { size: 220, anchor: 'end', color: 'ink', seed: 'zsum' });
+      L.num(S, fmt(ZSUM * q, 1), TR_X, 908, { size: 220, anchor: 'end', color: 'ink', seed: 'zsum' });   /* clear of the rule above it */
     }, { dur: 1.0 });
   }
 

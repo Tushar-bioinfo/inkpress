@@ -14,7 +14,8 @@ from the project folder (the user's current folder unless they name one), or add
 
 **Read once:** this file and `AUTHOR.md`, in one batch. That is all you need: do not open `kit/` source. `AUTHOR.md` is
 a guide, not a rule book: it gives the form, the teaching method, the drawing calls and the motion basics. The
-design of the film is yours.
+design of the film is yours. Only when the user asks for `adv`: read `ADV.md` too. It is for drawing real things
+(a tree, water, people, tissue); it changes nothing about plots, diagrams or formulas.
 
 ## Ask or not
 
@@ -25,7 +26,8 @@ is a curious beginner.
 
 1. **Tools.** `fable doctor`. Chrome, ffmpeg or the voice missing: give the user that line and stop.
 2. **Think first.** Choose a short `id`. Write the brief (`AUTHOR.md` section 2) as the top comment of
-   `films/<id>.js`: the question, the wrong guess, the toy with its numbers, the terms the viewer must leave with.
+   `films/<id>.js`: the question, the wrong guess, the toy with its numbers, the terms the viewer must leave with,
+   and for each scene the one move the viewer would rewind for.
 3. **Beat sheet.** In the same file write every shot and beat (`say`, `show`, `hide`, `focus`, `cam`, `set`) with the
    scene functions as empty stubs and the numbers computed at the top. `fable plan <id>` checks the words and the
    pace with no pictures: finish the story here, while a change costs one edit.
@@ -33,20 +35,23 @@ is a curious beginner.
 5. **Look at it.** `fable check <id>` draws one still per beat, prints the beats with a problem, and writes sheets
    (`out/<id>/sheet-N.png`, 24 stills a page). Read the sheets: they are your eyes. `FAIL` lines must go; `WARN`
    lines are hints: judge them against the sheet and move on if the frame is good. After an edit,
-   `fable check <id> --only <shot>,<shot>` redraws only those shots (`sheet-only-N.png`). A beat where something
-   moves: `fable strip <id> <shot>.<beat>` gives five mid-motion frames in one image; look at it once.
-6. **Build.** `fable build <id>` as a background shell call, or a foreground one with the longest timeout your
+   `fable check <id> --only <shot>,<shot>` redraws only those shots (`sheet-only-N.png`).
+6. **Look at the motion.** A sheet shows only where a motion ends. For every shot where something moves, run
+   `fable strip <id> <shot>` (five mid-motion frames in one image; several shots in one shell call) and look at
+   each once: is the mover large and lit, does it leave a trace, is any line on or near a name or a formula.
+7. **Build.** `fable build <id>` as a background shell call, or a foreground one with the longest timeout your
    shell allows: a 3-minute film takes 6 to 12 minutes, and nothing else should render meanwhile. If the call is
    cut off, run the same command again: finished voice lines are kept, so the second run is faster. It refuses
    while a beat fails. Only when the user asks for cloud rendering: add `--cloud` (frames render in Cloud Run; paid).
-7. **Proof.** Read `out/<id>/proof.png` once. Fix a real defect only, then build once more.
-8. **Report** (below).
+8. **Proof.** Read `out/<id>/proof.png` once. Fix a real defect only, then build once more.
+9. **Report** (below).
 
 ## Spend
 
-A good run is about 20 tool calls and 6 to 10 images: doctor 1, write 1, plan 2, edits 4 to 6, check 2 to 3, sheet
-pages 4 to 6, build 1, proof 1. Sheets before single stills; `fable still <id> <shot>.<beat>` only for one frame you
-cannot judge on a sheet. The film file is the only file you write.
+A good run is about 25 tool calls and 9 to 13 images: doctor 1, write 1, plan 2, edits 4 to 6, check 2 to 3, sheet
+pages 4 to 6, strips 1 call and 4 to 6 images, build 1, proof 1. Sheets before single stills;
+`fable still <id> <shot>.<beat>` only for one frame you cannot judge on a sheet. The film file is the only file you
+write.
 
 ## Stop
 

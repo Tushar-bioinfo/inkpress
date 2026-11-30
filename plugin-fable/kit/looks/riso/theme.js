@@ -30,8 +30,12 @@
      L.block(S, x, y, w, h, { color='a2', tone, seed })                   flat plate, or halftone when tone < 1
      L.disc(S, x, y, r=14, { color='a2', hollow, tone })
      L.line(S, x1, y1, x2, y2, { color='a2', w='data'|'thin'|'guide'|px, dash, lint })
-     L.path(S, pts, { color='a2', w='data', closed, fill, stroke })        fill: role, true (a2) or { color, tone }
+     L.path(S, pts, { color='a2', w='data', closed, fill, stroke, lint })  fill: role, true (a2) or { color, tone }
      L.axes(S, box, { x: { dom, ticks, label, fmt }, y: {...}, xAxis, yAxis })   -> { sx, sy, box }
+                                                                          lines, curves, axis lines, arrow shafts
+                                                                          and arcs count for the textOnLine check (a
+                                                                          text or formula they cross fails); lint: false
+                                                                          on the call takes that stroke out
      L.gap(S, x, y1, y2, { color='a1', label, side='right', w=12, tick=40, size=48 })
      L.arrow(S, x1, y1, x2, y2, { color='a2', bend=0, w='data'|'thin'|px, head })
      L.mark(S, boxOrCircle, { color='hi', pad, tone })                    pink plate under the subject: call FIRST
@@ -263,10 +267,11 @@
     var w = o.w || Math.max(m.w + size * 1.6, size * 5.5), h = o.h || size * 2.5;
     var b = L.block(S, cx - w / 2, cy - h / 2, w, h, { color: c, tone: o.tone, seed: o.seed || seedOf('ch', cx, cy) });
     var knock = (c === 'a2' || (pal(S).night && isPink(S, c))) && !(o.tone < 0.6);
-    /* a pale plate is a dot screen: the word gets a clean paper window so its letters do not merge with the dots */
+    /* a pale plate is a dot screen: behind the word the dots fade out softly (a blurred paper patch, no hard
+       window), so the letters do not merge with the dots and no box shows inside the chip */
     if (o.tone < 0.6 && String(text).length) {
-      var pw = Math.min(w - size * 0.36, m.w + size * 0.7), ph = Math.min(h - size * 0.36, size * 1.5);
-      S.shape(cut(cx - pw / 2, cy - ph / 2, pw, ph, (o.seed || seedOf('ch', cx, cy)) + 'w'), { stroke: false, fill: { kind: 'flat', color: 'paper', tex: null, blend: null }, lint: false });
+      var sd = Math.round(size * 0.16), pw = Math.min(w - sd * 3, m.w + size * 0.3), ph = Math.min(h - sd * 3, size);
+      if (pw > 0 && ph > 0) S.shape(cut(cx - pw / 2, cy - ph / 2, pw, ph, (o.seed || seedOf('ch', cx, cy)) + 'w'), { stroke: false, fill: { kind: 'flat', color: 'paper', tex: { freq: 0.5, oct: 1, blur: sd }, blend: null }, lint: false });
     }
     L.label(S, text, cx, cy, { size: size, caps: o.caps, color: knock ? 'paper' : 'ink', on: knock ? c : undefined });
     return b;
@@ -379,7 +384,7 @@
   L.line = function (S, x1, y1, x2, y2, o) {
     o = o || {};
     var c = o.color || 'a2', w = W(o.w), dash = o.dash || (o.w === 'guide' ? [14, 11] : null);
-    var P = S.line(x1, y1, x2, y2, { pen: penFor(S, c, w), color: isPink(S, c) ? 'a1' : 'a2', dash: dash, seed: o.seed, lint: o.lint === true });
+    var P = S.line(x1, y1, x2, y2, { pen: penFor(S, c, w), color: isPink(S, c) ? 'a1' : 'a2', dash: dash, seed: o.seed, lint: o.lint });
     var bb = G.bbox(P);
     return G.box(bb.x - w / 2, bb.y - w / 2, bb.w + w, bb.h + w);
   };
@@ -390,7 +395,7 @@
       var f = typeof o.fill === 'object' ? o.fill : { color: o.fill === true ? 'a2' : o.fill };
       paint(S, pts, f.color || c, f.tone, sd + 'f', o.smooth !== false);
     }
-    if (w) S.stroke(pts, { pen: penFor(S, c, w, { cap: 'round' }), color: isPink(S, c) ? 'a1' : 'a2', close: !!o.closed, dash: o.dash || (o.w === 'guide' ? [14, 11] : null), seed: sd, lint: o.lint === true, wobble: o.wobble });
+    if (w) S.stroke(pts, { pen: penFor(S, c, w, { cap: 'round' }), color: isPink(S, c) ? 'a1' : 'a2', close: !!o.closed, dash: o.dash || (o.w === 'guide' ? [14, 11] : null), seed: sd, lint: o.lint, wobble: o.wobble });
     var bb = G.bbox(pts);
     return G.box(bb.x - w / 2, bb.y - w / 2, bb.w + w, bb.h + w);
   };
@@ -403,27 +408,31 @@
     var sx = K.scale(x.dom[0], x.dom[1], box.x, box.r), sy = K.scale(y.dom[0], y.dom[1], box.b, box.y);
     if (o.measure) return { sx: sx, sy: sy, box: box };   /* scales only: draws nothing, no ink, no text */
     var aw = o.w || 5, ov = o.over == null ? 22 : o.over, tl = 14, ts = o.tickSize || 42;
+    /* the axis names and tick numbers are placed by this call: they are not tested against its own axis lines */
+    var s0 = S.strokes.length, tx0 = S.texts.length;
+    function own() { for (var k = tx0; k < S.texts.length; k++) S.texts[k].ownS = [s0, S.strokes.length]; }
     function fmt(ax, v) { return ax.fmt ? ax.fmt(v) : Math.abs(v - Math.round(v)) < 1e-9 ? K.fmt(v, 0) : K.fmt(v, 1); }
     if (line1) {   /* number line: the x axis at box.b, overshooting both ends; ticks cross it; up to 11 ticks */
-      if (o.xAxis !== false) L.line(S, box.x - ov, box.b, box.r + ov, box.b, { w: aw, seed: 'axx' });
+      if (o.xAxis !== false) L.line(S, box.x - ov, box.b, box.r + ov, box.b, { w: aw, seed: 'axx', lint: o.lint });
       (x.ticks || []).slice(0, 11).forEach(function (v, i) {
         var px = sx(v);
-        L.line(S, px, box.b - tl, px, box.b + tl, { w: 4, seed: 'tx' + i });
+        L.line(S, px, box.b - tl, px, box.b + tl, { w: 4, seed: 'tx' + i, lint: false });
         S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul });
       });
       if (x.label) { if (x.label.tex) L.eq(S, x.label.tex, box.r + ov + 18, box.b, { size: x.label.size || 64, anchor: 'start' }); else L.label(S, x.label, box.r + ov + 18, box.b, { size: 44, anchor: 'start', caps: false }); }
+      own();
       return { sx: sx, sy: sy, box: box };
     }
-    if (o.xAxis !== false) L.line(S, box.x - aw / 2, box.b, box.r + ov, box.b, { w: aw, seed: 'axx' });
-    if (o.yAxis !== false) L.line(S, box.x, box.b + aw / 2, box.x, box.y - ov, { w: aw, seed: 'axy' });
+    if (o.xAxis !== false) L.line(S, box.x - aw / 2, box.b, box.r + ov, box.b, { w: aw, seed: 'axx', lint: o.lint });
+    if (o.yAxis !== false) L.line(S, box.x, box.b + aw / 2, box.x, box.y - ov, { w: aw, seed: 'axy', lint: o.lint });
     (x.ticks || []).slice(0, 4).forEach(function (v, i) {
       var px = sx(v);
-      L.line(S, px, box.b, px, box.b + tl, { w: 3, seed: 'tx' + i });
+      L.line(S, px, box.b, px, box.b + tl, { w: 3, seed: 'tx' + i, lint: false });
       S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul });
     });
     (y.ticks || []).slice(0, 4).forEach(function (v, i) {
       var py = sy(v);
-      L.line(S, box.x - tl, py, box.x, py, { w: 3, seed: 'ty' + i });
+      L.line(S, box.x - tl, py, box.x, py, { w: 3, seed: 'ty' + i, lint: false });
       S.text(fmt(y, v), box.x - tl - 14, py, { role: 'mono', size: ts, anchor: 'end', baseline: 'middle', color: 'a2', tex: null, blend: pal(S).mul });
     });
     function name(l, px, py, anchor) {
@@ -432,6 +441,7 @@
     }
     if (x.label) name(x.label, box.r + ov + 18, box.b, 'start');
     if (y.label) name(y.label, box.x - 12, box.y - ov - 40, 'start');
+    own();
     return { sx: sx, sy: sy, box: box };
   };
 
@@ -461,7 +471,7 @@
     var shaft = G.slice(pts, 0, Math.max(1, G.len(pts) - hs * 0.8)), end = pts[pts.length - 1], pre = pts[pts.length - 4];
     var ang = Math.atan2(end[1] - pre[1], end[0] - pre[0]), sp = 0.42, sd = o.seed || seedOf('ar', x1, y1);
     var col = isPink(S, c) ? 'a1' : 'a2';
-    if (shaft.length > 1) S.stroke(shaft, { pen: penFor(S, c, w), color: col, seed: sd, lint: o.lint === true });
+    if (shaft.length > 1) S.stroke(shaft, { pen: penFor(S, c, w), color: col, seed: sd, lint: o.lint });
     S.shape([end, [end[0] - hs * Math.cos(ang - sp), end[1] - hs * Math.sin(ang - sp)], [end[0] - hs * 0.78 * Math.cos(ang), end[1] - hs * 0.78 * Math.sin(ang)], [end[0] - hs * Math.cos(ang + sp), end[1] - hs * Math.sin(ang + sp)]],
       { fill: flat(S, c), stroke: false, smooth: false, seed: sd + 'h' });
     var bb = G.bbox(pts.concat([[end[0] - hs, end[1] - hs], [end[0] + hs * 0.2, end[1] + hs * 0.2]]));
@@ -602,7 +612,7 @@
     if (Math.abs(a1 - a0) < 0.5 || r < 1) return G.box(cx + r * Math.cos(a0 * Math.PI / 180), cy - r * Math.sin(a0 * Math.PI / 180), 0, 0);
     var pts = full ? arcPts(cx, cy, r, a0, a0 + 360).slice(0, -1) : arcPts(cx, cy, r, a0, a1);
     var sd = o.seed || seedOf('ac', cx + r, cy);
-    S.stroke(pts, { pen: penFor(S, c, w), color: isPink(S, c) ? 'a1' : 'a2', close: full, dash: dash, seed: sd, lint: o.lint === true, wobble: o.wobble });
+    S.stroke(pts, { pen: penFor(S, c, w), color: isPink(S, c) ? 'a1' : 'a2', close: full, dash: dash, seed: sd, lint: o.lint, wobble: o.wobble });
     return padBox(G.bbox(pts), w / 2);
   };
 
@@ -636,6 +646,7 @@
     var side = o.side === -1 ? -1 : 1, off = o.off == null ? 46 : o.off, size = o.size || 56, c = o.color || 'ink';
     var dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len, nx = uy * side, ny = -ux * side;
     var sd = o.seed || seedOf('dm', x1, y1), out = G.box(Math.min(x1, x2), Math.min(y1, y2), Math.abs(dx), Math.abs(dy));
+    var ds0 = S.strokes.length;
     if (o.ticks !== false && len > 8) {
       var t0 = 8, t1 = Math.max(t0 + 10, Math.min(34, off - 10)), lm = (t0 + t1) / 2, tw = 5;
       [[x1, y1], [x2, y2]].forEach(function (p, i) {
@@ -644,8 +655,9 @@
       out = union(out, L.line(S, x1 + nx * lm + ux * tw / 2, y1 + ny * lm + uy * tw / 2, x2 + nx * lm - ux * tw / 2, y2 + ny * lm - uy * tw / 2, { color: c, w: 4, seed: sd + 'l' }));
     }
     if (text != null && text !== '') {
-      var m = nameSize(S, text, size), at = beyond((x1 + x2) / 2, (y1 + y2) / 2, nx, ny, off, m);
+      var m = nameSize(S, text, size), at = beyond((x1 + x2) / 2, (y1 + y2) / 2, nx, ny, off, m), dt0 = S.texts.length;
       out = union(out, nameAt(S, text, at[0], at[1], size));
+      for (var dk = dt0; dk < S.texts.length; dk++) S.texts[dk].ownS = [ds0, S.strokes.length];   /* the name sits by its own line on purpose */
     }
     return out;
   };

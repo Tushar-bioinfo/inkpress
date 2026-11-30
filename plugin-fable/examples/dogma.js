@@ -112,8 +112,9 @@
     c.part('helix:s', function () {
       var a = [], b = [];
       for (var x = HX.x0; x <= HX.x1 + 0.1; x += 8) { var s = Math.sin(hph(x)); a.push([x, HX.cy - HX.A * s]); b.push([x, HX.cy + HX.A * s]); }
-      L.path(S, a, { color: 'ink', w: 14, seed: 'hs1' });
-      L.path(S, b, { color: 'ink', w: 14, seed: 'hs2' });
+      /* lint: false: the strands are the figure's outline; at the rung lean the base letters sit inside the lobe and a strand grazes them */
+      L.path(S, a, { color: 'ink', w: 14, seed: 'hs1', lint: false });
+      L.path(S, b, { color: 'ink', w: 14, seed: 'hs2', lint: false });
     }, { wipe: 'right', dur: 1.8 });
     c.part('base', function () {
       var gap = 8 + 90 * open, x = RUNG.x + HX.rw / 2 + 34;

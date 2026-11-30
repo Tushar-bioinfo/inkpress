@@ -1,16 +1,16 @@
 {
   "schema": "studio.profile/1",
-  "preset": "daily",
-  "committeeTier": "economical",
+  "preset": "max",
+  "committeeTier": "mid",
   "caps": {
-    "maxWorkersPerWave": 2,
-    "maxTaskDispatches": 6,
-    "maxGovernanceDispatches": 5,
+    "maxWorkersPerWave": 3,
+    "maxTaskDispatches": 24,
+    "maxGovernanceDispatches": 12,
     "maxRetriesPerTask": 1,
-    "maxOpusCalls": 4,
-    "maxFableCalls": 1,
+    "maxOpusCalls": 8,
+    "maxFableCalls": 8,
     "maxReviewTier": 2,
-    "maxEstUsd": 22
+    "maxEstUsd": 90
   },
   "quotas": {
     "codex": {
@@ -24,7 +24,7 @@
     "thinker": {
       "target": {
         "providerInstanceId": "claudeAgent",
-        "model": "claude-opus-5-5",
+        "model": "claude-fable-5-2",
         "options": {
           "effort": "high"
         }
@@ -53,10 +53,10 @@
     },
     "debugger": {
       "target": {
-        "providerInstanceId": "codex",
-        "model": "gpt-6.2-sol",
+        "providerInstanceId": "claudeAgent",
+        "model": "claude-opus-5-5",
         "options": {
-          "reasoningEffort": "high"
+          "effort": "xhigh"
         }
       },
       "trigger": "manual"
@@ -66,7 +66,7 @@
         "providerInstanceId": "codex",
         "model": "gpt-6.2-sol",
         "options": {
-          "reasoningEffort": "medium"
+          "reasoningEffort": "xhigh"
         }
       },
       "trigger": "required"
@@ -92,5 +92,5 @@
       "trigger": "on-deadlock"
     }
   },
-  "revision": 1
+  "revision": 10
 }

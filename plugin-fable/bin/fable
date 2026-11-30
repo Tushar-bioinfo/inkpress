@@ -13,13 +13,14 @@ const USAGE = `usage: fable <command> [--dir <project>]   (project = cwd; films/
   plan <id> [--table|--brief]         beat table + plan lint, text only (fast; run until clean)
   check <id> [--only a,b] [--workers N]   one still per beat, lint, sheets
   still <id> <shot>[.<beat>] [--p 0.5]    one full-size PNG
+  strip <id> <shot>[.<beat>] [--n 5]      N (2..9) mid-motion frames of a shot or a beat in one PNG: look at a motion once
   voice <id>                          local Kokoro voice, cached by text/voice/speed
   build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
         [--cloud [--tasks N] [--task-timeout 30m]]                  frames render in Cloud Run (needs the cloud render tool)
   example [name]                      list the example films, or print one's path
 flags: --verbose (all lines), --dir <project>, --theme day|night (night = dark paper; or theme: 'night' in the film). Docs: ${join(ROOT, 'AUTHOR.md')}`;
 
-const VALUE = new Set(['dir', 'only', 'workers', 'p', 'title', 'crf', 'max-mb', 'theme', 'tasks', 'task-timeout']);
+const VALUE = new Set(['dir', 'only', 'workers', 'p', 'n', 'title', 'crf', 'max-mb', 'theme', 'tasks', 'task-timeout']);
 const BOOL = new Set(['verbose', 'brief', 'table', 'help', 'cloud']);
 function parse(argv) {
   const pos = [], o = {};
@@ -52,6 +53,7 @@ function parse(argv) {
   numOpt(o, 'max-mb', 1, 4000, false);
   numOpt(o, 'tasks', 1, 32, true);
   numOpt(o, 'p', 0, 1, false);
+  numOpt(o, 'n', 2, 9, true);
   if (o.theme !== undefined) {
     if (o.theme !== 'day' && o.theme !== 'night') throw usage(`--theme takes day or night (got ${o.theme}) | fix: --theme night`);
     process.env.FABLE_THEME = o.theme;   /* wins over the film's own `theme` key */
@@ -132,13 +134,14 @@ async function main() {
   if (cmd === 'doctor') return doctor();
   if (cmd === 'new') return newFilm(dir, pos[1], o);
   if (cmd === 'example') return example(pos[1]);
-  if (!['plan', 'check', 'still', 'voice', 'build'].includes(cmd)) { console.log(`unknown command "${cmd}" | fix: run fable --help`); return 2; }
+  if (!['plan', 'check', 'still', 'strip', 'voice', 'build'].includes(cmd)) { console.log(`unknown command "${cmd}" | fix: run fable --help`); return 2; }
   if (!pos[1]) throw usage(`fable ${cmd} needs <id> (films/<id>.js in ${dir}) | fix: pass a film id`);
   const F = await import(join(KIT, 'tools', 'film.mjs'));
   const fp = F.filmPaths(dir, pos[1]);
   if (cmd === 'plan') return F.plan(fp, o);
   if (cmd === 'check') return F.check(fp, o);
   if (cmd === 'still') return F.still(fp, pos[2], o);
+  if (cmd === 'strip') return F.strip(fp, pos[2], o);
   if (cmd === 'voice') return F.voice(fp, o);
   if (cmd === 'build') return F.build(fp, o);
 }

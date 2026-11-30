@@ -3,6 +3,8 @@
  *   Fable.film({ id, name, theme?, voice?, speed?, seed?, furniture?, shots: [shot] })
  *   shot = { id, scene?, draw(S, c), min?, card?, allow?, furniture?,
  *            beats: [{ say, show, hide, focus, cam, set, pause, allow }] }
+ *   set = { name: value, over?, as? } | { name: { to, over?, as?, after? } }
+ *         as = how the number moves in time (F.filmLaws): ease (default), linear, in, out, spring, step; after = delay in seconds
  *        | { ..., say, show?, hide?, focus?, cam?, set?, pause? }          (shorthand: one beat)
  *
  *   Fable.filmShot(filmId, index | shotId, themeId, mount, { p | t | beat, settle, still, draft, lint, durations })
@@ -44,6 +46,18 @@
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined; }
   F.filmEase = function (t) { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
   var ease = F.filmEase;
+  /* time laws for `set`: how a number moves from its old value (0) to its new one (1) while t runs 0..1.
+     in / out = constant speeding up / braking; spring passes the target once (about 16 %) and settles; step jumps at the start. */
+  var LAWS = {
+    ease: ease,
+    linear: function (t) { return clamp(t, 0, 1); },
+    in: function (t) { t = clamp(t, 0, 1); return t * t; },
+    out: function (t) { t = clamp(t, 0, 1); return 1 - (1 - t) * (1 - t); },
+    spring: function (t) { t = clamp(t, 0, 1); return t >= 1 ? 1 : 1 - Math.exp(-5 * t) * Math.cos(2.5 * Math.PI * t); },
+    step: function (t) { return t >= 0 ? 1 : 0; }
+  };
+  var LAW_NAMES = Object.keys(LAWS), SET_KEYS = ['to', 'over', 'as', 'after'];
+  F.filmLaws = LAWS;
   function capFirst(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }   /* spoken-number helpers return lowercase */
   F.sayWords = function (say) { var s = String(say || '').trim(); return s ? s.split(/\s+/).length : 0; };
   F.screenWords = function (str) {
@@ -103,15 +117,28 @@
     else o.keys = keyList(on, where, 'cam.on');
     return o;
   }
+  function lawName(v, where, k) {
+    if (v == null) return 'ease';
+    if (typeof v !== 'string' || !LAWS.hasOwnProperty(v)) {
+      var near = typeof v === 'string' ? nearest(v, LAW_NAMES) : null;
+      throw new Error(where + ': set.' + k + ' has unknown as "' + v + '"' + (near ? ' (did you mean "' + near + '"?)' : '') + '; as is one of: ' + LAW_NAMES.join(', '));
+    }
+    return v;
+  }
+  /* `over` (seconds) and `as` (a law name) beside the names are shared defaults; a number named `as` stays a number */
   function normSet(v, where) {
     if (!v || typeof v !== 'object') throw new Error(where + ': set must be an object { name: value }');
-    var over = v.over != null ? +v.over : EASE.set, out = [];
+    var over = v.over != null ? +v.over : EASE.set, sharedAs = typeof v.as === 'string', as = sharedAs ? lawName(v.as, where, 'as') : 'ease', out = [];
     Object.keys(v).forEach(function (k) {
-      if (k === 'over') return;
-      var x = v[k];
-      if (x && typeof x === 'object') out.push({ key: k, to: +x.to, over: x.over != null ? +x.over : over });
-      else out.push({ key: k, to: +x, over: over });
-      if (!isFinite(out[out.length - 1].to)) throw new Error(where + ': set.' + k + ' is not a number');
+      if (k === 'over' || (k === 'as' && sharedAs)) return;
+      var x = v[k], e;
+      if (x && typeof x === 'object') {
+        checkKeys(x, SET_KEYS, where + ' set.' + k, 'set');
+        e = { key: k, to: +x.to, over: x.over != null ? +x.over : over, as: x.as != null ? lawName(x.as, where, k) : as, after: x.after != null ? +x.after : 0 };
+      } else e = { key: k, to: +x, over: over, as: as, after: 0 };
+      if (!isFinite(e.to)) throw new Error(where + ': set.' + k + ' is not a number');
+      if (!(e.after >= 0) || !isFinite(e.after)) throw new Error(where + ': set.' + k + ' after must be seconds >= 0');
+      out.push(e);
     });
     return out;
   }
@@ -201,7 +228,7 @@
         if (b.show.length) last.ev.push(Object.assign({ kind: 'show', keys: b.show }, base));
         if (b.hasFocus) last.ev.push(Object.assign({ kind: 'focus', keys: b.focus }, base));
         if (b.cam) last.ev.push(Object.assign({ kind: 'cam', cam: b.cam }, base));
-        b.set.forEach(function (x) { last.ev.push(Object.assign({ kind: 'set', key: x.key, to: x.to, over: x.over }, base)); });
+        b.set.forEach(function (x) { last.ev.push(Object.assign({ kind: 'set', key: x.key, to: x.to, over: x.over, as: x.as, after: x.after }, base)); });
         if (b.hide.length || b.show.length || (b.hasFocus && b.focus)) last.legacy = false;
       });
       shots.push(s);
@@ -231,19 +258,22 @@
   };
 
   /* ------------------------------------------------------------------ eased tracks */
-  /* value at T of a number (or array) that starts at init and eases to each change's `to` from its t over its dur */
+  /* value at T of a number (or array) that starts at init and moves to each change's `to` from its t over its dur,
+     by its law (default ease). A change that has not started yet (a `set` with `after`) is skipped until it does. */
   function lerpV(a, b, k) { return Array.isArray(a) ? a.map(function (v, j) { return v + (b[j] - v) * k; }) : a + (b - a) * k; }
   function track(init, changes, T, settle) {
-    var from = init, to = init, t0 = -1e9, d = 1;
+    var from = init, to = init, t0 = -1e9, d = 1, law = ease;
     for (var j = 0; j < changes.length; j++) {
-      var c = changes[j], cur = settle ? to : lerpV(from, to, ease((c.t - t0) / d));
-      from = cur; to = c.to; t0 = c.t; d = Math.max(1e-6, c.dur);
+      var c = changes[j];
+      if (!settle && c.t > T + 1e-9) continue;
+      var cur = settle ? to : lerpV(from, to, law((c.t - t0) / d));
+      from = cur; to = c.to; t0 = c.t; d = Math.max(1e-6, c.dur); law = c.law || ease;
     }
-    return settle ? to : lerpV(from, to, ease((T - t0) / d));
+    return settle ? to : lerpV(from, to, law((T - t0) / d));
   }
 
   /* the scene state at (shot i, time T in the shot); upto = beat index for a settled beat still */
-  function stateOf(L, Th, tl, i, T, upto, settle, noCam) {
+  function stateOf(L, Th, tl, i, T, upto, settle, noCam, camRest) {
     var s = tl.shots[i], run = tl.runs[s.run], Trun = s.off + T;
     var evs = run.ev.filter(upto != null ? function (e) { return e.i < i || (e.i === i && e.m <= upto); } : function (e) { return e.t <= Trun + 1e-9; });
     var focus = null, hasFocusEv = false;
@@ -268,7 +298,8 @@
     };
     st.v = function (key, init) {
       var ch = [];
-      evs.forEach(function (e) { if (e.kind === 'set' && e.key === key) ch.push({ t: e.t, to: e.to, dur: e.over }); });
+      evs.forEach(function (e) { if (e.kind === 'set' && e.key === key) ch.push({ t: e.t + (e.after || 0), to: e.to, dur: e.over, law: LAWS[e.as] }); });
+      if (ch.length > 1) ch.sort(function (a, b) { return a.t - b.t; });      /* a delayed change may start after a later beat's */
       return track(+init, ch, Trun, settle);
     };
     var curM = upto != null ? upto : 0;
@@ -291,7 +322,7 @@
       }
       ch.push({ t: e.t, to: tgt, dur: EASE.cam }); prev = tgt;
     });
-    var cam = track([CX, CY, 1], ch, Trun, settle);
+    var cam = track([CX, CY, 1], ch, Trun, settle || camRest);      /* camRest: the camera where the current beat puts it */
     st.cam = { x: cam[0], y: cam[1], z: cam[2], target: prev };
     return st;
   }
@@ -406,7 +437,7 @@
   function render(L, Th, tl, i, o) {
     var sh = L.shots[i], s = tl.shots[i], n = L.shots.length;
     F.look = Th.look || null;
-    var st = stateOf(L, Th, tl, i, o.T, o.upto, !!o.settle, !!o.measure);
+    var st = stateOf(L, Th, tl, i, o.T, o.upto, !!o.settle, !!o.measure, !!o.camRest);
     F.look = Th.look || null;              /* again: a camera measure may have drawn in between */
     var meta = { film: L.name, shot: i + 1, n: n, mode: 'film', title: undefined, how: undefined };
     var S = F.stage({ theme: Th, seed: F.filmSeed(L), meta: meta, draft: !!o.draft }), warnings = st.warnings.slice();
@@ -605,7 +636,7 @@
     var L = film(filmId), Th = F.themes[themeId];
     if (!Th) throw new Error('Fable: no theme "' + themeId + '"');
     var tl = timeline(L, opts.durations), i = F.filmIndex(L, which == null ? 0 : which), s = tl.shots[i];
-    var o = { draft: !!opts.draft, noBack: !!opts.noBack };
+    var o = { draft: !!opts.draft, noBack: !!opts.noBack, camRest: !!opts.camRest };
     if (opts.beat != null) {
       var m = clamp(Math.round(+opts.beat), 0, s.beats.length - 1), bt = s.beats[m];
       o.upto = m; o.settle = opts.settle !== false; o.still = true;
@@ -624,24 +655,36 @@
     return Object.assign(res, { issues: l.issues, allowed: l.allowed, warnings: l.warnings, words: l.words, screen: l.screen, box: l.box, top: l.top, topLit: l.topLit });
   };
 
-  /* lint of beat m: every rule at its settled end, plus offStage and textOverlap mid-beat (mid-motion) */
+  /* lint of beat m: every rule at its settled end, plus offStage and textOverlap at the middle of the beat. When a
+     `set` number is moving during the beat, offStage is also tested at 0.25 and 0.75, with the camera where this beat
+     puts it (so a camera move in transit is not reported, only a motion that leaves the stage as framed).
+     manyDrivers (a hint): the beat sets > 3 numbers. */
   F.filmBeatLint = function (filmId, which, m, themeId, opts) {
     opts = opts || {};
     var L = film(filmId), tl = timeline(L, opts.durations), i = F.filmIndex(L, which), s = tl.shots[i], bt = s.beats[m];
     var a = F.filmShot(filmId, i, themeId, null, { beat: m, durations: opts.durations });
-    var mid = s.beats.length === 1 ? 0.5 * s.dur : bt.start + bt.dur / 2;
-    var b = F.filmShot(filmId, i, themeId, null, { t: mid, durations: opts.durations, only: ['offStage', 'textOverlap'] });
+    var one = s.beats.length === 1, t0 = one ? 0 : bt.start, td = one ? s.dur : bt.dur, r0 = s.off + bt.start, r1 = r0 + bt.dur;
+    var moving = tl.runs[s.run].ev.some(function (e) {
+      if (e.kind !== 'set' || e.i > i || (e.i === i && e.m > m)) return false;
+      var e0 = e.t + (e.after || 0);
+      return e0 < r1 - 1e-9 && e0 + (e.as === 'step' ? 0 : e.over) > r0 + 1e-9;
+    });
     var seen = {};
     function sig(x) { return x.rule + '|' + (x.text || '') + '|' + (x.other || ''); }
     a.issues.concat(a.allowed).forEach(function (x) { seen[sig(x)] = true; });
-    var issues = a.issues.slice(), allowed = a.allowed.slice(), allow = (L.allow || []).concat(a.shot.allow || [], bt.b.allow || []);
-    b.issues.concat(b.allowed).forEach(function (x) {
-      if (seen[sig(x)]) return;
-      seen[sig(x)] = true;
-      (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(Object.assign({ mid: true }, x));
+    var issues = a.issues.slice(), allowed = a.allowed.slice(), warnings = a.warnings.slice(), allow = (L.allow || []).concat(a.shot.allow || [], bt.b.allow || []);
+    (moving ? [0.5, 0.25, 0.75] : [0.5]).forEach(function (f) {
+      var b = F.filmShot(filmId, i, themeId, null, f === 0.5 ? { t: t0 + f * td, durations: opts.durations, only: ['offStage', 'textOverlap'] }
+        : { t: t0 + f * td, durations: opts.durations, only: ['offStage'], camRest: true });
+      b.issues.concat(b.allowed).forEach(function (x) {
+        if (seen[sig(x)]) return;
+        seen[sig(x)] = true;
+        (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(Object.assign({ mid: true }, x));
+      });
     });
+    if (bt.b.set.length > 3) (allow.indexOf('manyDrivers') >= 0 ? allowed : warnings).push({ rule: 'manyDrivers', sets: bt.b.set.length, names: bt.b.set.map(function (x) { return x.key; }).join(',') });
     return { i: i, id: a.shot.id, n: a.n, m: m, nb: s.beats.length, key: bt.key, say: bt.say, dur: s.dur, beatDur: bt.dur, run: s.run, scene: s.scene,
-      issues: issues, allowed: allowed, warnings: a.warnings, words: a.words, screen: a.screen, box: a.box, top: a.top, topLit: a.topLit, camZ: a.camZ, focus: a.focus };
+      issues: issues, allowed: allowed, warnings: warnings, words: a.words, screen: a.screen, box: a.box, top: a.top, topLit: a.topLit, camZ: a.camZ, focus: a.focus, moving: moving };
   };
   /* every beat of a shot, merged (issues carry their beat number b, 1-based) */
   F.filmLint = function (filmId, which, themeId, opts) {

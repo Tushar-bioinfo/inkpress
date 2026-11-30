@@ -1,5 +1,5 @@
 // Proof image: ONE png, 8 frames of the built mp4 tiled 4 x 2, each captioned "shot.beat what, m:ss.s".
-// Frames are picked at 85 % of the biggest motions (nearly landed, so numbers read true): camera moves (eased over 1.2 s), set eases (`over`),
+// Frames are picked at 85 % of the biggest motions (nearly landed, so numbers read true): camera moves (eased over 1.2 s), set moves (`after` + `over`),
 // reveals (fade 0.4 s / part dur 0.6 s), spread over the film (one per shot first), then shown in film order.
 const FPS = 30, CAM = 1.2;
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -14,7 +14,7 @@ export function pickMoments(P, nf, start, n = 8) {
   P.forEach((s, j) => s.beats.forEach((b) => {
     const opts = [];
     if (b.cam) opts.push({ score: b.cam.wide ? 3 : 4, t: b.start + CAM * 0.85, what: b.cam.wide ? 'back' : 'cam' });
-    for (const x of b.set || []) opts.push({ score: 3.5, t: b.start + Math.min(x.over, b.dur) * 0.85, what: 'set ' + x.key });
+    for (const x of b.set || []) opts.push({ score: 3.5, t: b.start + (x.after || 0) + (x.as === 'step' ? 0.1 : Math.min(x.over, b.dur) * 0.85), what: 'set ' + x.key });
     if (b.show && b.show.length) opts.push({ score: 1 + 0.5 * b.show.length, t: b.start + 0.3, what: 'show ' + b.show[0] });
     if (!opts.length) return;
     opts.sort((a, c) => c.score - a.score);

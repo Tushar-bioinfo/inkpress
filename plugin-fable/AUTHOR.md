@@ -101,7 +101,7 @@ Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional `scene`, `card: true` 
 | `hide` | a name or list: those parts fade out and are gone |
 | `focus` | a name or list: what is lit. Left out = keep the last. `null` = all lit |
 | `cam` | `'wide'`, `{ on, fit }` or `{ on, z }`; stays until changed |
-| `set` | `{ m: 0.87 }`, `{ m: 0.87, over: 2 }` or `{ m: { to: 0.87, over: 2.5 } }` |
+| `set` | `{ m: 0.87 }`, `{ m: 0.87, over: 2 }` or `{ m: { to: 0.87, over: 2.5, as: 'spring', after: 0.3 } }` |
 | `pause` | seconds of hold after the clause |
 | `allow` | lint rules accepted for this beat |
 
@@ -119,8 +119,12 @@ for a scene's fixed ground. Draw order is print order.
 stage. `{ on: [...], z: 2 }` = same centre, fixed zoom; `{ on: [x, y], z: 1.4 }` centres a point. Zoom 1 to 3; moves
 ease over 1.2 s.
 
-**Numbers that move.** `var m = c.v('m', 0.30)` reads a scene number that starts at 0.30. A beat's `set` eases it to
-a new value (default over 1.4 s). Draw with it: the line tilts, the dot rides, the cells fly.
+**Numbers that move.** `var m = c.v('m', 0.30)` reads a scene number that starts at 0.30. A beat's `set` moves it to
+a new value over `over` seconds (default 1.4). Draw with it: the line tilts, the dot rides, the cells fly. `as` says
+how it moves in time: `'ease'` (default: slow, fast, slow), `'linear'` (even speed: a counter, a sweep),
+`'in'` (speeds up), `'out'` (brakes), `'spring'` (passes the target once and settles), `'step'` (jumps). `after`
+delays the start, in seconds, so an effect follows its cause. `as` beside the names is shared by all of them, like
+`over`. Time every motion this way, never from `c.t`: only `set` follows the voice.
 
 **Scene state.** Visible parts, focus, camera and numbers carry across the shots of one scene. A cut (a new `scene`)
 resets all of it; a scene that comes back starts fresh.
@@ -213,7 +217,7 @@ screen. Points are `[[x, y], ...]`.
 | `L.snap(v)`, `L.union(a, b, ...)` | snap to the 40 px grid; one box around boxes |
 
 Shape moves, pure (they return new points, nothing is drawn): `Fable.geo.move(pts, dx, dy)`, `turn(pts, cx, cy,
-deg)`, `scale(pts, cx, cy, k)`, `tween(A, B, q)` (A and B the same point count), `centroid(pts)`, `regular(n, cx, cy,
+deg)`, `scale(pts, cx, cy, k)`, `tween(A, B, q)` (unequal point counts are matched for you), `centroid(pts)`, `regular(n, cx, cy,
 r, deg0)`, `along(x1, y1, x2, y2, t)`, `box(x, y, w, h)`. A shape that moves needs a fixed `seed`, or its grain
 flickers.
 
@@ -237,15 +241,33 @@ numbers 200 to 320. A picture that fills about half the frame or more reads best
 | light walk | a new `focus`, camera still | "now this piece" |
 | lean | `focus` + `cam: { on, fit }` or `z` 1.3+ | "look closer" |
 | back | `cam: 'wide'` | "now the whole again" |
-| change | `set` a scene number; the drawing follows | "watch what this does" |
-| ride | `set` over 2 s or more on a dot, a line, a reader | "all the cases in one sweep" |
+| change | `set` a scene number; the drawing follows. `as: 'spring'` for a thing that just changed | "watch what this does" |
+| ride | `set` over 2 s or more, `as: 'linear'`, on a dot, a line, a reader | "all the cases in one sweep" |
+| along a path | `K.onCurve` at a `set` number: a ball on a curve, a car on a road | "it goes this way" |
+| step by step | `K.sim` for the states, `K.steps` for the counter, `K.hop` or `tween` between two states, `K.trail` behind | "this happens, then this" |
+| cause, then effect | two numbers in one `set`, the second with `after: 0.3` | "this makes that happen" |
 | count up | a number drawn as `fmt(V * q, d)` | "it adds up to this" |
 | fly | cells or shapes tween from where they were to where they go (`Fable.geo.tween`, `along`) | "the same stuff, rearranged" |
 | hold | `pause`, or `min` on the shot | "let that land" |
 | cut | the next shot names another `scene` | "new idea, clean stage" |
 
-Things that carry meaning move; nothing else does. When a picture comes back in a later scene, draw it where and
-how it was, so the eye knows it. Stagger a group's arrival inside one part with `q` and `Fable.filmEase`.
+Things that carry meaning move; nothing else does. **One cause in a beat:** the clause names one change; anything
+else that moves is computed from it or follows it with `after`, and what does not depend on it holds still. A motion
+ends in a hold and leaves a trace (a trail, marks, the new number), so it can be read after it stops. When a picture
+comes back in a later scene, draw it where and how it was, so the eye knows it. Stagger a group's arrival inside one
+part with `q` and `Fable.filmEase`.
+
+Motion maps (`var K = Fable.kit`) draw nothing: a scene number goes in, a place comes out.
+
+| map | gives |
+|---|---|
+| `K.steps(v, n)` | a number 0..n read as a step counter: `{ i, u, done }` = the step it is in, 0..1 inside it, whole steps finished. Move `v` with `as: 'linear'` |
+| `K.sim(start, next, count)` | a process with memory (descent, a queue), worked out once at the top of the file: `[s0, ..., s_count]` with `s[k + 1] = next(s[k], k)`. A frame looks up states `i` and `i + 1` |
+| `K.onCurve(pts, u)` | riding a path: `{ x, y, tx, ty, nx, ny, ang, s, len }` at `u` = 0..1 along the points (for `Fable.geo.fn` points: along x); a third argument `true` makes `u` the share of the length (even speed). `nx, ny` is the unit normal on the upper side: a ball of radius `r` rests at `x + nx * r, y + ny * r`. `s` is the length travelled (a wheel has turned `s / r` radians) |
+| `K.hop(a, b, u, height)` | one thrown hop from point `a` to point `b`: `{ x, y, vx, vy, ang, squash, air }`. It flies until `u` = 0.8, then lands. Draw the mover `1 + squash` long along `ang` and `1 - squash` across (negative = pressed flat): `L.path(S, G.turn(G.ellipse(x, y, r * (1 + q), r * (1 - q)), x, y, h.ang), { fill: 'a1', w: 0, closed: true, seed: 'ball' })` with `G = Fable.geo` |
+| `K.trail(map, uMax, samples)` | where the mover has been: the points `map(u)` for `u` from 0 to `uMax` (24 samples a unit of `u`), ready for `L.path` |
+
+Opt-in: when the user asks for `adv` (a film that goes further), read `ADV.md` first.
 
 ## 6. Scene ideas (starting points; invent your own)
 
@@ -296,7 +318,7 @@ how it was, so the eye knows it. Stagger a group's arrival inside one part with 
 | FAIL (must fix) | means |
 |---|---|
 | `smallText` | a text under 40 px as seen |
-| `cutText`, `offStage` | a text cut by the frame, or lit text outside the safe margin |
+| `cutText`, `offStage` | a text cut by the frame, or lit text outside the safe margin (`offStage`: also mid-motion, while a number moves) |
 | `textOverlap`, `textOnLine`, `lowContrast` | text on text, on a line, or on a fill it cannot be read on |
 | `tooManyWords` | more than 6 words lit (card 5): names only, the rest belongs to the voice |
 | `crowded` | more than 5 top-level parts visible, or more than 2 lit: hide, or cut to a new scene. Counted by the name before the first `:` (`srv:root` and `srv:com` are one); ink drawn outside a part does not count |
@@ -307,7 +329,9 @@ how it was, so the eye knows it. Stagger a group's arrival inside one part with 
 | `offCentre`, `tooSmall` | what is lit sits off the middle, or is small in the frame. Fine when the picture as a whole is centred and the light is walking over it; worth a lean when a lone small thing is lit |
 | `edgeSliver`, `stackedParts` | a faded shape half in the frame; two text parts on top of each other |
 | `noFocus`, `noLean`, `focusMissing`, `camMissing` | 3+ parts all lit; a busy scene with no lean (leave it when a lean would cut the neighbours of a wide diagram); a name with no part |
-| `sayLength`, `manyNew`, `filmSize`, `allowMany` | a clause over 16 words; 3+ new parts in one beat; film far from 14..28 shots, 35..70 beats, 90..240 s |
+| `sayLength`, `manyNew`, `manyDrivers`, `filmSize`, `allowMany` | a clause over 16 words; 3+ new parts in one beat; a beat that sets more than 3 numbers; film far from 14..28 shots, 35..70 beats, 90..240 s |
 
 **Sheets** are where you judge the film: on each still ask, is one thing lit, can I read it, does the number match
 the voice, is anything cut. **`fable still <id> <shot>.<beat>`** gives one full-size PNG (`--p 0.5` = mid-motion).
+**`fable strip <id> <shot>[.<beat>]`** gives five mid-motion frames of a shot or a beat in one PNG (`--n` 2 to 9):
+look at each motion beat once this way: a sheet shows only where a motion ends.

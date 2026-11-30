@@ -33,7 +33,8 @@ is a curious beginner.
 5. **Look at it.** `fable check <id>` draws one still per beat, prints the beats with a problem, and writes sheets
    (`out/<id>/sheet-N.png`, 24 stills a page). Read the sheets: they are your eyes. `FAIL` lines must go; `WARN`
    lines are hints: judge them against the sheet and move on if the frame is good. After an edit,
-   `fable check <id> --only <shot>,<shot>` redraws only those shots (`sheet-only-N.png`).
+   `fable check <id> --only <shot>,<shot>` redraws only those shots (`sheet-only-N.png`). A beat where something
+   moves: `fable strip <id> <shot>.<beat>` gives five mid-motion frames in one image; look at it once.
 6. **Build.** `fable build <id>` as a background shell call, or a foreground one with the longest timeout your
    shell allows: a 3-minute film takes 6 to 12 minutes, and nothing else should render meanwhile. If the call is
    cut off, run the same command again: finished voice lines are kept, so the second run is faster. It refuses

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Smoke test: words unit test, doctor, then new + plan + check (riso) + still on the template film in a
-# throw-away project. Exits 0 when all pass. Needs Chrome; does not need ffmpeg or the voice. About 15-25 s.
+# Smoke test: words unit test, motion test (set laws, kit maps, fable strip, run journal), doctor, then new + plan +
+# check (riso) + still on the template film in a throw-away project. Exits 0 when all pass. Needs Chrome; does not
+# need ffmpeg or the voice. About 1 minute.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN="$(dirname "$HERE")"
@@ -14,6 +15,8 @@ fail=0
 step() { local name="$1"; shift; local t0=$SECONDS out code; out="$("$@" 2>&1)"; code=$?; printf '%-28s exit %s  %ss\n' "$name" "$code" "$((SECONDS - t0))"; LAST="$out"; return $code; }
 
 step "words test" node "$PLUGIN/test/words.test.mjs" || { echo "$LAST"; fail=1; }
+step "motion test" node "$PLUGIN/test/motion.test.mjs" || { echo "$LAST"; fail=1; }
+echo "$LAST" | tail -n 1
 step "doctor" "$FABLE" doctor; code=$?
 if [ $code -ne 0 ]; then
   echo "$LAST" | grep -q '^ok      chrome' || { echo "$LAST"; fail=1; }      # voice / ffmpeg may be missing: still fine here
@@ -24,7 +27,7 @@ step "plan smoke" "$FABLE" plan smoke --dir "$PROJ" || { echo "$LAST"; fail=1; }
 echo "$LAST" | grep -q '^plan smoke: 3 shots, 5 beats' || { echo "plan totals line missing"; echo "$LAST"; fail=1; }
 step "check smoke" "$FABLE" check smoke --dir "$PROJ" || { echo "$LAST"; fail=1; }
 echo "$LAST" | grep -q '^check: 5 ok, 0 allow, 0 fail' || { echo "check totals wrong"; echo "$LAST"; fail=1; }
-for f in sheet-1.png script.md stills/shot-02-b3.png stills/shot-01-b1.png; do
+for f in sheet-1.png script.md run.jsonl stills/shot-02-b3.png stills/shot-01-b1.png; do
   [ -s "$PROJ/out/smoke/$f" ] || { echo "missing out/smoke/$f"; fail=1; }
 done
 step "still smoke 2.2" "$FABLE" still smoke 2.2 --dir "$PROJ" || { echo "$LAST"; fail=1; }

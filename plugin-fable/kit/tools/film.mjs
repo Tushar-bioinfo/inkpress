@@ -1,8 +1,10 @@
-// Fable plugin engine: plan, check (beat stills + lint + sheets), still, build (voice -> mp4 -> proof).
+// Fable plugin engine: plan, check (beat stills + lint + sheets), still, strip (mid-motion frames), build (voice -> mp4 -> proof).
 // Project layout: <dir>/films/<id>.js in, <dir>/out/<id>/ out. Nothing is written inside the plugin folder.
+// Every command appends one line to out/<id>/run.jsonl (the run journal: what ran, how long, which rules fired).
 // One look only: riso (Overprint). Speed: persistent warm Chrome workers, cached backs, identical frames linked.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, linkSync, statSync, readdirSync, rmSync, copyFileSync, renameSync, cpSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, linkSync, statSync, readdirSync, rmSync, copyFileSync, renameSync, cpSync, realpathSync, openSync, writeSync, closeSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { cpus, homedir } from 'node:os';
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path';
@@ -57,6 +59,44 @@ function numOpt(v, name, min, max, intOnly) {
   return n;
 }
 
+/* ------------------------------------------------------------------ run journal: out/<id>/run.jsonl
+   One JSON line per command, appended in one write (O_APPEND), so parallel commands never mix lines. Fields:
+   ts, cmd, film, wallSec, filmSha256, exitCode, planFail, planWarn, checkOk, checkAllow, checkFail, checkWarn,
+   rulesFired [{ at, sev, rule }], images [paths from the project folder], only (when the command took a part of the film).
+   No line when the film file does not exist (there is no project to log into). A journal that cannot be written never fails a command. */
+let JR = null;
+const note = (o) => { if (JR) Object.assign(JR, o); };
+function noteRules(list) {
+  if (!JR) return;
+  for (const p of list) if (!JR.rulesFired.some((r) => r.at === p.at && r.sev === p.sev && r.rule === p.rule)) JR.rulesFired.push({ at: p.at, sev: p.sev, rule: p.rule });
+}
+const noteImage = (fp, png) => { if (JR) JR.images.push(relative(fp.dir, png)); };
+function noteTally(byBeat, keys) {
+  const t = tally(byBeat, keys);
+  note({ checkOk: t.ok, checkAllow: t.allow, checkFail: t.fail, checkWarn: t.warn });
+  return t;
+}
+function journaled(cmd, fn) {
+  return async function (fp, ...rest) {
+    const T0 = Date.now();
+    let sha = null;
+    try { sha = createHash('sha256').update(readFileSync(fp.file)).digest('hex'); } catch {}
+    const jr = (JR = { planFail: null, planWarn: null, checkOk: null, checkAllow: null, checkFail: null, checkWarn: null, rulesFired: [], images: [], only: undefined });
+    let code = 1;
+    try { code = (await fn(fp, ...rest)) || 0; return code; }
+    catch (e) { code = ['UsageError', 'EnvError', 'Usage'].includes(e && e.constructor && e.constructor.name) ? 2 : 1; throw e; }
+    finally {
+      JR = null;
+      if (sha) try {
+        mkdirSync(fp.out, { recursive: true });
+        const line = JSON.stringify({ ts: new Date(T0).toISOString(), cmd, film: fp.id, wallSec: +((Date.now() - T0) / 1000).toFixed(2), filmSha256: sha, exitCode: code, ...jr }) + '\n';
+        const fd = openSync(join(fp.out, 'run.jsonl'), 'a');
+        try { writeSync(fd, line); } finally { closeSync(fd); }
+      } catch {}
+    }
+  };
+}
+
 /* ------------------------------------------------------------------ hints */
 export const FIX = {
   smallText: 'make it >= 40 px as seen (font size x camera zoom): bigger size or lean closer',
@@ -78,6 +118,7 @@ export const FIX = {
   noLean: "lean once in the scene: cam { on: '<part>', fit: 0.6 } (zoom >= 1.3), then cam: 'wide'",
   furnitureError: 'the look furniture threw: report it',
   sayLength: 'one clause of 3..16 words: split the beat or join two',
+  manyDrivers: 'one cause in a beat: set the 1 to 3 numbers the clause names and compute the rest from them, or split the beat',
   sayDigit: 'write numbers as spoken words: build it with Fable.kit.words(fmt(v, d))',
   camWords: 'say what it means, not where to look ("here we see", "as shown", "on screen", "look at the")',
   manyNew: 'bring at most 2 new top-level parts per beat: split the beat',
@@ -193,7 +234,7 @@ export function pickShots(arg, shots) {
 }
 
 /* ------------------------------------------------------------------ plan */
-export async function plan(fp, o = {}) {
+async function planRun(fp, o = {}) {
   rejectLook(o);
   needFilm(fp);
   const out = new Out(MAX_LINES, o.verbose);
@@ -204,6 +245,7 @@ export async function plan(fp, o = {}) {
     const showTable = !!o.table || (!o.brief && info.nbeats <= 30);
     if (showTable) for (const row of r.rows) out.line(row);
     const fails = r.problems.filter((p) => p.sev === 'fail').length, warns = r.problems.filter((p) => p.sev === 'warn').length;
+    note({ planFail: fails, planWarn: warns }); noteRules(r.problems);
     const shortPrompt = !showTable && !o.brief;
     const tail = [
       ...(shortPrompt ? [`table: fable plan ${fp.id} --table`] : []),
@@ -213,6 +255,7 @@ export async function plan(fp, o = {}) {
     return fails ? 1 : 0;
   } finally { await b.close(); }
 }
+export const plan = journaled('plan', planRun);
 
 /* ------------------------------------------------------------------ frame lint -> problems */
 function lintProblems(l, shots) {
@@ -305,9 +348,10 @@ export async function tiles(pg, items, outPng, title, o = {}) {
 }
 
 /* ------------------------------------------------------------------ check */
-export async function check(fp, o = {}) {
+async function checkRun(fp, o = {}) {
   rejectLook(o);
   needFilm(fp);
+  if (o.only != null) note({ only: String(o.only) });
   const W = numOpt(o.workers, 'workers', 1, 16, true) ?? defaultWorkers();
   const T0 = Date.now(), full = !o.only;
   const b0 = await launch(), bs = [b0];
@@ -366,7 +410,8 @@ export async function check(fp, o = {}) {
     const probs = [...rawProbs.filter((p) => !(p.rule === 'noFocus' && planNoFocus.has(p.at))), ...leanProbs];
     const byBeat = new Map();
     for (const p of probs) { if (!byBeat.has(p.key)) byBeat.set(p.key, []); byBeat.get(p.key).push(p); }
-    const t = tally(byBeat, keys);
+    const t = noteTally(byBeat, keys);
+    note({ planFail: pf, planWarn: pw }); noteRules(planProbs); noteRules(probs);
 
     const pages = Math.ceil(items.length / SHEET_PAGE), sheetOut = [];
     const sheetRx = full ? /^sheet-\d+\.png$/ : /^sheet-only-\d+\.png$/;
@@ -374,7 +419,7 @@ export async function check(fp, o = {}) {
     for (let p = 0; p < pages; p++) {
       const png = join(fp.out, full ? `sheet-${p + 1}.png` : `sheet-only-${p + 1}.png`);
       await tiles(b0.pg, items.slice(p * SHEET_PAGE, (p + 1) * SHEET_PAGE), png, `${info.name} · page ${p + 1}/${pages} · ${items.length} stills`);
-      sheetOut.push(show(png));
+      sheetOut.push(show(png)); noteImage(fp, png);
     }
 
     const allowLine = allowSummaryLine([...planProbs, ...probs]);
@@ -394,23 +439,33 @@ export async function check(fp, o = {}) {
     return pf + t.fail ? 1 : 0;
   } finally { await Promise.all(bs.map((b) => b.close())); }
 }
+export const check = journaled('check', checkRun);
 
 /* ------------------------------------------------------------------ still */
-export async function still(fp, spec, o = {}) {
+/* '<shot>' or '<shot>.<beat>' -> [shot word, beat word or undefined] */
+function shotSpec(spec, cmd, extra) {
+  if (!spec) throw new UsageError(`usage: fable ${cmd} <id> <shot>[.<beat>] ${extra} | fix: pass shot id or number`);
+  const parts = String(spec).split('.');
+  if (parts.length > 2 || !parts[0]) throw new UsageError(`invalid shot spec "${spec}" (want <shot> or <shot>.<beat>) | fix: pass shot or shot.beat`);
+  note({ only: String(spec) });
+  return parts;
+}
+function pickBeat(sw, bw, shots) {
+  const i = pickShots(sw, shots)[0], s = shots[i];
+  if (bw !== undefined && (!/^\d+$/.test(bw) || +bw < 1 || +bw > s.nb)) {
+    throw new UsageError(`shot ${s.id} has beats 1..${s.nb} | fix: pass ${s.id}.1..${s.id}.${s.nb}`);
+  }
+  return [i, s];
+}
+async function stillRun(fp, spec, o = {}) {
   rejectLook(o);
   needFilm(fp);
   const pVal = numOpt(o.p, 'p', 0, 1, false);
-  if (!spec) throw new UsageError('usage: fable still <id> <shot>[.<beat>] [--p 0.5] | fix: pass shot id or number');
-  const parts = String(spec).split('.');
-  if (parts.length > 2 || !parts[0]) throw new UsageError(`invalid shot spec "${spec}" (want <shot> or <shot>.<beat>) | fix: pass shot or shot.beat`);
-  const [sw, bw] = parts;
+  const [sw, bw] = shotSpec(spec, 'still', '[--p 0.5]');
   const b = await launch();
   try {
     const { pg, info } = await loadFilm(b, fp);
-    const i = pickShots(sw, info.shots)[0], s = info.shots[i];
-    if (bw !== undefined && (!/^\d+$/.test(bw) || +bw < 1 || +bw > s.nb)) {
-      throw new UsageError(`shot ${s.id} has beats 1..${s.nb} | fix: pass ${s.id}.1..${s.id}.${s.nb}`);
-    }
+    const [i, s] = pickBeat(sw, bw, info.shots);
     const dir = join(fp.out, 'stills');
     mkdirSync(dir, { recursive: true });
     if (pVal !== undefined) {
@@ -424,6 +479,7 @@ export async function still(fp, spec, o = {}) {
         await pg.eval(`__film.frame(${i}, ${pVal})`);
       }
       writeFileSync(png, await pg.shot('png'));
+      noteImage(fp, png);
       console.log(show(png));
       return 0;
     }
@@ -433,15 +489,49 @@ export async function still(fp, spec, o = {}) {
     writeFileSync(png, await pg.shot('png'));
     const l = await pg.eval(`__film.lintBeat(${i}, ${m})`);
     const ps = lintProblems(l, info.shots);
+    noteImage(fp, png); noteRules(ps); noteTally(new Map([['k', ps]]), ['k']);
     const out = new Out(MAX_LINES, o.verbose);
     out.blocks([{ list: ps }], 1);
     out.line(show(png));
     return ps.some((p) => p.sev === 'fail') ? 1 : 0;
   } finally { await b.close(); }
 }
+export const still = journaled('still', stillRun);
+
+/* ------------------------------------------------------------------ strip: N mid-motion frames of a shot or a beat in ONE png */
+async function stripRun(fp, spec, o = {}) {
+  rejectLook(o);
+  needFilm(fp);
+  const n = numOpt(o.n, 'n', 2, 9, true) ?? 5;
+  const [sw, bw] = shotSpec(spec, 'strip', '[--n 5]');
+  const b = await launch();
+  const d = tempDir('fable_strip-');
+  try {
+    const { pg, info } = await loadFilm(b, fp);
+    const [i, s] = pickBeat(sw, bw, info.shots);
+    const bt = bw !== undefined ? s.beats[+bw - 1] : null, t0 = bt ? bt.start : 0, span = bt ? Math.min(bt.dur, s.dur - bt.start) : s.dur;
+    const items = [];
+    for (let k = 0; k < n; k++) {
+      const t = Math.min(s.dur, t0 + span * (k + 0.5) / n), png = join(d, `f${k}.png`);
+      await pg.eval(`__film.frame(${i}, null, { t: ${t} })`);
+      writeFileSync(png, await pg.shot('png'));
+      const at = [...s.beats].reverse().find((x) => x.start <= t + 1e-6) || s.beats[0];
+      items.push({ png, head: `${pad2(i + 1)}.${at.m + 1} ${s.id} · frame ${k + 1}/${n}`, tag: `${t.toFixed(2)} s` });
+    }
+    mkdirSync(fp.out, { recursive: true });
+    const outPng = join(fp.out, `strip-${s.id}${bt ? '-b' + (bt.m + 1) : ''}.png`), tmp = join(d, 'strip.png');
+    const what = bt ? `beat ${bt.m + 1} of shot ${s.id}` : `shot ${s.id}`;
+    await tiles(pg, items, tmp, `${info.name} · ${what} · ${n} mid-motion frames, ${(span / n).toFixed(2)} s apart`, { cols: n <= 3 ? n : Math.ceil(n / 2), tw: 640 });
+    moveFile(tmp, outPng);
+    noteImage(fp, outPng);
+    console.log(`${show(outPng)}  (${n} frames of ${what}, ${(span / n).toFixed(2)} s apart over ${span.toFixed(1)} s)`);
+    return 0;
+  } finally { await b.close(); dropTemp(d); }
+}
+export const strip = journaled('strip', stripRun);
 
 /* ------------------------------------------------------------------ voice */
-export async function voice(fp, o = {}) {
+async function voiceRun(fp, o = {}) {
   rejectLook(o);
   needFilm(fp);
   const miss = voiceMissing();
@@ -453,6 +543,7 @@ export async function voice(fp, o = {}) {
   console.log(`voice ${r.voice} ${r.speed}: ${r.beats} beats, ${r.spoken} spoken, ${r.cached} cached, ${r.pruned} removed; ${r.seconds.toFixed(1)} s of voice; wall ${((Date.now() - T0) / 1000).toFixed(1)} s`);
   return 0;
 }
+export const voice = journaled('voice', voiceRun);
 
 /* ------------------------------------------------------------------ script.md (the critic reads it) */
 function writeScript(fp, info, lints, rows, total, by) {
@@ -525,9 +616,10 @@ async function runCmd(cmd, args) {
 }
 
 /* ------------------------------------------------------------------ build */
-export async function build(fp, o = {}) {
+async function buildRun(fp, o = {}) {
   rejectLook(o);
   needFilm(fp);
+  if (o.only != null) note({ only: String(o.only) });
   const wOpt = numOpt(o.workers, 'workers', 1, 16, true);
   const crfOpt = numOpt(o.crf, 'crf', 0, 51, true);
   const maxMb = numOpt(o['max-mb'], 'max-mb', 1, 4000, false);
@@ -544,6 +636,7 @@ export async function build(fp, o = {}) {
     const pick = pickShots(o.only, info.shots), pr = planLint(info, filmAllow);
     const planProbs = pr.problems.filter((p) => p.at === 'film' || pick.includes(parseInt(p.at, 10) - 1));
     const pf = planProbs.filter((p) => p.sev === 'fail');
+    note({ planFail: pf.length, planWarn: planProbs.filter((p) => p.sev === 'warn').length }); noteRules(planProbs);
     const planLintS = (Date.now() - tPlan0) / 1000;
     if (pf.length) {
       out.blocks([{ list: pf, tail: [`build stopped: plan has ${pf.length} fail | fix: run fable plan ${fp.id}`] }]);
@@ -601,7 +694,10 @@ export async function build(fp, o = {}) {
     }));
     const frameLintS = (Date.now() - tFrameLint0) / 1000;
     const lintS = planLintS + frameLintS;
-    const fails = lints.flatMap((l) => lintProblems(l, shots)).filter((p) => p.sev === 'fail');
+    const byBeat = new Map(lints.map((l, j) => [j, lintProblems(l, shots)]));
+    noteTally(byBeat, [...byBeat.keys()]);
+    for (const ps of byBeat.values()) noteRules(ps);
+    const fails = [...byBeat.values()].flat().filter((p) => p.sev === 'fail');
     if (fails.length) {
       out.blocks([{ list: fails, tail: [`build stopped: ${fails.length} fail | fix: run fable check ${fp.id}`] }]);
       return 1;
@@ -740,6 +836,7 @@ export async function build(fp, o = {}) {
     temps.delete(tmpMp4);
     tmpMp4 = null;
     moveFile(tmpProof, proofPng);
+    noteImage(fp, proofPng);
 
     /* 7. captions (one cue per beat) and script */
     const ts = (s) => { const ms = Math.round(s * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, ss = Math.floor(ms / 1000) % 60; return `${pad2(h)}:${pad2(m)}:${pad2(ss)},${String(ms % 1000).padStart(3, '0')}`; };
@@ -763,5 +860,6 @@ export async function build(fp, o = {}) {
     releaseLock();
   }
 }
+export const build = journaled('build', buildRun);
 
 export { killAll, TMP, temps };

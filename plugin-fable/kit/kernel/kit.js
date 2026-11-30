@@ -13,9 +13,26 @@
     return pts.map(function (p) { var x = p[0] - cx, y = p[1] - cy; return [cx + x * c + y * s, cy - x * s + y * c]; });
   });
   addGeo('scale', function (pts, cx, cy, k) { return pts.map(function (p) { return [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k]; }); });
-  /* pointwise mix of two shapes with the same point count: q = 0 gives A, q = 1 gives B */
+  /* m points -> n > m points on the same polyline: every original point is kept, the extra ones sit on its segments,
+     spread by length. The shape drawn from the result is the same shape. */
+  function upsample(P, n) {
+    var m = P.length, cum = [0], i, k, out = new Array(n);
+    for (i = 1; i < m; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    var total = cum[m - 1], idx = [0];
+    if (m < 2 || !(total > 0)) { for (k = 0; k < n; k++) out[k] = [P[0][0], P[0][1]]; return out; }
+    for (i = 1; i < m; i++) idx.push(Math.min(n - (m - i), Math.max(idx[i - 1] + 1, Math.round(cum[i] / total * (n - 1)))));
+    for (i = 0; i < m - 1; i++) for (k = idx[i]; k < idx[i + 1]; k++) {
+      var t = (k - idx[i]) / (idx[i + 1] - idx[i]);
+      out[k] = [P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t];
+    }
+    out[n - 1] = [P[m - 1][0], P[m - 1][1]];
+    return out;
+  }
+  /* pointwise mix of two shapes: q = 0 gives A, q = 1 gives B. Unequal point counts: the shorter one gets extra points
+     on its own outline first, so both ends still draw the exact shapes. */
   addGeo('tween', function (A, B, q) {
-    if (A.length !== B.length) throw new Error('Fable.geo.tween: ' + A.length + ' points against ' + B.length + ' (need the same count)');
+    if (!A.length || !B.length) throw new Error('Fable.geo.tween: a shape has no points');
+    if (A.length < B.length) A = upsample(A, B.length); else if (B.length < A.length) B = upsample(B, A.length);
     return A.map(function (p, i) { return [p[0] + (B[i][0] - p[0]) * q, p[1] + (B[i][1] - p[1]) * q]; });
   });
   /* area centroid of a closed polygon; the mean of the points when it has no area (a line, one point) */
@@ -45,6 +62,78 @@
     return f;
   };
   K.fmt = function (v, d) { return v.toFixed(d == null ? 2 : d).replace('-', '−'); };
+
+  /* ---- motion maps (pure: numbers in, numbers out, nothing drawn). What moves is a scene number (c.v) driven by a
+     beat's `set`; these say where a thing is for a given value. Angles in degrees, counter-clockwise on screen. */
+  function xy(p) { return Array.isArray(p) ? p : [p.x, p.y]; }
+  var DEG = 180 / Math.PI;
+  /* K.onCurve(pts, u, even) — riding a path. u = 0..1 along the point list (for points from Fable.geo.fn: along its x
+     range); even = true makes u the share of the path's length (even speed). Gives the point (x, y), the unit tangent
+     (tx, ty), the unit normal on the upper side (nx, ny), the tangent's angle ang, the length travelled s and the
+     whole length len (a wheel of radius r has turned s / r radians). */
+  K.onCurve = function (pts, u, even) {
+    var n = pts.length, cum = [0], i;
+    if (!n) throw new Error('Fable.kit.onCurve: the path has no points');
+    for (i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    var len = cum[n - 1];
+    u = Math.max(0, Math.min(1, +u || 0));
+    function at(f) {                                   /* f = 0..1 -> [x, y, s] */
+      f = Math.max(0, Math.min(1, f));
+      if (n < 2) return [pts[0][0], pts[0][1], 0];
+      var k, t;
+      if (even) {
+        var tg = f * len; k = 0;
+        while (k < n - 2 && cum[k + 1] < tg) k++;
+        t = cum[k + 1] > cum[k] ? (tg - cum[k]) / (cum[k + 1] - cum[k]) : 0;
+      } else { var g = f * (n - 1); k = Math.min(n - 2, Math.floor(g)); t = g - k; }
+      return [pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t, pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t, cum[k] + (cum[k + 1] - cum[k]) * t];
+    }
+    var p = at(u), e = n > 1 ? 0.5 / (n - 1) : 0, a = at(u - e), b = at(u + e), tx = b[0] - a[0], ty = b[1] - a[1], h = Math.hypot(tx, ty);
+    if (h > 0) { tx /= h; ty /= h; } else { tx = 1; ty = 0; }
+    var nx = ty, ny = -tx;
+    if (ny > 0) { nx = -nx; ny = -ny; }
+    return { x: p[0], y: p[1], tx: tx, ty: ty, nx: nx, ny: ny, ang: Math.atan2(-ty, tx) * DEG, s: p[2], len: len };
+  };
+  /* K.hop(a, b, u, height) — one thrown hop from point a to point b, u = 0..1. The first 0.8 of u is the flight (x even,
+     y a parabola `height` px above the straight line; default from the distance), the rest is the landing.
+     Gives the point (x, y), the direction of travel (vx, vy, and its angle ang), air = 0..1 height on the arc (0 on
+     the ground), and squash: draw the mover (1 + squash) long along ang and (1 - squash) across; it is a little
+     long in the air and pressed flat on landing (negative), round again at u = 1. */
+  K.hop = function (a, b, u, height) {
+    a = xy(a); b = xy(b); u = Math.max(0, Math.min(1, +u || 0));
+    var dx = b[0] - a[0], dy = b[1] - a[1], h = height == null ? 40 + 0.18 * Math.hypot(dx, dy) : +height, FLY = 0.8;
+    var f = Math.min(1, u / FLY), vx = dx, vy = dy - 4 * h * (1 - 2 * f), air = 4 * f * (1 - f), sq;
+    if (u < FLY) sq = 0.1 * Math.sin(Math.PI * f);
+    else sq = -0.3 * Math.sin(Math.PI * (u - FLY) / (1 - FLY));
+    if (Math.abs(sq) < 1e-9) sq = 0;
+    return { x: a[0] + dx * f, y: a[1] + dy * f - h * air, vx: vx, vy: vy, ang: Math.atan2(-vy, vx) * DEG, squash: sq, air: air };
+  };
+  /* K.steps(v, n) — a number that runs 0..n as a step counter: i = the step it is in (0..n-1), u = 0..1 inside that
+     step, done = whole steps finished (0..n). Move v with `as: 'linear'` and every step takes the same time. */
+  K.steps = function (v, n) {
+    n = Math.max(1, Math.round(n)); v = Math.max(0, Math.min(n, +v || 0));
+    var i = Math.min(n - 1, Math.floor(v + 1e-9));
+    return { i: i, u: Math.max(0, Math.min(1, v - i)), done: Math.min(n, Math.floor(v + 1e-9)) };
+  };
+  /* K.sim(start, next, count) — a process with memory, worked out once: [s0, s1, ..., s_count], s[k + 1] = next(s[k], k).
+     Call it at the top of the film file; each frame then looks up the states around the current step. */
+  K.sim = function (start, next, count) {
+    var out = [start];
+    for (var k = 0; k < count; k++) out.push(next(out[k], k));
+    return out;
+  };
+  /* K.trail(map, uMax, samples) — where a mover has been: the points map(u) for u from 0 up to uMax, `samples` (24) to
+     each unit of u, at fixed u values plus the end, so the drawn trail grows and never swims. map gives [x, y] or
+     { x, y }. Always 2+ points, ready for L.path. */
+  K.trail = function (map, uMax, samples) {
+    var n = Math.max(1, Math.round(samples || 24)), out = [], last = null;
+    uMax = Math.max(0, +uMax || 0);
+    function add(u) { var p = xy(map(u)); if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-6) { last = [p[0], p[1]]; out.push(last); } }
+    for (var k = 0; k / n < uMax - 1e-9; k++) add(k / n);
+    add(uMax);
+    if (out.length < 2) out.push([out[0][0], out[0][1]]);
+    return out;
+  };
   /* K.words(v, d) — a number as spoken English, for a beat's `say`. v: a number (formatted with K.fmt(v, d) first)
      or an already formatted string. words(-1.22, 2) = 'minus one point two two'; words('64') = 'sixty-four';
      words('105') = 'one hundred and five'; words('24%') = 'twenty-four percent'; words('×3') = 'times three'.

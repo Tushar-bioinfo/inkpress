@@ -208,7 +208,7 @@
     def.fills = Object.assign({
       part: function (c) { return { kind: 'flat', color: c || 'a1' }; },
       body: function (c) { return { kind: 'flat', color: c || 'a1' }; },
-      tint: function (c) { return { kind: 'halftone', color: c || 'a1', pitch: 11, r: 3 }; },
+      tint: function (c) { return { kind: 'tint', color: c || 'a1', tone: 0.3 }; },
       absent: function (c) { return { kind: 'hatch', color: c || 'soft', gap: 12, lw: 2 }; }
     }, def.fills || {});
     def.safe = def.safe == null ? 56 : def.safe;
@@ -435,7 +435,10 @@
       el('path', { d: d, fill: color }, g);
     }
     /* S.fill({d, bb}, spec, {color, seed})
-       spec.kind: flat | hatch | cross | crayon | halftone | wash
+       spec.kind: flat | tint | hatch | cross | crayon | halftone | wash
+         tint = flat ink at coverage spec.tone (0..1), one group opacity per run: overlapping tints of one run print
+                once (one plate), the run's texture (spec.tex) gives it the grain of the ink. No dots: it does not
+                alias or shimmer on video the way a coarse halftone does.
        common: color, alpha, off:[dx,dy] (misregistration), tex, blend */
     S.fill = function (shape, spec, o) {
       o = o || {};
@@ -445,9 +448,11 @@
       if (spec.kind === 'none') return;
       var color = col(spec.color), bb = shape.bb, seed = nextSeed(o.seed), clipId = null;
       var blend = spec.blend !== undefined ? spec.blend : (T.blend || null);
-      if (spec.kind !== 'flat') { clipId = 'fc' + (uid++); el('path', { d: shape.d, 'clip-rule': spec.rule || null }, el('clipPath', { id: clipId }, defs)); }
-      var r = into({ tex: spec.tex || null, blend: blend, alpha: spec.alpha, clip: clipId, off: spec.off || null, u: clipId ? null : undefined });
-      if (spec.kind === 'flat') el('path', { d: shape.d, fill: color, 'fill-rule': spec.rule || null }, r.g);   /* rule: 'evenodd' = a shape with holes */
+      var plain = spec.kind === 'flat' || spec.kind === 'tint', alpha = spec.alpha;
+      if (spec.kind === 'tint') alpha = Math.round(clamp(spec.tone == null ? 0.3 : +spec.tone, 0.02, 1) * (alpha == null ? 1 : alpha) * 1000) / 1000;
+      if (!plain) { clipId = 'fc' + (uid++); el('path', { d: shape.d, 'clip-rule': spec.rule || null }, el('clipPath', { id: clipId }, defs)); }
+      var r = into({ tex: spec.tex || null, blend: blend, alpha: alpha, clip: clipId, off: spec.off || null, u: clipId ? null : undefined });
+      if (plain) el('path', { d: shape.d, fill: color, 'fill-rule': spec.rule || null }, r.g);   /* rule: 'evenodd' = a shape with holes */
       else if (spec.kind === 'hatch') hatchLines(r.g, bb, spec, color, seed);
       else if (spec.kind === 'cross') { hatchLines(r.g, bb, spec, color, seed); hatchLines(r.g, bb, Object.assign({}, spec, { angle: (spec.angle != null ? spec.angle : -32) + (spec.cross || 68) }), color, seed + 5); }
       else if (spec.kind === 'crayon') {

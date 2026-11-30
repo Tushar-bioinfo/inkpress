@@ -1,5 +1,7 @@
-// Fable plugin engine: plan, check (beat stills + lint + sheets), still, strip (mid-motion frames), build (voice -> mp4 -> proof).
-// Project layout: <dir>/films/<id>.js in, <dir>/out/<id>/ out. Nothing is written inside the plugin folder.
+// Fable plugin engine: plan, check (beat stills + lint + sheets), still, strip (mid-motion frames, one or many shots on one
+// warm Chrome), build (voice -> mp4 -> proof). A film's `series` / `use` helper scripts load before the film (useFiles).
+// Project layout: <dir>/films/<id>.js in, <dir>/out/<id>/ out. Nothing is written inside the plugin folder: every command
+// asks tools/safe.mjs before its first write (a project inside the plugin, or an out/ link that leads there, exits 2).
 // Every command appends one line to out/<id>/run.jsonl (the run journal: what ran, how long, which rules fired).
 // One look only: riso (Overprint). Speed: persistent warm Chrome workers, cached backs, identical frames linked.
 import { spawn, spawnSync } from 'node:child_process';
@@ -13,6 +15,7 @@ import { launch, tempDir, dropTemp, killAll, trackProc, onCleanup, EnvError, TMP
 import { planLint, LEAN } from './plan.mjs';
 import { speak, freshDurations, voiceMissing } from './voice.mjs';
 import { proofImage, pickMoments } from './proof.mjs';
+import { assertSafeTree, assertSafeWritePath } from './safe.mjs';
 
 export const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const LOOK = 'riso';
@@ -78,6 +81,10 @@ function noteTally(byBeat, keys) {
 }
 function journaled(cmd, fn) {
   return async function (fp, ...rest) {
+    /* before any write or mkdir: out/<id>/ (and every link already in it) and the journal must land outside the plugin
+       folder and the viz-os home. A refusal exits 2 and writes nothing, not even the journal line. */
+    assertSafeTree(fp.out);
+    assertSafeWritePath(join(fp.out, 'run.jsonl'));
     const T0 = Date.now();
     let sha = null;
     try { sha = createHash('sha256').update(readFileSync(fp.file)).digest('hex'); } catch {}
@@ -100,7 +107,7 @@ function journaled(cmd, fn) {
 /* ------------------------------------------------------------------ hints */
 export const FIX = {
   smallText: 'make it >= 40 px as seen (font size x camera zoom): bigger size or lean closer',
-  tooManyWords: 'light <= 6 words (card 5): fade labels with focus, or cut words; numbers and math are free',
+  tooManyWords: 'light <= 6 words (card 5): fade labels with focus, or cut words; numbers, math and the cells of an L.table are free (a table: <= 30 word cells lit, else draw its rows as parts and light a few)',
   crowded: '<= 5 top-level parts visible, <= 2 lit: hide old parts, or group names (dot:0..dot:5 = one)',
   offCentre: 'centre the lit parts, or lean on them: cam { on: <lit part>, fit: 0.6 }',
   tooSmall: 'lean on it (cam fit 0.6), or draw it 96+ px, or light it together with its neighbour',
@@ -125,7 +132,7 @@ export const FIX = {
   sayDigit: 'write numbers as spoken words: build it with Fable.kit.words(fmt(v, d))',
   camWords: 'say what it means, not where to look ("here we see", "as shown", "on screen", "look at the")',
   manyNew: 'bring at most 2 new top-level parts per beat: split the beat',
-  filmSize: 'aim for 14..28 shots, 35..70 beats, 90..240 s',
+  filmSize: 'aim for 14..28 shots, 35..70 beats, 75..300 s (a bigger topic: a series of 2 to 4 episodes, fable series)',
   allowMany: 'allow is for one deliberate exception: fix the layout instead',
   firstCard: "open with a card: { id: 'card', card: true, say, draw: (S) => Fable.look.card(S, ['Title']) }",
   error: 'the draw threw: fix the line named in the message',
@@ -139,7 +146,7 @@ function detail(x) {
     if (typeof v === 'string' && k === 'list') return `"${short(v, 40)}"`;
     if (k === 'parts' && typeof v === 'string') return `${k}=${short(v, 90)}`;
     return `${k}=${typeof v === 'string' ? short(v, 40) : v}`;
-  }).join(' ') + (x.mid ? ' (mid-beat)' : '');
+  }).join(' ') + (x.mid ? ` (mid-beat${typeof x.mid === 'string' ? ', ' + x.mid : ''})` : '');
 }
 
 /* group problems of one block: same shot, rule and message -> one line with every beat label; fails first */
@@ -203,8 +210,83 @@ export function filmPaths(dir, id) {
 export function needFilm(fp) {
   if (!existsSync(fp.file)) throw new UsageError(`no film ${show(fp.file)} | fix: fable new ${fp.id}, or cp "$(fable example <name>)" films/ (project = cwd or --dir)`);
 }
+/* the source with every comment blanked to spaces (same length, line breaks kept); strings and template strings stay */
+export function stripComments(src) {
+  let out = '', i = 0;
+  const n = src.length, blank = (s) => s.replace(/[^\n]/g, ' ');
+  while (i < n) {
+    const ch = src[i], nx = src[i + 1];
+    if (ch === '/' && nx === '/') { let e = src.indexOf('\n', i); if (e < 0) e = n; out += blank(src.slice(i, e)); i = e; continue; }
+    if (ch === '/' && nx === '*') { let e = src.indexOf('*/', i + 2); e = e < 0 ? n : e + 2; out += blank(src.slice(i, e)); i = e; continue; }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      let j = i + 1;
+      while (j < n && src[j] !== ch && (ch === '`' || src[j] !== '\n')) { if (src[j] === '\\') j++; j++; }
+      j = Math.min(n, j + 1); out += src.slice(i, j); i = j; continue;
+    }
+    out += ch; i++;
+  }
+  return out;
+}
+/* the film's own `series` and `use`, read from the source (the film is not run yet): only the keys of the object
+   given to Fable.film({ ... }) itself count. A comment (the brief on top of the file often quotes film keys), a string
+   and a nested object (a shot, a beat) never do. A film built another way (Fable.film(obj)) falls back to the first
+   `series:` / `use:` in the source with its comments removed. -> { series: '<slug>' | null, use: [paths] } */
+export function filmMeta(src) {
+  const s = stripComments(String(src)), meta = { series: null, use: [] };
+  const STR = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/y, strs = (t) => (t.match(/'[^']*'|"[^"]*"/g) || []).map((q) => q.slice(1, -1).trim()).filter(Boolean);
+  const take = (key, at) => {   /* the value that starts at `at`: a string, or (use) a list of strings */
+    STR.lastIndex = at;
+    const m = STR.exec(s);
+    if (m) { const v = (m[1] ?? m[2]).trim(); if (key === 'series') { if (/^[\w-]+$/.test(v) && meta.series == null) meta.series = v; } else if (v) meta.use.push(v); return; }
+    if (key === 'use' && s[at] === '[') { const e = s.indexOf(']', at); if (e > 0) meta.use.push(...strs(s.slice(at, e))); }
+  };
+  const open = /\bFable\s*\.\s*film\s*\(\s*\{/.exec(s);
+  if (!open) {
+    const sm = s.match(/\bseries\s*:\s*['"]([\w-]+)['"]/), um = s.match(/\buse\s*:\s*(\[[^\]]*\]|'[^']*'|"[^"]*")/);
+    if (sm) meta.series = sm[1];
+    if (um) meta.use.push(...strs(um[1]));
+    return meta;
+  }
+  const KEY = /(['"]?)(series|use)\1\s*:\s*/y;
+  let depth = 1, keyPos = true;   /* keyPos: the next token at depth 1 is a key (right after { or ,) */
+  for (let i = open.index + open[0].length; i < s.length && depth > 0; i++) {
+    const ch = s[i];
+    if (depth === 1 && keyPos && /\S/.test(ch)) {
+      KEY.lastIndex = i;
+      const k = KEY.exec(s);
+      if (k) { take(k[2], KEY.lastIndex); i = KEY.lastIndex - 1; keyPos = false; continue; }
+      keyPos = false;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      let j = i + 1;
+      while (j < s.length && s[j] !== ch) { if (s[j] === '\\') j++; j++; }
+      i = j; continue;
+    }
+    if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch)) depth--;
+    else if (ch === ',' && depth === 1) keyPos = true;
+  }
+  return meta;
+}
+/* helper scripts a film loads first (project paths): <dir>/series/<slug>-shared.js when the film says series: '<slug>' and
+   that file exists, then each path in the film's use: [...] (filmMeta: the film's own keys, never a comment). */
+export function useFiles(fp) {
+  if (fp._use) return fp._use;
+  let src = '';
+  try { src = readFileSync(fp.file, 'utf8'); } catch { return (fp._use = []); }
+  const out = [], meta = filmMeta(src);
+  if (meta.series) { const f = join(fp.dir, 'series', `${meta.series}-shared.js`); if (existsSync(f)) out.push(f); }
+  for (const rel of meta.use) {
+    const f = isAbsolute(rel) ? rel : join(fp.dir, rel);
+    if (!existsSync(f)) throw new FilmError(`the film's use names ${rel}, not found at ${show(f)} | fix: use takes project paths (series/<slug>-shared.js), or remove it`);
+    if (!out.includes(f)) out.push(f);
+  }
+  return (fp._use = out);
+}
+const useParam = (urls) => (urls.length ? { use: urls.map((u) => u.replace(/,/g, '%2C')).join(',') } : {});
 function filmUrl(fp, q = {}) {
-  return pathToFileURL(join(KIT, 'film.html')).href + '?' + new URLSearchParams({ film: pathToFileURL(fp.file).href, f: fp.id, ...(process.env.FABLE_THEME ? { t: process.env.FABLE_THEME } : {}), shot: '1', ...q }).toString();
+  const use = useParam(useFiles(fp).map((f) => pathToFileURL(f).href));
+  return pathToFileURL(join(KIT, 'film.html')).href + '?' + new URLSearchParams({ film: pathToFileURL(fp.file).href, f: fp.id, ...(process.env.FABLE_THEME ? { t: process.env.FABLE_THEME } : {}), shot: '1', ...use, ...q }).toString();
 }
 export async function openPage(b, fp, q = {}) {
   const pg = b.pg || (b.pg = await b.page());
@@ -250,10 +332,18 @@ async function planRun(fp, o = {}) {
     const fails = r.problems.filter((p) => p.sev === 'fail').length, warns = r.problems.filter((p) => p.sev === 'warn').length;
     note({ planFail: fails, planWarn: warns }); noteRules(r.problems);
     const shortPrompt = !showTable && !o.brief;
+    /* the learner profile is read only when --profile names it (cold runs stay clean) */
+    let profLine = null;
+    if (typeof o.profile === 'string') {
+      const { profileHint } = await import('./profile.mjs');
+      profLine = profileHint(o.profile);
+    }
     const tail = [
       ...(shortPrompt ? [`table: fable plan ${fp.id} --table`] : []),
+      ...(profLine ? [profLine] : []),
       ...(r.stats.said ? [`shown: ${r.stats.shown} of ${r.stats.said} beats that name an action change the picture in that beat (show, hide or set)` +
         (r.stats.still.length ? `; decide what moves in: ${r.stats.still.slice(0, 12).join(' ')}${r.stats.still.length > 12 ? ' …' : ''}` : '')] : []),
+      ...(r.stats.series ? [`series ${r.stats.series}${r.stats.part != null ? ' part ' + r.stats.part : ''}: fable series show ${r.stats.series} (terms taught before, open loops)`] : []),
       `plan ${fp.id}: ${r.stats.shots} shots, ${r.stats.beats} beats, est ${r.stats.secs.toFixed(1)} s (voice ${r.stats.voiced}/${r.stats.beats}) | ${fails} fail, ${warns} warn`,
     ];
     out.blocks([{ list: r.problems, tail }]);
@@ -304,6 +394,15 @@ function tally(problemsByBeat, keys) {
     t[ps.some((p) => p.sev === 'fail') ? 'fail' : ps.some((p) => p.sev === 'warn') ? 'warn' : ps.some((p) => p.sev === 'allow') ? 'allow' : 'ok']++;
   }
   return t;
+}
+const FRAMING = ['offCentre', 'tooSmall'], FOLD_AT = 4;
+function framingSummary(list, verbose) {
+  if (!list.length) return '';
+  const parts = FRAMING.map((rule) => {
+    const labs = [...new Set(list.filter((p) => p.rule === rule).map((p) => p.at.split(' ')[0]))];
+    return labs.length ? `${rule} ${labs.length} beat${labs.length > 1 ? 's' : ''} (${labs.slice(0, 4).join(' ')}${labs.length > 4 ? ' …' : ''})` : '';
+  }).filter(Boolean);
+  return `framing hints: ${parts.join(', ')}${verbose ? '' : ' (--verbose lists them)'} | fix: lean on the lit part (cam { on: <part>, fit: 0.6 }), centre it, or draw it 96+ px`;
 }
 function allowSummaryLine(list) {
   const seen = new Set(), items = [];
@@ -428,15 +527,22 @@ async function checkRun(fp, o = {}) {
     }
 
     const allowLine = allowSummaryLine([...planProbs, ...probs]);
+    /* framing hints (offCentre, tooSmall) on more than FOLD_AT beats fold into the one scale line, so real problems
+       (edgeSliver, saidNotShown, fails) are never pushed out of the 40-line budget; --verbose lists them one by one */
+    const framing0 = probs.filter((p) => p.sev === 'warn' && FRAMING.includes(p.rule));
+    const fold = !o.verbose && new Set(framing0.map((p) => p.key)).size > FOLD_AT, framing = fold ? framing0 : [];
+    const listed = fold ? probs.filter((p) => !(p.sev === 'warn' && FRAMING.includes(p.rule))) : probs;
     const out = new Out(MAX_LINES, o.verbose);
     out.blocks([
       { list: planProbs, tail: [`plan: ${pf} fail, ${pw} warn`] },
-      { list: probs, tail: [`check: ${t.ok} ok, ${t.allow} allow, ${t.fail} fail, ${t.warn} warn`] },
-    ], 2 + (allowLine ? 1 : 0));
+      { list: listed, tail: [`check: ${t.ok} ok, ${t.allow} allow, ${t.fail} fail, ${t.warn} warn`] },
+    ], 3 + (allowLine ? 1 : 0));
     if (allowLine) out.line(allowLine);
     /* how big the lit thing is drawn, as a share of the frame (the larger of width and height): a feel for boldness */
     const spans = jobs.map(({ i }, j) => (shots[i].card || !lints[j] || !lints[j].box ? null : Math.min(1, Math.max(lints[j].box[2] / 1920, lints[j].box[3] / 1080)))).filter((v) => v != null).sort((x, y) => x - y);
-    if (spans.length >= 4) out.line(`scale: lit thing spans ${Math.round(spans[Math.floor(spans.length / 2)] * 100)} % of the frame at the median, ${spans.filter((v) => v < 0.25).length} of ${spans.length} beats under 25 % (the example films: 53 to 72 %, 0 to 6 beats; a wide map lit piece by piece reads lower and is fine when the map fills the frame)`);
+    const fr0 = framingSummary(framing, o.verbose);
+    if (spans.length >= 4) out.line(`scale: lit thing spans ${Math.round(spans[Math.floor(spans.length / 2)] * 100)} % of the frame at the median, ${spans.filter((v) => v < 0.25).length} of ${spans.length} beats under 25 % (examples: 53 to 72 %, 0 to 6 beats)${fr0 ? '; ' + fr0 : ''}`);
+    else if (fr0) out.line(`scale: ${fr0}`);
     if (full) writeScript(fp, info, lints, info.shots.flatMap((s) => s.beats.map((bt) => ({ s, bt, at: bt.abs }))), info.total, 'fable check');
     const voiced = Object.keys(fr.durations).length;
     out.line(`sheets: ${sheetOut.join(' ')}${full ? '  script: ' + show(join(fp.out, 'script.md')) : ''}`);
@@ -503,33 +609,117 @@ async function stillRun(fp, spec, o = {}) {
 }
 export const still = journaled('still', stillRun);
 
-/* ------------------------------------------------------------------ strip: N mid-motion frames of a shot or a beat in ONE png */
+/* ------------------------------------------------------------------ strip: N mid-motion frames of a shot or a beat in ONE png
+   fable strip <id> <shot>[.<beat>]         one strip (unchanged)
+   fable strip <id> a,b.2,c                 one strip per spec, all on one warm Chrome, plus strip-multi.png (one row each)
+   fable strip <id> --moving                every shot with a moving number (set), a thing that glides in (c.carry) or a
+                                            picture that changes on the scene clock (c.now) inside a beat: one strip
+                                            each plus strip-moving.png. A shot that only carries: its strip is the glide. */
+async function stripFrames(pg, d, s, i, bt, n, tag, win) {
+  const t0 = win ? win.t0 : bt ? bt.start : 0, span = win ? win.span : bt ? Math.min(bt.dur, s.dur - bt.start) : s.dur, items = [];
+  for (let k = 0; k < n; k++) {
+    const t = Math.min(s.dur, t0 + span * (k + 0.5) / n), png = join(d, `${tag}-f${k}.png`);
+    await pg.eval(`__film.frame(${i}, null, { t: ${t} })`);
+    writeFileSync(png, await pg.shot('png'));
+    const at = [...s.beats].reverse().find((x) => x.start <= t + 1e-6) || s.beats[0];
+    items.push({ png, head: `${pad2(i + 1)}.${at.m + 1} ${s.id} · frame ${k + 1}/${n}`, tag: `${t.toFixed(2)} s` });
+  }
+  return { items, span, what: win ? `the c.carry glide of shot ${s.id}` : bt ? `beat ${bt.m + 1} of shot ${s.id}` : `shot ${s.id}` };
+}
+/* a shot moves when
+   - a beat sets a number (set);
+   - a thing glides in with c.carry: asked of the kernel right after the start of the shot and of each beat (0.05 s and
+     0.15 s in), because the default glide is the first 1.2 s of the shot and has landed before any later sample;
+   - its picture differs at two late moments of one beat (after the reveal fades and the camera settle): a medium or a
+     motion on c.now.
+   A shot whose only motion is a carry gets `win`: its strip is the glide itself, not the still seconds after it. */
+const CARRY_AT = [0.05, 0.15], CARRY_S = 1.2;   /* CARRY_S = the kernel's EASE.cam, the length of a default c.carry */
+async function movingShots(pg, shots) {
+  const out = [];
+  for (const s of shots) {
+    if (s.card) continue;
+    let why = s.beats.some((b) => (b.set || []).length) ? 'set' : null, win = null;
+    if (!why) {
+      let glide = null;
+      for (const b of s.beats) {
+        for (const dt of CARRY_AT) {
+          const t = Math.min(s.dur, b.start + dt);
+          if ((await pg.eval(`__film.carry(${s.i}, ${t})`)) > 0) { glide = b.start; break; }
+        }
+        if (glide != null) break;
+      }
+      for (const b of s.beats) {
+        const end = Math.min(s.dur, b.start + b.dur), a = Math.max(b.start + 1.3, b.start + 0.55 * b.dur), z = end - 0.05;
+        if (z - a < 0.2) continue;
+        if ((await pg.eval(`__film.mark(${s.i}, ${a})`)) !== (await pg.eval(`__film.mark(${s.i}, ${z})`))) { why = 'c.now'; break; }
+      }
+      if (glide != null) {
+        if (why) why = 'c.carry, c.now';
+        else { why = 'c.carry'; win = { t0: glide, span: Math.max(0.2, Math.min(CARRY_S, s.dur - glide)) }; }
+      }
+    }
+    if (why) out.push({ s, why, win });
+  }
+  return out;
+}
 async function stripRun(fp, spec, o = {}) {
   rejectLook(o);
   needFilm(fp);
   const n = numOpt(o.n, 'n', 2, 9, true) ?? 5;
-  const [sw, bw] = shotSpec(spec, 'strip', '[--n 5]');
-  const b = await launch();
-  const d = tempDir('fable_strip-');
+  const many = !!o.moving || String(spec || '').includes(',');
+  if (o.moving && spec) throw new UsageError('fable strip --moving finds the shots itself | fix: drop the shot spec, or drop --moving');
+  if (!many) {
+    const [sw, bw] = shotSpec(spec, 'strip', '[--n 5]  (or a,b.2,c  or --moving)');
+    const b = await launch();
+    const d = tempDir('fable_strip-');
+    try {
+      const { pg, info } = await loadFilm(b, fp);
+      const [i, s] = pickBeat(sw, bw, info.shots);
+      const bt = bw !== undefined ? s.beats[+bw - 1] : null;
+      const { items, span, what } = await stripFrames(pg, d, s, i, bt, n, 'one');
+      mkdirSync(fp.out, { recursive: true });
+      const outPng = join(fp.out, `strip-${s.id}${bt ? '-b' + (bt.m + 1) : ''}.png`), tmp = join(d, 'strip.png');
+      await tiles(pg, items, tmp, `${info.name} · ${what} · ${n} mid-motion frames, ${(span / n).toFixed(2)} s apart`, { cols: n <= 3 ? n : Math.ceil(n / 2), tw: 640 });
+      moveFile(tmp, outPng);
+      noteImage(fp, outPng);
+      console.log(`${show(outPng)}  (${n} frames of ${what}, ${(span / n).toFixed(2)} s apart over ${span.toFixed(1)} s)`);
+      return 0;
+    } finally { await b.close(); dropTemp(d); }
+  }
+  /* many strips, one Chrome */
+  const specs = o.moving ? null : String(spec).split(',').map((x) => x.trim()).filter(Boolean);
+  if (specs) {
+    if (!specs.length) throw new UsageError('fable strip: empty shot list | fix: pass a,b.2,c');
+    for (const sp of specs) { const ps = sp.split('.'); if (ps.length > 2 || !ps[0]) throw new UsageError(`invalid shot spec "${sp}" (want <shot> or <shot>.<beat>) | fix: pass shot or shot.beat`); }
+    note({ only: specs.join(',') });
+  } else note({ only: '--moving' });
+  const T0 = Date.now(), b = await launch(), d = tempDir('fable_strip-');
   try {
     const { pg, info } = await loadFilm(b, fp);
-    const [i, s] = pickBeat(sw, bw, info.shots);
-    const bt = bw !== undefined ? s.beats[+bw - 1] : null, t0 = bt ? bt.start : 0, span = bt ? Math.min(bt.dur, s.dur - bt.start) : s.dur;
-    const items = [];
-    for (let k = 0; k < n; k++) {
-      const t = Math.min(s.dur, t0 + span * (k + 0.5) / n), png = join(d, `f${k}.png`);
-      await pg.eval(`__film.frame(${i}, null, { t: ${t} })`);
-      writeFileSync(png, await pg.shot('png'));
-      const at = [...s.beats].reverse().find((x) => x.start <= t + 1e-6) || s.beats[0];
-      items.push({ png, head: `${pad2(i + 1)}.${at.m + 1} ${s.id} · frame ${k + 1}/${n}`, tag: `${t.toFixed(2)} s` });
-    }
+    let picks;
+    if (specs) picks = specs.map((sp) => { const [sw, bw] = sp.split('.'); const [i, s] = pickBeat(sw, bw, info.shots); return { i, s, bt: bw !== undefined ? s.beats[+bw - 1] : null, why: null }; });
+    else picks = (await movingShots(pg, info.shots)).map(({ s, why, win }) => ({ i: s.i, s, bt: null, why, win }));
+    if (!picks.length) { console.log(`strip: no moving shots in ${fp.id} (no set, no c.carry glide, nothing changes on c.now inside a beat)`); return 0; }
     mkdirSync(fp.out, { recursive: true });
-    const outPng = join(fp.out, `strip-${s.id}${bt ? '-b' + (bt.m + 1) : ''}.png`), tmp = join(d, 'strip.png');
-    const what = bt ? `beat ${bt.m + 1} of shot ${s.id}` : `shot ${s.id}`;
-    await tiles(pg, items, tmp, `${info.name} · ${what} · ${n} mid-motion frames, ${(span / n).toFixed(2)} s apart`, { cols: n <= 3 ? n : Math.ceil(n / 2), tw: 640 });
-    moveFile(tmp, outPng);
-    noteImage(fp, outPng);
-    console.log(`${show(outPng)}  (${n} frames of ${what}, ${(span / n).toFixed(2)} s apart over ${span.toFixed(1)} s)`);
+    const rows = [], lines = [], frs = [];
+    for (let k = 0; k < picks.length; k++) frs.push(await stripFrames(pg, d, picks[k].s, picks[k].i, picks[k].bt, n, `r${k}`, picks[k].win));   /* every frame first: tiles() leaves the film page */
+    for (let k = 0; k < picks.length; k++) {
+      const { s, bt, why } = picks[k], fr = frs[k];
+      const outPng = join(fp.out, `strip-${s.id}${bt ? '-b' + (bt.m + 1) : ''}.png`), tmp = join(d, `strip-${k}.png`);
+      await tiles(pg, fr.items, tmp, `${info.name} · ${fr.what} · ${n} mid-motion frames, ${(fr.span / n).toFixed(2)} s apart`, { cols: n <= 3 ? n : Math.ceil(n / 2), tw: 640 });
+      moveFile(tmp, outPng);
+      noteImage(fp, outPng);
+      rows.push(...fr.items.map((it, j) => (j === 0 ? { ...it, head: `${it.head}${why ? ' · ' + why : ''}` } : it)));
+      lines.push(`${show(outPng)}  (${n} frames of ${fr.what}${why ? ', moves by ' + why : ''})`);
+    }
+    const sheet = join(fp.out, specs ? 'strip-multi.png' : 'strip-moving.png'), tmp = join(d, 'sheet.png');
+    await tiles(pg, rows, tmp, `${info.name} · ${specs ? picks.length + ' strips' : picks.length + ' moving shots'} · ${n} frames each, one row per ${specs ? 'strip' : 'shot'}`, { cols: n, tw: n <= 5 ? 384 : 288 });
+    moveFile(tmp, sheet);
+    noteImage(fp, sheet);
+    const keep = MAX_LINES - 2;
+    for (const l of lines.slice(0, keep)) console.log(l);
+    if (lines.length > keep) console.log(`  +${lines.length - keep} more strips in ${show(fp.out)}`);
+    console.log(`${specs ? 'strips' : 'moving'}: ${show(sheet)}  (${picks.length} ${specs ? 'strip' : 'shot'}${picks.length === 1 ? '' : 's'} x ${n} frames, one Chrome, wall ${((Date.now() - T0) / 1000).toFixed(1)} s)`);
     return 0;
   } finally { await b.close(); dropTemp(d); }
 }
@@ -723,7 +913,8 @@ async function buildRun(fp, o = {}) {
       mkdirSync(join(bundle, 'films'), { recursive: true });
       copyFileSync(fp.file, join(bundle, 'films', `${fp.id}.js`));
       writeFileSync(join(bundle, 'cloud.js'), `window.FABLE_CLOUD = ${JSON.stringify({ fps: FPS, pick, durations: silent ? {} : fr.durations })};\n`);
-      const q = new URLSearchParams({ film: `../films/${fp.id}.js`, f: fp.id, shot: '1', info: '1', ll: '1', cloud: '../cloud.js', ...(process.env.FABLE_THEME ? { t: process.env.FABLE_THEME } : {}) }).toString();
+      const uses = useFiles(fp).map((f, k) => { const rel = `use/${k}-${f.split(/[\\/]/).pop()}`; mkdirSync(join(bundle, 'use'), { recursive: true }); copyFileSync(f, join(bundle, rel)); return `../${rel}`; });
+      const q = new URLSearchParams({ film: `../films/${fp.id}.js`, f: fp.id, shot: '1', info: '1', ll: '1', cloud: '../cloud.js', ...useParam(uses), ...(process.env.FABLE_THEME ? { t: process.env.FABLE_THEME } : {}) }).toString();
       await Promise.all(ws.slice(1).map((b) => b.close())); ws.length = 1;
       out.line(`cloud: ${NF} frames to Cloud Run (${o.tasks || 'auto'} tasks)`);
       try {

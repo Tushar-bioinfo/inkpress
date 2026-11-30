@@ -134,6 +134,23 @@
     if (out.length < 2) out.push([out[0][0], out[0][1]]);
     return out;
   };
+  /* K.tweenBox(a, b, u, lift) — a box on its way from box a to box b, u = 0..1 (drive u with a scene number: the
+     beat's `as` gives the easing). Size moves evenly; the centre goes along an arc that bulges `lift` px at u = 0.5,
+     to the left of the way it travels as seen on screen (up for left to right, to the right for top to bottom;
+     negative = the other side), or along the vector lift = [lx, ly]. Boxes are { x, y, w, h } (cx, cy, r, b are
+     filled in). Gives { x, y, w, h, cx, cy, r, b, u, air }, air = 0..1..0 how high on the arc (for a shadow or a
+     lean). A row of a table that flies to its group, a card that is dealt, a patch of an image that becomes a token. */
+  K.tweenBox = function (a, b, u, lift) {
+    function full(q) { return { x: +q.x, y: +q.y, w: +q.w || 0, h: +q.h || 0 }; }
+    if (!a || !b) throw new Error('Fable.kit.tweenBox: give two boxes { x, y, w, h }');
+    a = full(a); b = full(b); u = Math.max(0, Math.min(1, +u || 0));
+    var acx = a.x + a.w / 2, acy = a.y + a.h / 2, bcx = b.x + b.w / 2, bcy = b.y + b.h / 2, dx = bcx - acx, dy = bcy - acy, d = Math.hypot(dx, dy);
+    var air = 4 * u * (1 - u), lx = 0, ly = 0;
+    if (Array.isArray(lift)) { lx = +lift[0] || 0; ly = +lift[1] || 0; }
+    else if (lift && d > 1e-9) { lx = dy / d * lift; ly = -dx / d * lift; }
+    var w = a.w + (b.w - a.w) * u, h = a.h + (b.h - a.h) * u, cx = acx + dx * u + lx * air, cy = acy + dy * u + ly * air;
+    return { x: cx - w / 2, y: cy - h / 2, w: w, h: h, cx: cx, cy: cy, r: cx + w / 2, b: cy + h / 2, u: u, air: air };
+  };
   /* ---- a real thing and the medium around it (pure: nothing drawn; L.figure, L.flow, L.eddies and L.along draw).
      All of it is a pure function of its arguments: the same numbers give the same picture, in any frame order. */
 
@@ -164,6 +181,74 @@
       out.push([cx + q * Math.cos(a), cy - q * Math.sin(a)]);
     }
     return out;
+  });
+
+  /* Fable.geo.cam3d({ yaw, pitch, roll, cx, cy, k, persp }) — a still camera on a small 3D world (pure, nothing drawn).
+     World axes: x to the right, y up, z towards the viewer; angles in degrees, right-handed (positive = counter-
+     clockwise when the axis points at you). The camera turns the world by yaw (about y: + turns it counter-clockwise
+     seen from above, its right side swings away from you), then pitch (about x: + looks down from above, so the near
+     side drops on screen), then roll (about z: + turns the picture counter-clockwise on screen). cx, cy = the screen point
+     of the world origin; k = px per world unit; persp = the camera's distance in world units (0 = no perspective).
+       rot(p, axis, deg)   p = [x, y, z] turned about axis ('x' | 'y' | 'z' | [ax, ay, az] through the origin)
+       turn(p)             p as the camera sees it (yaw, pitch, roll applied) -> [x, y, z]
+       project(p)          -> [sx, sy, depth]: the screen point, depth = the turned z (larger = nearer the viewer)
+       splitDepth(pts, { at: 0, closed })   a 3D polyline cut where its depth crosses `at` -> { front: [run, ...],
+                           back: [run, ...] }, each run [[sx, sy], ...] ready for L.path; the cut points are shared.
+                           closed: true (or first point = last) joins the runs across the start.
+     Inks overprint, they do not cover: only paper hides what is behind. A ring that passes behind and in front of a
+     body: draw the ring whole (one closed L.path of the projected points: no seam), then the body knocked out of it
+     (its outline filled 'paper', then filled in its ink), then the front runs inside L.within(S, bodyOutline, fn), so
+     they print over the body. Give those L.path calls wobble: 0 and cap: 'butt', so the whole ring and its runs lie
+     on the same line. */
+  addGeo('cam3d', function (o) {
+    o = o || {};
+    var R = Math.PI / 180, cx = o.cx == null ? 960 : +o.cx, cy = o.cy == null ? 540 : +o.cy, k = o.k == null ? 1 : +o.k, D = +o.persp || 0;
+    function axisOf(a) {
+      var v = a === 'x' ? [1, 0, 0] : a === 'y' ? [0, 1, 0] : a === 'z' ? [0, 0, 1] : a, h = Math.hypot(v[0], v[1], v[2]);
+      if (!h) throw new Error('Fable.geo.cam3d: rot needs an axis: x, y, z or [ax, ay, az]');
+      return [v[0] / h, v[1] / h, v[2] / h];
+    }
+    /* Rodrigues: p cos + (u x p) sin + u (u . p)(1 - cos) */
+    function rot(p, axis, deg) {
+      var u = axisOf(axis), a = (+deg || 0) * R, c = Math.cos(a), s = Math.sin(a), d = u[0] * p[0] + u[1] * p[1] + u[2] * p[2];
+      return [p[0] * c + (u[1] * p[2] - u[2] * p[1]) * s + u[0] * d * (1 - c),
+        p[1] * c + (u[2] * p[0] - u[0] * p[2]) * s + u[1] * d * (1 - c),
+        p[2] * c + (u[0] * p[1] - u[1] * p[0]) * s + u[2] * d * (1 - c)];
+    }
+    var yaw = +o.yaw || 0, pitch = +o.pitch || 0, roll = +o.roll || 0;
+    function turn(p) { return rot(rot(rot([+p[0] || 0, +p[1] || 0, +p[2] || 0], 'y', yaw), 'x', pitch), 'z', roll); }
+    function project(p) {
+      var q = turn(p), f = D > 0 ? D / Math.max(1e-6, D - q[2]) : 1;
+      return [cx + k * q[0] * f, cy - k * q[1] * f, q[2]];
+    }
+    function splitDepth(pts, so) {
+      so = so || {};
+      var at = +so.at || 0, front = [], back = [], R = pts.slice(), P = pts.map(project), n = P.length, run = null, side = null, i;
+      if (!n) return { front: front, back: back };
+      var closed = so.closed != null ? !!so.closed : n > 2 && pts[0][0] === pts[n - 1][0] && pts[0][1] === pts[n - 1][1] && pts[0][2] === pts[n - 1][2];
+      if (closed && !(P[0][0] === P[n - 1][0] && P[0][1] === P[n - 1][1])) { P.push(P[0]); R.push(R[0]); n++; }
+      function put(p) { run.push([p[0], p[1]]); }
+      for (i = 0; i < n; i++) {
+        var p = P[i], sd = p[2] >= at;
+        if (run && sd !== side) {
+          /* the depth crosses `at` between i - 1 and i: cut there. The cut point is found on the 3D segment (depth is
+             linear along it, turned or not) and then projected. Mixing the two projected ends is right only without
+             perspective: with persp > 0 the screen point does not move evenly with depth, and the cut slides along
+             the line (a foreground piece would end up behind its subject). */
+          var a = P[i - 1], ra = R[i - 1], rb = R[i], t = (at - a[2]) / (p[2] - a[2]);
+          var m = project([(+ra[0] || 0) + ((+rb[0] || 0) - (+ra[0] || 0)) * t, (+ra[1] || 0) + ((+rb[1] || 0) - (+ra[1] || 0)) * t, (+ra[2] || 0) + ((+rb[2] || 0) - (+ra[2] || 0)) * t]);
+          put(m); (side ? front : back).push(run); run = [[m[0], m[1]]];
+        }
+        if (!run) run = [];
+        side = sd; put(p);
+      }
+      (side ? front : back).push(run);
+      /* closed: the last run and the first are one run if they are on the same side */
+      var all = side ? front : back;
+      if (closed && all.length > 1 && (P[0][2] >= at) === side) { var last = all.pop(); all[0] = last.concat(all[0].slice(1)); }
+      return { front: front.filter(function (r) { return r.length > 1; }), back: back.filter(function (r) { return r.length > 1; }) };
+    }
+    return { rot: rot, turn: turn, project: project, splitDepth: splitDepth, yaw: yaw, pitch: pitch, roll: roll, cx: cx, cy: cy, k: k, persp: D };
   });
 
   function lens(pts) { var c = [0]; for (var i = 1; i < pts.length; i++) c.push(c[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return c; }

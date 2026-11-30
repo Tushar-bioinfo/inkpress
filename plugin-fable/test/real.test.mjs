@@ -1,6 +1,6 @@
 // Real things and the medium around them: the pose frame, marks along a path, the flow field and its stream lines,
 // the travelling wave, the streaks of L.flow, the action-word list, and (in Chrome) L.figure, L.within, L.shade,
-// L.shine, L.texture, L.along, L.lens, L.flow, L.eddies, the paper knock-out, the scene clock c.now and the two
+// L.shine, L.texture (all seven kinds), L.along, L.lens, L.flow, L.eddies, the paper knock-out, the scene clock c.now and the two
 // rules textOnFigure and saidNotShown.   node test/real.test.mjs
 // Part 1 needs Node only. Part 2 needs Chrome (as smoke.sh does). The throw-away project is made under $FABLE_TMP
 // or the system temp folder and removed at the end; nothing is written inside the plugin.
@@ -148,9 +148,13 @@ film('kit', `(function () {
           L.texture(S, body, 'scuff', { n: 12 });
           L.texture(S, body, 'stipple', { n: 12, color: 'a2' });
           L.texture(S, body, 'grain', { angle: 20 });
-          L.texture(S, body, 'hatch', { angle: 90, color: 'a2' });
+          L.texture(S, body, 'hatch', { angle: 90, color: 'a2', cross: true });
+          L.texture(S, body, 'weave', { folds: 2 });
+          L.texture(S, body, 'contour', { n: 99, grade: 1 });
+          L.texture(S, body, 'rays', { n: 12, color: 'a2' });
         });
         L.shade(S, body, { light: 135 });
+        L.shade(S, body, { light: 135, kind: 'lines' });
         L.shine(S, body, { light: 135 });
         L.shine(S, body, { kind: 'rim' });
         L.label(S, 'own', P.x, P.y, { size: 44 });
@@ -208,6 +212,52 @@ film('onfig', `(function () {
     { say: 'Six seven eight nine ten.', show: 'on', allow: ['textOnFigure'], set: { x: { to: 600, as: 'step' } } } ] }] });
 })();`);
 
+/* L.table in a real film: every kind, a row that flies (K.tweenBox) leaving a ghost, a wash band that moves; the
+   rules and frames of the table never trip the text checks. Pale fills print as washes (no dot screen) unless asked. */
+film('table', `(function () {
+  var K = Fable.kit;
+  function draw(S, c) {
+    var L = Fable.look, fly = c.v('fly', 0), band = c.v('band', 0);
+    var t = L.table(S, { cols: ['name', 'city', 'score'], rows: [['Ann', 'Oslo', 12], ['Bo', null, 7.5], ['Cy', 'Rome', NaN], ['Di', 'Pune', 3]], x: 300, y: 160, size: 52, index: true });
+    window.__t = { box: t.box, rowH: t.rowH, colX: t.colX };
+    c.part('table', function () {
+      t.draw({ skip: [1], each: function (r, c2) { return c2 === -1 && r === 0 ? { kind: 'key' } : r === 2 && c2 === 2 ? { kind: 'missing' } : r === Math.round(band) && r >= 0 ? { kind: 'wash' } : null; } });
+    });
+    c.part('ghost', function () { t.row(1).draw({ kind: 'ghost' }); });
+    c.part('flyer', function () {
+      var a = t.row(1).box, b = { x: 1180, y: 600, w: a.w, h: a.h }, q = K.tweenBox(a, b, fly, 120);
+      t.row(1).draw({ dx: q.x - a.x, dy: q.y - a.y, kind: 'wash', color: 'a2', tone: 0.2 });
+    });
+    c.part('swatch', function () { L.block(S, 1300, 160, 200, 120, { tone: 0.3 }); L.block(S, 1540, 160, 200, 120, { tone: 0.3, screen: 'dot' }); });
+  }
+  Fable.film({ id: 'table', name: 'Table', ${HEAD}, shots: [{ id: 'a', scene: 's', draw: draw, beats: [
+    { say: 'One two three four five.', show: ['table', 'swatch'], focus: 'table' },
+    { say: 'Six seven eight nine ten.', show: ['ghost', 'flyer'], set: { fly: { to: 1, over: 2, as: 'linear' }, band: { to: 3, over: 2, as: 'linear' } } } ] }] });
+})();`);
+
+/* tooManyWords and L.table: the cells of a table are data, not prose (the 'table' film above lights 12 word cells and
+   needs no allow). A wall of word cells (more than 30 lit) still fails, and so does a sentence set in a cell. */
+film('wall', `(function () {
+  var W = ['ant', 'bee', 'cat', 'dog', 'eel', 'fox', 'gnu', 'hen'];
+  function draw(S, c) {
+    var L = Fable.look;
+    c.part('grid', function () {
+      L.table(S, { cols: ['one', 'two', 'three', 'four'], rows: W.map(function (w) { return [w, w + 's', 'big ' + w, 'no']; }), cy: 540, size: 40 }).draw();
+    });
+    c.part('prose', function () {
+      L.table(S, { cols: 2, rows: [['note', 'this cell holds one whole long sentence here']], cy: 540, size: 40 }).draw();
+    });
+    c.part('few', function () {
+      L.table(S, { cols: ['name', 'kind'], rows: [['New York City', 'port'], ['Rome', 'old town']], cy: 540, size: 44 }).draw();
+      L.label(S, 'two towns', 960, 880, { size: 44 });
+    });
+  }
+  Fable.film({ id: 'wall', name: 'Wall', ${HEAD}, shots: [{ id: 'a', scene: 's', draw: draw, beats: [
+    { say: 'One two three four five.', show: 'grid', focus: 'grid' },
+    { say: 'Six seven eight nine ten.', hide: 'grid', show: 'prose', focus: 'prose' },
+    { say: 'One two three four five.', hide: 'prose', show: 'few', focus: 'few' } ] }] });
+})();`);
+
 /* saidNotShown: an action is named over a frozen picture -> a hint. A reveal, a moving number, a medium on the scene
    clock and a clause with no action are quiet; a card is never tested. */
 film('said', `(function () {
@@ -239,7 +289,7 @@ try {
     const { pg } = await T.loadFilm(b, T.filmPaths(PROJ, 'kit'), { silent: true });
     const at = async (when) => { await pg.eval(`__film.frame(0, null, ${JSON.stringify(when)})`); return pg.eval('window.__r'); };
     const fills = `(function () { var g = document.querySelector('g[data-part="thing"]'); return [].map.call(g.querySelectorAll('path'), function (p) { return p.getAttribute('d'); }).join('|').length; })()`;
-    const B2 = 5 / 2.4 + 0.5;
+    const B2 = 5 / 2.9 + 0.5;   /* beat 2 starts after 5 words at TIMING.wps = 2.9, plus TIMING.est */
     let r = await at({ t: 0.5 });
     ok(near(r.now, 0.5) && near(r.x, 500), 'c.now is the scene clock', r.now);
     ok(near(r.box.x, 300, 3) && near(r.box.w, 400, 6) && near(r.box.cy, 540, 3), 'L.figure returns the box of the thing (what is cut to it does not grow the box)', r.box);
@@ -258,7 +308,7 @@ try {
     ok(dom.grouped === 0, 'a cut never wraps a blended run in a group (the two inks still print over what lies under)', dom.grouped);
     ok(dom.ko >= 4, "colour 'paper' is a knock-out: the paper as printed, laid over the ink", dom.ko);
     ok(dom.airPaths === 4, 'one element each for the faint lines, the streaks, the dots and the eddies, however many there are', dom.airPaths);
-    ok(dom.evenodd >= 2, 'L.shade and the rim of L.shine are cut as rings', dom.evenodd);
+    ok(dom.evenodd >= 1, 'the flat L.shade is cut as a ring (the dark side only)', dom.evenodd);
     /* the medium moves with the scene clock, with no `set` */
     const airAt = async (t) => { await at({ t }); return pg.eval(`document.querySelector('g[data-part="air"]').innerHTML.length + ':' + document.querySelector('g[data-part="air"]').innerHTML.slice(-400)`); };
     const a1 = await airAt(0.5), a2 = await airAt(0.9), a3 = await airAt(0.5);
@@ -272,7 +322,32 @@ try {
     ok(Math.abs(f1 - f2) < f1 * 0.12 && seeds1 === seeds2, 'a moving, turning figure keeps its marks and its seeds (no shimmer)', [f1, f2]);
     const l = await pg.eval('__film.lintBeat(0, 0)');
     ok(!l.issues.some((x) => x.rule === 'textOnFigure') && !l.issues.some((x) => x.rule === 'textOnLine'), 'own text on its figure, and text in a lens, are clean', l.issues);
+    /* the surfaces print through plate grain: no texture or shine mark is a bare vector (each sits in a filtered run) */
+    const marks = await pg.eval(`(function () {
+      var g = document.querySelector('g[data-part="thing"]'), raw = [].filter.call(g.querySelectorAll('path'), function (p) { return /Z/.test(p.getAttribute('d') || '') && p.getAttribute('fill') && p.getAttribute('fill') !== 'none'; });
+      return { circles: [].filter.call(g.querySelectorAll('path'), function (p) { return /a[0-9.]+ [0-9.]+ 0 1 0/.test(p.getAttribute('d') || ''); }).length,
+        bare: raw.filter(function (p) { var e = p; while (e && e !== g) { if (e.getAttribute && e.getAttribute('filter')) return false; e = e.parentNode; } return true; }).length };
+    })()`);
+    ok(marks.circles === 0, 'L.texture and L.shine stamp no vector circles (grit and flecks are irregular)', marks);
+    ok(marks.bare === 0, 'every texture, shine and fill mark prints through a grain filter', marks);
   } finally { await b.close(); }
+  try {
+    const b2 = await launch();
+    try {
+      const { pg } = await T.loadFilm(b2, T.filmPaths(PROJ, 'table'), { silent: true });
+      await pg.eval('__film.frame(0, null, { t: 0.5 })');
+      const d = await pg.eval(`(function () {
+        var svg = document.querySelector('svg'), sw = document.querySelector('g[data-part="swatch"]'), tb = document.querySelector('g[data-part="table"]');
+        var dots = function (g) { return [].filter.call(g.querySelectorAll('path'), function (p) { return /a[0-9.]+ [0-9.]+ 0 1 0/.test(p.getAttribute('d') || ''); }).length; };
+        var tint = [].filter.call(sw.querySelectorAll('g[opacity]'), function (g) { return +g.getAttribute('opacity') > 0.3 && +g.getAttribute('opacity') < 0.4; }).length;
+        return { tableDots: dots(tb), swatchDots: dots(sw), tint: tint };
+      })()`);
+      ok(d.tableDots === 0 && d.tint >= 1, 'a pale fill and a table wash print as a wash (one run at the tone), no dots', d);
+      ok(d.swatchDots === 1, "screen: 'dot' still prints its dots when asked", d);
+      const tb = await pg.eval('window.__t');
+      ok(tb.box.w > 600 && tb.colX.length === 3, 'L.table lays out in Chrome (real type measures)', tb);
+    } finally { await b2.close(); }
+  } catch (e) { if (!(e && e.constructor && e.constructor.name === 'EnvError')) { bad++; console.log('FAIL table in Chrome: ' + (e && e.stack || e)); } }
 } catch (e) {
   if (e && e.constructor && e.constructor.name === 'EnvError') { chrome = false; console.log(`real look: skipped, no Chrome (${String(e.message).split('|')[0].trim()})`); }
   else { bad++; console.log('FAIL look in Chrome: ' + (e && e.stack || e)); }
@@ -281,11 +356,21 @@ try {
 if (chrome) {
   let r = fable('check', 'onfig', '--verbose');
   ok(r.code === 1 && /01\.2 a FAIL textOnFigure "ON IT" figure=thing .*\| fix: a name or a formula sits on a drawn thing/.test(r.out), 'textOnFigure: a name on a figure fails, with its fix', r.out);
-  ok(!/01\.[1-4] a FAIL textOnFigure "(STAMP|BESIDE|CHIP)"/.test(r.out) && !/"STAMP"/.test(r.out), "textOnFigure: the figure's own mark, a name beside it and a name on a plain block are clean", r.out);
+  ok(!/01\.[1-4] a FAIL textOnFigure "(STAMP|BESIDE|CHIP)"/.test(r.out) && !/01\.[1-4] a [A-Z]+ \w+ [^\n]*"STAMP"/.test(r.out), "textOnFigure: the figure's own mark, a name beside it and a name on a plain block are clean", r.out);
+  ok(/01\.5 a FAIL textOverlap "STAMP" "BESIDE" \(mid-beat, [^)]+\)/.test(r.out), "mid-beat crossing: the moving figure's mark runs over the name beside it, and fails with no voice", r.out);
   ok(/01\.3 a FAIL textOnFigure "GLASS"/.test(r.out) && /01\.4 a FAIL textOnFigure "VIEW" figure=lens/.test(r.out), 'textOnFigure: a name on an L.within outline and on the window of an L.lens', r.out);
   ok(/01\.5 a FAIL textOnFigure "BESIDE".*\(mid-beat\)/.test(r.out), 'textOnFigure: a figure that passes under a name in the middle of a beat', r.out);
   ok(!/01\.6 a FAIL/.test(r.out) && /01\.6 a ALLOW textOnFigure "ON IT"/.test(r.out), 'textOnFigure: allow on the beat', r.out);
   ok(/check: \d+ ok, 1 allow, 4 fail, /.test(r.out), 'textOnFigure: four beats fail, one is allowed, the clean one passes', r.out);
+
+  r = fable('check', 'table', '--verbose');
+  ok(r.code === 0 && !/textOnLine|textNearLine|textOverlap|lowContrast/.test(r.out), 'L.table: plain, key, wash, ghost, missing and a flying row pass the text checks (mid-beat too)', r.out);
+
+  ok(!/tooManyWords/.test(r.out), 'tooManyWords: the cells of an L.table are data; a 4 x 3 table with an index needs no allow', r.out);
+  r = fable('check', 'wall', '--verbose');
+  ok(/01\.1 a FAIL tooManyWords cells=36 limit=30/.test(r.out), 'tooManyWords: a wall of word cells (36 lit, limit 30) still fails', r.out);
+  ok(/01\.2 a FAIL tooManyWords words=8 limit=6/.test(r.out), 'tooManyWords: a sentence set in a cell counts as prose', r.out);
+  ok(!/01\.3 a (FAIL|ALLOW) tooManyWords/.test(r.out), 'tooManyWords: short names in cells (up to 3 words each) plus a 2-word label are clean', r.out);
 
   r = fable('check', 'said', '--verbose');
   ok(r.code === 0 && /02\.2 a WARN saidNotShown says=pushes \| fix: the voice names an action and the picture does not change/.test(r.out), 'saidNotShown: an action over a frozen picture is a hint, never a fail', r.out);

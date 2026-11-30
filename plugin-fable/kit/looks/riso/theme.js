@@ -2,11 +2,13 @@
 
    Two inks on warm paper, nothing else: fluorescent pink #FF4F8B and violet-blue #3D2DA8 on #F1EBDD.
    No outlines, no black. Inks multiply, so plum appears only where a pink thing and a violet thing truly share
-   space. Tints are halftones of the two inks, never a third flat colour.
+   space. Tints are thin washes of the two inks (or halftones, when asked), never a third flat colour.
 
    PLATES   every pink draw goes on the pink plate (textures inkP / inkBigP / dotP), everything else on the violet
             plate (inkV / inkBigV / dotV). Separate texture names keep the plates in separate groups, so the multiply
             happens BETWEEN plates and never inside one plate (same ink over same ink prints once).
+            A pale fill (tone < 1) is a wash of the ink through the plate's fine grain (washV / washP); a coarse dot or
+            line screen is printed only when a call asks for it (screen: 'dot' | 'line').
    OFFSET   one misregistration everywhere: the pink plate sits MIS = [6, 5] px right and down of the violet plate
             (two-plate numerals, two-plate tiles, the mark, the registration marks).
    TYPE     numerals / cards: 'Big Shoulders Display' 900 on both plates. Words: 'Space Grotesk' 600 caps, violet
@@ -27,10 +29,11 @@
      L.eq(S, tex, x, y, { size=72, color='a2', anchor='middle', baseline='middle' })   bold KaTeX, centred on y
      L.eqRow(S, [tex...], cx, cy, { size=72, gap=size*0.1 })               -> [{ tex, box, draw(o) }], draws nothing;
                                                                           a term starting with ^ or _ hangs on the one before
-     L.block(S, x, y, w, h, { color='a2', tone, seed })                   flat plate, or halftone when tone < 1
+     L.block(S, x, y, w, h, { color='a2', tone, screen, seed })           flat plate, or a wash when tone < 1
      L.disc(S, x, y, r=14, { color='a2', hollow, tone })
      L.line(S, x1, y1, x2, y2, { color='a2', w='data'|'thin'|'guide'|px, dash, lint })
-     L.path(S, pts, { color='a2', w='data', closed, fill, stroke, lint })  fill: role, true (a2) or { color, tone }
+     L.path(S, pts, { color='a2', w='data', closed, fill, stroke, lint, cap })  fill: role, true (a2) or { color, tone, screen };
+                                                                          cap 'butt' = square ends (two runs that meet)
      L.axes(S, box, { x: { dom, ticks, label, fmt }, y: {...}, xAxis, yAxis })   -> { sx, sy, box }
                                                                           lines, curves, axis lines, arrow shafts
                                                                           and arcs count for the textOnLine check (a
@@ -55,13 +58,22 @@
      L.row(S, items, cx, cy, { size=110, maxW=1680, gap, h, color, caps=false })   -> [{ text, box, draw({ color, tone, dx, dy }) }], draws nothing;
                                                                           chips shrink together until the row fits maxW
      L.axes(S, box, { x, measure: true }) = scales only, draws nothing; no y (or y: false) = a number line at box.b
-     tone everywhere = ink coverage of a halftone: 0.04 palest .. 0.9; 1 or left out = flat full ink (a3 alone: 0.32)
+     tone everywhere = ink coverage: 0.04 palest .. 0.9; 1 or left out = flat full ink (a3 alone: 0.32). A pale fill
+                       is a WASH: the ink laid thin through its plate's fine grain (no dots, no shimmer on video).
+                       screen: 'dot' | 'line' | { kind, pitch } on any fill = a coarse halftone instead, only when asked
+     L.table(S, { cols, rows, x, y, colW, rowH, index, header, size, align, pad, seed })   -> a measured table, draws
+                                                                          nothing; .draw(o), .drawHeader(o), .row(r),
+                                                                          .col(c), .cell(r, c) each draw(o) with kind
+                                                                          plain | key | wash | ghost | missing (see its code);
+                                                                          set as a page of a book: open head, weighted
+                                                                          rules, hairlines, numbers on the decimal point
      real things and the medium round them (each call has its full comment above its code, below):
      L.figure(S, name, { x, y, k, turn }, fn(P))                          one real thing in its own units; stable grain
      L.within(S, pts, fn, { smooth })                                     drawing cut to an outline
-     L.shade(S, pts, { light=135, depth=0.16, color='a2', tone })         the side away from the light, overprinted
-     L.shine(S, pts, { light=135, kind='glint'|'rim', size, at })         light on a smooth surface, cut out in paper
-     L.texture(S, pts, 'scuff'|'stipple'|'grain'|'hatch', { n, size, w, angle, gap, color='paper' })
+     L.shade(S, pts, { light=135, depth=0.16, color='a2', kind='flat'|'lines', tone })   the side away from the light, overprinted
+     L.shine(S, pts, { light=135, kind='glint'|'rim', size, at })         light on a glossy surface: a slim sliver or a rim hairline, in paper
+     L.texture(S, pts, 'grain'|'hatch'|'stipple'|'weave'|'contour'|'rays'|'scuff', { color='paper', gap, w, size, n, angle, grade, light })
+                                                                          engraved marks, fine and even; grade = the light models the form
      L.along(S, pts, { pitch=40, mark='tick'|'slant'|'dash'|'dot'|fn, len, w=5, slant, side, shift, color })
      L.lens(S, { at, r=36, to, R=250, color }, fn(Z))                     a magnifier window
      L.flow(S, lines, { t, dash=0.22, every=0.9, w=6, color, base=0.22, dots, speed, via })   a medium that moves
@@ -94,6 +106,12 @@
   var INK = { freq: 1.35, oct: 2, gain: 3.2, bias: 2.95, disp: 0.55 };
   var INKBIG = { freq: 1.2, oct: 2, gain: 3.0, bias: 2.78, disp: 0.7 };
   var DOT = { freq: 1.1, oct: 1, gain: 2.2, bias: 2.2, disp: 0.45 };
+  /* WASH: the grain of a pale tint (tone < 1). Fine (no blotches that could swim on video) and soft: the noise only
+     thins the ink (alpha about 0.55 .. 1), it opens few holes. The run's opacity gives the tone. */
+  var WASH = { freq: 1.05, oct: 2, gain: 2.1, bias: 1.95, disp: 0.5 };
+  /* KNOCK: a mark cut out of the ink in paper (a scuff, a glint), as it prints: ragged edge, ink still showing
+     through here and there */
+  var KNOCK = { freq: 1.0, oct: 2, gain: 2.4, bias: 2.25, disp: 0.9 };
   function plate(t, seed) { return Object.assign({}, t, seed ? { seed: seed } : {}); }
 
   var penB = function (mul) { return function (w, extra) { return Object.assign({ w: w, amp: 0.3, freq: 0.45, tex: 'inkV', blend: mul, cap: 'butt', color: 'a2' }, extra || {}); }; };
@@ -117,7 +135,8 @@
     tex: {
       inkV: plate(INK), inkP: plate(INK, 11),
       inkBigV: plate(INKBIG), inkBigP: plate(INKBIG, 11),
-      dotV: plate(DOT), dotP: plate(DOT, 11)
+      dotV: plate(DOT), dotP: plate(DOT, 11),
+      washV: plate(WASH), washP: plate(WASH, 11), knock: plate(KNOCK, 5)
     },
     texText: null, texDisplay: 'inkBigV',
     pens: {
@@ -150,10 +169,30 @@
     return pen(w, Object.assign({ tex: tex(S, c), blend: blendOf(S, c) }, extra || {}));
   }
   function penCol(S, c) { return isKo(c) ? koOf(S) : isPink(S, c) ? 'a1' : 'a2'; }
-  function screen(S, c, tone, o) {
-    o = o || {};
-    var pink = isPink(S, c), pitch = o.pitch || 12, t = Math.max(0.04, Math.min(0.9, tone));
-    return { kind: 'halftone', color: pink ? 'a1' : 'a2', pitch: pitch, r: pitch * Math.sqrt(t / Math.PI), angle: pink ? 67 : 22, tex: 'dot' + (pink ? 'P' : 'V'), blend: pink ? pal(S).dk : pal(S).mul };
+  /* a pale fill (tone < 1). Default: a WASH, the ink laid thin (coverage = tone) through the fine grain of its plate,
+     no dots: it reads as printed, stays clean behind words and does not shimmer on video. A dot or line screen only
+     when asked: o.screen = 'dot' | 'line' | { kind: 'dot' | 'line', pitch } (pitch in px, default 12). */
+  function screen(S, c, tone, how) {
+    var pink = isPink(S, c), t = Math.max(0.04, Math.min(0.9, tone)), kind = how && (how.kind || how);
+    var base = { color: pink ? 'a1' : 'a2', blend: pink ? pal(S).dk : pal(S).mul };
+    if (kind === 'dot' || kind === 'line') {
+      var pitch = (how && how.pitch) || 12, ang = pink ? 67 : 22;
+      if (kind === 'line') return Object.assign(base, { kind: 'hatch', gap: pitch, lw: Math.max(1, pitch * t), angle: ang, jit: 0, tex: 'dot' + (pink ? 'P' : 'V'), pitch: pitch });
+      return Object.assign(base, { kind: 'halftone', pitch: pitch, r: pitch * Math.sqrt(t / Math.PI), angle: ang, tex: 'dot' + (pink ? 'P' : 'V') });
+    }
+    return Object.assign(base, { kind: 'tint', tone: washTone(t), tex: 'wash' + (pink ? 'P' : 'V') });
+  }
+  /* the wash grain thins the ink a little (about 0.85 of it on average): print the opacity a touch higher, so a wash
+     of tone t weighs what a halftone of coverage t weighed */
+  function washTone(t) { return Math.min(1, t * 1.12); }
+  /* what a wash of tone t looks like on paper, on average (for the contrast of a word laid on it) */
+  function washOn(S, c, t) { var P = pal(S), ink = isPink(S, c) ? PINK : P.ink; return C.mix(P.paper, P.night ? scr(P.paper, ink) : C.multiply(P.paper, ink), Math.min(1, t)); }
+  /* the palest tone at or under t that keeps a violet word on it legible (contrast 3 for a big word, 4.5 for a small
+     one, with a little room) */
+  function legible(S, c, t, size) {
+    var need = (size >= 60 ? 3 : 4.5) + 0.3, ink = pal(S).ink;
+    while (t > 0.06 && C.contrast(ink, washOn(S, c, washTone(t))) < need) t -= 0.02;
+    return t;
   }
   /* one screen per plate across the whole page: the kernel lays halftone dots around the centre of the box it is
      given, so hand it a box whose centre sits on the page-wide screen lattice (grown so it still covers the shape) */
@@ -185,7 +224,7 @@
     return [[x + (r() - 0.5) * j, y + (r() - 0.5) * j], [x + w + (r() - 0.5) * j, y + (r() - 0.5) * j], [x + w + (r() - 0.5) * j, y + h + (r() - 0.5) * j], [x + (r() - 0.5) * j, y + h + (r() - 0.5) * j]];
   }
   /* paint a polygon in a colour state: flat plate, halftone (tone < 1), a3 = violet halftone, mix = both plates */
-  function paint(S, pts, c, tone, seed, smooth) {
+  function paint(S, pts, c, tone, seed, smooth, how) {
     var o = { stroke: false, smooth: !!smooth, seed: seed };
     c = c || 'a2';
     solid(S, pts);
@@ -197,8 +236,8 @@
       return;
     }
     if (tone != null && tone < 1) {
-      var sp = screen(S, c, tone);
-      S.fill({ d: smooth ? G.smooth(pts, true) : G.poly(pts, true), bb: onLattice(G.bbox(pts), sp) }, sp, { seed: seed });
+      var sp = screen(S, c, tone, how), d = smooth ? G.smooth(pts, true) : G.poly(pts, true);
+      S.fill({ d: d, bb: sp.pitch ? onLattice(G.bbox(pts), sp) : G.bbox(pts) }, sp, { seed: seed });
       return;
     }
     S.shape(pts, Object.assign({}, o, { fill: flat(S, c) }));
@@ -276,7 +315,7 @@
     var c = o.color || 'ink', knock = c === 'paper';
     if (!knock) c = 'a2';
     return S.text(text, x, y, { role: o.role || 'label', size: o.size || 44, color: c, anchor: o.anchor || 'middle', baseline: o.baseline || 'middle',
-      caps: o.caps, tracking: o.tracking, tex: null, blend: knock ? null : pal(S).mul, on: o.on, lint: o.lint });
+      caps: o.caps, tracking: o.tracking, tex: null, blend: knock ? null : pal(S).mul, on: o.on, lint: o.lint, alpha: o.alpha });
   };
 
   /* a short pointer word (same call as the lab look's handwritten tag): label face, lower case, 46 px */
@@ -299,15 +338,18 @@
     /* the default is bold: a chip is an actor, not a caption (about 370 x 170 px or wider) */
     var size = o.size || 68, c = o.color || 'a1', m = S.measure(String(text), { role: 'label', size: size, caps: o.caps });
     var w = o.w || Math.max(m.w + size * 1.6, size * 5.5), h = o.h || size * 2.5;
-    var b = L.block(S, cx - w / 2, cy - h / 2, w, h, { color: c, tone: o.tone, seed: o.seed || seedOf('ch', cx, cy) });
-    var knock = (c === 'a2' || (pal(S).night && isPink(S, c))) && !(o.tone < 0.6);
-    /* a pale plate is a dot screen: behind the word the dots fade out softly (a blurred paper patch, no hard
-       window), so the letters do not merge with the dots and no box shows inside the chip */
-    if (o.tone < 0.6 && String(text).length) {
+    var pale = o.tone < 0.6, dots = pale && o.screen && (o.screen.kind || o.screen) !== 'wash', tone = o.tone;
+    /* a pale chip is a wash: never so dark that its violet word goes muddy (the tone is eased down if it would) */
+    if (pale && !dots && String(text).length) tone = legible(S, c, tone, size);
+    var b = L.block(S, cx - w / 2, cy - h / 2, w, h, { color: c, tone: tone, screen: o.screen, seed: o.seed || seedOf('ch', cx, cy) });
+    var knock = (c === 'a2' || (pal(S).night && isPink(S, c))) && !pale;
+    /* a dot screen (asked for): behind the word the dots fade out softly (a blurred paper patch, no hard window), so
+       the letters do not merge with the dots */
+    if (dots && String(text).length) {
       var sd = Math.round(size * 0.16), pw = Math.min(w - sd * 3, m.w + size * 0.3), ph = Math.min(h - sd * 3, size);
       if (pw > 0 && ph > 0) S.shape(cut(cx - pw / 2, cy - ph / 2, pw, ph, (o.seed || seedOf('ch', cx, cy)) + 'w'), { stroke: false, fill: { kind: 'flat', color: 'paper', tex: { freq: 0.5, oct: 1, blur: sd }, blend: null }, lint: false });
     }
-    L.label(S, text, cx, cy, { size: size, caps: o.caps, color: knock ? 'paper' : 'ink', on: knock ? c : undefined });
+    L.label(S, text, cx, cy, { size: size, caps: o.caps, color: knock ? 'paper' : 'ink', on: knock ? c : pale && !dots ? washOn(S, c, washTone(tone)) : undefined });
     return b;
   };
 
@@ -330,9 +372,290 @@
       return { text: t, box: bx, size: size,
         draw: function (oo) {
           oo = oo || {};
-          return L.chip(S, t, bx.cx + (oo.dx || 0), bx.cy + (oo.dy || 0), { size: size, w: bx.w, h: h, caps: caps, color: oo.color || o.color, tone: oo.tone, seed: 'rw' + i + ':' + Math.round(cx) + ':' + Math.round(cy) });
+          return L.chip(S, t, bx.cx + (oo.dx || 0), bx.cy + (oo.dy || 0), { size: size, w: bx.w, h: h, caps: caps, color: oo.color || o.color, tone: oo.tone, screen: oo.screen || o.screen, seed: 'rw' + i + ':' + Math.round(cx) + ':' + Math.round(cy) });
         } };
     });
+  };
+
+  /* L.table(S, { cols, rows, x, y, cx, cy, colW, rowH, index, header, size: 48, align, pad, maxW: 1680, fmt, seed }) :
+     a table of data, laid out and measured; it draws nothing (as L.row and L.eqRow), so every row and every cell can
+     be its own part, fly, split or light up.
+       cols    the column names (strings or { tex }), or a count when there is no header (then the top rule sits over row 0)
+       rows    [[value, ...], ...]; a value is a string, a number, { tex } or missing (null, undefined, NaN, '')
+       x, y    the top-left corner; or cx, cy = the centre (default: the centre of the stage)
+       colW    a width for every column, or a list (null = measured); a column is never narrower than its words
+       rowH    the row height (default 1.8 x size); index: true (0, 1, 2 ...) or a list = an index column (c = -1)
+       header  false = no header row (default: one when cols are names); align 'left' | 'center' | 'right' or a list
+               (default: numbers right, words left); pad = the space inside a cell (0.5 x size); fmt(v, r, c) -> text
+     The whole table shrinks (as L.row does, never under 40 px type) until it fits maxW. Returns
+       { box, cols, rows, size, headSize, pad, rowH, headH, colW, colX, rowY, headerBox, names, data,
+         drawHeader(o), row(r), col(c), cell(r, c), draw(o) }
+     cell(r, c) = { box, text, value, missing, r, c, draw(o) }: r = -1 is the header, c = -1 the index column.
+     row(r) and col(c) = { box, cells, draw(o) } (a whole row drawn as a ghost is one dashed slot). draw(o) takes
+       kind   'plain' (default: open paper, a hairline of pale ink under the row) | 'key' (a tag: a pale wash of the
+              key's ink with a sharp bar of it at the left, the word in ink; color 'a2' default, 'a1' = pink; the tags
+              of a column share their edges) | 'wash' (a soft wash of ink behind it; color 'a1' default, tone 0.24;
+              the cells of a row join into one band) | 'ghost' (a fine dashed empty slot: where a row was) | 'missing'
+              (a muted NaN on a whisper of wash, crop marks at its four corners: nothing printed here) | 'head' (the
+              header's default: tracked small caps on open paper, a weighted rule on both plates above them, a thin
+              rule under them; drawHeader({ kind: 'plain' }) = caps over the thin rule only) | 'band' (the solid
+              header plate, the words knocked out, a pink bar under it: only when asked for)
+       The page is set as a book sets a table: no boxes, no vertical rules; a firm rule closes the last row. Words
+       print in the label face, numbers in the numeral face (condensed display) and line up on the decimal point
+       (decimal: false = flush right); the header and the index column (the stub) in small tracked caps.
+       dx, dy (move it: a row that flies), color, tone, text (another text; '' = none), rule (true | false | 'top' |
+       'both'), align, seed. row, col and table draw(o) also take each(r, c) -> false (skip it) | { more options for
+       that cell } (r = -1 is a header cell); table.draw(o) takes header: false and skip: [r, ...] (rows drawn apart). Rules are cut plates, not lines: the text check never tests a cell against them.
+     A cell is data, not prose: the film check does not count its words (tooManyWords); it counts lit word cells, and
+     fails only past 30 of them (then draw the rows as parts and light a few). A cell of 4 or more words is prose. */
+  L.table = function (S, spec) {
+    spec = spec || {};
+    var data = (spec.rows || []).map(function (rw) { return Array.isArray(rw) ? rw : [rw]; });
+    var names = Array.isArray(spec.cols) ? spec.cols : null, nr = data.length;
+    var nc = names ? names.length : Math.max(+spec.cols || 0, data.reduce(function (m, rw) { return Math.max(m, rw.length); }, 0));
+    var head = !!names && spec.header !== false, sd0 = spec.seed || 'tb';
+    var idx = spec.index ? (Array.isArray(spec.index) ? spec.index : data.map(function (q, i) { return i; })) : null;
+    function isTex(v) { return !!v && typeof v === 'object' && v.tex != null; }
+    function isMiss(v) { return v == null || v === '' || (typeof v === 'number' && isNaN(v)); }
+    function show(v, r, c) {
+      if (isTex(v)) return v;
+      if (v == null) return '';
+      if (typeof v === 'number' && isNaN(v)) return 'NaN';
+      return spec.fmt && r >= 0 && c >= 0 ? String(spec.fmt(v, r, c)) : String(v);
+    }
+    /* words in the label face; numbers in the numeral face (condensed display, as every number in the look); the
+       header and the index column (the stub) in small tracked caps */
+    function isNum(v) { return typeof v === 'number' && !isNaN(v); }
+    function face(sz, hd, num) { return hd ? { role: 'label', size: sz, caps: true, tracking: 0.09 } : num ? { role: 'num', size: Math.round(sz * 1.12), caps: false, tracking: 0 } : { role: 'label', size: sz, caps: false, tracking: 0 }; }
+    function textM(t, sz, hd, num) {
+      if (isTex(t)) { var m = measureTex(t.tex, sz * 1.1, true); return { w: m.w, h: m.h }; }
+      if (t === '') return { w: 0, h: 0 };
+      var q = S.measure(t, face(sz, hd, num));
+      return { w: q.w, h: q.h * 1.35 };
+    }
+    function valsOf(c) { return c < 0 ? idx : data.map(function (rw) { return rw[c]; }); }
+    function alignOf(c) {
+      var a = Array.isArray(spec.align) ? spec.align[c < 0 ? 0 : c] : spec.align;
+      if (a) return a;
+      var vs = valsOf(c).filter(function (v) { return !isMiss(v); });
+      return vs.length && vs.every(function (v) { return typeof v === 'number'; }) ? 'right' : 'left';
+    }
+    function small(sz) { return Math.max(40, Math.round(sz * 0.8)); }   /* header, stub and NaN type: never under the film's 40 px floor */
+    /* a column of numbers lines up on the decimal point: the whole part ends where the point is, for every row */
+    function split(t) { var i = t.indexOf('.'); return i < 0 ? [t, ''] : [t.slice(0, i), t.slice(i)]; }
+    var decs = {};
+    function decOf(c, sz) {
+      var key = c + '|' + sz;
+      if (key in decs) return decs[key];
+      var vs = c < 0 || spec.decimal === false ? [] : valsOf(c).map(function (v, r) { return isNum(v) ? show(v, r, c) : isMiss(v) ? null : false; });
+      if (!vs.length || vs.indexOf(false) >= 0 || !vs.some(Boolean) || alignOf(c) !== 'right') return (decs[key] = null);
+      var q = { whole: 0, frac: 0 };
+      vs.forEach(function (t) { if (!t || isTex(t)) return; var p = split(t); q.whole = Math.max(q.whole, textM(p[0], sz, false, true).w); q.frac = Math.max(q.frac, p[1] ? textM(p[1], sz, false, true).w : 0); });
+      return (decs[key] = q);
+    }
+    function lay(sz) {
+      var pad = spec.pad == null ? Math.round(sz * 0.5) : spec.pad, hs = small(sz), th = 0, ws = [], tw = [];
+      for (var c = idx ? -1 : 0; c < nc; c++) {
+        var m = 0, given = c < 0 ? null : Array.isArray(spec.colW) ? spec.colW[c] : spec.colW, body = 0, dec = decOf(c, sz);
+        if (head) m = textM(show(c < 0 ? (spec.indexName || '') : names[c], -1, c), hs, true).w;
+        valsOf(c).forEach(function (v, r) {
+          var q = c < 0 ? textM(show(v, r, c), hs, true) : textM(show(v, r, c), sz, false, isNum(v));
+          body = Math.max(body, q.w, isMiss(v) ? textM('NaN', small(sz)).w : 0);
+          if (isTex(v)) th = Math.max(th, q.h);
+        });
+        if (dec) body = Math.max(body, dec.whole + dec.frac);
+        tw.push(body);
+        ws.push(Math.max(+given || 0, Math.ceil(Math.max(m, body) + 2 * pad)));
+      }
+      return { sz: sz, pad: pad, hs: hs, th: th, ws: ws, tw: tw, tot: ws.reduce(function (a, v) { return a + v; }, 0) };
+    }
+    var size = spec.size || 48, maxW = spec.maxW || 1680, Lq = lay(size);
+    if (Lq.tot > maxW) { size = Math.max(40, Math.floor(size * maxW / Lq.tot)); Lq = lay(size); }
+    var sz = Lq.sz, pad = Lq.pad, hs = Lq.hs, total = Lq.tot;
+    var rowH = spec.rowH || Math.max(Math.round(sz * 1.8), Math.ceil(Lq.th + sz * 0.6)), headH = head ? (spec.headH || rowH) : 0, totalH = headH + nr * rowH;
+    var x0 = spec.x != null ? +spec.x : (spec.cx == null ? 960 : +spec.cx) - total / 2, y0 = spec.y != null ? +spec.y : (spec.cy == null ? 540 : +spec.cy) - totalH / 2;
+    var colX = [], colW = [], rowY = [], ixX = null, ixW = 0, at = x0, k0 = 0;
+    if (idx) { ixX = at; ixW = Lq.ws[0]; at += ixW; k0 = 1; }
+    for (var c = 0; c < nc; c++) { colX.push(at); colW.push(Lq.ws[c + k0]); at += Lq.ws[c + k0]; }
+    for (var r = 0; r < nr; r++) rowY.push(y0 + headH + r * rowH);
+    var aligns = {}, cache = {};
+    function cell(r, c) {
+      var key = r + ',' + c;
+      if (cache[key]) return cache[key];
+      if (r < (head ? -1 : 0) || r >= nr || c < (idx ? -1 : 0) || c >= nc || r !== Math.floor(r) || c !== Math.floor(c))
+        throw new Error('L.table: no cell (' + r + ', ' + c + '); rows 0..' + (nr - 1) + (head ? ' (the header is row -1)' : '') + ', columns 0..' + (nc - 1) + (idx ? ' (the index is column -1)' : ''));
+      var hd = r < 0, v = hd ? (c < 0 ? (spec.indexName || '') : names[c]) : c < 0 ? idx[r] : data[r][c];
+      if (!(c in aligns)) aligns[c] = alignOf(c);
+      var q = { r: r, c: c, header: hd, value: v, text: show(v, hd ? -1 : r, c), missing: !hd && isMiss(v), align: aligns[c],
+        box: G.box(c < 0 ? ixX : colX[c], hd ? y0 : rowY[r], c < 0 ? ixW : colW[c], hd ? headH : rowH) };
+      q.draw = function (o) { return drawList([{ q: q, o: o || {} }]); };
+      return (cache[key] = q);
+    }
+    /* the rules of the table, as a printed page sets them: a weighted rule on both plates over the head (the pink
+       plate under the violet one, set off by MIS), a thin full rule under the head, a hairline of pale ink between
+       rows, a firm rule under the last row. No vertical rules, no boxes. */
+    var RULE = { top: { h: Math.max(5, Math.round(sz * 0.12)), c: 'a2' }, mid: { h: 3, c: 'a2' }, hair: { h: 2, c: 'faint' }, end: { h: Math.max(4, Math.round(sz * 0.08)), c: 'a2' } };
+    /* one cell, ready to print in three passes: fills (pink plate first), rules and frames, words */
+    function prep(q, o) {
+      var b = G.box(q.box.x + (o.dx || 0), q.box.y + (o.dy || 0), q.box.w, q.box.h), hd = q.header, stub = q.c < 0 && !hd;
+      var kind = o.kind || (hd ? 'head' : 'plain'), moved = !!(o.dx || o.dy);
+      var sd = sd0 + ':' + q.r + ',' + q.c + (o.seed ? ':' + o.seed : ''), tsz = kind === 'missing' ? Math.min(sz, small(sz)) : hd || stub ? hs : sz;
+      var t = o.text !== undefined ? show(o.text, -1, q.c) : kind === 'ghost' ? '' : kind === 'missing' && q.text === '' ? 'NaN' : q.text;
+      var num = !hd && !stub && kind !== 'missing' && isNum(o.text !== undefined ? o.text : q.value), caps = hd || stub;
+      var al = o.align || q.align, tm = textM(t, tsz, caps, num), dec = num && al === 'right' && !isTex(t) ? decOf(q.c, sz) : null;
+      var shift = dec ? Math.max(0, dec.frac - (split(t)[1] ? textM(split(t)[1], tsz, false, true).w : 0)) : 0;
+      var tx = al === 'right' ? b.r - pad - shift : al === 'center' ? b.cx : b.x + pad;
+      /* the slot of a tag (a key, a missing value): as wide as the widest word of its column, so the tags of a column
+         share their edges; kp of air round the word */
+      var kp = Math.round(sz * 0.36), cw = hd ? tm.w : Math.max(tm.w + shift, Lq.tw[q.c + k0] || 0), hh = Math.min(b.h - 14, Math.round(sz * 1.24));
+      var sx = Math.max(b.x + 2, al === 'right' ? b.r - pad - cw - kp : al === 'center' ? b.cx - cw / 2 - kp : b.x + pad - kp), slot = G.box(sx, b.cy - hh / 2, Math.min(b.r - 2, sx + cw + 2 * kp) - sx, hh);
+      var z = { box: b, fills: [], rules: [] }, on, knock = false, color = o.color, alpha;
+      function fill(c, fn) { z.fills.push({ pink: isPink(S, c), fn: fn }); }
+      if (kind === 'wash') {                               /* a thin wash of ink behind the cell; neighbours join into one plate */
+        color = color || 'a1';
+        var tone = legible(S, color, o.tone == null ? 0.24 : o.tone, tsz);
+        on = washOn(S, color, washTone(tone));
+        z.wash = { color: color, tone: tone, box: G.box(b.x, b.y + 2, b.w, b.h - 5), key: [color, tone, o.dx || 0, o.dy || 0].join('|'), seed: sd0 + ':w' };
+      } else if (kind === 'key') {                         /* a tag: a pale wash of the key's ink with a sharp bar of it at the left, the word in ink */
+        color = color || 'a2';
+        var bw = Math.max(5, Math.round(sz * 0.11)), kt = legible(S, color, o.tone == null ? (isPink(S, color) ? 0.3 : 0.17) : o.tone, tsz);
+        on = washOn(S, color, washTone(kt));
+        fill(color, function () {
+          L.block(S, slot.x + bw, slot.y, slot.w - bw, slot.h, { color: color, tone: kt, seed: sd + 'k' });
+          paint(S, cut(slot.x, slot.y, bw, slot.h, sd + 'kb'), color, null, sd + 'kb', false);
+        });
+      } else if (kind === 'band') {                        /* one plate across the row (drawList joins the cells); a pink bar under it */
+        color = color || 'a2';
+        knock = !isPink(S, color) || pal(S).night;
+        on = knock ? color : undefined;
+        z.band = { color: color, key: color + '|' + Math.round(b.y) + '|' + Math.round(b.h), box: b, seed: sd0 + ':band' + Math.round(b.y) };
+      } else if (kind === 'missing') {                     /* nothing was printed here: a whisper of wash, crop marks at its corners, a muted NaN */
+        color = color || 'a2';
+        alpha = 0.62;
+        fill(color, function () { L.block(S, slot.x, slot.y, slot.w, slot.h, { color: color, tone: 0.08, seed: sd + 'm' }); });
+      }
+      var rule = o.rule === undefined ? kind !== 'ghost' && kind !== 'band' : o.rule;
+      function add(lv, top) {
+        var R = RULE[lv], y = top ? b.y : b.b - R.h;
+        if (lv === 'top') z.rules.push({ c: 'a1', x: b.x + MIS[0], y: y + R.h + 3 + (MIS[1] - 5), w: b.w, h: Math.max(3, R.h - 2) });   /* the pink plate, under the violet rule */
+        z.rules.push({ c: R.c, x: b.x, y: y, w: b.w, h: R.h });
+      }
+      var natural = hd ? 'mid' : q.r === nr - 1 && !moved ? 'end' : 'hair';
+      if (rule === true || rule === 'bottom' || rule === 'both') add(natural, false);
+      if (rule === 'top' || rule === 'both') add(hd ? 'mid' : 'hair', true);
+      else if (rule && !moved && (hd ? kind !== 'plain' : !head && q.r === 0)) add('top', true);          /* the head of the table */
+      z.line = function () {
+        if (kind === 'ghost') L.path(S, [[b.x + 6, b.y + 6], [b.r - 6, b.y + 6], [b.r - 6, b.b - 6], [b.x + 6, b.b - 6]], { closed: true, color: color || 'a2', w: 3, dash: [10, 8], lint: false, wobble: 0.1, seed: sd + 'f' });
+        if (kind === 'missing') {                          /* crop marks: four small corners, one path */
+          var tl = Math.max(7, Math.round(sz * 0.16)), dd = '';
+          [[slot.x, slot.y, 1, 1], [slot.r, slot.y, -1, 1], [slot.r, slot.b, -1, -1], [slot.x, slot.b, 1, -1]].forEach(function (k) {
+            dd += 'M' + n1(k[0] + k[2] * tl) + ' ' + n1(k[1]) + 'L' + n1(k[0]) + ' ' + n1(k[1]) + 'L' + n1(k[0]) + ' ' + n1(k[1] + k[3] * tl);
+          });
+          S.push({ alpha: 0.7 });
+          try { strokeRaw(S, dd, color, 2.5, slot, 'butt'); } finally { S.pop(); }
+        }
+      };
+      z.text = function () {
+        if (t === '') return;
+        var anchor = al === 'right' ? 'end' : al === 'center' ? 'middle' : 'start', k0 = S.texts ? S.texts.length : 0;
+        if (isTex(t)) L.eq(S, t.tex, tx, b.cy, { size: tsz * 1.1, anchor: anchor, color: knock ? 'paper' : undefined, on: on });
+        else L.label(S, t, tx, b.cy, Object.assign(face(tsz, caps, num), { anchor: anchor, color: knock ? 'paper' : 'ink', on: on, alpha: alpha }));
+        /* a cell is data, not prose: the film check counts it as one cell of a table, not as words (tooManyWords) */
+        for (var k = k0; S.texts && k < S.texts.length; k++) S.texts[k].cell = sd0;
+      };
+      return z;
+    }
+    /* neighbours in a row print as ONE plate, so no seam shows at a column join: band cells (a full plate, inset a
+       tenth top and bottom, a thin bar of the other ink under it set off by MIS), wash cells (each row keeps its own
+       band; the hairline runs in the gap between two bands) and the pieces of a rule */
+    function joined(zs) {
+      var runs = {}, fills = [];
+      zs.forEach(function (z) { if (!z.band) return; var k = z.band.key, u = runs[k]; runs[k] = u ? { color: u.color, seed: u.seed, box: union(u.box, z.band.box) } : z.band; });
+      Object.keys(runs).forEach(function (k) {
+        var u = runs[k], b = u.box, bi = Math.round(b.h * 0.1), other = isPink(S, u.color) ? 'a2' : 'a1', bh = Math.max(5, Math.round(b.h * 0.08));
+        fills.push({ pink: isPink(S, other), fn: function () { L.block(S, b.x + MIS[0] * 2, b.b - bi - bh / 2 + MIS[1], b.w, bh, { color: other, seed: u.seed + 'p' }); } });
+        fills.push({ pink: isPink(S, u.color), fn: function () { L.block(S, b.x, b.y + bi, b.w, b.h - 2 * bi, { color: u.color, seed: u.seed }); } });
+      });
+      function merge(list) {                               /* join the boxes of one row that touch, left to right */
+        var out = [];
+        list.slice().sort(function (p, q) { return p.key < q.key ? -1 : p.key > q.key ? 1 : (p.box.y - q.box.y) || (p.box.x - q.box.x); }).forEach(function (w) {
+          var l = out[out.length - 1], b = w.box;
+          if (l && l.key === w.key && Math.abs(l.box.y - b.y) < 0.6 && Math.abs(l.box.h - b.h) < 0.6 && b.x <= l.box.r + 0.6) l.box = union(l.box, b);
+          else out.push({ key: w.key, box: b, src: w });
+        });
+        return out;
+      }
+      merge(zs.map(function (z) { return z.wash; }).filter(Boolean)).forEach(function (w) {
+        var u = w.src, b = w.box;
+        fills.push({ pink: isPink(S, u.color), fn: function () { L.block(S, b.x, b.y, b.w, b.h, { color: u.color, tone: u.tone, seed: u.seed + Math.round(b.x) + ':' + Math.round(b.y) }); } });
+      });
+      var rules = [];
+      zs.forEach(function (z) { z.rules.forEach(function (r) { rules.push({ key: r.c, c: r.c, box: G.box(r.x, r.y, r.w, r.h) }); }); });
+      rules = merge(rules);
+      return { fills: fills, rules: ['a1', 'faint', 'a2'].reduce(function (a, c) { return a.concat(rules.filter(function (r) { return r.key === c; })); }, []) };
+    }
+    function drawList(list) {
+      var zs = list.map(function (it) { return prep(it.q, it.o); }), out = null, J = joined(zs);
+      [true, false].forEach(function (pk) {
+        J.fills.forEach(function (f) { if (f.pink === pk) f.fn(); });
+        zs.forEach(function (z) { z.fills.forEach(function (f) { if (f.pink === pk) f.fn(); }); });
+      });
+      J.rules.forEach(function (r) {                       /* rules are cut plates, not strokes: light pink first, then the pale hairlines, then violet */
+        var b = r.box, sd = sd0 + ':r' + Math.round(b.x) + ':' + Math.round(b.y);
+        S.shape(cut(b.x, b.y, b.w, b.h, sd), { fill: r.key === 'faint' ? { kind: 'flat', color: 'faint', tex: null, blend: pal(S).mul } : flat(S, r.key), stroke: false, smooth: false, seed: sd });
+      });
+      zs.forEach(function (z) { z.line(); });
+      zs.forEach(function (z) { z.text(); out = out ? union(out, z.box) : z.box; });
+      return out;
+    }
+    function opts(o, q) {
+      var e = o.each ? o.each(q.r, q.c) : null;
+      if (e === false) return null;
+      var m = Object.assign({}, o, e || {});
+      if (typeof m.kind === 'function') m.kind = m.kind(q.r, q.c);
+      return m;
+    }
+    function group(cells, box) {
+      var data_ = cells.filter(function (q) { return q.c >= 0 && q.r >= 0; });
+      return { box: box, cells: data_, draw: function (o) {
+        o = o || {};
+        return drawList(cells.map(function (q) { var m = opts(o, q); return m && { q: q, o: m }; }).filter(Boolean));
+      } };
+    }
+    function rowCells(r) { var cs = []; for (var c = idx ? -1 : 0; c < nc; c++) cs.push(cell(r, c)); return cs; }
+    var out = G.box(x0, y0, total, totalH);
+    out.box = G.box(x0, y0, total, totalH); out.cols = nc; out.rows = nr; out.size = sz; out.headSize = hs; out.pad = pad; out.rowH = rowH; out.headH = headH;
+    out.colW = colW; out.colX = colX; out.rowY = rowY; out.names = names; out.data = data;
+    out.indexBox = idx ? G.box(ixX, y0, ixW, totalH) : null;
+    out.headerBox = head ? G.box(x0, y0, total, headH) : null;
+    out.cell = cell;
+    out.row = function (r) {
+      if (r < (head ? -1 : 0) || r >= nr) throw new Error('L.table: no row ' + r + ' (rows 0..' + (nr - 1) + ')');
+      var g = group(rowCells(r), G.box(x0, r < 0 ? y0 : rowY[r], total, r < 0 ? headH : rowH)), cellDraw = g.draw; g.r = r;
+      /* a whole row as a ghost is ONE dashed slot: the place a row left */
+      g.draw = function (o) {
+        o = o || {};
+        if (o.kind !== 'ghost' || o.each || o.text !== undefined) return cellDraw(o);
+        var b = G.box(g.box.x + (o.dx || 0), g.box.y + (o.dy || 0), g.box.w, g.box.h);
+        L.path(S, [[b.x + 6, b.y + 6], [b.r - 6, b.y + 6], [b.r - 6, b.b - 6], [b.x + 6, b.b - 6]], { closed: true, color: o.color || 'a2', w: 3, dash: [10, 8], lint: false, wobble: 0.1, seed: sd0 + ':g' + r });
+        return b;
+      };
+      return g;
+    };
+    out.col = function (c) {
+      if (c < (idx ? -1 : 0) || c >= nc) throw new Error('L.table: no column ' + c + ' (columns 0..' + (nc - 1) + ')');
+      var cs = []; for (var r = head ? -1 : 0; r < nr; r++) cs.push(cell(r, c));
+      var g = group(cs, G.box(c < 0 ? ixX : colX[c], y0, c < 0 ? ixW : colW[c], totalH)); g.c = c; return g;
+    };
+    out.drawHeader = function (o) { return head ? out.row(-1).draw(o) : null; };
+    out.draw = function (o) {
+      o = o || {};
+      var cs = [];
+      if (head && o.header !== false) cs = cs.concat(rowCells(-1));
+      for (var r = 0; r < nr; r++) if (!(o.skip && o.skip.indexOf(r) >= 0)) cs = cs.concat(rowCells(r));
+      return group(cs, out).draw(o);
+    };
+    return out;
   };
 
   /* an arrow from box a to box b, edge to edge along the line between their centres (boxes as returned by any call) */
@@ -397,10 +720,10 @@
     if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }   /* a negative size grows the other way (as in lab) */
     if (w < 0.5 || h < 0.5) return G.box(x, y, Math.max(0, w), Math.max(0, h));
     var sd = o.seed || seedOf('bk', x, y);
-    paint(S, cut(x, y, w, h, sd), o.color || 'a2', o.tone, sd, false);
+    paint(S, cut(x, y, w, h, sd), o.color || 'a2', o.tone, sd, false, o.screen);
     return G.box(x, y, w, h);
   };
-  L.unit = function (S, x, y, s, o) { o = o || {}; return L.block(S, x, y, s, s, { color: o.color || 'a2', tone: o.tone, seed: o.seed || seedOf('un', x, y) }); };
+  L.unit = function (S, x, y, s, o) { o = o || {}; return L.block(S, x, y, s, s, { color: o.color || 'a2', tone: o.tone, screen: o.screen, seed: o.seed || seedOf('un', x, y) }); };
 
   /* a data point: one plate (a pink+violet dot would be overlap as decoration) */
   L.disc = function (S, x, y, r, o) {
@@ -410,7 +733,7 @@
     if (o.hollow) {
       var w = Math.max(5, r * 0.32);
       S.circle(x, y, r - w / 2, { stroke: true, pen: penFor(S, c, w), color: isPink(S, c) ? 'a1' : 'a2', smooth: true, seed: sd, lint: false, wobble: 0.3 });
-    } else paint(S, G.ellipse(x, y, r, r, Math.max(24, Math.round(r))), c, o.tone, sd, true);
+    } else paint(S, G.ellipse(x, y, r, r, Math.max(24, Math.round(r))), c, o.tone, sd, true, o.screen);
     return G.box(x - r, y - r, 2 * r, 2 * r);
   };
 
@@ -427,9 +750,9 @@
     var c = o.color || 'a2', w = o.w === 0 || o.stroke === false ? 0 : W(o.w || 'data'), sd = o.seed || seedOf('pa', pts[0][0], pts[0][1]);
     if (o.fill) {
       var f = typeof o.fill === 'object' ? o.fill : { color: o.fill === true ? 'a2' : o.fill };
-      paint(S, pts, f.color || c, f.tone, sd + 'f', o.smooth !== false);
+      paint(S, pts, f.color || c, f.tone, sd + 'f', o.smooth !== false, f.screen || o.screen);
     }
-    if (w) S.stroke(pts, { pen: penFor(S, c, w, { cap: 'round' }), color: penCol(S, c), close: !!o.closed, dash: o.dash || (o.w === 'guide' ? [14, 11] : null), seed: sd, lint: o.lint, wobble: o.wobble });
+    if (w) S.stroke(pts, { pen: penFor(S, c, w, { cap: o.cap || 'round' }), color: penCol(S, c), close: !!o.closed, dash: o.dash || (o.w === 'guide' ? [14, 11] : null), seed: sd, lint: o.lint, wobble: o.wobble });
     var bb = G.bbox(pts);
     return G.box(bb.x - w / 2, bb.y - w / 2, bb.w + w, bb.h + w);
   };
@@ -518,12 +841,12 @@
     var c = o.color || 'hi', sd = o.seed || 'mk';
     if (b.w == null) {   /* circle { cx, cy, r } or { x, y, r } */
       var cx = b.cx != null ? b.cx : b.x, cy = b.cy != null ? b.cy : b.y, r = b.r + (o.pad == null ? Math.max(12, b.r * 0.55) : o.pad);
-      paint(S, G.ellipse(cx + MIS[0], cy + MIS[1], r, r, 48), c, o.tone, sd + Math.round(cx), true);
+      paint(S, G.ellipse(cx + MIS[0], cy + MIS[1], r, r, 48), c, o.tone, sd + Math.round(cx), true, o.screen);
       return G.box(cx - r + MIS[0], cy - r + MIS[1], 2 * r, 2 * r);
     }
     var p = o.pad == null ? 18 : o.pad;
     b = boxIn(b);
-    return L.block(S, b.x - p + MIS[0], b.y - p + MIS[1], b.w + 2 * p, b.h + 2 * p, { color: c, tone: o.tone, seed: sd + Math.round(b.x) });
+    return L.block(S, b.x - p + MIS[0], b.y - p + MIS[1], b.w + 2 * p, b.h + 2 * p, { color: c, tone: o.tone, screen: o.screen, seed: sd + Math.round(b.x) });
   };
 
   /* a plate bar under the lower part of a number or word (pink plate: where it meets the numeral's own pink plate it
@@ -544,7 +867,7 @@
      the order of `keys` (each group one ink state, so its cells share one plate group; pink groups come first) */
   function drawCells(S, items, keys) {
     keys.forEach(function (key) {
-      items.forEach(function (it) { if (it.key === key) L.block(S, it.x, it.y, it.s, it.s, it.tone == null ? { color: it.color, seed: it.seed } : { color: it.color, tone: it.tone, seed: it.seed }); });
+      items.forEach(function (it) { if (it.key === key) L.block(S, it.x, it.y, it.s, it.s, it.tone == null ? { color: it.color, seed: it.seed } : { color: it.color, tone: it.tone, screen: it.screen, seed: it.seed }); });
     });
   }
   L.whole = function (S, x, y, size, counts, o) {
@@ -573,9 +896,9 @@
     var size = o.size || 160, c = o.color || (S.theme.bases && S.theme.bases[ch]) || 'a2', tone = o.tone;
     if (c === 'a3' && tone == null) tone = 0.3;
     var w = size, h = size * 1.2, bx = x - w / 2, by = y - h / 2, sd = o.seed || ('lt' + ch + Math.round(x));
-    paint(S, cut(bx, by, w, h, sd), c, tone, sd, false);
+    paint(S, cut(bx, by, w, h, sd), c, tone, sd, false, o.screen);
     var fs = size * 0.98, lo = { role: 'num', size: fs, anchor: 'middle', baseline: 'middle', caps: true };
-    if (tone != null && tone < 1) S.text(ch, x, y, Object.assign(lo, { color: 'a2', tex: 'inkBigV', blend: null, on: C.mix(pal(S).paper, pal(S).ink, Math.min(0.9, tone)) }));
+    if (tone != null && tone < 1) S.text(ch, x, y, Object.assign(lo, { color: 'a2', tex: 'inkBigV', blend: null, on: o.screen ? C.mix(pal(S).paper, pal(S).ink, Math.min(0.9, tone)) : washOn(S, c, washTone(Math.min(0.9, tone))) }));
     else if (isPink(S, c) && !pal(S).night) S.text(ch, x, y, Object.assign(lo, { color: 'a2', tex: 'inkBigV', blend: 'multiply', on: PINK }));
     else S.text(ch, x, y, Object.assign(lo, { color: 'paper', tex: null, blend: null, on: isPink(S, c) ? PINK : c === 'mix' || c === 'plum' ? pal(S).plum : pal(S).ink }));
     return G.box(bx, by, w, h);
@@ -614,7 +937,7 @@
     if (!pts || pts.length < 3) return pts && pts.length ? G.box(pts[0][0], pts[0][1], 0, 0) : G.box(0, 0, 0, 0);
     var sd = o.seed || seedOf('po', pts[0][0], pts[0][1]), bb = G.bbox(pts);
     if (bb.w < 0.5 && bb.h < 0.5) return G.box(bb.x, bb.y, bb.w, bb.h);
-    paint(S, rough(pts, sd), o.color || 'a2', o.tone, sd, false);
+    paint(S, rough(pts, sd), o.color || 'a2', o.tone, sd, false, o.screen);
     return G.box(bb.x, bb.y, bb.w, bb.h);
   };
 
@@ -626,9 +949,9 @@
     for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
       var f = o.fill ? o.fill(c, r) : null;
       if (f === false) continue;
-      var col = (f && f.color) || o.color || 'a2', tone = f && f.tone !== undefined ? f.tone : o.tone, key = col + '|' + (tone == null ? 1 : tone);
+      var col = (f && f.color) || o.color || 'a2', tone = f && f.tone !== undefined ? f.tone : o.tone, scn = (f && f.screen) || o.screen, key = col + '|' + (tone == null ? 1 : tone) + '|' + (scn ? JSON.stringify(scn) : '');
       if (keys.indexOf(key) < 0) keys.push(key);
-      items.push({ x: x + c * pitch, y: y + r * pitch, s: s, color: col, tone: tone == null ? undefined : tone, seed: pre + ':' + c + ',' + r, key: key });
+      items.push({ x: x + c * pitch, y: y + r * pitch, s: s, color: col, tone: tone == null ? undefined : tone, screen: scn, seed: pre + ':' + c + ',' + r, key: key });
     }
     /* pink groups first (light ink first), then the rest in the order they appear */
     keys.sort(function (a, b) { return (isPink(S, b.split('|')[0]) ? 1 : 0) - (isPink(S, a.split('|')[0]) ? 1 : 0); });
@@ -659,11 +982,11 @@
       var k = r * 0.5, u = dirOf(a0), v = dirOf(a1);
       pts = [[cx, cy], [cx + u[0] * k, cy + u[1] * k], [cx + (u[0] + v[0]) * k, cy + (u[1] + v[1]) * k], [cx + v[0] * k, cy + v[1] * k]];
       reach = k * Math.hypot(u[0] + v[0], u[1] + v[1]);
-      paint(S, rough(pts, sd), c, o.tone, sd, false);
+      paint(S, rough(pts, sd), c, o.tone, sd, false, o.screen);
     } else {
       reach = r;
       if (Math.abs(a1 - a0) < 0.5) pts = [[cx, cy]];
-      else { pts = [[cx, cy]].concat(arcPts(cx, cy, r, a0, a1)); paint(S, pts, c, o.tone, sd, false); }
+      else { pts = [[cx, cy]].concat(arcPts(cx, cy, r, a0, a1)); paint(S, pts, c, o.tone, sd, false, o.screen); }
     }
     var bb = pts.length > 1 ? G.bbox(pts) : G.box(cx, cy, 0, 0), out = G.box(bb.x, bb.y, bb.w, bb.h);
     if (o.label != null && o.label !== '') {
@@ -706,7 +1029,7 @@
     var sd = o.seed || seedOf('br', x1, y1), pts;
     if (len > 2 * th + 2 * tw) pts = [P(0, g0), P(0, D + th), P(m - tw, D + th), P(m, D + th + tip), P(m + tw, D + th), P(len, D + th), P(len, g0), P(len - th, g0), P(len - th, D), P(th, D), P(th, g0)];
     else pts = [P(0, g0), P(0, D + th), P(len, D + th), P(len, g0), P(len - th, g0), P(len - th, D), P(th, D), P(th, g0)];
-    paint(S, rough(pts, sd), c, o.tone, sd, false);
+    paint(S, rough(pts, sd), c, o.tone, sd, false, o.screen);
     var bb = G.bbox(pts), out = G.box(bb.x, bb.y, bb.w, bb.h);
     if (o.label != null && o.label !== '') {
       var size = o.size || 56, ms = nameSize(S, o.label, size), mid = P(m, D + th + tip), at = beyond(mid[0], mid[1], nx, ny, o.gap == null ? 14 : o.gap, ms);
@@ -781,97 +1104,302 @@
     return bb;
   };
 
-  /* L.shade(S, pts, { light: 135, depth: 0.16, color: 'a2', tone, smooth }) : the side of a form that faces away from
-     the light, printed in the OTHER ink over the form's plate, so it comes out plum: a2 on a pink form (default), a1 on
-     a violet one. light = the direction the light comes from, in degrees (135 = upper left). depth = how wide the
-     dark side is, as a share of the form's smaller side. A hard edge, like cut paper; tone < 1 prints it as dots. */
+  /* ---- surfaces: the engraver's marks.
+     A surface is told by LINE, as on an engraved plate or a woodcut: fine, even marks of one weight, laid in a
+     pattern that belongs to the material (the flow of wood grain, the stipple of stone, the weave of cloth, the lines
+     that follow a form). Light is told the same way: with `grade` the marks swell on the dark side of the form and
+     die out towards the light, so a sphere reads as round with no cartoon highlight. Nothing is scribbled, nothing is
+     scattered: every mark sits in a rhythm. All marks of one call print as ONE filled path through the grain of
+     their plate (inkP / inkV), or, cut out in paper, through the ragged knock-out grain. */
+  var MINW = 0.9;                                           /* px: a mark thinner than this is not printed */
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  /* a ribbon along pts (stage px), w wide at its fullest, thin at both ends. sharp: 0.1 = blunt .. 0.8 = a needle */
+  function taperD(pts, w, sharp) {
+    var n = pts.length;
+    if (n < 2 || !(w > 0)) return '';
+    var N = G.normals(pts), lf = [], rt = [];
+    for (var i = 0; i < n; i++) {
+      var u = i / (n - 1), hw = Math.max(0.3, w / 2 * Math.pow(Math.max(0, Math.sin(Math.PI * (0.03 + 0.94 * u))), sharp));
+      lf.push([pts[i][0] + N[i][0] * hw, pts[i][1] + N[i][1] * hw]);
+      rt.push([pts[i][0] - N[i][0] * hw, pts[i][1] - N[i][1] * hw]);
+    }
+    return G.smooth(lf) + G.smooth(rt.reverse(), false, 'L') + 'Z';
+  }
+  /* a ribbon along pts whose width at point i is ws[i] px: the engraved line. It is cut wherever the width falls
+     under MINW (a line that dies out towards the light) */
+  function ribbonD(pts, ws) {
+    var d = '', i0 = -1, n = pts.length;
+    function run(a, b) {
+      if (b - a < 1) return;
+      var seg = pts.slice(a, b + 1), N = G.normals(seg), lf = [], rt = [];
+      for (var j = 0; j < seg.length; j++) {
+        var hw = ws[a + j] / 2;
+        lf.push([seg[j][0] + N[j][0] * hw, seg[j][1] + N[j][1] * hw]);
+        rt.push([seg[j][0] - N[j][0] * hw, seg[j][1] - N[j][1] * hw]);
+      }
+      d += polyD(lf) + 'L' + polyD(rt.reverse()).slice(1) + 'Z';
+    }
+    for (var i = 0; i < n; i++) {
+      if (ws[i] >= MINW) { if (i0 < 0) i0 = i; }
+      else if (i0 >= 0) { run(i0, i - 1); i0 = -1; }
+    }
+    if (i0 >= 0) run(i0, n - 1);
+    return d;
+  }
+  /* one stipple dot: a small six-sided grain, never a vector circle */
+  function dotD(x, y, rad, rnd) {
+    var a0 = rnd() * 6.283, out = [];
+    for (var i = 0; i < 6; i++) { var a = a0 + 1.0472 * i, q = rad * (0.88 + rnd() * 0.24); out.push([x + Math.cos(a) * q, y + Math.sin(a) * q]); }
+    return polyD(out) + 'Z';
+  }
+  /* one grain of grit: an irregular polygon of 4 to 6 corners round (x, y) (the fleck of a glint) */
+  function gritD(x, y, rad, rnd) {
+    var k = 4 + Math.floor(rnd() * 3), a0 = rnd() * 6.283, out = [];
+    for (var i = 0; i < k; i++) { var a = a0 + 6.283 * (i + (rnd() - 0.5) * 0.5) / k, q = rad * (0.6 + rnd() * 0.6); out.push([x + Math.cos(a) * q, y + Math.sin(a) * q]); }
+    return polyD(out) + 'Z';
+  }
+  /* all the marks of one surface as ONE filled path, on its plate's grain; 'paper' = cut out of the ink */
+  function markRaw(S, d, c, bb) {
+    if (!d) return;
+    var ko = isKo(c);
+    S.raw('<path d="' + d + '" fill="' + (ko ? koOf(S) : S.col(isPink(S, c) ? 'a1' : 'a2')) + '"/>', { tex: ko ? 'knock' : tex(S, c), blend: ko ? 'normal' : blendOf(S, c), bb: bb });
+  }
+  /* how dark a point of a form is: 0 on the edge that faces the light, 1 on the edge away from it (stage points) */
+  function darkOf(pts, light) {
+    var d = dirOf(light == null ? 135 : light), lo = Infinity, hi = -Infinity;
+    pts.forEach(function (p) { var q = p[0] * d[0] + p[1] * d[1]; if (q < lo) lo = q; if (q > hi) hi = q; });
+    var span = (hi - lo) || 1;
+    return function (x, y) { var u = clamp((hi - (x * d[0] + y * d[1])) / span, 0, 1); return u * u * (3 - 2 * u); };
+  }
+  /* how far the outline reaches from (cx, cy) along the angle a (radians, screen: y down) */
+  function reach(pts, cx, cy, a) {
+    var dx = Math.cos(a), dy = Math.sin(a), best = 0;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      var ax = pts[j][0] - cx, ay = pts[j][1] - cy, ex = pts[i][0] - pts[j][0], ey = pts[i][1] - pts[j][1], den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      var t = (ax * ey - ay * ex) / den, s = (ax * dy - ay * dx) / den;
+      if (t > best && s >= 0 && s <= 1) best = t;
+    }
+    return best;
+  }
+
+  /* L.shade(S, pts, { light: 135, depth: 0.16, color: 'a2', kind: 'flat' | 'lines', tone, gap, w, smooth }) : the side of a
+     form that faces away from the light, printed in the OTHER ink over the form's plate, so it comes out plum: a2 on
+     a pink form (default), a1 on a violet one. light = the direction the light comes from, in degrees (135 = upper
+     left). depth = how wide the dark side is, as a share of the form's smaller side.
+       'flat'  (default) a hard edge, like cut paper; tone < 1 prints it as a thin wash
+       'lines' engraved: fine lines that follow the form, heavy at the dark edge and dying out towards the light
+               (gap = their spacing in px, w = their weight). Quieter; use it on a form that carries no L.texture */
   L.shade = function (S, pts, o) {
     o = o || {};
     if (!pts || pts.length < 3) return G.box(0, 0, 0, 0);
-    var bb = boxOf(pts), m = Math.min(bb.w, bb.h) * (o.depth == null ? 0.16 : o.depth), d = dirOf(o.light == null ? 135 : o.light), c = o.color || 'a2';
+    var bb = boxOf(pts), side = Math.min(bb.w, bb.h), m = side * (o.depth == null ? 0.16 : o.depth), d = dirOf(o.light == null ? 135 : o.light), c = o.color || 'a2';
+    var sd = o.seed || seedOf('sh', bb.x, bb.y);
+    if (o.kind === 'lines') {
+      var gap = o.gap == null ? clamp(side * 0.035, 6.5, 12) : Math.max(4, o.gap), w = o.w == null ? Math.max(2.4, gap * 0.36) : o.w;
+      var cen = G.centroid(pts), ring = G.resample(pts, Math.max(4, side * 0.03), true), n = Math.max(1, Math.floor(m * 1.9 / gap)), dd = '', dk = darkOf(pts, o.light);
+      ring.push(ring[0]);
+      for (var i = 0; i < n; i++) {
+        var f = 1 - (i + 0.5) * gap / (side / 2), fall = 1 - i / n;
+        if (f < 0.1) break;
+        var rp = ring.map(function (p) { return [cen[0] + (p[0] - cen[0]) * f, cen[1] + (p[1] - cen[1]) * f]; });
+        /* each line lives where the form is darker than its own threshold: the inner lines are shorter and finer */
+        dd += ribbonD(rp, rp.map(function (p) { var s = dk(p[0], p[1]), lim = 0.5 + 0.4 * (i / n); return w * (0.45 + 0.55 * fall) * clamp((s - lim) / 0.22, 0, 1); }));
+      }
+      S.push({ clip: outlineD(pts, o.smooth) });
+      try { S.quiet(function () { S.raw('<path d="' + dd + '" fill="' + S.col(isPink(S, c) ? 'a1' : 'a2') + '"/>', { tex: tex(S, c), blend: pal(S).mul, bb: bb }); }, bb); } finally { S.pop(); }
+      return bb;
+    }
     var lit = pts.map(function (p) { return [p[0] + d[0] * m, p[1] + d[1] * m]; }), pad = 6;
     var frame = 'M' + n1(bb.x - pad) + ' ' + n1(bb.y - pad) + 'h' + n1(bb.w + 2 * pad) + 'v' + n1(bb.h + 2 * pad) + 'h' + n1(-bb.w - 2 * pad) + 'Z';
-    var spec = o.tone != null && o.tone < 1 ? screen(S, c, o.tone) : { kind: 'flat', color: isPink(S, c) ? 'a1' : 'a2', tex: tex(S, c) };
+    var spec = o.tone != null && o.tone < 1 ? screen(S, c, o.tone, o.screen) : { kind: 'flat', color: isPink(S, c) ? 'a1' : 'a2', tex: tex(S, c) };
     spec.blend = pal(S).mul; spec.rule = 'evenodd';
     S.push({ clip: outlineD(pts, o.smooth) });
-    try { S.quiet(function () { S.fill({ d: frame + outlineD(lit, o.smooth), bb: { x: bb.x - pad, y: bb.y - pad, w: bb.w + 2 * pad, h: bb.h + 2 * pad } }, spec, { seed: o.seed || seedOf('sh', bb.x, bb.y) }); }, bb); }
+    try { S.quiet(function () { S.fill({ d: frame + outlineD(lit, o.smooth), bb: { x: bb.x - pad, y: bb.y - pad, w: bb.w + 2 * pad, h: bb.h + 2 * pad } }, spec, { seed: sd }); }, bb); }
     finally { S.pop(); }
     return bb;
   };
 
-  /* L.shine(S, pts, { light: 135, kind: 'glint' | 'rim', size: 0.18, at: 0.55 }) : light caught by a smooth surface, cut
-     out of the ink in paper. glint = a short bright streak and a dot towards the light (polished leather, glass, a wet
-     leaf, an eye). rim = a thin bright edge on the lit side (metal, a bubble). A rough surface gets no shine: give it
-     L.texture instead, and the two read as different to the touch. */
+  /* L.shine(S, pts, { light: 135, kind: 'glint' | 'rim', size: 0.18, at: 0.55, fleck: false }) : light caught by a smooth
+     surface, cut out of the ink in paper, as a printer would leave it: ragged at the edge, a little ink still showing.
+     glint = ONE slim sliver that follows the form on the side towards the light (polished leather, glass, a wet
+     leaf, an eye); at = how far out from the middle (0..1); fleck: true adds a small grain beyond its end. rim = a
+     hairline of light just inside the lit edge (metal, a bubble). Only for a surface that is truly glossy, wet or
+     metal: a matte or rough surface (stone, wood, cloth, a cell) gets no shine; give it L.texture instead. */
   L.shine = function (S, pts, o) {
     o = o || {};
     if (!pts || pts.length < 3) return G.box(0, 0, 0, 0);
     var bb = boxOf(pts), side = Math.min(bb.w, bb.h), d = dirOf(o.light == null ? 135 : o.light), size = o.size == null ? 0.18 : o.size, sd = o.seed || seedOf('sn', bb.x, bb.y);
-    var cen = F.geo.centroid ? F.geo.centroid(pts) : [bb.cx, bb.cy];
+    var cen = G.centroid(pts), rnd = rngOf(sd), la = Math.atan2(d[1], d[0]), rim = o.kind === 'rim';
+    function off(p) { var a = Math.atan2(p[1] - cen[1], p[0] - cen[0]) - la; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); }
+    /* the run of the outline, scaled by f about the middle, that lies within `half` radians of the light */
+    function arcOf(f, half) {
+      var ring = G.resample(G.scale(pts, cen[0], cen[1], f), Math.max(1.5, side * 0.012), true), n = ring.length, i0 = 0, i, best = 9;
+      for (i = 0; i < n; i++) { var q = off(ring[i]); if (q < best) { best = q; i0 = i; } }
+      var lo = i0, hi = i0, arc = [];
+      while (hi - lo < n - 1 && off(ring[(hi + 1) % n]) < half) hi++;
+      while (hi - lo < n - 1 && off(ring[(lo - 1 + n) % n]) < half) lo--;
+      for (i = lo; i <= hi; i++) arc.push(ring[(i + n) % n]);
+      return arc.length > 2 ? arc : [ring[i0], ring[(i0 + 1) % n], ring[(i0 + 2) % n]];
+    }
     S.push({ clip: outlineD(pts, o.smooth) });
     try {
       S.quiet(function () {
-        if (o.kind === 'rim') {
-          var inner = G.scale ? G.scale(pts, cen[0], cen[1], 0.9) : pts, m = side * size * 0.45;
-          var away = inner.map(function (p) { return [p[0] - d[0] * m, p[1] - d[1] * m]; });
-          S.push({ clip: outlineD(inner, o.smooth) });
-          try { S.fill({ d: outlineD(inner, o.smooth) + outlineD(away, o.smooth), bb: bb }, { kind: 'flat', color: koOf(S), tex: null, blend: 'normal', rule: 'evenodd' }, { seed: sd }); }
-          finally { S.pop(); }
-        } else {
-          var at = o.at == null ? 0.55 : o.at, cx = cen[0] + d[0] * side / 2 * at, cy = cen[1] + d[1] * side / 2 * at, la = Math.atan2(-d[1], d[0]) * 180 / Math.PI + 90;
-          var rx = side * size * 0.55, ry = side * size * 0.17;
-          S.shape(G.turn(G.ellipse(cx, cy, rx, ry, 28), cx, cy, la), { fill: flat(S, 'paper'), stroke: false, seed: sd });
-          var px = cx - d[1] * rx * 1.5 - d[0] * ry * 0.4, py = cy + d[0] * rx * 1.5 - d[1] * ry * 0.4;
-          S.shape(G.ellipse(px, py, ry * 0.95, ry * 0.95, 16), { fill: flat(S, 'paper'), stroke: false, seed: sd + 'd' });
+        var dd = '';
+        if (rim) dd = taperD(arcOf(0.9, clamp(size * 5.2, 0.4, 1.5)), Math.max(2.6, side * size * 0.13), 0.5);
+        else {
+          var at = clamp(o.at == null ? 0.55 : o.at, 0.15, 0.95), th = Math.max(3, side * size * 0.2), arc = arcOf(at, clamp(size * 1.25 / at, 0.15, 1.2));
+          dd = taperD(arc, th, 0.6);
+          if (o.fleck) { var e = arc[arc.length - 1], f = arc[arc.length - 2], tx = e[0] - f[0], ty = e[1] - f[1], tl = Math.hypot(tx, ty) || 1; dd += gritD(e[0] + tx / tl * th * 2.2, e[1] + ty / tl * th * 2.2, th * 0.5, rnd); }
         }
+        markRaw(S, dd, 'paper', bb);
       }, bb);
     } finally { S.pop(); }
     return bb;
   };
 
-  /* L.texture(S, pts, kind, { n, size, w, angle, gap, color: 'paper', seed }) : what a surface is like to the touch,
-     drawn inside the outline pts and fixed to it (it moves and turns with its figure).
-       'scuff'   short nicks at loose angles: worn leather, bark, rust, a scratched lens
-       'stipple' dots: pores, sand, skin, a rough stone
-       'grain'   long fibres along `angle`: wood, muscle, hair, brushed metal
-       'hatch'   even lines along `angle`, `gap` apart: cloth, a shaded face of a block, layers
-     Marks are few and large (never a fine noise: that shimmers on video). color 'paper' cuts them out of the ink;
+  /* L.texture(S, pts, kind, { color: 'paper', gap, w, size, n, angle, grade, light: 135, seed, ... }) : what a surface is
+     like to the touch, engraved inside the outline pts and fixed to it (it moves and turns with its figure).
+       'grain'   long lines along `angle` that flow together, a heavier one now and then; knots: n | [[fx, fy], ...]
+                 bends them round an eye (wood). No knot: muscle, hair, brushed metal, water
+       'hatch'   even parallel lines along `angle`, `gap` apart; cross: true | degrees adds a second set: a shaded face,
+                 layers, slate, a ploughed field
+       'stipple' fine dots in an even scatter (n = how many, size = their radius): stone, sand, skin, pores, granules
+       'weave'   short over-and-under dashes on a grid of `gap`: cloth, canvas, a basket; folds: n = soft folds across it
+       'contour' lines that follow the outline inward, each finer than the last (n = how many, default 3; a large n
+                 fills the form): the inner edge of a membrane, the rings of a shell, the turned face of a metal ball
+       'rays'    ticks that point at the middle (n, from: 0.5, to: 0.86 of the way out): a cut fruit, an iris, a cell
+       'scuff'   short fine creases that turn together (size = their length, spread = how far they turn): worn
+                 leather, bark, rust, wrinkled skin
+     grade: 0..1 (default 0) lets the light model the form: ink marks swell towards the dark side and die out towards
+     the light (paper marks the other way round); light = where it comes from. Marks are fine and even: about 2 to 4
+     px wide, 7 px or more apart, nothing finer (that would shimmer on video). color 'paper' cuts them out of the ink;
      'a1' / 'a2' prints them. Sizes in px; the defaults follow the size of the outline. */
   L.texture = function (S, pts, kind, o) {
     o = o || {};
     if (!pts || pts.length < 3) return G.box(0, 0, 0, 0);
     var P = curFrame(), loc = pts.map(function (p) { return P.inv(p[0], p[1]); }), lb = boxOf(loc), bb = boxOf(pts), k = P.k;
-    var side = Math.min(lb.w, lb.h), c = o.color || 'paper', r = rngOf(o.seed || seedOf('tx', lb.x, lb.y)), ang = (o.angle || 0) * Math.PI / 180, d = '';
-    var px = function (v, def) { return v == null ? def : v / k; };          /* option in stage px -> local units */
-    function seg(x1, y1, x2, y2) { var a = P.pt(x1, y1), b = P.pt(x2, y2); d += 'M' + n1(a[0]) + ' ' + n1(a[1]) + 'L' + n1(b[0]) + ' ' + n1(b[1]); }
+    var side = Math.min(lb.w, lb.h), sidePx = side * k, c = o.color || 'paper', ko = isKo(c), r = rngOf(o.seed || seedOf('tx', lb.x, lb.y)), ang = (o.angle || 0) * Math.PI / 180, d = '';
+    if (!(side > 1e-6)) return bb;
+    var grade = clamp(o.grade == null ? 0 : +o.grade, 0, 1), dk = grade ? darkOf(pts, o.light) : null;
+    function at(x, y) { return P.pt(x, y); }
+    /* the weight of a mark at the stage point q: 1 with no grade; with it, 0 .. 2 across the form */
+    function wt(q) { if (!grade) return 1; var s = dk(q[0], q[1]); return Math.max(0, 1 + grade * (2 * (ko ? 1 - s : s) - 1)); }
+    function inB(x, y, pad) { return x > lb.x - pad && x < lb.r + pad && y > lb.y - pad && y < lb.b + pad; }
+    var ux = Math.cos(ang), uy = -Math.sin(ang), vx = -uy, vy = ux, R = Math.hypot(lb.w, lb.h) / 2;
     kind = kind || 'scuff';
-    if (kind === 'scuff' || kind === 'stipple') {
-      var n = Math.max(1, Math.round(o.n || (kind === 'scuff' ? 34 : 60))), cell = Math.sqrt(lb.w * lb.h / (n * 1.3)), size = px(o.size, side * (kind === 'scuff' ? 0.075 : 0.014));
-      var w = o.w == null ? Math.max(3, size * k * 0.3) : o.w, rd = Math.max(2.5 / k, size);
-      for (var gy = lb.y + cell / 2; gy < lb.b; gy += cell) for (var gx = lb.x + cell / 2; gx < lb.r; gx += cell) {
-        var x = gx + (r() - 0.5) * cell * 0.8, y = gy + (r() - 0.5) * cell * 0.8, a = ang + (r() - 0.5) * (o.spread == null ? 2.2 : o.spread), l = size * (0.55 + r() * 0.7);
-        if (!inPoly(loc, x, y)) continue;
-        if (kind === 'scuff') seg(x - Math.cos(a) * l / 2, y + Math.sin(a) * l / 2, x + Math.cos(a) * l / 2, y - Math.sin(a) * l / 2);
-        else { var q = P.pt(x, y); d += circleD(q[0], q[1], rd * k * (0.75 + r() * 0.5)); }
+
+    if (kind === 'stipple') {
+      var sp = o.n ? Math.sqrt(lb.w * lb.h / (Math.max(1, o.n) * 1.15)) : clamp(sidePx * 0.036, 7, 13) / k;
+      var rad = (o.size == null ? clamp(sidePx * 0.009, 1.5, 2.4) : Math.max(1, o.size)) / k, row = 0;
+      for (var gy = lb.y + sp * 0.5; gy < lb.b; gy += sp * 0.866, row++) for (var gx = lb.x + (row % 2 ? sp : sp * 0.5); gx < lb.r; gx += sp) {
+        var x = gx + (r() - 0.5) * sp * 0.55, y = gy + (r() - 0.5) * sp * 0.55, v = r(), v2 = r(), g = at(x, y), f = wt(g) / 2;
+        if (!inPoly(loc, x, y) || (grade && v > 1 - grade + grade * Math.pow(f * 1.15, 1.4))) continue;
+        d += dotD(g[0], g[1], rad * k * (0.85 + 0.3 * v2) * (grade ? 0.8 + 0.45 * f : 1), r);
       }
-      S.push({ clip: outlineD(pts, o.smooth) });
-      try { S.quiet(function () { if (kind === 'scuff') strokeRaw(S, d, c, w, bb); else fillRaw(S, d, c, bb); }, bb); } finally { S.pop(); }
-      return bb;
-    }
-    /* grain, hatch: lines along `angle`, laid across the outline */
-    var gap = px(o.gap, side * (kind === 'hatch' ? 0.07 : 0.11)), lw = o.w == null ? Math.max(3, gap * k * (kind === 'hatch' ? 0.34 : 0.2)) : o.w;
-    var ux = Math.cos(ang), uy = -Math.sin(ang), vx = -uy, vy = ux, R = Math.hypot(lb.w, lb.h) / 2 + gap, jit = kind === 'grain' ? 1 : 0, lines = [];
-    for (var off = -R + gap / 2; off < R; off += gap) {
-      var o2 = off + jit * (r() - 0.5) * gap * 0.5, a0 = -R + jit * r() * R * 0.5, a1 = R - jit * r() * R * 0.5, pp = [], steps = jit ? 7 : 1, bow = jit ? (r() - 0.5) * gap * 0.9 : 0;
-      for (var j = 0; j <= steps; j++) {
-        var tt = a0 + (a1 - a0) * j / steps, bw = bow * Math.sin(Math.PI * j / steps);
-        pp.push(P.pt(lb.cx + ux * tt + vx * (o2 + bw), lb.cy + uy * tt + vy * (o2 + bw)));
+    } else if (kind === 'scuff') {
+      var size = (o.size == null ? clamp(sidePx * 0.06, 11, 26) : Math.max(4, o.size)) / k, cell = o.n ? Math.sqrt(lb.w * lb.h / (Math.max(1, o.n) * 1.2)) : size * 1.7;
+      var wl = (o.w == null ? Math.max(2.2, size * k * 0.13) : o.w), spread = o.spread == null ? 1.5 : o.spread, p1 = r() * 6.283, p2 = r() * 6.283, fq = 5.2 / Math.max(lb.w, lb.h);
+      for (var sy = lb.y + cell / 2; sy < lb.b; sy += cell) for (var sx = lb.x + cell / 2; sx < lb.r; sx += cell) {
+        var cx = sx + (r() - 0.5) * cell * 0.7, cy = sy + (r() - 0.5) * cell * 0.7, l = size * (0.7 + r() * 0.6), bow = (r() - 0.5) * l * 0.5, w0 = wl * (0.8 + r() * 0.4);
+        if (!inPoly(loc, cx, cy)) continue;
+        /* the creases turn together: their angle follows a slow wave across the surface */
+        var a = ang + spread * 0.5 * (Math.sin(cx * fq + p1) + Math.sin(cy * fq * 1.3 + cx * fq * 0.4 + p2)), cu = Math.cos(a), cv = -Math.sin(a), out = [], f2 = wt(at(cx, cy));
+        if (w0 * f2 < MINW) continue;
+        for (var j = 0; j <= 5; j++) { var t = j / 5 - 0.5, b = bow * (1 - 4 * t * t); out.push(at(cx + cu * t * l - cv * b, cy + cv * t * l + cu * b)); }
+        d += taperD(out, w0 * f2, 0.7);
       }
-      lines.push(pp);
+    } else if (kind === 'weave') {
+      var wg = (o.gap == null ? clamp(sidePx * 0.055, 9, 18) : Math.max(5, o.gap)) / k, ww = o.w == null ? Math.max(2.4, wg * k * 0.3) : o.w, N = Math.ceil((R + wg) / wg);
+      var folds = +o.folds || 0, eu = Math.abs(ux) * lb.w + Math.abs(uy) * lb.h, fp = r() * 6.283, half = wg * 0.4;
+      for (var wi = -N; wi <= N; wi++) for (var wj = -N; wj <= N; wj++) {
+        var lx = lb.cx + ux * wi * wg + vx * wj * wg, ly = lb.cy + uy * wi * wg + vy * wj * wg;
+        if (!inB(lx, ly, wg)) continue;
+        var along = ((wi + wj) & 1) === 0, ex = along ? ux : vx, ey = along ? uy : vy, q0 = at(lx - ex * half, ly - ey * half), q1 = at(lx + ex * half, ly + ey * half);
+        var wd = ww * wt(at(lx, ly)) * (folds ? 0.74 + 0.26 * Math.cos(6.283 * folds * (wi * wg) / eu + fp) : 1);
+        if (wd < MINW) continue;
+        var nx = -(q1[1] - q0[1]), ny = q1[0] - q0[0], nl = Math.hypot(nx, ny) || 1; nx = nx / nl * wd / 2; ny = ny / nl * wd / 2;
+        d += 'M' + n1(q0[0] + nx) + ' ' + n1(q0[1] + ny) + 'L' + n1(q1[0] + nx) + ' ' + n1(q1[1] + ny) + 'L' + n1(q1[0] - nx) + ' ' + n1(q1[1] - ny) + 'L' + n1(q0[0] - nx) + ' ' + n1(q0[1] - ny) + 'Z';
+      }
+    } else if (kind === 'contour' || kind === 'rays') {
+      var cen = G.centroid(loc), rays = kind === 'rays';
+      if (rays) {
+        var rn = Math.max(3, Math.round(o.n || 24)), r0 = o.from == null ? 0.5 : o.from, r1 = o.to == null ? 0.86 : o.to, rw = o.w == null ? clamp(sidePx * 0.016, 2.6, 6) : o.w;
+        for (var ri = 0; ri < rn; ri++) {
+          var ra = ang + 6.283 * (ri + (r() - 0.5) * 0.2) / rn, rr = reach(loc, cen[0], cen[1], ra), e0 = at(cen[0] + Math.cos(ra) * rr * r0, cen[1] + Math.sin(ra) * rr * r0), e1 = at(cen[0] + Math.cos(ra) * rr * r1, cen[1] + Math.sin(ra) * rr * r1);
+          var em = [(e0[0] + e1[0]) / 2, (e0[1] + e1[1]) / 2], f3 = rw * wt(em);
+          d += ribbonD([e0, em, e1], [Math.max(MINW, f3 * 0.4), f3 * 0.8, f3]);       /* a wedge: fine at the middle end */
+        }
+      } else {
+        var cg = (o.gap == null ? clamp(sidePx * 0.05, 7, 16) : Math.max(4, o.gap)) / k, cw = o.w == null ? Math.max(2.4, cg * k * 0.3) : o.w, cn = Math.max(1, Math.round(o.n || 3));
+        var fade = o.fade == null ? (cn <= 6 ? 0.5 : 0) : o.fade, ring = G.resample(loc, Math.max(4 / k, side * 0.03), true), inset = 0;
+        /* lean: the lines gather towards the light (0..0.8), as the tone lines of an engraved ball do */
+        var lean = o.lean == null ? grade * 0.42 : +o.lean;
+        if (lean) { var ld = dirOf(o.light == null ? 135 : o.light), cs = at(cen[0], cen[1]); cen = P.inv(cs[0] + ld[0] * sidePx / 2 * lean, cs[1] + ld[1] * sidePx / 2 * lean); }
+        ring.push(ring[0]);
+        var prev = ring.map(function (p) { return at(p[0], p[1]); });
+        for (var ci = 0; ci < cn; ci++) {
+          inset += cg * (ci ? 1 + (fade ? 0.22 * ci : 0) : 0.75);                    /* the lines open up as they leave the edge */
+          var f4 = 1 - inset / (side / 2 * (1 + lean)), wr = cw * (1 - fade * ci / cn);
+          if (f4 < 0.17) {                                                          /* the point nearest the light: left clear in paper */
+            if (ko && lean) d += polyD(ring.map(function (p) { return at(cen[0] + (p[0] - cen[0]) * 0.14, cen[1] + (p[1] - cen[1]) * 0.14); })) + 'Z';
+            break;
+          }
+          var rp = ring.map(function (p) { return at(cen[0] + (p[0] - cen[0]) * f4, cen[1] + (p[1] - cen[1]) * f4); });
+          /* never wider than 0.62 of the room to the line before it: the plate always shows between two lines */
+          d += ribbonD(rp, rp.map(function (q, j) { return Math.min(wr * wt(q), 0.62 * Math.hypot(q[0] - prev[j][0], q[1] - prev[j][1])); }));
+          prev = rp;
+        }
+      }
+    } else {
+      /* grain, hatch: lines along `angle`, laid across the outline */
+      var hatch = kind === 'hatch', gap = (o.gap == null ? clamp(sidePx * (hatch ? 0.05 : 0.06), hatch ? 7 : 8, hatch ? 18 : 20) : Math.max(4, o.gap)) / k;
+      var lw = o.w == null ? Math.max(2.3, gap * k * (hatch ? 0.28 : 0.24)) : o.w, step = Math.max(gap * 1.2, 9 / k), Rg = R + gap;
+      var knots = [], A = gap * 1.7, sv = gap * 2.6, su = gap * 6.5, ev = Math.abs(vx) * lb.w + Math.abs(vy) * lb.h, eu2 = Math.abs(ux) * lb.w + Math.abs(uy) * lb.h;
+      if (!hatch && o.knots) {
+        (Array.isArray(o.knots) ? o.knots : Array.from({ length: Math.round(o.knots) }, function (q, i) { return null; })).forEach(function (kn, i, all) {
+          var px0, py0;
+          if (kn) { px0 = lb.x + kn[0] * lb.w - lb.cx; py0 = lb.y + kn[1] * lb.h - lb.cy; knots.push({ u: px0 * ux + py0 * uy, v: px0 * vx + py0 * vy }); }
+          else knots.push({ u: eu2 * ((i + 0.5) / all.length - 0.5 + (r() - 0.5) * 0.3 / all.length) * 0.7, v: ev * (r() - 0.5) * 0.36 });
+        });
+      }
+      var w1 = r() * 6.283, w2 = r() * 6.283;
+      var wave = function (tt, off) { return hatch ? 0 : gap * 0.34 * Math.sin(tt / (gap * 9) + w1 + off / (gap * 14)) + gap * 0.16 * Math.sin(tt / (gap * 4.3) + w2 + off / (gap * 6)); };
+      var bend = function (tt, off) {
+        var s = 0;
+        knots.forEach(function (kn) { var du = (tt - kn.u) / su, dv = off - kn.v, g = A * Math.exp(-du * du); s += dv >= 0 ? g * Math.exp(-dv / sv) : -g * Math.exp(dv / sv); });
+        return s;
+      };
+      var lay = function (a2, wmul, lim) {
+        var cu = Math.cos(a2), cv = -Math.sin(a2), du = -cv, dv = cu;
+        for (var off = -Rg + gap * (0.25 + r() * 0.5); off < Rg; off += gap) {
+          var bold = hatch ? 0.92 + r() * 0.16 : (r() < 0.28 ? 1.6 : 0.85 + r() * 0.3), ph = r() * 6.283, o2 = off + (hatch ? (r() - 0.5) * gap * 0.08 : 0);
+          var brk = !hatch && r() < 0.4 ? -Rg + r() * 2 * Rg : null, bl = gap * (1.2 + r() * 2.2), pp = [], ws = [];
+          for (var tt = -Rg; tt <= Rg + 1e-9; tt += step) {
+            var o3 = o2 + wave(tt, off) + bend(tt, off), lx = lb.cx + cu * tt + du * o3, ly = lb.cy + cv * tt + dv * o3, q = at(lx, ly), wv = 0;
+            if (inB(lx, ly, step)) {
+              wv = lw * bold * wmul * wt(q) * (hatch ? 1 : 0.85 + 0.15 * Math.sin(tt / (gap * 5) + ph));
+              if (brk != null) wv *= clamp(Math.abs(tt - brk) / bl - 0.5, 0, 1);                      /* a fibre that ends and starts again */
+              if (lim && grade) { var s = dk(q[0], q[1]); wv *= clamp(((ko ? 1 - s : s) - lim) / 0.2, 0, 1); }
+            }
+            pp.push(q); ws.push(wv);
+          }
+          d += ribbonD(pp, ws);
+        }
+      };
+      lay(ang, 1, 0);
+      if (hatch && o.cross) lay(ang + (o.cross === true ? 62 : +o.cross) * Math.PI / 180, 0.9, 0.5);    /* the second set: on the dark half only, when graded */
+      knots.forEach(function (kn) {                                                               /* the eye of each knot: two rings and a heart */
+        [0.8, 0.5, 0.2].forEach(function (f, fi) {
+          var el = [], m = 22;
+          for (var j = 0; j <= m; j++) { var a = 6.283 * j / m, tu = kn.u + su * 0.5 * f * Math.cos(a), tv = kn.v + A * 0.8 * f * Math.sin(a) + wave(tu, kn.v); el.push(at(lb.cx + ux * tu + vx * tv, lb.cy + uy * tu + vy * tv)); }
+          if (fi === 2) d += polyD(el) + 'Z';
+          else d += ribbonD(el, el.map(function (q) { return lw * 0.95 * wt(q); }));
+        });
+      });
     }
-    lines.forEach(function (pp) { d += pp.length > 2 ? G.smooth(pp) : polyD(pp); });
     S.push({ clip: outlineD(pts, o.smooth) });
-    try { S.quiet(function () { strokeRaw(S, d, c, lw, bb, 'butt'); }, bb); } finally { S.pop(); }
+    try { S.quiet(function () { markRaw(S, d, c, bb); }, bb); } finally { S.pop(); }
     return bb;
   };
 
@@ -996,9 +1524,8 @@
       c = c || (kind === 'absent' ? 'a2' : 'a1');
       if (!S) return { kind: 'flat', color: c };
       if (kind === 'flat') return flat(S, c);
-      var sp = screen(S, c, kind === 'tint' ? 0.3 : kind === 'absent' ? 0.12 : 0.5);
-      if (kind === 'shade') sp.ramp = { dir: 0, from: 0.2, to: 1 };
-      return sp;
+      if (kind === 'shade') { var sp = screen(S, c, 0.5, 'dot'); sp.ramp = { dir: 0, from: 0.2, to: 1 }; return sp; }   /* a ramp of dots: the one place a screen is the point */
+      return screen(S, c, kind === 'tint' ? 0.3 : 0.12);
     };
   }
   T.fills = Object.assign({}, T.fills, { body: fillFn('flat'), part: fillFn('flat'), block: fillFn('flat'), tint: fillFn('tint'), tone: fillFn('tint'), shade: fillFn('shade'), absent: fillFn('absent') });

@@ -5,64 +5,36 @@ description: Makes a narrated teaching video on any topic in the Overprint look 
 
 # fable-video
 
-**Output**, in `out/<id>/`: `<id>.mp4` (1920 x 1080, with voice), `<id>.srt` (captions), `script.md`
-(the spoken text beside what is on screen), `proof.png` (8 frames of the motion).
+**Output**, in `out/<id>/`: `<id>.mp4` (1920 x 1080, voiced), `<id>.srt`, `script.md`, `proof.png` (8 motion frames).
+`fable` = `bin/fable` in this skill's folder (full path in every shell call); run from cwd or `--dir <project>`; film = `films/<id>.js`.
+**Read once:** this file + `AUTHOR.md` in one batch; never open `kit/` source. Read `ADV.md` only when asked for `adv` (close detail, real motion, cause where it lives; plots stay plain).
 
-`fable` below means `bin/fable` in this skill's folder: write its full path in every shell call. Run every command
-from the project folder (the user's current folder unless they name one), or add `--dir <project>`. The film is
-`films/<id>.js` there.
-
-**Read once:** this file and `AUTHOR.md`, in one batch. That is all you need: do not open `kit/` source. `AUTHOR.md` is
-a guide, not a rule book: it gives the form, the teaching method, the drawing calls and the motion basics. The
-design of the film is yours. Only when the user asks for `adv`: read `ADV.md` too. It puts the film's main effort
-into the real thing: close detail, real motion, the cause shown where it lives. Plots and formulas stay plain.
-
-## Ask or not
-
-Ask at most one question, and only when the topic or the viewer's level is unknown. Otherwise do not wait: the viewer
-is a curious beginner.
+## Ask, profile & series
+- **Cold run / one-shot / "just build":** ask nothing; never read `~/.fable/` unless `--profile <path>` is passed. Viewer = curious beginner, 1 film.
+- **Interactive:** optionally run `fable profile show` (`~/.fable/learner.json`, `$FABLE_HOME`, or `--profile <path>`; `fable profile import-vizos` imports `~/.viz-os/learner.yaml` read-only, never writes there). Ask at most 3 crisp lettered questions covering only unknowns not in the profile: (a) prior rungs, (b) toy/anchor, (c) 1 film vs 2–4 part series (`75..300 s`/ep). When `knows >= 2`, collapse basics to a 1-beat visual recall.
+- **Series (2–4 episodes advised; `series init` accepts 1–6):** `fable series init <slug> --topic "..." --parts "Q1|Q2|Q3"`, `fable series show <slug>`, shared toy/hero in `series/<slug>-shared.js`, `Fable.film({ series, part, use })`; log done parts with `fable series record`.
 
 ## Workflow
-
-1. **Tools.** `fable doctor`. Chrome, ffmpeg or the voice missing: give the user that line and stop.
-2. **Think first.** Choose a short `id`. Write the brief (`AUTHOR.md` section 2) as the top comment of
-   `films/<id>.js`: the question, the real-world hook the answer hangs on, the wrong guess, the toy with its
-   numbers, the cause chain (each verb beside what on screen does it), the terms, and each scene's one move.
-3. **Beat sheet.** In the same file write every shot and beat (`say`, `show`, `hide`, `focus`, `cam`, `set`) with the
-   scene functions as empty stubs and the numbers computed at the top. `fable plan <id>` checks the words and the
-   pace with no pictures: finish the story here, while a change costs one edit.
-4. **Scenes.** Fill in the scene functions.
-5. **Look at it.** `fable check <id>` draws one still per beat, prints the beats with a problem, and writes sheets
-   (`out/<id>/sheet-N.png`, 24 stills a page). Read the sheets: they are your eyes. `FAIL` lines must go; `WARN`
-   lines are hints: judge them against the sheet and move on if the frame is good. After an edit,
-   `fable check <id> --only <shot>,<shot>` redraws only those shots (`sheet-only-N.png`).
-6. **Look at the motion.** A sheet shows only where a motion ends. For every shot where something moves, run
-   `fable strip <id> <shot>` (five mid-motion frames in one image; several shots in one shell call) and look at
-   each once: is the mover large and lit, does it leave a trace, is any line on or near a name or a formula, and
-   does the picture do what the voice says in that beat.
-7. **Build.** `fable build <id>` as a background shell call, or a foreground one with the longest timeout your
-   shell allows: a 3-minute film takes 6 to 12 minutes, and nothing else should render meanwhile. If the call is
-   cut off, run the same command again: finished voice lines are kept, so the second run is faster. It refuses
-   while a beat fails. Only when the user asks for cloud rendering: add `--cloud` (frames render in Cloud Run; paid).
-8. **Proof.** Read `out/<id>/proof.png` once. Fix a real defect only, then build once more.
-9. **Report** (below).
+1. **Tools.** `fable doctor`. Chrome, ffmpeg or voice missing: report that line and stop.
+2. **Brief.** Top comment of `films/<id>.js` (`AUTHOR.md` §2): question, real-world hook, wrong guess, toy + numbers, cause chain (verb beside screen action), terms, moments; init/show series if multi-part.
+3. **Beat sheet.** Same file, stub scenes + computed numbers. `fable plan <id>` (add `--profile <path>` only if active); finish story here.
+4. **Scenes.** Fill `draw(S, c)`.
+5. **Check.** `fable check <id>` (`--only a,b` after edits) → read `out/<id>/sheet-N.png` (24 stills/page). Fix `FAIL`s; judge `WARN`s against the sheet.
+6. **Motion.** `fable strip <id> --moving` (one Chrome → `out/<id>/strip-moving.png`, or `a,b.2,c` → `strip-multi.png`). Inspect once: mover large and lit, trace left, no text/line hit, matches voice.
+7. **Build.** `fable build <id>` (background or max timeout; 3 min takes 6–12 min, solo render; rerun safe via cached voice; refuses on `FAIL`; `--cloud` only if user asks — paid).
+8. **Proof.** Read `out/<id>/proof.png` once. Fix real defects only, rebuild once.
+9. **Wrap (optional).** `fable series record` if series. Tag genuinely domain-free helpers (geometry/layout/motion/solvers — never domain silhouettes/templates) with `/* @harvest <name>: <contract> */` and run `fable harvest <id>` (stages into `atelier/harvest/`, never `plugin-fable/`). Log unseen kit/lint/doc/motion/build friction via `fable note --kind <kit|lint|doc|motion|build> --ref <rule|api> --at <film:shot.beat> --text "<obs & fix>"`.
+10. **Report.**
 
 ## Spend
-
-A good run is about 25 tool calls and 9 to 13 images: doctor 1, write 1, plan 2, edits 4 to 6, check 2 to 3, sheet
-pages 4 to 6, strips 1 call and 4 to 6 images, build 1, proof 1. Sheets before single stills;
-`fable still <id> <shot>.<beat>` only for one frame you cannot judge on a sheet. The film file is the only file you
-write.
+About 23 tool calls, 7–10 images: doctor 1, write 1, plan 2, edits 4–6, check 2–3, sheets 4–6, `strip --moving` 1 call + 1 sheet, build 1, proof 1. Sheets before `still`. Write `films/<id>.js` (plus `series/` or `atelier/` only via CLI).
 
 ## Stop
+- Command exits 2 twice on the same cause: report that line and stop.
+- Beat still fails after 3 check rounds: do not build; report failing lines.
+- `fable build` fails: report its line. Never edit `kit/` to make a run pass.
 
-- A command exits 2 (usage or environment) twice on the same cause: report that line and stop.
-- A beat still fails after three check rounds: do not build; report the failing lines.
-- `fable build` fails: report its line. Never edit files under `kit/` to make a run pass.
-
-## Report (at most 10 lines)
-
-- Paths: the MP4, `.srt`, `script.md`, proof image, film file.
-- Seconds and MB (from `fable build`), the `check:` totals line, shots and beats, the `time:` line.
-- The terms the film teaches, and any `allow` used and why.
-- Not checked: what you did not look at (the MP4 beyond the proof frames, the voice by ear).
+## Report (<= 10 lines)
+- Paths: MP4, `.srt`, `script.md`, `proof.png`, `strip-moving.png` (if any), `films/<id>.js`.
+- Seconds & MB (`build`), `check:` totals, shots & beats, `time:`, terms taught, any `allow` + why.
+- Not checked: MP4 beyond proof frames, voice by ear.

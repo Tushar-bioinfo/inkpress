@@ -61,8 +61,10 @@
      (out/ holds durations.js and audio/; without it the film plays silent with estimated lengths)
    film.html?film=...&f=<id>&t=<look>&shot=1&i=<0-based>&p=<0..1>     bare 1920 x 1080 stage + <script id="fable-result">
      &b=<beat 1..> = that beat's settled still; &at=<seconds in shot> = that moment; &lint=0 skips lint; &info=1 shot list only.
+   &use=<url1>,<url2> (both modes): helper scripts loaded in order BEFORE the film file (a series' shared toy data and hero
+     drawings, series/<slug>-shared.js; tools/film.mjs adds them from the film's `series` and `use`). A comma inside a URL is %2C.
    In shot mode window.__film = { info(), setDurations(map), frame(i, p, {t, beat, draft}), lint(i), lintBeat(i, m),
-     backKey(i), showBack(i), setBack(key, dataUrl) } drives tools/film.mjs. */
+     backKey(i), showBack(i), setBack(key, dataUrl), mark(i, t), carry(i, t) } drives tools/film.mjs. */
 (function () {
   'use strict';
   var F = window.Fable, Q = new URLSearchParams(location.search);
@@ -86,14 +88,22 @@
   function loadAll() {
     var src = Q.get('film'), outDir = Q.get('out');
     if (!src || !fid) return Promise.reject(new Error('Fable: film.html needs ?film=<file URL>&f=<id>'));
-    var errs = [];
+    var errs = [], uses = (Q.get('use') || '').split(',').map(function (u) { return u.trim(); }).filter(Boolean);
+    window.FABLE_USE = uses.slice();
     window.addEventListener('error', function (e) {
       if (!e || !e.message) return;
       /* the line in the film file: the event's own line if the film threw, else the film's frame in the stack */
       var st = String(e.error && e.error.stack || ''), k = st.indexOf(src + ':'), line = e.filename === src ? e.lineno : k >= 0 ? +(st.slice(k + src.length + 1).match(/^\d+/) || [0])[0] : 0;
       errs.push(e.message + (line ? ' (' + fid + '.js line ' + line + ')' : ''));
     });
-    return load(src).then(function (ok) {
+    var chain = Promise.resolve();
+    uses.forEach(function (u) {
+      chain = chain.then(function () { return load(u); }).then(function (ok) {
+        if (!ok) throw new Error('Fable: cannot load the shared script ' + u + ' (use) | fix: check the path in the film\'s use, or series/<slug>-shared.js');
+        if (errs.length) throw new Error('shared script throws: ' + errs[0] + ' (' + u + ')');
+      });
+    });
+    return chain.then(function () { return load(src); }).then(function (ok) {
       if (!ok) throw new Error('Fable: cannot load ' + src);
       if (errs.length) throw new Error('film file throws: ' + errs[0]);
       L = F.films[fid];
@@ -204,6 +214,14 @@
       },
       lint: function (i) { return F.filmLint(fid, i, theme, { durations: D }); },
       lintBeat: function (i, m) { return F.filmBeatLint(fid, i, m, theme, { durations: D }); },
+      /* mark(i, t): a hash of what shot i draws at t seconds (opacity, ids and clip URLs left out, camera on the group
+         itself left out): equal marks = the picture did not change (fable strip --moving) */
+      mark: function (i, t) {
+        var g = F.filmShot(fid, i, theme, null, { t: t, durations: D, lint: false }).S.svg.querySelector('g.shot');
+        return g ? String(F.hash(g.innerHTML.replace(/ opacity="[^"]*"/g, '').replace(/url\(#[^)]*\)/g, '').replace(/ id="[^"]*"/g, ''))) : '';
+      },
+      /* carry(i, t): how many c.carry glides are under way in shot i at t seconds (0 = none, or all have landed) */
+      carry: function (i, t) { return F.filmShot(fid, i, theme, null, { t: t, durations: D, lint: false }).carry || 0; },
       /* back image cache: backKey(i) -> key of shot i's back; showBack(i) mounts the back alone (for a lossless
          capture); setBack(key, dataUrl) stores it as a blob URL */
       backKey: function (i) { var k = backOf(F.filmShot(fid, i, theme, null, { still: true, durations: D, lint: false }).S.svg).key; shotBack[i] = k; return { key: k, have: !!backs[k] }; },

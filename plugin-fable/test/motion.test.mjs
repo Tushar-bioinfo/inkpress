@@ -1,5 +1,8 @@
 // Motion tools: time laws and delay on `set`, the kit maps (onCurve, hop, steps, sim, trail), tween with unequal
-// point counts, the mid-beat lint, the text-on-a-line lint, `fable strip` and the run journal.   node test/motion.test.mjs
+// point counts, the mid-beat lint (beat and set-progress samples), the text-on-a-line lint, ghost text (c.dim(0)),
+// focus-tied callouts (tie), c.carry, the light-walk framing exemption, `fable strip` (one, many, --moving: set, c.now
+// and a default c.carry glide), two same-word labels that cross a line once (no false ride) and the run journal.
+// node test/motion.test.mjs
 // Part 1 needs Node only. Part 2 needs Chrome (as smoke.sh does). The throw-away project is made under $FABLE_TMP
 // or the system temp folder and removed at the end; nothing is written inside the plugin.
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
@@ -86,6 +89,31 @@ ok(throws(() => setOf({ m: { to: 1, as: 'sprang' } }), /unknown as "sprang" \(di
 ok(throws(() => setOf({ m: 1, as: 'bounce' }), /unknown as "bounce"/), 'unknown shared as');
 ok(throws(() => setOf({ m: { to: 1, after: -1 } }), /after must be seconds >= 0/), 'negative after');
 ok(throws(() => setOf({ m: { to: 1, ovr: 2 } }), /unknown set field "ovr".*did you mean "over"/), 'unknown set field');
+
+/* pre-voice timing tracks the voice: 2.9 words a second */
+ok(F.filmTiming.wps === 2.9, 'TIMING.wps is 2.9', F.filmTiming.wps);
+/* a series episode: series, part and use are film keys; bad values are refused */
+const ep = F.film({ id: 'ep1', series: 'pois', part: 2, use: 'series/pois-shared.js', shots: [{ id: 's', draw, say: 'x' }] });
+ok(ep.series === 'pois' && ep.part === 2 && JSON.stringify(ep.use) === '["series/pois-shared.js"]', 'series, part, use accepted (use as a list)', [ep.series, ep.part, ep.use]);
+ok(throws(() => F.film({ id: 'ep2', part: 0, shots: [{ id: 's', draw, say: 'x' }] }), /part must be an episode number/), 'part 0 refused');
+ok(throws(() => F.film({ id: 'ep3', series: 'a b', shots: [{ id: 's', draw, say: 'x' }] }), /series must be a slug/), 'series slug checked');
+
+/* c.carry: ease-out glide from the old box to the new one */
+const A0 = { x: 100, y: 100, w: 200, h: 100 }, B0 = { x: 900, y: 500, w: 400, h: 200 };
+let cy = F.filmCarry(A0, B0, 0);
+ok(near(cy.dx, -900) && near(cy.dy, -450) && near(cy.k, 0.5) && near(cy.cx, 200) && near(cy.cy, 150) && near(cy.w, 200) && near(cy.x, 100), 'carry q = 0: the thing sits on the old box', cy);
+cy = F.filmCarry(A0, B0, 1);
+ok(near(cy.dx, 0) && near(cy.dy, 0) && near(cy.k, 1) && cy.transform === null && near(cy.x, 900), 'carry q = 1: lands on the new box, no transform', cy);
+cy = F.filmCarry(A0, B0, 0.5);
+ok(near(cy.e, 0.875) && near(cy.dx, -112.5) && near(cy.k, 0.9375) && cy.transform === 'translate(987.50 543.75) scale(0.93750) translate(-1100.00 -600.00)', 'carry q = 0.5: ease-out (87.5 % there)', cy);
+cy = F.filmCarry([100, 100, 200, 100], { cx: 1100, cy: 600 }, 0.25);
+ok(near(cy.k, 1) && cy.dx < 0 && cy.dx > -900 * 0.6, 'carry takes [x, y, w, h] and { cx, cy }', cy);
+ok(throws(() => F.filmCarry(null, B0, 0.5), /c\.carry: needs boxes/), 'carry without a box: helpful error');
+
+/* tie: a callout is lit by its subject's name, a child of it, or a parent of it */
+const LI = F.filmLights;
+ok(LI(['hero'], 'callout', 'hero') && LI(['hero:arm'], 'callout', 'hero') && LI(['hero'], 'callout', 'hero:arm') && LI(['callout'], 'callout', null), 'tie: lit with its subject (prefix rule both ways)');
+ok(!LI(['other'], 'callout', 'hero') && !LI(['heroic'], 'callout', 'hero') && !LI(['hero'], 'callout', null), 'tie: not lit by another name, nor without a tie');
 console.log(`motion maths: ${n - bad}/${n} ok`);
 const n1 = n;
 
@@ -98,8 +126,8 @@ const fable = (...args) => { const r = spawnSync(FABLE, [...args, '--dir', PROJ]
 const journal = (id) => readFileSync(join(PROJ, 'out', id, 'run.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const pngSize = (f) => { const b = readFileSync(f); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
 
-/* a 5-word clause with no voice lasts 5 / 2.4 + 0.5 s; beat 2 starts there */
-const B2 = 5 / 2.4 + 0.5;
+/* a 5-word clause with no voice lasts 5 / 2.9 + 0.5 s; beat 2 starts there */
+const B2 = 5 / 2.9 + 0.5;
 film('mot', `Fable.film({ id: 'mot', name: 'Motion', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [{ id: 'a', scene: 's',
   draw: function (S, c) {
     window.__m = { lin: c.v('lin', 0), late: c.v('late', 0), jump: c.v('jump', 0), spr: c.v('spr', 0), old: c.v('old', 0), acc: c.v('acc', 0), brk: c.v('brk', 0), sh: c.v('sh', 0) };
@@ -116,6 +144,80 @@ const offFilm = (id, set) => `Fable.film({ id: '${id}', name: 'Off', allow: ['fi
   beats: [{ say: 'One two three four five.', show: 'lab', focus: 'lab'${set} }, { say: 'Six seven eight nine ten.' }] }] });`;
 film('off', offFilm('off', ", set: { z: { to: 1, over: 2, as: 'linear' } }"));
 film('still0', offFilm('still0', ''));
+
+/* Backlog 14: a row that crosses a name half way through its own motion, in a long beat (16 words, about 6 s before
+   voice). The beat's 0.25 / 0.5 / 0.75 moments come after the 1.4 s motion has landed, so only the set-progress samples
+   see the crossing, before voice and with any voice length. Beat 2: the same row crosses a line (textOnLine). */
+film('cross', `Fable.film({ id: 'cross', name: 'Cross', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noFocus'], shots: [{ id: 'a', scene: 's',
+  draw: function (S, c) {
+    var L = Fable.look, u = c.v('x', 0), w = c.v('y', 0);
+    c.part('row', function () { L.label(S, 'MOVING ROW', 300 + 1300 * u, 360 + 0 * w, { size: 60 }); });
+    c.part('home', function () { L.label(S, 'HOME', 950, 360, { size: 60 }); });
+    c.part('row2', function () { L.label(S, 'SECOND', 300 + 1300 * w, 760, { size: 60 }); });
+    c.part('wall', function () { L.line(S, 950, 680, 950, 840, { color: 'a1', w: 'data' }); });
+    c.part('rail', function () { L.line(S, 700, 760, 1200, 760, { color: 'a2', w: 'data' }); });
+    var m = c.v('m', 0);
+    c.part('sum', function () { L.label(S, 'SUM', 950, 560, { size: 60 }); });
+    c.part('term', function () { c.dim(1 - m, function () { L.label(S, 'TERM', 300 + 800 * m, 560, { size: 60 }); }); });
+  },
+  beats: [
+    { say: 'One row slides across to the right side while the rest of this long clause keeps going on.', show: ['row', 'home'], set: { x: { to: 1, over: 1.4, as: 'linear' } } },
+    { say: 'A second row slides across the wall while the rest of this long clause keeps going on.', show: ['row2', 'wall', 'rail'], set: { y: { to: 1, over: 1.4, as: 'linear' } } },
+    { say: 'A term slides into the sum and is gone by the end of this long clause here.', hide: ['row', 'home', 'row2', 'wall', 'rail'], show: ['sum', 'term'], set: { m: { to: 1, over: 1.4, as: 'linear' } } }
+  ] }] });`);
+
+/* two rows print the same word (YES). Both cross the wall once, at the same sample (50 % of the motion: x = 950). That
+   is two passes, not one text riding the line: no textOnLine. (The count was kept per printed string, so it read 2.) */
+film('yes2', `Fable.film({ id: 'yes2', name: 'Yes twice', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noFocus'], shots: [{ id: 'a', scene: 's',
+  draw: function (S, c) {
+    var L = Fable.look, u = c.v('u', 0);
+    c.part('rowa', function () { L.label(S, 'YES', 300 + 1300 * u, 400, { size: 60 }); });
+    c.part('rowb', function () { L.label(S, 'YES', 300 + 1300 * u, 700, { size: 60 }); });
+    c.part('wall', function () { L.line(S, 950, 300, 950, 800, { color: 'a1', w: 'data' }); });
+  },
+  beats: [{ say: 'Two rows slide across the wall while the rest of this long clause keeps going on.', show: ['rowa', 'rowb', 'wall'], set: { u: { to: 1, over: 1.4, as: 'linear' } } }] }] });`);
+
+/* c.carry with its default q: a dot glides 1340 px in the first 1.2 s of the shot, then nothing moves (no set, no c.now) */
+film('carry', `Fable.film({ id: 'carry', name: 'Carry', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [{ id: 'a',
+  draw: function (S, c) {
+    var g = c.carry({ x: 160, y: 440, w: 200, h: 200 }, { x: 1500, y: 440, w: 200, h: 200 });
+    c.part('dot', function () { Fable.look.block(S, g.x, g.y, g.w, g.h, { color: 'a2', seed: 'd' }); });
+  },
+  beats: [{ say: 'The dot glides over to the right side.', show: 'dot', focus: 'dot' }, { say: 'Then it rests there for a while.' }] }] });`);
+
+/* ghost text: a name inside c.dim(0) on top of another is not a collision; at c.dim(0.5) it is */
+const ghostFilm = (id, a) => `Fable.film({ id: '${id}', name: 'Ghost', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [{ id: 'a',
+  draw: function (S, c) {
+    c.part('p', function () { Fable.look.label(S, 'LIVE', 960, 540, { size: 60 }); c.dim(${a}, function () { Fable.look.label(S, 'GHOST', 960, 540, { size: 60 }); Fable.look.line(S, 700, 540, 1220, 540, { color: 'a1', w: 'data' }); }); });
+  },
+  beats: [{ say: 'One two three four five.', show: 'p', focus: 'p' }] }] });`;
+film('ghost0', ghostFilm('ghost0', 0));
+film('ghost5', ghostFilm('ghost5', 0.5));
+
+/* tie: a callout tied to the hero is lit with it and does not count toward the lit limit (2) */
+film('tie', `Fable.film({ id: 'tie', name: 'Tie', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [{ id: 'a', scene: 's',
+  draw: function (S, c) {
+    var L = Fable.look;
+    c.part('hero', function () { L.block(S, 360, 300, 300, 300, { color: 'a2', seed: 'h' }); });
+    c.part('side', function () { L.block(S, 1260, 300, 300, 300, { color: 'a1', seed: 's' }); });
+    c.part('note', function () { L.label(S, 'HERO', 510, 760, { size: 56 }); }, { tie: 'hero' });
+    c.part('far', function () { L.label(S, 'SIDE', 1410, 760, { size: 56 }); });
+  },
+  beats: [
+    { say: 'The hero and its side are here.', show: ['hero', 'side', 'note', 'far'], focus: ['hero', 'side'] },
+    { say: 'Now only the side is lit.', focus: 'side' },
+    { say: 'Now the arm of the hero.', focus: 'hero:arm' }
+  ] }] });`);
+
+/* light walk: a wide, centred stage at zoom 1 lighting one small piece off centre is not offCentre / tooSmall */
+const walkFilm = (id, x2) => `Fable.film({ id: '${id}', name: 'Walk', allow: ['firstCard', 'filmSize'], shots: [{ id: 'a',
+  draw: function (S, c) {
+    c.part('left', function () { Fable.look.block(S, 160, 440, 200, 200, { color: 'a2', seed: 'l' }); });
+    c.part('right', function () { Fable.look.block(S, ${x2}, 440, 200, 200, { color: 'a1', seed: 'r' }); });
+  },
+  beats: [{ say: 'Only the left piece is lit now.', show: ['left', 'right'], focus: 'left' }] }] });`;
+film('walk', walkFilm('walk', 1560));
+film('nowalk', walkFilm('nowalk', 420));
 
 /* textOnLine: a formula on a (faded) axis line, a term on a curve, a name on a line and a formula on an arrow shaft
    fail, with the part that owns the line; axis ticks, the bar of L.term, L.under, an L.link arrow between two names
@@ -140,7 +242,8 @@ film('online', `(function () {
     });
     c.part('near', function () { L.label(S, 'NEAR', 560, 300, { size: 48 }); L.line(S, 470, 330, 650, 330, { color: 'a1', w: 4 }); });
     c.part('dim', function () { L.dim(S, 1000, 700, 1400, 700, '400', { off: 14 }); });
-    c.part('pale', function () { L.chip(S, 'PALE', 960, 800, { color: 'a1', tone: 0.2 }); });
+    c.part('pale', function () { L.chip(S, 'PALE', 700, 800, { color: 'a1', tone: 0.2 }); });
+    c.part('pale:dots', function () { L.chip(S, 'DOTS', 1220, 800, { color: 'a1', tone: 0.2, screen: 'dot' }); });
     c.part('onarrow', function () { L.arrow(S, 500, 540, 1420, 540, { color: 'a1', w: 'thin' }); L.eq(S, '\\\\eta = 1.25', 960, 540, { size: 80 }); });
   }
   Fable.film({ id: 'online', name: 'On a line', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'], shots: [{ id: 'plot', scene: 's', draw: plot, beats: [
@@ -179,11 +282,67 @@ try {
     ok(l.moving === true && l.warnings.some((w) => w.rule === 'manyDrivers' && w.sets === 7), 'manyDrivers hint on a beat that sets 7 numbers', l.warnings);
     const l2 = await pg.eval('__film.lintBeat(0, 1)');
     ok(!l2.warnings.some((w) => w.rule === 'manyDrivers') && l2.moving === true, 'no manyDrivers on a beat that sets 1', l2.warnings);
-    /* a word on a pale (dotted) chip: the dots fade out behind it through a blur, with no hard paper window */
+    /* a pale chip is a clean wash by default: one run at the tone, no dot lattice and no paper patch behind the word.
+       Asked for dots (screen: 'dot'), the dots fade out behind the word through ONE blurred patch (no hard window) */
     const { pg: p2 } = await T.loadFilm(b, T.filmPaths(PROJ, 'online'), { silent: true });
     await p2.eval('__film.frame(0, null, { beat: 4 })');
-    const soft = await p2.eval(`(function () { var f = document.querySelectorAll('filter feGaussianBlur[stdDeviation="11"]'); return f.length; })()`);
-    ok(soft === 1, 'a pale chip backs its word with one blurred patch', soft);
+    const chip = await p2.eval(`(function () {
+      function of(name) {
+        var g = document.querySelector('g[data-part="' + name + '"]');
+        var lattice = [].filter.call(g.querySelectorAll('path'), function (p) { return /a[0-9.]+ [0-9.]+ 0 1 0/.test(p.getAttribute('d') || ''); }).length;
+        var wash = [].filter.call(g.querySelectorAll('g[opacity]'), function (q) { return +q.getAttribute('opacity') > 0.1 && +q.getAttribute('opacity') < 0.35; }).length;
+        var blur = [].filter.call(g.querySelectorAll('[filter]'), function (q) { var f = document.querySelector((q.getAttribute('filter').match(/#[^)]+/) || ['#none'])[0]); return !!(f && f.querySelector('feGaussianBlur[stdDeviation="11"]')); }).length;
+        return { lattice: lattice, wash: wash, blur: blur };
+      }
+      return { pale: of('pale'), dots: of('pale:dots'), blurFilters: document.querySelectorAll('filter feGaussianBlur[stdDeviation="11"]').length };
+    })()`);
+    ok(chip.pale.lattice === 0 && chip.pale.blur === 0 && chip.pale.wash >= 1, 'a pale chip is a wash by default: one run at its tone, no dot lattice, no blurred patch', chip);
+    ok(chip.dots.lattice === 1 && chip.dots.blur === 1 && chip.blurFilters === 1, "a pale chip with screen: 'dot' prints its dots and backs its word with one blurred patch", chip);
+
+    /* Backlog 14: the crossing fails with no voice, with a short voice and with a long voice */
+    const { pg: p3 } = await T.loadFilm(b, T.filmPaths(PROJ, 'cross'), { silent: true });
+    const crossAt = async (durs) => { await p3.eval(`__film.setDurations(${JSON.stringify(durs)})`); return p3.eval('__film.lintBeat(0, 0)'); };
+    for (const durs of [{}, { 'a.1': 2.2 }, { 'a.1': 9.5 }]) {
+      const l = await crossAt(durs), x = l.issues.find((v) => v.rule === 'textOverlap' && /MOVING ROW|HOME/.test(v.text));
+      const long = !durs['a.1'] || durs['a.1'] > 5;   /* in a long beat only the set-progress samples land inside the 1.4 s motion */
+      ok(l.moving && x && (long ? /^set x /.test(x.mid) : !!x.mid), `mid-beat row crossing fails (voice ${JSON.stringify(durs)})`, l.issues);
+    }
+    await crossAt({});
+    const l2c = await p3.eval('__film.lintBeat(0, 1)');
+    ok(l2c.issues.some((v) => v.rule === 'textOnLine' && v.text === 'SECOND' && v.line === 'rail' && /^set y /.test(v.mid)), 'mid-beat textOnLine: a row that rides along a line (on it at 2+ samples of the motion) fails', l2c.issues);
+    ok(!l2c.issues.some((v) => v.line === 'wall'), 'mid-beat textOnLine: a row that only passes through a line (one sample) is motion, not a fail', l2c.issues);
+    const l3c = await p3.eval('__film.lintBeat(0, 2)'), probe = await p3.eval(`(function () { var r = Fable.filmShot('cross', 0, __film.info().theme, null, { t: __film.info().shots[0].beats[2].start + 1.05, only: ['textOverlap'], cross: true }); return r.issues.map(function (x) { return x.text + '/' + x.other; }); })()`);
+    ok(probe.length === 1 && /TERM|SUM/.test(probe[0]) && !l3c.issues.length, 'a term that merges into the sum (gone when the beat settles) is not a crossing', [probe, l3c.issues]);
+
+    /* (one page is shared: each loadFilm replaces the film before it)
+       two texts with the same word that each cross a line once, at the same sample: not a ride */
+    const { pg: p5 } = await T.loadFilm(b, T.filmPaths(PROJ, 'yes2'), { silent: true });
+    const yesAt = await p5.eval(`(function () { var r = Fable.filmShot('yes2', 0, __film.info().theme, null, { t: 0.7, only: ['textOnLine'], cross: true, camRest: true }); return r.issues.filter(function (x) { return x.rule === 'textOnLine' && x.text === 'YES' && x.line === 'wall'; }).map(function (x) { return x._ka; }); })()`);
+    ok(yesAt.length === 2 && yesAt[0] !== yesAt[1], 'yes2: at 50 % of the motion both YES labels are on the wall (two different texts)', yesAt);
+    const yesOff = await p5.eval(`(function () { return [1, 2, 4, 5].map(function (k) { return Fable.filmShot('yes2', 0, __film.info().theme, null, { t: k / 6 * 1.4, only: ['textOnLine'], cross: true, camRest: true }).issues.length; }); })()`);
+    ok(yesOff.join() === '0,0,0,0', 'yes2: at the other four samples no text is on a line', yesOff);
+    const ly = await p5.eval('__film.lintBeat(0, 0)');
+    ok(ly.moving === true && !ly.issues.some((v) => v.rule === 'textOnLine' || v.rule === 'textOnFigure'), 'mid-beat textOnLine: two labels with the same word that each cross once at the same sample do not add up to a ride', ly.issues);
+    /* c.carry: the kernel says when a glide is under way */
+    const { pg: p6 } = await T.loadFilm(b, T.filmPaths(PROJ, 'carry'), { silent: true });
+    const glide = await p6.eval('[__film.carry(0, 0.05), __film.carry(0, 0.15), __film.carry(0, 1.3), __film.carry(0, 3)]');
+    ok(glide[0] === 1 && glide[1] === 1 && glide[2] === 0 && glide[3] === 0, 'c.carry: a default glide is under way at 0.05 s and 0.15 s and has landed after 1.2 s', glide);
+
+    /* tie and topLit */
+    const { pg: p4 } = await T.loadFilm(b, T.filmPaths(PROJ, 'tie'), { silent: true });
+    const parts = (m) => p4.eval(`(function () { var r = Fable.filmShot('tie', 0, __film.info().theme, null, { beat: ${m} }); var o = {}; r.parts.forEach(function (p) { o[p.name] = p.alpha; }); return { a: o, topLit: r.topLit, issues: r.issues.map(function (x) { return x.rule; }) }; })()`);
+    let tp = await parts(0);
+    ok(tp.a.note === 1 && tp.a.hero === 1 && tp.a.far === 0.3 && JSON.stringify(tp.topLit) === '["hero","side"]' && !tp.issues.includes('crowded'), 'tie: the callout is lit with its hero and does not count toward the lit limit', tp);
+    tp = await parts(1);
+    ok(tp.a.note === 0.3 && tp.a.hero === 0.3 && tp.a.side === 1, 'tie: the callout dims with its hero', tp);
+    tp = await parts(2);
+    ok(tp.a.note === 1, 'tie: focus on a child of the hero lights the callout', tp);
+
+    /* light walk */
+    const warnOf = async (id) => { const { pg } = await T.loadFilm(b, T.filmPaths(PROJ, id), { silent: true }); return (await pg.eval('__film.lintBeat(0, 0)')).warnings.map((w) => w.rule); };
+    const ww = await warnOf('walk'), nw = await warnOf('nowalk');
+    ok(!ww.includes('offCentre') && !ww.includes('tooSmall'), 'light walk: no offCentre / tooSmall on a wide centred stage at zoom 1', ww);
+    ok(nw.includes('offCentre') && nw.includes('tooSmall'), 'no light walk when the whole stage is small and off centre', nw);
   } finally { await b.close(); }
 } catch (e) {
   if (e && e.constructor && e.constructor.name === 'EnvError') { chrome = false; console.log(`motion engine: skipped, no Chrome (${String(e.message).split('|')[0].trim()})`); }
@@ -193,11 +352,19 @@ try {
 if (chrome) {
   /* mid-beat lint at 0.25 / 0.5 / 0.75 only when a number moves */
   let r = fable('check', 'off');
-  ok(r.code === 1 && /01\.1 a FAIL offStage "NAME".*\(mid-beat\)/.test(r.out), 'offStage found at 0.25 / 0.75 of a moving beat', r.out);
+  ok(r.code === 1 && /01\.1 a FAIL offStage "NAME".*\(mid-beat, /.test(r.out), 'offStage found at 0.25 / 0.75 of a moving beat', r.out);
   r = fable('check', 'still0');
   ok(r.code === 0 && !/offStage/.test(r.out), 'a beat with no moving number is sampled at its middle only, as before', r.out);
   r = fable('check', 'mot');
   ok(r.code === 0 && /01\.1 a WARN manyDrivers sets=7 .*\| fix: one cause in a beat/.test(r.out), 'check prints manyDrivers as a hint and passes', r.out);
+  /* Backlog 14 through the CLI, before any voice: fable check fails on the mid-beat crossing */
+  r = fable('check', 'cross');
+  ok(r.code === 1 && /01\.1 a FAIL textOverlap "(MOVING ROW|HOME)".*\(mid-beat, set x \d+%\)/.test(r.out), 'check before voice fails the row crossing (set-progress sample)', r.out);
+  /* ghosts */
+  r = fable('check', 'ghost0');
+  ok(r.code === 0 && !/GHOST/.test(r.out), 'c.dim(0): ghost text and lines are not linted', r.out);
+  r = fable('check', 'ghost5');
+  ok(r.code === 1 && /textOverlap "LIVE"|textOverlap "GHOST"/.test(r.out), 'c.dim(0.5): faded text still collides', r.out);
 
   /* text on a line: math and words, on an axis line, a curve and a plain line */
   r = fable('check', 'online', '--verbose');
@@ -243,6 +410,29 @@ if (chrome) {
   ok(jo.exitCode === 1 && jo.checkFail === 1 && jo.rulesFired.some((x) => x.rule === 'offStage' && x.sev === 'fail'), 'journal: a failing check', jo);
   r = fable('plan', 'nofilm');
   ok(r.code === 2 && !existsSync(join(PROJ, 'out', 'nofilm')), 'no journal (and no folder) for a film that does not exist', r.out);
+
+  /* many strips on one Chrome, and --moving */
+  r = fable('strip', 'mot', 'a,a.2', '--n', '3');
+  const sm = join(PROJ, 'out', 'mot', 'strip-multi.png');
+  ok(r.code === 0 && existsSync(sm) && /strips: .*strip-multi\.png {2}\(2 strips x 3 frames, one Chrome/.test(r.out) && r.out.trim().split('\n').length === 3, 'strip a,a.2: two strips and one contact sheet', r.out);
+  ok(existsSync(sm) && pngSize(sm)[0] === 3 * 384 + 4 * 14, 'contact sheet: one row per strip, n tiles wide', existsSync(sm) && pngSize(sm));
+  r = fable('strip', 'mot', 'a,zz');
+  ok(r.code === 2 && /no shot "zz"/.test(r.out), 'strip list with a missing shot exits 2', r.out);
+  r = fable('strip', 'still0', '--moving');
+  const sv = join(PROJ, 'out', 'still0', 'strip-moving.png');
+  ok(r.code === 0 && existsSync(sv) && existsSync(join(PROJ, 'out', 'still0', 'strip-a.png')) && /moves by c\.now/.test(r.out) && /moving: .*\(1 shot x 5 frames/.test(r.out), 'strip --moving finds a shot that moves on c.now (no set)', r.out);
+  r = fable('strip', 'walk', '--moving');
+  ok(r.code === 0 && /no moving shots/.test(r.out), 'strip --moving on a film that does not move', r.out);
+  /* a shot that only moves by a default c.carry: the glide has landed before the late samples, so it is asked for at the start */
+  r = fable('strip', 'carry', '--moving');
+  const scv = join(PROJ, 'out', 'carry', 'strip-moving.png');
+  ok(r.code === 0 && !/no moving shots/.test(r.out) && existsSync(scv) && existsSync(join(PROJ, 'out', 'carry', 'strip-a.png')) && /5 frames of the c\.carry glide of shot a, moves by c\.carry/.test(r.out) && /moving: .*\(1 shot x 5 frames/.test(r.out), 'strip --moving finds a shot that moves by a default c.carry (no set, no c.now)', r.out);
+  r = fable('check', 'yes2');
+  ok(r.code === 0 && !/textOnLine/.test(r.out), 'check passes two rows with the same word crossing a line once (no false textOnLine)', r.out);
+  r = fable('strip', 'mot', 'a', '--moving');
+  ok(r.code === 2 && /drop the shot spec/.test(r.out), 'strip --moving with a shot spec exits 2', r.out);
+  const jm = journal('mot').find((j) => j.only === 'a,a.2') || {};
+  ok(jm.exitCode === 0 && (jm.images || []).length === 3 && jm.images.includes('out/mot/strip-multi.png'), 'journal: a multi strip lists every image', jm);
   console.log(`motion engine, strip, journal: ${n - n1} checks`);
 }
 rmSync(PROJ, { recursive: true, force: true });

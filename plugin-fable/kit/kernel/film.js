@@ -1,6 +1,8 @@
 /* Fable films — film > scene > shot > beat > part. Plugin copy of atelier/fable/kernel/film.js, plus the cutText, edgeSliver and stackedParts lint (see AUTHOR.md).
  *
- *   Fable.film({ id, name, theme?, voice?, speed?, seed?, furniture?, shots: [shot] })
+ *   Fable.film({ id, name, theme?, voice?, speed?, seed?, furniture?, series?, part?, use?, shots: [shot] })
+ *     series = '<slug>' of <project>/series/<slug>.json, part = episode number, use = ['series/x-shared.js', ...]
+ *     (project paths of helper scripts that tools/film.mjs loads before the film; series/<slug>-shared.js is added when it exists)
  *   shot = { id, scene?, draw(S, c), min?, card?, allow?, furniture?,
  *            beats: [{ say, show, hide, focus, cam, set, pause, allow }] }
  *   set = { name: value, over?, as? } | { name: { to, over?, as?, after? } }
@@ -12,6 +14,10 @@
  *   Fable.filmBeatLint(filmId, which, m, themeId, { durations })   lint of beat m (0-based) at its settled end
  *   Fable.filmLint(filmId, which, themeId, { durations })          every beat of a shot, merged
  *   Fable.filmInfo(filmId, durations) -> { ..., total, shots: [{ i, id, scene, run, start, dur, beats: [...] }] }
+ *   c.part(name, fn, { wipe, dur, tie })   tie = a part name: this part is lit whenever focus lights that name (a callout
+ *     that follows its subject); a tied part never counts toward the lit limit
+ *   c.carry(fromBox, toBox, q?) -> { dx, dy, k, x, y, w, h, cx, cy, transform }   ease-out glide of a thing drawn at toBox,
+ *     starting where it sat in the shot before (fromBox); q defaults to the first 1.2 s of the shot
  *   durations = { '<shotId>.<beat 1-based>': audio seconds }   (written by tools/voice.mjs)
  *
  * Scene state (visible parts and their reveal times, focus, camera, set numbers) is a pure function of the
@@ -25,16 +31,16 @@
   'use strict';
   var F = window.Fable;
   F.films = F.films || {};
-  var TIMING = { wps: 2.4, est: 0.5, gap: 0.3, hold: 0.6, min: 2.5 };
+  var TIMING = { wps: 2.9, est: 0.5, gap: 0.3, hold: 0.6, min: 2.5 };
   var EASE = { fade: 0.4, dur: 0.6, focus: 0.6, cam: 1.2, set: 1.4 };
   F.filmTiming = TIMING;
   F.filmEaseTimes = EASE;
   F.filmLead = 0;                       /* each beat's voice starts at the beat start */
   F.filmFps = 30;
   var LIMIT = { words: 6, cardWords: 5, floor: 40, dx: 170, dy: 120, hFrac: 0.45, wFrac: 0.45, say: 16,
-    topVisible: 5, topLit: 2, lean: 1.3, zMin: 1, zMax: 3, dim: 0.3 };
+    topVisible: 5, topLit: 2, lean: 1.3, zMin: 1, zMax: 3, dim: 0.3, walk: 0.48, cells: 30, cellWords: 3, solid: 0.5 };
   F.filmLimits = LIMIT;
-  var FILM_KEYS = ['id', 'name', 'theme', 'voice', 'speed', 'seed', 'furniture', 'allow', 'shots'];
+  var FILM_KEYS = ['id', 'name', 'theme', 'voice', 'speed', 'seed', 'furniture', 'allow', 'series', 'part', 'use', 'shots'];
   var SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'card', 'allow', 'furniture', 'beats'];
   var SHORT_SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'card', 'allow', 'furniture', 'say', 'show', 'hide', 'focus', 'cam', 'set', 'pause'];
   var BEAT_KEYS = ['say', 'show', 'hide', 'focus', 'cam', 'set', 'pause', 'allow'];
@@ -160,6 +166,13 @@
     checkKeys(def, FILM_KEYS, 'Fable.film "' + def.id + '"', 'film');
     if (!def.shots || !def.shots.length) throw new Error('Fable.film "' + def.id + '": needs shots');
     def.allow = allowList(def.allow, 'Fable.film "' + def.id + '"');
+    var fw = 'Fable.film "' + def.id + '"';
+    if (def.series != null && (typeof def.series !== 'string' || !/^[\w-]+$/.test(def.series))) throw new Error(fw + ': series must be a slug (letters, digits, - or _), as in series/<slug>.json');
+    if (def.part != null && !(Number.isInteger(+def.part) && +def.part >= 1)) throw new Error(fw + ': part must be an episode number 1, 2, 3 ...');
+    if (def.use != null) {
+      def.use = Array.isArray(def.use) ? def.use.slice() : [def.use];
+      def.use.forEach(function (u) { if (typeof u !== 'string' || !u) throw new Error(fw + ': use takes a project path or a list of them (series/x-shared.js)'); });
+    }
     var seen = {};
     def.shots.forEach(function (sh, i) {
       if (!sh || typeof sh.draw !== 'function') throw new Error('Fable.film "' + def.id + '": shot ' + (i + 1) + ' needs draw(S, c)');
@@ -254,6 +267,7 @@
         }) };
     });
     return { id: L.id, name: L.name, theme: L.theme || null, voice: L.voice || null, speed: L.speed || null, allow: L.allow || [], n: shots.length,
+      series: L.series || null, part: L.part != null ? +L.part : null, use: L.use || [],
       nbeats: shots.reduce(function (a, s) { return a + s.nb; }, 0), total: tl.total, timing: TIMING, shots: shots };
   };
 
@@ -290,10 +304,10 @@
       }
       return { vis: vis, revealT: revealT, hideT: hideT };
     };
-    st.litTarget = function (name) { return !focus || matchesAny(name, focus) ? 1 : 0; };
-    st.lit = function (name) {
+    st.litTarget = function (name, tie) { return !focus || lights(focus, name, tie) ? 1 : 0; };
+    st.lit = function (name, tie) {
       var ch = [];
-      evs.forEach(function (e) { if (e.kind === 'focus') ch.push({ t: e.t, to: !e.keys || matchesAny(name, e.keys) ? 1 : 0, dur: EASE.focus }); });
+      evs.forEach(function (e) { if (e.kind === 'focus') ch.push({ t: e.t, to: !e.keys || lights(e.keys, name, tie) ? 1 : 0, dur: EASE.focus }); });
       return track(1, ch, Trun, settle);
     };
     st.v = function (key, init) {
@@ -326,6 +340,34 @@
     st.cam = { x: cam[0], y: cam[1], z: cam[2], target: prev };
     return st;
   }
+  /* focus keys light a part by its own name, or (tie) by the name of the thing it is tied to: the tie name or a child
+     of it in focus ("hero:arm" lights a tie "hero"), or a parent of it ("hero" lights a tie "hero:arm") */
+  function lights(keys, name, tie) {
+    if (matchesAny(name, keys)) return true;
+    if (!tie) return false;
+    for (var i = 0; i < keys.length; i++) if (matches(keys[i], tie) || matches(tie, keys[i])) return true;
+    return false;
+  }
+  F.filmLights = lights;
+  /* c.carry: ease-out glide from fromBox to toBox. A box is { x, y, w, h } (or [x, y, w, h], or { cx, cy }).
+     dx, dy, k = the shift and scale to apply to a thing drawn at toBox; x, y, w, h, cx, cy = the box in between. */
+  function boxOf(b, where) {
+    if (Array.isArray(b)) b = { x: b[0], y: b[1], w: b[2], h: b[3] };
+    if (!b || typeof b !== 'object') throw new Error(where + ': needs boxes { x, y, w, h } or { cx, cy }');
+    var w = b.w != null ? +b.w : 0, h = b.h != null ? +b.h : 0;
+    var cx = b.cx != null ? +b.cx : +b.x + w / 2, cy = b.cy != null ? +b.cy : +b.y + h / 2;
+    if (!isFinite(cx) || !isFinite(cy)) throw new Error(where + ': a box has no x, y (or cx, cy)');
+    return { w: w, h: h, cx: cx, cy: cy };
+  }
+  F.filmCarry = function (from, to, q) {
+    var a = boxOf(from, 'c.carry'), b = boxOf(to, 'c.carry'), u = clamp(q == null ? 1 : +q || 0, 0, 1), e = 1 - Math.pow(1 - u, 3);
+    var size0 = Math.max(a.w, a.h), size1 = Math.max(b.w, b.h), k0 = size0 > 0 && size1 > 0 ? size0 / size1 : 1;
+    var k = k0 + (1 - k0) * e, dx = (a.cx - b.cx) * (1 - e), dy = (a.cy - b.cy) * (1 - e);
+    var cx = b.cx + dx, cy = b.cy + dy, w = b.w * k, h = b.h * k;
+    var tf = Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && Math.abs(k - 1) < 1e-6 ? null
+      : 'translate(' + cx.toFixed(2) + ' ' + cy.toFixed(2) + ') scale(' + k.toFixed(5) + ') translate(' + (-b.cx).toFixed(2) + ' ' + (-b.cy).toFixed(2) + ')';
+    return { dx: dx, dy: dy, k: k, e: e, x: cx - w / 2, y: cy - h / 2, w: w, h: h, cx: cx, cy: cy, transform: tf };
+  };
   function union(a, b) {
     if (!a) return b; if (!b) return a;
     var x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), r = Math.max(a.x + a.w, b.x + b.w), bt = Math.max(a.y + a.h, b.y + b.h);
@@ -385,17 +427,25 @@
       return out;
     };
     c.v = function (key, init) { return st.v(key, init); };
+    c.carry = function (from, to, q) {
+      if (q == null) q = settle ? 1 : clamp(T / EASE.cam, 0, 1);
+      var cr = F.filmCarry(from, to, q);
+      if (cr.transform !== null) c.gliding = (c.gliding || 0) + 1;   /* a thing is mid-glide in this frame: filmShot(...).carry, read by fable strip --moving */
+      return cr;
+    };
     c.since = function (name) {
       var v = st.vis(name);
       if (!v.vis) return -1;
       return settle ? 1e6 : st.Trun - v.revealT;
     };
-    /* c.part(name, fn(q, S, c), { wipe, dur }) */
+    /* c.part(name, fn(q, S, c), { wipe, dur, tie }) */
     c.part = function (name, fn, po) {
       name = String(name);
       if (inPart) throw new Error('c.part("' + name + '") is inside c.part("' + inPart + '"): declare parts side by side; name a child "' + inPart + ':x"');
       po = po || {};
-      var dur = po.dur != null ? +po.dur : EASE.dur, alpha = 1, q = 1, wipeK = 1, litT = 1, vis = true;
+      var tie = po.tie != null ? String(po.tie) : null;
+      if (tie === name) tie = null;
+      var dur = po.dur != null ? +po.dur : EASE.dur, alpha = 1, q = 1, wipeK = 1, litT = 1, vis = true, fade = 1;
       if (!measureMode) {
         var v = st.vis(name), a;
         if (v.vis) {
@@ -405,8 +455,9 @@
           if (po.wipe) wipeK = q;
         } else if (v.hideT != null && !settle && st.Trun - v.hideT < EASE.fade) { q = 1; a = 1 - ease((st.Trun - v.hideT) / EASE.fade); vis = false; }
         else return null;
-        litT = st.litTarget(name);
-        alpha = a * (st.dim + (1 - st.dim) * st.lit(name));
+        litT = st.litTarget(name, tie);
+        fade = a;
+        alpha = a * (st.dim + (1 - st.dim) * st.lit(name, tie));
       }
       var g = S.push({ cls: 'part', alpha: alpha < 0.9995 ? +alpha.toFixed(3) : null });
       g.setAttribute('data-part', name);
@@ -416,7 +467,7 @@
       try { out = fn(q, S, c); }
       finally { inPart = null; curScope = saved[0]; path = saved[1]; counters = saved[2]; restore(); bb = stop(); S.pop(); }
       if (wipeK < 1 && po.wipe) clip(g, bb, wipeK, po.wipe);
-      rec.parts.push({ name: name, top: topOf(name), box: bb, t0: t0, t1: S.texts.length, s0: s0, s1: S.strokes.length, g0: g0, g1: S.solids.length, alpha: alpha, lit: litT, vis: vis });
+      rec.parts.push({ name: name, top: topOf(name), box: bb, t0: t0, t1: S.texts.length, s0: s0, s1: S.strokes.length, g0: g0, g1: S.solids.length, alpha: alpha, fade: fade, lit: litT, vis: vis, tie: tie });
       return out;
     };
     function clip(g, bb, k, dir) {
@@ -461,11 +512,29 @@
     }
     var cam = st.cam, ident = Math.abs(cam.z - 1) < 1e-4 && Math.abs(cam.x - CX) < 0.05 && Math.abs(cam.y - CY) < 0.05;
     var tf = ident ? null : 'translate(' + CX + ' ' + CY + ') scale(' + cam.z.toFixed(5) + ') translate(' + (-cam.x).toFixed(2) + ' ' + (-cam.y).toFixed(2) + ')';
+    /* ghosts: what is drawn inside groups whose opacity (times every group around it) is under 0.05 is not linted
+       (c.dim(0), a part that has not faded in yet). rec.ghost = [[t0, t1, s0, s1, g0, g1], ...] */
+    var push0 = S.push, pop0 = S.pop, aStack = [1], gStart = null;
+    rec.ghost = [];
+    rec.alphaT = [[0, 1]];                /* [first text index, opacity] in drawing order: how solid each text is drawn */
+    S.push = function (go) {
+      var ga = aStack[aStack.length - 1] * (go && go.alpha != null && isFinite(+go.alpha) ? +go.alpha : 1);
+      aStack.push(ga);
+      rec.alphaT.push([S.texts.length, ga]);
+      if (ga < 0.05 && !gStart) gStart = [S.texts.length, S.strokes.length, S.solids.length, aStack.length];
+      return push0.apply(this, arguments);
+    };
+    S.pop = function () {
+      if (gStart && aStack.length === gStart[3]) { rec.ghost.push([gStart[0], S.texts.length, gStart[1], S.strokes.length, gStart[2], S.solids.length]); gStart = null; }
+      if (aStack.length > 1) aStack.pop();
+      rec.alphaT.push([S.texts.length, aStack[aStack.length - 1]]);
+      return pop0.apply(this, arguments);
+    };
     var c = makeC(S, L, sh, s, st, o, rec);
     rec.c0 = S.texts.length; rec.cs0 = S.strokes.length; rec.cg0 = S.solids.length;
     var stop = S.track(), rd = S.seedScope(st.run.scope);
     S.push({ cls: 'shot', transform: tf });
-    try { sh.draw(S, c); } finally { rd(); rec.box = stop(); S.pop(); }
+    try { sh.draw(S, c); } finally { rd(); rec.box = stop(); S.pop(); S.push = push0; S.pop = pop0; }
     rec.c1 = S.texts.length; rec.cs1 = S.strokes.length; rec.cg1 = S.solids.length;
     if (!o.measure) S.finish();
     return { L: L, S: S, st: st, c: c, rec: rec, warnings: warnings, s: s, sh: sh };
@@ -493,26 +562,28 @@
     function scr(bb) { return F.geo.box(X(bb.x), Y(bb.y), bb.w * z, bb.h * z); }
     function ownerT(k) { for (var j = 0; j < rec.parts.length; j++) { var p = rec.parts[j]; if (k >= p.t0 && k < p.t1) return p; } return null; }
     function ownerS(k) { for (var j = 0; j < rec.parts.length; j++) { var p = rec.parts[j]; if (k >= p.s0 && k < p.s1) return p; } return null; }
+    function alphaOf(k) { var v = 1; for (var j = 0; j < rec.alphaT.length && rec.alphaT[j][0] <= k; j++) v = rec.alphaT[j][1]; return v; }
+    function ghost(k, a) { for (var j = 0; j < rec.ghost.length; j++) { var gh = rec.ghost[j]; if (k >= gh[a] && k < gh[a + 1]) return true; } return false; }
     var texts = [], strokes = [], k;
     for (k = rec.f0; k < rec.f1; k++) { var a = S.texts[k]; texts.push({ a: a, bb: a.bb, size: a.size, lit: true, furn: true }); }
     for (k = rec.c0; k < rec.c1; k++) {
       var b = S.texts[k], ow = ownerT(k);
-      if (ow && !ow.vis) continue;
-      texts.push({ a: b, bb: scr(b.bb), size: b.size * z, lit: ow ? !!ow.lit : true, furn: false, part: ow });
+      if ((ow && !ow.vis) || ghost(k, 0)) continue;
+      texts.push({ a: b, bb: scr(b.bb), size: b.size * z, lit: ow ? !!ow.lit : true, furn: false, part: ow, key: (ow ? ow.name + '#' + (k - ow.t0) : '#' + (k - rec.c0)), solid: ow && ow.alpha > 1e-6 ? Math.min(1, alphaOf(k) / ow.alpha * (ow.fade == null ? 1 : ow.fade)) : alphaOf(k) });
     }
     for (k = rec.fs0; k < rec.fs1; k++) strokes.push({ P: S.strokes[k].pts, hw: S.strokes[k].w / 2, by: null, k: k });
     for (k = rec.cs0; k < rec.cs1; k++) {
       var ows = ownerS(k);
-      if (ows && !ows.vis) continue;
-      strokes.push({ P: S.strokes[k].pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), hw: S.strokes[k].w / 2 * z, by: ows ? ows.name : null, k: k });
+      if ((ows && !ows.vis) || ghost(k, 2)) continue;
+      strokes.push({ P: S.strokes[k].pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), hw: S.strokes[k].w / 2 * z, by: ows ? ows.name : null, top: ows ? ows.top : null, k: k });
     }
     /* the filled shapes of real things (L.figure, L.within, the window of an L.lens), in screen px */
     var solids = [];
     for (k = rec.cg0; k < rec.cg1; k++) {
       var sd = S.solids[k], owg = null;
       for (var gj = 0; gj < rec.parts.length; gj++) if (k >= rec.parts[gj].g0 && k < rec.parts[gj].g1) owg = rec.parts[gj];
-      if (owg && !owg.vis) continue;
-      solids.push({ P: sd.pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), fig: sd.fig, by: owg ? owg.name : null });
+      if ((owg && !owg.vis) || ghost(k, 4)) continue;
+      solids.push({ P: sd.pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), fig: sd.fig, by: owg ? owg.name : null, top: owg ? owg.top : null });
     }
     function inPoly(P, x, y) {
       var c = false;
@@ -521,6 +592,14 @@
       return c;
     }
     var all = opts.only ? null : true;
+    /* opts.cross (the samples inside a motion):
+       - a text against a line or a figure counts only between different top-level parts (letters sliding through
+         their own frame are the design);
+       - a text against a text counts between any two different parts (row:1 over row:2), never inside one part (a sign
+         flipping onto its number), and not a clone on its source (the same string, same top-level part: a copy that
+         peels off its row). filmBeatLint keeps it only when both are printed solid (LIMIT.solid). */
+    function same(pt, top) { return !!(opts.cross && pt && top && pt.top === top); }
+    function samePart(ta, tb) { var pa = ta.part, pb = tb.part; return !!(opts.cross && pa && pb && (pa.name === pb.name || (pa.top === pb.top && ta.a.str === tb.a.str))); }
     function want(rule) { return all || opts.only.indexOf(rule) >= 0; }
     function hit(p, q, pad) { return p.x + pad < q.x + q.w && q.x + pad < p.x + p.w && p.y + pad < q.y + q.h && q.y + pad < p.y + p.h; }
     /* share of a screen box inside the 1920 x 1080 frame (1 when the box has no area) */
@@ -544,7 +623,8 @@
       }
       var bg = a.on || Th.paper.color, cr = F.color.contrast(a.color, bg), need = a.big ? 3 : 4.5;
       if (want('lowContrast') && a.color.charAt(0) === '#' && cr < need) out.push({ rule: 'lowContrast', text: a.str, ratio: Math.round(cr * 100) / 100, need: need });
-      if (want('textOverlap')) for (var j = ti + 1; j < texts.length; j++) if (hit(bb, texts[j].bb, 3)) out.push({ rule: 'textOverlap', text: a.str, other: texts[j].a.str });
+      if (want('textOverlap')) for (var j = ti + 1; j < texts.length; j++) if (hit(bb, texts[j].bb, 3) && !samePart(t, texts[j]))
+        out.push(opts.cross ? { rule: 'textOverlap', text: a.str, other: texts[j].a.str, _ka: t.key, _kb: texts[j].key, _solid: Math.min(t.solid, texts[j].solid) } : { rule: 'textOverlap', text: a.str, other: texts[j].a.str });
       /* textOnLine: the ink of a line, a curve, an axis line, an arrow shaft or an arc (any stroke not drawn with
          lint: false) reaches more than 5 px into the box of a text or a formula. Faded lines and faded text count:
          they are still on screen. Text that is out of frame does not. A KaTeX box is a 1.2 em line box with empty top
@@ -555,11 +635,11 @@
         var fx0 = bb.x + 6, fy0 = bb.y + 6, fx1 = bb.x + bb.w - 6, fy1 = bb.y + bb.h - 6, onFig = null;
         for (var g2 = 0; g2 < solids.length && !onFig; g2++) {
           var so = solids[g2], SP = so.P;
-          if (a.fig && a.fig === so.fig) continue;
+          if ((a.fig && a.fig === so.fig) || same(t.part, so.top)) continue;
           if (inPoly(SP, (fx0 + fx1) / 2, (fy0 + fy1) / 2)) onFig = so;
           for (var e2 = 0, e1 = SP.length - 1; e2 < SP.length && !onFig; e1 = e2++) if (segHitsBox(SP[e1][0], SP[e1][1], SP[e2][0], SP[e2][1], fx0, fy0, fx1, fy1)) onFig = so;
         }
-        if (onFig) out.push({ rule: 'textOnFigure', text: a.str, figure: onFig.fig, box: rb });
+        if (onFig) out.push(opts.cross ? { rule: 'textOnFigure', text: a.str, figure: onFig.fig, box: rb, _ka: t.key } : { rule: 'textOnFigure', text: a.str, figure: onFig.fig, box: rb });
       }
       if (!want('textOnLine') || inFrame(bb) < 0.01) return;
       var iy = a.math ? Math.max(5, t.size * 0.12) : 5;
@@ -594,14 +674,18 @@
         for (var s2 = 0; s2 < strokes.length && !found; s2++) {
           var st2 = strokes[s2], hw = st2.hw || 0, e = gap + hw;
           if (a.ownS && st2.k >= a.ownS[0] && st2.k < a.ownS[1]) continue;   /* a kit-placed name against its own lines (an axis name, a tick number, the name of an L.dim) */
+          if (same(t.part, st2.top)) continue;
           if (strokeIn(st2, inner.x - hw, inner.y - hw, inner.x + inner.w + hw, inner.y + inner.h + hw)) found = st2;
           else if (!near && strokeIn(st2, bb.x - e, bb.y + my - e, bb.x + bb.w + e, bb.y + bb.h - my + e) && !pointsAt(st2, bb.x - e, bb.y + my - e, bb.x + bb.w + e, bb.y + bb.h - my + e)) near = st2;
         }
       }
-      if (found) out.push(found.by ? { rule: 'textOnLine', text: a.str, line: found.by, box: rb } : { rule: 'textOnLine', text: a.str, box: rb });
+      if (found) out.push(Object.assign(found.by ? { rule: 'textOnLine', text: a.str, line: found.by, box: rb } : { rule: 'textOnLine', text: a.str, box: rb }, opts.cross ? { _ka: t.key } : {}));
       else if (near && want('textNearLine')) out.push({ rule: 'textNearLine', text: a.str, line: near.by || 'page', gap: 'under ' + Math.round(gap) + ' px', box: rb });
     });
-    var words = [], screen = [];
+    /* tooManyWords counts prose: the words of names and callouts. A cell of an L.table is data, as a number is: a cell
+       of 1 to LIMIT.cellWords words is not counted as words, it is counted as one cell, and only a grid with more than
+       LIMIT.cells lit word cells fails (a wall of text in rows). A cell that holds a sentence counts as prose. */
+    var words = [], screen = [], cells = 0;
     function rawScreen(t) {
       var str = String(t.a.str || '').trim();
       if (!str) return '';
@@ -612,14 +696,19 @@
       if (t.lit && !t.furn) {
         var rs = rawScreen(t);
         if (rs) screen.push(rs);
-        if (!t.a.math) words = words.concat(F.screenWords(t.a.str));
+        if (!t.a.math) {
+          var tw = F.screenWords(t.a.str);
+          if (t.a.cell && tw.length <= LIMIT.cellWords) { if (tw.length) cells++; }
+          else words = words.concat(tw);
+        }
       }
     });
     var limit = sh.card ? LIMIT.cardWords : LIMIT.words;
     if (want('tooManyWords') && words.length > limit) out.push({ rule: 'tooManyWords', words: words.length, limit: limit, list: words.join(' ') });
+    else if (want('tooManyWords') && cells > LIMIT.cells) out.push({ rule: 'tooManyWords', cells: cells, limit: LIMIT.cells, of: 'word cells of a table lit' });
     var vis = rec.parts.filter(function (p) { return p.vis; }), explicit = !!st.focus;
     var top = {}, topLit = {};
-    vis.forEach(function (p) { top[p.top] = true; if (explicit && p.lit) topLit[p.top] = true; });
+    vis.forEach(function (p) { top[p.top] = true; if (explicit && p.lit && !p.tie) topLit[p.top] = true; });
     var nTop = Object.keys(top).length, nLit = Object.keys(topLit).length;
     if (want('crowded') && (nTop > LIMIT.topVisible || nLit > LIMIT.topLit))
       out.push({ rule: 'crowded', visible: Object.keys(top), lit: Object.keys(topLit), max: 'visible <= ' + LIMIT.topVisible + ', lit <= ' + LIMIT.topLit + ' (top-level names)' });
@@ -637,9 +726,13 @@
       else {
         var bx = [Math.round(sbox.x), Math.round(sbox.y), Math.round(sbox.w), Math.round(sbox.h)];
         var dx = sbox.cx - CX, dy = sbox.cy - CY;
+        /* light walk: at zoom 1, a whole stage that is centred and spans >= 48 % of the frame may light one piece at a
+           time off centre or small: no offCentre / tooSmall then (the focus moves, the picture is framed) */
+        var whole = rec.box ? scr(rec.box) : null, walk = explicit && whole && Math.abs(z - 1) < 1e-3 &&
+          Math.abs(whole.cx - CX) <= LIMIT.dx && Math.abs(whole.cy - CY) <= LIMIT.dy && (whole.w >= LIMIT.walk * F.W || whole.h >= LIMIT.walk * F.H);
         /* taste rules are hints: they print as WARN and never block a build */
-        if (Math.abs(dx) > LIMIT.dx || Math.abs(dy) > LIMIT.dy) warn.push({ rule: 'offCentre', centre: [Math.round(sbox.cx), Math.round(sbox.cy)], max: [LIMIT.dx, LIMIT.dy], box: bx });
-        if (sbox.h < LIMIT.hFrac * F.H && sbox.w < LIMIT.wFrac * F.W && !hasBigLit) warn.push({ rule: 'tooSmall', box: bx, need: 'h >= ' + Math.round(LIMIT.hFrac * F.H) + ' or w >= ' + Math.round(LIMIT.wFrac * F.W) });
+        if (!walk && (Math.abs(dx) > LIMIT.dx || Math.abs(dy) > LIMIT.dy)) warn.push({ rule: 'offCentre', centre: [Math.round(sbox.cx), Math.round(sbox.cy)], max: [LIMIT.dx, LIMIT.dy], box: bx });
+        if (!walk && sbox.h < LIMIT.hFrac * F.H && sbox.w < LIMIT.wFrac * F.W && !hasBigLit) warn.push({ rule: 'tooSmall', box: bx, need: 'h >= ' + Math.round(LIMIT.hFrac * F.H) + ' or w >= ' + Math.round(LIMIT.wFrac * F.W) });
       }
       if (nTop >= 3 && vis.every(function (p) { return p.lit; })) warn.push({ rule: 'noFocus', visible: Object.keys(top), note: 'every part lit; light one' });
       /* merge repeated names (a part drawn twice) into one box per name */
@@ -686,6 +779,7 @@
     out.forEach(function (x) { (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(x); });
     warn.forEach(function (x) { (allow.indexOf(x.rule) >= 0 ? allowed : warns).push(x); });   /* plugin: allow also quiets a warning */
     return { issues: issues, allowed: allowed, warnings: warns, words: words, screen: screen, top: Object.keys(top), topLit: Object.keys(topLit),
+      present: texts.filter(function (t) { return !t.furn; }).map(function (t) { return t.key; }),
       box: sbox ? [Math.round(sbox.x), Math.round(sbox.y), Math.round(sbox.w), Math.round(sbox.h)] : null };
   }
 
@@ -708,37 +802,98 @@
     else if (mount === undefined) document.body.appendChild(r.S.svg);
     var res = { S: r.S, dur: s.dur, i: i, n: L.shots.length, p: clamp(o.T / s.dur, 0, 1), t: o.T, beat: r.c.beat, nb: s.beats.length, shot: r.sh,
       run: s.run, scene: s.scene, camZ: +r.st.cam.z.toFixed(3), cam: [+r.st.cam.x.toFixed(1), +r.st.cam.y.toFixed(1), +r.st.cam.z.toFixed(3)],
-      focus: r.st.focus, parts: r.rec.parts.map(function (p) { return { name: p.name, alpha: +p.alpha.toFixed(3), lit: p.lit, vis: p.vis }; }) };
+      focus: r.st.focus, carry: r.c.gliding || 0, parts: r.rec.parts.map(function (p) { return { name: p.name, alpha: +p.alpha.toFixed(3), lit: p.lit, vis: p.vis }; }) };
     if (opts.lint === false) { res.issues = []; res.allowed = []; res.warnings = r.warnings; res.words = []; res.screen = []; return res; }
-    var l = frameLint(r, Th, { only: opts.only || null });
-    return Object.assign(res, { issues: l.issues, allowed: l.allowed, warnings: l.warnings, words: l.words, screen: l.screen, box: l.box, top: l.top, topLit: l.topLit });
+    var l = frameLint(r, Th, { only: opts.only || null, cross: !!opts.cross });
+    return Object.assign(res, { issues: l.issues, allowed: l.allowed, warnings: l.warnings, words: l.words, screen: l.screen, box: l.box, top: l.top, topLit: l.topLit, present: l.present });
   };
 
   /* lint of beat m: every rule at its settled end, plus offStage, textOverlap and textOnFigure at the middle of the
-     beat. When a `set` number is moving during the beat, offStage and textOnFigure are also tested at 0.25 and 0.75, with the camera where this beat
-     puts it (so a camera move in transit is not reported, only a motion that leaves the stage as framed).
+     beat. When a `set` number is moving during the beat:
+     - offStage and textOnFigure at 0.25, 0.5 and 0.75 of the beat (as in v2);
+     - the collision rules (MID_RULES) at 1/6 .. 5/6 of each moving number's own motion (its set-progress). These
+       samples do not depend on how long the voice is, so a crossing is found before `fable voice` exactly as after it
+       (backlog 14). What counts there:
+         textOverlap   two different parts' texts on each other while both are printed solid (opacity >= LIMIT.solid,
+                       focus dimming aside). Not a part's own texts, not a clone on its source (same string, same
+                       top-level part), not a text that fades in or out over another (a cross-fade), not texts that
+                       are both gone when the beat settles (terms that collapse into their sum).
+         textOnLine, textOnFigure   between different top-level parts, the text still on screen when the beat settles,
+                       and on the line at 2 or more of the 5 samples of one motion (it rides the line; at one sample
+                       it only passes through, as a row does when it enters a bin's frame). Counted per text (its
+                       part and index), by distinct sample: two texts with the same word that each cross once do not
+                       add up to a ride.
+       offStage and cutText are not tested there (a thing may enter from off the stage), nor textNearLine (a row
+       brushing past a slot or a frame).
+     Mid-beat samples put the camera where this beat puts it (a camera move in transit is not reported).
      manyDrivers (a hint): the beat sets > 3 numbers. */
+  var MID_RULES = ['textOverlap', 'textOnLine', 'textOnFigure'];
+  F.filmMidRules = MID_RULES;
   F.filmBeatLint = function (filmId, which, m, themeId, opts) {
     opts = opts || {};
     var L = film(filmId), tl = timeline(L, opts.durations), i = F.filmIndex(L, which), s = tl.shots[i], bt = s.beats[m];
     var a = F.filmShot(filmId, i, themeId, null, { beat: m, durations: opts.durations });
     var one = s.beats.length === 1, t0 = one ? 0 : bt.start, td = one ? s.dur : bt.dur, r0 = s.off + bt.start, r1 = r0 + bt.dur;
-    var moving = tl.runs[s.run].ev.some(function (e) {
+    var active = tl.runs[s.run].ev.filter(function (e) {
       if (e.kind !== 'set' || e.i > i || (e.i === i && e.m > m)) return false;
       var e0 = e.t + (e.after || 0);
       return e0 < r1 - 1e-9 && e0 + (e.as === 'step' ? 0 : e.over) > r0 + 1e-9;
-    });
+    }), moving = active.length > 0;
+    /* sample moments (seconds in the shot). Still beat: the middle, as in v2. A beat with a moving number: offStage and
+       textOnFigure at 0.25, 0.5 and 0.75 of the beat (as in v2), and the collision rules at 1/6 .. 5/6 of each moving
+       number's own motion. Those do not depend on the voice: what `fable check` finds before `fable voice` it finds
+       after it, and nothing more (text on text is tested nowhere else in a moving beat). */
+    var OLD = ['offStage', 'textOverlap', 'textOnFigure'], samples = [{ t: t0 + 0.5 * td, at: true, only: moving ? ['offStage', 'textOnFigure'] : OLD }];   /* at: true prints "(mid-beat)" as in v2 */
+    if (moving) {
+      var lo = one ? 0 : bt.start, hi = one ? s.dur : bt.start + bt.dur, mids = [];
+      [0.25, 0.75].forEach(function (f) { samples.push({ t: t0 + f * td, at: 'beat ' + f * 100 + '%', only: ['offStage', 'textOnFigure'], camRest: true }); });
+      active.forEach(function (e) {
+        if (e.as === 'step') return;
+        var e0 = e.t + (e.after || 0) - s.off;
+        [1, 2, 3, 4, 5].forEach(function (k6) {
+          var t = e0 + k6 / 6 * e.over;
+          if (!(t > lo + 1e-6 && t < hi - 1e-6)) return;
+          for (var q = 0; q < mids.length; q++) if (Math.abs(mids[q].t - t) < 1 / 30) return;
+          mids.push({ t: t, at: 'set ' + e.key + ' ' + Math.round(k6 / 6 * 100) + '%', only: MID_RULES, cross: true, camRest: true, key: e.key });
+        });
+      });
+      if (mids.length > 15) { mids.sort(function (x, y) { return x.t - y.t; }); var stepN = mids.length / 15; mids = mids.filter(function (x, q) { return Math.floor(q / stepN) !== Math.floor((q - 1) / stepN) || q === 0; }).slice(0, 15); }
+      samples = samples.concat(mids);
+    }
     var seen = {};
     function sig(x) { return x.rule + '|' + (x.text || '') + '|' + (x.other || ''); }
     a.issues.concat(a.allowed).forEach(function (x) { seen[sig(x)] = true; });
+    var stays = {}, ride = {};
+    (a.present || []).forEach(function (k) { stays[k] = true; });
     var issues = a.issues.slice(), allowed = a.allowed.slice(), warnings = a.warnings.slice(), allow = (L.allow || []).concat(a.shot.allow || [], bt.b.allow || []);
-    (moving ? [0.5, 0.25, 0.75] : [0.5]).forEach(function (f) {
-      var b = F.filmShot(filmId, i, themeId, null, f === 0.5 ? { t: t0 + f * td, durations: opts.durations, only: ['offStage', 'textOverlap', 'textOnFigure'] }
-        : { t: t0 + f * td, durations: opts.durations, only: ['offStage', 'textOnFigure'], camRest: true });
+    samples.forEach(function (sm, si) {
+      var b = F.filmShot(filmId, i, themeId, null, { t: sm.t, durations: opts.durations, only: sm.only, cross: !!sm.cross, camRest: !!sm.camRest });
       b.issues.concat(b.allowed).forEach(function (x) {
+        if (sm.cross) {
+          /* text on text counts while both are printed solid: a text that fades in or out over another is a
+             cross-fade (the design), and so are texts that are all gone when the beat settles (terms that collapse into
+             their sum). A solid text sitting on a text that stays is a smear, even if it is gone at the end.
+             text on a line or a figure: only when the text is still on screen when the beat settles, and only when it
+             is there at 2 or more of the 5 samples of one motion (it rides the line). At one sample it passes through
+             (a row that enters a bin crosses the bin's frame), which is motion, not a smear. */
+          var goneA = x._ka != null && !stays[x._ka], goneB = x._kb != null && !stays[x._kb];
+          if (x.rule === 'textOverlap') { if ((goneA && goneB) || !(x._solid >= LIMIT.solid)) return; }
+          else if (goneA || goneB) return;
+          var inst = x._ka;
+          x = Object.assign({}, x); delete x._ka; delete x._kb; delete x._solid;
+          if (x.rule !== 'textOverlap') {
+            /* "rides" = ONE text (its own key: part + index, not its printed string) on the same line or figure at 2 or
+               more DIFFERENT samples of one motion. Two texts that print the same word (a YES in two rows) and cross
+               the line once each, at the same sample, are two passes, not one ride. */
+            var rk = sm.key + '|' + x.rule + '|' + (inst == null ? 'text:' + (x.text || '') : inst) + '|' + (x.line || x.figure || '');
+            var at = ride[rk] || (ride[rk] = []);
+            if (at.indexOf(si) < 0) at.push(si);
+            if (at.length < 2) return;
+          }
+        }
         if (seen[sig(x)]) return;
         seen[sig(x)] = true;
-        (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(Object.assign({ mid: true }, x));
+        (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(Object.assign({ mid: sm.at }, x));
       });
     });
     /* saidNotShown (a hint): the voice names an action (K.says) and the picture is the same early, half way and late

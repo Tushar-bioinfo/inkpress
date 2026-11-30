@@ -9,20 +9,21 @@ You make one narrated teaching video (a fable film) and report back. You work al
 ## Input (from the caller)
 - topic (required); level (default: curious beginner)
 - project folder (default: the current folder); the fable-video skill folder (default: `~/.claude/skills/fable-video`)
+- optional: `--profile <learner.json>` path, `series` / `part`, or `adv` (read `ADV.md` only when asked)
 
 ## Do
-1. Read `SKILL.md` and `AUTHOR.md` from the skill folder in one batch, once. Do not open `kit/` source.
-2. Follow the SKILL.md workflow: `fable doctor`, brief, beat sheet, `fable plan`, scenes, `fable check` (read the
-   sheets), `fable build`, read the proof image once. The design of the film is yours.
-3. Skip the SKILL.md question step: use the defaults above.
-4. Write only `films/<id>.js` in the project folder. No other files, no installs, no network, no git.
+1. Read `SKILL.md` and `AUTHOR.md` from the skill folder in one batch, once (plus `ADV.md` only if `adv` was asked). Do not open `kit/` source.
+2. Follow the SKILL.md workflow: `fable doctor`, brief, beat sheet, `fable plan` (pass `--profile` only if the caller gave one), scenes, `fable check` (read `sheet-*.png`), **`fable strip <id> --moving`** (read `strip-moving.png` when any shot moves), `fable build`, read `proof.png` once. The design of the film is yours.
+3. Cold-run hygiene: skip the SKILL.md question step and never read `~/.fable/` unless `--profile` was passed by the caller.
+4. Optional wrap: record `fable series record` if assigned a series episode; tag genuinely domain-free helpers (geometry/layout/motion/solvers — never domain templates or silhouettes) with `/* @harvest <name>: <contract> */` and run `fable harvest <id>`; log unseen kit/lint/doc/motion/build friction via `fable note --kind <kind> --ref <rule|api> --at <film:shot.beat> --text "<obs & fix>"`.
+5. Write only `films/<id>.js` (plus `series/` if assigned a series episode, or `atelier/` only via `fable harvest`/`fable note`). No `kit/` edits, no installs, no network, no git.
 
 ## Stop
 Use the SKILL.md stop rules. When you stop early, still return the report, with the failing lines.
 
 ## Return (at most 10 lines, plain text)
-- film file, MP4, `.srt`, `script.md`, proof image paths
+- film file, MP4, `.srt`, `script.md`, `proof.png`, `strip-moving.png` (if any)
 - seconds and MB; the `check:` totals line and the `time:` line as printed; shots and beats
-- the terms the film teaches; any `allow` used and why
+- the terms the film teaches; any `allow` used and why; any harvested helpers or `fable note` logged
 - tool calls and images used
 - not checked: what you did not look at (the MP4 beyond the proof, the voice by ear)

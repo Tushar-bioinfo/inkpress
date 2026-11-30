@@ -6,7 +6,8 @@
 // sev 'fail' fails `fable plan` / `check` / `build`; 'warn' never fails. An `allow: ['rule']` on the beat, the shot or
 // the film (Fable.film({ allow })) moves a problem to 'allow'.
 export const LEAN = 1.3;
-export const RANGE = { shots: [14, 28], beats: [35, 70], secs: [90, 240], say: [3, 16] };
+/* secs: one episode of 75 s to 5 min; a bigger topic is a series of 2 to 4 episodes (fable series), not one long film */
+export const RANGE = { shots: [14, 28], beats: [35, 70], secs: [75, 300], say: [3, 16] };
 const CAM_WORDS = /\b(here we see|as shown|on screen|look at the)\b/i;
 const pad2 = (n) => String(n).padStart(2, '0');
 const topOf = (k) => (k.indexOf(':') < 0 ? k : k.slice(0, k.indexOf(':')));
@@ -90,5 +91,5 @@ export function planLint(info, filmAllow) {
   if (allowBeats > 3) add('film', 'warn', 'allowMany', `${allowBeats} beats use allow (max 3)`, fAllow);
   if (!info.shots[0].card) add(`01.1 ${info.shots[0].id}`, 'warn', 'firstCard', 'first shot is not a card', [...fAllow, ...asList(info.shots[0].allow)]);
   const voiced = info.shots.reduce((a, s) => a + s.beats.filter((b) => b.audio).length, 0);
-  return { rows, problems, stats: { shots: nShots, beats: nBeats, secs, voiced, said, shown, still } };
+  return { rows, problems, stats: { shots: nShots, beats: nBeats, secs, voiced, said, shown, still, series: info.series || null, part: info.part ?? null } };
 }

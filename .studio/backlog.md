@@ -60,3 +60,7 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - What is wrong: `fable check` before `fable voice` passed `0 fail` on `atelier/cold-overhaul/T1/films/groupby.js`, but `fable build` stopped after voice synthesis with 4 mid-beat `textOverlap` fails in `20.1 home1` because real voice duration shifted the mid-beat sample point during a row-merge animation.
 - Proof to show: a unit test where a mid-beat crossing fails `fable check` before voice as well as during `fable build`.
 
+
+## 15. `fable strip --moving` skips short beats when it looks for motion on the scene clock
+- What is wrong: found while fixing the pre-lock audit. The test for a picture that changes on `c.now` compares two late moments of a beat and skips a beat shorter than about 1.5 s, so a medium that runs only in a short beat is not listed. A reveal drawn from `q` (a line that draws itself on) is not listed either.
+- Proof to show: a strip of a film whose only motion sits in a 1.2 s beat, before and after.

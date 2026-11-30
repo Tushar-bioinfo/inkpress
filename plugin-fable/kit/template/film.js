@@ -4,7 +4,7 @@
    line each. chain = the cause as verbs, each beside what on screen does it.
    This scaffold: card · bar (a whole bar, its length, cut in half) · end card.
 
-   Run: fable plan __ID__ -> fable check __ID__ (read the sheets) -> fable build __ID__ */
+   Run: fable plan __ID__ -> fable check __ID__ (read sheets) -> fable strip __ID__ --moving -> fable build __ID__ */
 (function () {
   var F = Fable;
 
@@ -20,7 +20,7 @@
     var L = F.look, v = c.v('v', WHOLE);                /* eases to each `set: { v }` */
     c.part('bar', function (q) {                        /* q runs 0 -> 1 when the part first shows: it grows */
       L.block(S, BAR.x, BAR.y, v * U * q, BAR.h, { color: 'a2', seed: 'kept' });
-      if (v < WHOLE - 0.01) L.block(S, BAR.x + v * U, BAR.y, (WHOLE - v) * U, BAR.h, { color: 'a2', tone: 0.3, seed: 'gone' });
+      if (v < WHOLE - 0.01) L.block(S, BAR.x + v * U, BAR.y, (WHOLE - v) * U, BAR.h, { color: 'a2', tone: 0.3, seed: 'gone' });   /* tone < 1 = clean ink wash */
     }, { dur: 0.9 });
     c.part('num', function () { L.num(S, fmt(v, 0), 960, 250, { size: 220 }); });
     c.part('cut', function (q) {
@@ -34,7 +34,7 @@
 
   /* ---------------------------------------------------------------- SHOTS AND BEATS: one spoken clause per beat */
   F.film({
-    id: '__ID__', name: '__TITLE__', theme: 'riso', voice: 'af_heart',
+    id: '__ID__', name: '__TITLE__', theme: 'riso', voice: 'af_heart',   /* optional series keys: series, part, use (AUTHOR.md §3) */
     shots: [
       { id: 'card', card: true, say: 'What does half of something mean?', draw: card(['What is', 'half of', 'a whole?']) },
       { id: 'bar', scene: 'bar', draw: bar, beats: [

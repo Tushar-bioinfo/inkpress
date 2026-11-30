@@ -3,6 +3,26 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## Fable v3 — Editorial Surfaces, Book-Grade `L.table`, Series, Learner Profile & Recursive Loop
+
+Built from the 3-lab `/committee premium` roast ([CONVERGED-DESIGN.md](v3-design/CONVERGED-DESIGN.md)), implemented across Streams A/B (Opus 5.5 high), C (Fable 5.2 high), D (Neon high), audited by GPT-6.2 Astra high (5 reproduced bugs fixed + 64 new regression tests), and art-overhauled by a fresh Fable 5.2 (high).
+
+| Proof board | File | What to watch |
+|---|---|---|
+| Materials before / after | `atelier/probe-v3-art/before-after-surfaces.png` | Engraved linework replaces cartoon clipart: wood grain + knot, graded stipple & cross-hatch stone, interlaced cloth weave, creased stitched leather, concentric lathe-turned steel — plus organic `CELL`, `LEAF`, `TISSUE` and dimmed row |
+| Table before / after | `atelier/probe-v3-art/before-after-table.png` | Open paper book header (two-plate rule), decimal-aligned condensed numbers, whisper wash + ink-bar key tags, corner-cropped muted `NaN`, ghost-slot row move, and editorial $\chi^2$ contingency table |
+| Wash H.264 shimmer proof | `atelier/probe-v3/shimmer-diff.png` | Fine ink `wash` (`tone < 1`, zero coarse polka dots) measures `0.00–0.02/255` luminance delta on 13.4 s H.264 CRF 18 |
+| 3D projection strip | `atelier/probe-v3/cam3d.png` | Generic `Fable.geo.cam3d` with 3D-plane `splitDepth` occlusion |
+
+Key v3 additions:
+- **Kit:** Editorial `L.table` (`plain|key|wash|ghost|missing|band`, decimal alignment, exempt from `tooManyWords` up to 30 short cells), engraved `L.texture` (`grain|hatch|stipple|scuff|weave|contour|rays`, `grade: 0..1`), slim `L.shine`, clean `tone < 1` ink wash (dots opt-in via `screen: 'dot'`), `Fable.geo.cam3d`, `K.tweenBox`, `c.part(..., { tie })`, `c.carry`.
+- **Lint & CLI:** Voice-independent 5-point mid-beat checks (`textOverlap`, 2-of-5 per-instance `textOnLine`/`textOnFigure`), `alpha < 0.05` skip, folded `scale:` framing summary, `2.9` wps, `75..300 s`/episode, single-Chrome `fable strip --moving` / multi-shot `strip`, `realpath` write guard (`safe.mjs` blocking writes into `plugin-fable/` or `~/.viz-os/`).
+- **Series & Opt-In Learner Profile:** `fable series init|show|record` (`series/<slug>.json` + shared `series/<slug>-shared.js`), `fable profile show|knows|note|import-vizos` (opt-in `--profile`, read-only toward `~/.viz-os/learner.yaml`).
+- **Recursive Self-Improvement Loop:** `fable harvest <id>` (`/* @harvest name: contract */` domain-free primitive queue in `atelier/harvest/`) + deduplicated `fable note` rolling field-notes log (`atelier/FIELD-NOTES.md`).
+- **Checks:** `studio verify unit` PASS (`224.68s`: `table 85/85`, `real 87/87`, `motion 119/119`, `v3-cli 108/108`, `words 20/20`, `regress 33/33`), `studio guard check-docs` PASS (`55420 bytes`), all 4 examples `0 fail`.
+
+---
+
 ## Overhaul cold-run suite — 4 domains × 2 models (commit `9b74a1d`, `adv`, all 8 built in 1080p with voice)
 
 Eight completely cold `adv` runs (zero edits by coordinator; `plugin-fable/` untouched at `9b74a1d`; `0 fail` across all 8; `T1` self-fixed 4 post-voice mid-beat overlap lines via its own thread — logged as backlog item 14):

@@ -634,4 +634,368 @@
     o = o || {};
     S.circle(x, y, r, { fill: { kind: 'flat', color: o.fill || 'paper', blend: 'normal' }, pen: o.pen || 'outline', color: o.color || 'ink', w: o.w, seed: o.seed, lint: false });
   };
+
+  /* K.rng(seed) — seeded PRNG returning [0, 1). Numbers match Fable.rng(seed) exactly; strings hash via Fable.hash. */
+  K.rng = function (seed) {
+    if (typeof seed === 'string') return F.rng(F.hash(seed));
+    return F.rng(seed == null ? 1 : seed);
+  };
+
+  /* K.stat — pure statistical functions (zero DOM deps). Lower-tail quantiles on *Inv; upper critical = Inv(1 - alpha). */
+  K.stat = (function () {
+    var LG_P = [
+      0.99999999999980993, 676.5203681218851, -1259.1392167224028,
+      771.32342877765313, -176.61502916214059, 12.507343278686905,
+      -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7
+    ];
+    var SQRT2PI = Math.sqrt(2 * Math.PI);
+    var LOG_SQRT2PI = 0.5 * Math.log(2 * Math.PI);
+    var INV_SQRT_PI = 1 / Math.sqrt(Math.PI);
+
+    function logGamma(z) {
+      if (z < 0.5) return logGamma(z + 1) - Math.log(z);
+      z -= 1;
+      var x = LG_P[0], i;
+      for (i = 1; i < 9; i++) x += LG_P[i] / (z + i);
+      var t = z + 7.5;
+      return LOG_SQRT2PI + (z + 0.5) * Math.log(t) - t + Math.log(x);
+    }
+
+    function stirling(z) {
+      var iz = 1 / z, iz2 = iz * iz;
+      return iz * (1 / 12 + iz2 * (-1 / 360 + iz2 * (1 / 1260 + iz2 * (-1 / 1680 + iz2 / 1188))));
+    }
+
+    function uMinusLog1p(u) {
+      if (Math.abs(u) >= 0.1) return u - Math.log1p(u);
+      var term = u * u, sum = term * 0.5;
+      for (var k = 3; k <= 30; k++) {
+        term *= -u;
+        var add = term / k;
+        sum += add;
+        if (Math.abs(add) <= Math.abs(sum) * 1e-16) break;
+      }
+      return sum;
+    }
+
+    function logGammaTerm(a, x) {
+      if (a < 20) return -x + a * Math.log(x) - logGamma(a);
+      return -a * uMinusLog1p((x - a) / a) + 0.5 * Math.log(a) - LOG_SQRT2PI - stirling(a);
+    }
+
+    function logGammaRatioHalf(a) {
+      if (a < 50) return logGamma(a + 0.5) - logGamma(a) - 0.5 * Math.log(a);
+      var ia = 1 / a, ia2 = ia * ia;
+      return ia * (-1 / 8 + ia2 * (1 / 192 + ia2 * (-1 / 640 + ia2 * 17 / 14336)));
+    }
+
+    function gammaSeries(a, x) {
+      var ap = a, sum = 1 / a, del = sum;
+      for (var n = 1; n <= 20000; n++) {
+        ap += 1;
+        del *= x / ap;
+        sum += del;
+        if (Math.abs(del) <= Math.abs(sum) * 1e-15) break;
+      }
+      return sum * Math.exp(logGammaTerm(a, x));
+    }
+
+    function gammaCF(a, x) {
+      var FPMIN = 1e-300, b = x + 1 - a, c = 1 / FPMIN, d = 1 / b, h = d;
+      for (var i = 1; i <= 20000; i++) {
+        var an = -i * (i - a);
+        b += 2;
+        d = an * d + b; if (Math.abs(d) < FPMIN) d = FPMIN;
+        c = b + an / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+        d = 1 / d;
+        var del = d * c;
+        h *= del;
+        if (Math.abs(del - 1) <= 1e-15) break;
+      }
+      return Math.exp(logGammaTerm(a, x)) * h;
+    }
+
+    function gammaP(a, x) {
+      if (x <= 0) return 0;
+      if (x < a + 1) return Math.min(1, Math.max(0, gammaSeries(a, x)));
+      return Math.min(1, Math.max(0, 1 - gammaCF(a, x)));
+    }
+
+    function gammaQ(a, x) {
+      if (x <= 0) return 1;
+      if (x < a + 1) return Math.min(1, Math.max(0, 1 - gammaSeries(a, x)));
+      return Math.min(1, Math.max(0, gammaCF(a, x)));
+    }
+
+    function erf(x) {
+      x = +x;
+      if (x === 0) return 0;
+      if (isNaN(x)) return NaN;
+      var ax = Math.abs(x), s = x < 0 ? -1 : 1;
+      if (ax < 1e-8) return s * 2 * INV_SQRT_PI * ax * (1 - ax * ax / 3);
+      if (ax >= 6.5) return s;
+      return s * gammaP(0.5, ax * ax);
+    }
+
+    function erfc(x) {
+      x = +x;
+      if (x === 0) return 1;
+      if (isNaN(x)) return NaN;
+      if (x < 0) return 2 - erfc(-x);
+      if (x < 1e-8) return 1 - 2 * INV_SQRT_PI * x * (1 - x * x / 3);
+      if (x > 27.5) return 0;
+      return gammaQ(0.5, x * x);
+    }
+
+    function checkSd(name, sd) {
+      if (typeof sd !== 'number' || !(sd > 0) || !isFinite(sd)) {
+        throw new Error('Fable.kit.stat.' + name + ': sd must be a finite number > 0');
+      }
+    }
+
+    function checkDf(name, df) {
+      if (typeof df !== 'number' || !(df > 0) || !isFinite(df)) {
+        throw new Error('Fable.kit.stat.' + name + ': df must be a finite number > 0');
+      }
+    }
+
+    function checkProb(name, p) {
+      if (typeof p !== 'number' || !(p > 0 && p < 1)) {
+        throw new Error('Fable.kit.stat.' + name + ': p must be in (0, 1)');
+      }
+    }
+
+    function normPdf(x, mu, sd) {
+      mu = mu == null ? 0 : mu; sd = sd == null ? 1 : sd;
+      checkSd('normPdf', sd);
+      x = +x;
+      if (isNaN(x)) return NaN;
+      var z = (x - mu) / sd;
+      return Math.exp(-0.5 * z * z) / (sd * SQRT2PI);
+    }
+
+    function normCdf(x, mu, sd) {
+      mu = mu == null ? 0 : mu; sd = sd == null ? 1 : sd;
+      checkSd('normCdf', sd);
+      x = +x;
+      if (isNaN(x)) return NaN;
+      var z = (x - mu) / sd;
+      if (z === 0) return 0.5;
+      return z < 0 ? 0.5 * erfc(-z * Math.SQRT1_2) : 0.5 + 0.5 * erf(z * Math.SQRT1_2);
+    }
+
+    function stdNormInv(p) {
+      if (p === 0.5) return 0;
+      var a = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
+                1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00];
+      var b = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02,
+                6.680131188771972e+01, -1.328068155288572e+01];
+      var c = [-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00,
+               -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00];
+      var d = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00];
+      var pl = 0.02425, ph = 1 - pl, q, r, x;
+      if (p < pl) {
+        q = Math.sqrt(-2 * Math.log(p));
+        x = (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+            ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+      } else if (p <= ph) {
+        q = p - 0.5; r = q * q;
+        x = (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q /
+            (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+      } else {
+        q = Math.sqrt(-2 * Math.log(1 - p));
+        x = -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+             ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+      }
+      var err = p <= 0.5 ? (0.5 * erfc(-x * Math.SQRT1_2) - p) : ((1 - p) - 0.5 * erfc(x * Math.SQRT1_2));
+      var u = err * SQRT2PI * Math.exp(0.5 * x * x);
+      x -= u / (1 + 0.5 * x * u);
+      return x;
+    }
+
+    function normInv(p, mu, sd) {
+      mu = mu == null ? 0 : mu; sd = sd == null ? 1 : sd;
+      checkSd('normInv', sd);
+      checkProb('normInv', p);
+      return mu + sd * stdNormInv(p);
+    }
+
+    function logTPdf(x, df) {
+      return logGammaRatioHalf(0.5 * df) - LOG_SQRT2PI - 0.5 * (df + 1) * Math.log1p(x * x / df);
+    }
+
+    function tPdf(x, df) {
+      checkDf('tPdf', df);
+      x = +x;
+      if (isNaN(x)) return NaN;
+      if (!isFinite(x)) return 0;
+      return Math.exp(logTPdf(x, df));
+    }
+
+    function betaCF(x, a, b) {
+      var FPMIN = 1e-300, qab = a + b, qap = a + 1, qam = a - 1;
+      var c = 1, d = 1 - qab * x / qap;
+      if (Math.abs(d) < FPMIN) d = FPMIN;
+      d = 1 / d;
+      var h = d;
+      for (var m = 1; m <= 2000; m++) {
+        var m2 = 2 * m, aa = m * (b - m) * x / ((qam + m2) * (a + m2));
+        d = 1 + aa * d; if (Math.abs(d) < FPMIN) d = FPMIN;
+        c = 1 + aa / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+        d = 1 / d;
+        h *= d * c;
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
+        d = 1 + aa * d; if (Math.abs(d) < FPMIN) d = FPMIN;
+        c = 1 + aa / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+        d = 1 / d;
+        var del = d * c;
+        h *= del;
+        if (Math.abs(del - 1) <= 1e-15) break;
+      }
+      return h;
+    }
+
+    function tUpperTail(ax, df) {
+      if (ax === 0) return 0.5;
+      if (!isFinite(ax)) return 0;
+      var x2 = ax * ax, t = df / (df + x2), s = x2 / (df + x2), a = 0.5 * df;
+      var front = Math.exp(Math.log(ax) + logTPdf(ax, df));
+      if (t < (a + 1) / (a + 2.5)) {
+        return Math.min(0.5, Math.max(0, front * betaCF(t, a, 0.5) / df));
+      }
+      return Math.min(0.5, Math.max(0, 0.5 - front * betaCF(s, 0.5, a)));
+    }
+
+    function tCdf(x, df) {
+      checkDf('tCdf', df);
+      x = +x;
+      if (isNaN(x)) return NaN;
+      if (x === 0) return 0.5;
+      return x < 0 ? tUpperTail(-x, df) : 1 - tUpperTail(x, df);
+    }
+
+    function solveIncPos(x0, evalFn) {
+      var x = x0 > 0 && isFinite(x0) ? x0 : 1, lo = 0, hi = Infinity, prevAbsF = Infinity;
+      for (var iter = 0; iter < 100; iter++) {
+        var ev = evalFn(x), f = ev[0], fp = ev[1], r2 = ev[2];
+        if (f === 0) return x;
+        if (f < 0) lo = Math.max(lo, x); else hi = Math.min(hi, x);
+        if (isFinite(hi) && hi - lo <= Math.max(1e-300, 1e-13 * x)) return x;
+        var next = NaN, usedNewton = false;
+        if (fp > 0) {
+          var u = f / fp;
+          var step = Math.abs(u * r2) < 1 ? u / (1 - 0.5 * u * r2) : u;
+          next = x - step;
+          if (isFinite(next) && next > lo && next < hi && (iter < 3 || Math.abs(f) < 0.9 * prevAbsF)) {
+            usedNewton = true;
+          }
+        }
+        if (!usedNewton) {
+          if (isFinite(hi)) {
+            next = lo > 0 && hi / lo > 10 ? Math.sqrt(lo * hi) : 0.5 * (lo + hi);
+          } else {
+            next = isFinite(next) && next > lo ? Math.min(next, x * 16 + 1) : x * 2 + 1;
+          }
+        }
+        prevAbsF = Math.abs(f);
+        var dx = Math.abs(next - x);
+        x = next;
+        if (usedNewton && dx <= Math.max(1e-300, 1e-13 * x)) return x;
+      }
+      return x;
+    }
+
+    function tInv(p, df) {
+      checkDf('tInv', df);
+      checkProb('tInv', p);
+      if (p === 0.5) return 0;
+      if (df === 1) return p < 0.5 ? -1 / Math.tan(Math.PI * p) : 1 / Math.tan(Math.PI * (1 - p));
+      if (df === 2) return (2 * p - 1) / Math.sqrt(2 * p * (1 - p));
+      var neg = p < 0.5, q = neg ? p : 1 - p, x0;
+      if (df >= 2) {
+        var z = -stdNormInv(q), z2 = z * z;
+        var g1 = (z2 + 1) * z / 4;
+        var g2 = ((5 * z2 + 16) * z2 + 3) * z / 96;
+        var g3 = (((3 * z2 + 19) * z2 + 17) * z2 - 15) * z / 384;
+        var g4 = ((((79 * z2 + 776) * z2 + 1482) * z2 - 1920) * z2 - 945) * z / 92160;
+        x0 = z + (g1 + (g2 + (g3 + g4 / df) / df) / df) / df;
+        if (!(x0 > 0) || !isFinite(x0)) x0 = z;
+      } else {
+        var logC = logGammaRatioHalf(0.5 * df) - LOG_SQRT2PI + (0.5 * df - 1) * Math.log(df) - Math.log(q);
+        x0 = Math.exp(logC / df);
+      }
+      var x = solveIncPos(x0, function (v) {
+        return [q - tUpperTail(v, df), Math.exp(logTPdf(v, df)), -(df + 1) * v / (df + v * v)];
+      });
+      return neg ? -x : x;
+    }
+
+    function chi2Pdf(x, df) {
+      checkDf('chi2Pdf', df);
+      x = +x;
+      if (isNaN(x)) return NaN;
+      if (x < 0 || x === Infinity) return 0;
+      if (x === 0) return df < 2 ? Infinity : df === 2 ? 0.5 : 0;
+      return Math.exp(logGammaTerm(0.5 * df, 0.5 * x)) / x;
+    }
+
+    function chi2Cdf(x, df) {
+      checkDf('chi2Cdf', df);
+      x = +x;
+      if (isNaN(x)) return NaN;
+      if (x <= 0) return 0;
+      if (x === Infinity) return 1;
+      return gammaP(0.5 * df, 0.5 * x);
+    }
+
+    function chi2Inv(p, df) {
+      checkDf('chi2Inv', df);
+      checkProb('chi2Inv', p);
+      if (df === 2) return -2 * Math.log1p(-p);
+      if (df === 1) {
+        var z1 = p < 0.5 ? stdNormInv(0.5 + 0.5 * p) : -stdNormInv(0.5 * (1 - p));
+        return z1 * z1;
+      }
+      var a = 0.5 * df, upper = p > 0.5, q = upper ? 1 - p : p, t0;
+      if (df >= 1) {
+        var z = stdNormInv(p), h = 2 / (9 * df), w = 1 - h + z * Math.sqrt(h);
+        t0 = w > 0.05 ? 0.5 * df * w * w * w : Math.exp((Math.log(p * a) + logGamma(a)) / a);
+      } else {
+        t0 = p < 0.5 ? Math.exp((Math.log(p * a) + logGamma(a)) / a) : Math.max(a, -Math.log(q));
+      }
+      return 2 * solveIncPos(t0, function (v) {
+        var f = upper ? (q - gammaQ(a, v)) : (gammaP(a, v) - p);
+        var fp = Math.exp(logGammaTerm(a, v)) / v;
+        return [f, fp, (a - 1) / v - 1];
+      });
+    }
+
+    function binomPmf(k, n, p) {
+      if (typeof n !== 'number' || !isFinite(n) || n < 0 || Math.floor(n) !== n) {
+        throw new Error('Fable.kit.stat.binomPmf: n must be a non-negative integer');
+      }
+      if (typeof p !== 'number' || !(p >= 0 && p <= 1)) {
+        throw new Error('Fable.kit.stat.binomPmf: p must be in [0, 1]');
+      }
+      if (typeof k !== 'number' || !isFinite(k) || Math.floor(k) !== k || k < 0 || k > n) return 0;
+      if (p === 0) return k === 0 ? 1 : 0;
+      if (p === 1) return k === n ? 1 : 0;
+      if (n === 0) return 1;
+      return Math.exp(logGamma(n + 1) - logGamma(k + 1) - logGamma(n - k + 1) + k * Math.log(p) + (n - k) * Math.log1p(-p));
+    }
+
+    return {
+      erf: erf,
+      normPdf: normPdf,
+      normCdf: normCdf,
+      normInv: normInv,
+      tPdf: tPdf,
+      tCdf: tCdf,
+      tInv: tInv,
+      chi2Pdf: chi2Pdf,
+      chi2Cdf: chi2Cdf,
+      chi2Inv: chi2Inv,
+      binomPmf: binomPmf
+    };
+  })();
 })();

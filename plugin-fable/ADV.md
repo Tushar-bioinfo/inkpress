@@ -63,7 +63,7 @@ function pebble(S, pose) {                                   /* called in every 
 - **Turn, do not redraw.** `turn` in pose spins it; `P.pose` hangs parts (`limb`, `wheel`, `lid`). Crowds call one
   figure function along a row with pose variations.
 - **3D & depth occlusion.** `Fable.geo.cam3d({ yaw, pitch, roll, cx, cy, k, persp })` returns `rot`, `turn`,
-  `project -> [sx, sy, depth]`, and `splitDepth(pts, { at: 0, closed }) -> { front, back }`. Overprint recipe (inks
+  `project -> [sx, sy, depth]` (signs: `AUTHOR.md` §4), and `splitDepth(pts, { at: 0, closed }) -> { front, back }`. Overprint recipe (inks
   overprint; only paper hides): draw the full ring, knock the occluding body out with `fill: 'paper'` then its ink,
   then draw `front` runs inside `L.within(S, body, fn)` with `wobble: 0, cap: 'butt'`.
 

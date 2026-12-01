@@ -99,7 +99,7 @@ Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional: `scene`, `card: true`
 | `c.beat`, `c.nb`, `c.bp` | 0-based beat index, beat count, beat progress 0..1 |
 | `c.p`, `c.t`, `c.dur` | shot progress 0..1, seconds in shot, shot duration |
 | `c.dim(alpha, fn)` | draws `fn` at `alpha` (words inside still count as lit: give faded names their own unlit part) |
-| `c.carry(fromBox, toBox, q?)` | `{ dx, dy, k, e, x, y, w, h, cx, cy, transform }`: ease-out glide of a persistent object from its prior shot box (`q` defaults to first 1.2 s) |
+| `c.carry(fromBox, toBox, q?)` | `{ dx, dy, k, e, x, y, w, h, cx, cy, transform }`: ease-out glide of a persistent object from its prior shot box; default `q` glides once over the first 1.2 s of a run of consecutive shots sharing `scene` and `draw` (a carry gated by `if (c.id === ...)` in a shared draw needs explicit `q`) |
 | `Fable.filmEase(t)` | cubic ease in-out clamped 0..1 |
 | `Fable.kit.fmt(v, d)` | `v` with `d` decimals and true minus sign |
 | `Fable.kit.words(text)` | shown number as spoken words (`'−1.22'` -> "minus one point two two", `'1,000,000'` -> "one million"; split dotted codes with `.split('.').map(words).join(' dot ')`) |
@@ -150,7 +150,7 @@ Every call takes `S` first and returns `{ x, y, w, h, cx, cy, r, b }`: lay out f
 | call | use; key options |
 |---|---|
 | `L.card(S, lines, { size })` | chapter card: 1–3 lines, 1–3 short words, centred |
-| `L.num(S, text, x, y, { size: 220, anchor, maxW })` | hero number; `y` = figure centre |
+| `L.num(S, text, x, y, { size: 220, anchor, maxW, color, on })` | hero number; `y` = figure centre; `color: 'paper', on: <ink behind>` = one knock-out plate over a dark block |
 | `L.label(S, text, x, y, { size: 44, anchor, caps })` | name; CAPITALS unless `caps: false` (symbols, units, lower-case) |
 | `L.term(S, text, x, y, { size: 56 })` | textbook term: caps word on pink bar; terms only (§2) |
 | `L.tag(S, text, x, y)` | short lower-case pointer word |
@@ -168,7 +168,7 @@ Every call takes `S` first and returns `{ x, y, w, h, cx, cy, r, b }`: lay out f
 | `L.disc(S, x, y, r, { color, hollow, tone })` | data point; `r` 16–22 reads well |
 | `L.letter(S, ch, x, y, { size: 160, color, tone })` | letter tile centred on `(x, y)` |
 | `L.line(S, x1, y1, x2, y2, { color, w, dash })` | `w`: `'data'`, `'thin'`, `'guide'` (dashed) or px |
-| `L.path(S, pts, { color, w, closed, fill, cap, wobble })` | curve or outline; `fill` = role or `{ color, tone }`; `cap: 'butt', wobble: 0` for clean seam joins |
+| `L.path(S, pts, { color, w, dash, closed, fill, cap, wobble })` | curve or outline; `fill` = role or `{ color, tone }`; `cap: 'butt', wobble: 0` for clean seam joins |
 | `L.arrow(S, x1, y1, x2, y2, { color, bend, w })` | pointer; `bend: 0.15` bows down going right, up going left (`-0.15` opposite) |
 | `L.arc(S, cx, cy, r, a0, a1, { color, w, dash })` | circular arc |
 | `L.angle(S, cx, cy, a0, a1, { r: 90, color: 'a1', right, label })` | filled angle wedge (`right: true` = square corner) |
@@ -176,12 +176,12 @@ Every call takes `S` first and returns `{ x, y, w, h, cx, cy, r, b }`: lay out f
 | `L.dim(S, x1, y1, x2, y2, text, { side: 1, off: 46, size: 56 })` | measured span (`side: 1` = left of 1→2, above L→R; `-1` opposite) |
 | `L.brace(S, x1, y1, x2, y2, { side: 1, depth: 28, label, size })` | brace over span with optional label |
 | `L.mark(S, boxOrCircle, { pad })`, `L.under(S, box)` | pink highlight plate / bar; draw before subject |
-| `L.axes(S, box, { x: { dom, ticks, label, fmt }, y: {...} })` | quiet axes (<= 4 ticks/axis; number line <= 11; `measure: true` draws nothing); use `sx, sy` |
+| `L.axes(S, box, { x: { dom, ticks, label, fmt, at }, y: {...} })` | quiet axes (<= 4 ticks/axis; number line <= 11; `measure: true` draws nothing); use `sx, sy`. x name prints right of `box.r` (`at: 'end'`); when tight, `at: 'under'` or a narrower box |
 | `L.snap(v)`, `L.union(a, b, ...)` | snap to 40 px grid; union of boxes |
 
-Pure `Fable.geo` helpers: `move(pts, dx, dy)`, `turn(pts, cx, cy, deg)`, `scale(pts, cx, cy, k)`, `tween(A, B, q)`, `centroid(pts)`, `regular(n, cx, cy, r, deg0)`, `along(x1, y1, x2, y2, t)`, `box(x, y, w, h)`. Fix `seed` on moving shapes.
+Pure `Fable.geo` helpers: `move(pts, dx, dy)`, `turn(pts, cx, cy, deg)`, `scale(pts, cx, cy, k)`, `tween(A, B, q)`, `centroid(pts)`, `regular(n, cx, cy, r, deg0)`, `along(x1, y1, x2, y2, t)`, `box(x, y, w, h)`, `rect(x, y, w, h, r)` (rounded corners), `frame(x, y, k, deg)` (pose; `.pt(x, y)`, `.len(v)`). Fix `seed` on moving shapes.
 Curve: `Fable.geo.fn(f, x0, x1, n)` -> `[[x, y], ...]` in data units; map via `ax.sx`, `ax.sy` before `L.path`.
-3D camera: `Fable.geo.cam3d({ yaw, pitch, roll, cx: 960, cy: 540, k: 1, persp: 0 })` -> `{ rot(p, axis, deg), turn(p), project(p) -> [sx, sy, depth], splitDepth(pts, { at: 0, closed }) -> { front, back } }`. **Depth occlusion recipe** (inks overprint; only paper hides): draw the ring whole, knock the body out with `fill: 'paper'` then its ink, then draw `front` runs inside `L.within(S, bodyOutline, fn)` with `wobble: 0, cap: 'butt'`.
+3D camera: `Fable.geo.cam3d({ yaw, pitch, roll, cx: 960, cy: 540, k: 1, persp: 0 })` -> `{ rot(p, axis, deg), turn(p), project(p) -> [sx, sy, depth], splitDepth(pts, { at: 0, closed }) -> { front, back } }`. Signs: world `+x` right, `+y` up, `+z` toward viewer; `+yaw` swings the right side away; `+pitch` looks down from above; larger `depth` = nearer. **Depth occlusion recipe** (inks overprint; only paper hides): draw the ring whole, knock the body out with `fill: 'paper'` then its ink, then draw `front` runs inside `L.within(S, bodyOutline, fn)` with `wobble: 0, cap: 'butt'`.
 
 **Real things.** Draw the hero once in its own function (`P` units) and reuse it everywhere at every scale:
 
@@ -193,7 +193,7 @@ Curve: `Fable.geo.fn(f, x0, x1, n)` -> `[[x, y], ...]` in data units; map via `a
 | `L.texture(S, pts, kind, { color: 'paper', gap, w, size, n, angle, grade: 0, light: 135, seed })` | engraved surface marks fixed to the figure, fine and even: `'grain'` (flowing lines; `knots: 1` = wood), `'hatch'` (parallel lines; `cross: true`), `'stipple'` (even fine dots), `'weave'` (cloth; `folds: n`), `'contour'` (lines that follow the outline inward: a membrane, a shell; `n: 99` fills the form), `'rays'` (ticks to the middle: `n, from, to`), `'scuff'` (short creases). `grade: 0..1` lets the light model the form: marks swell on the dark side and die out towards the light |
 | `L.shade(S, pts, { light: 135, depth: 0.16, kind: 'flat'\|'lines' })` | shaded side printed in the other ink (plum): `'flat'` = a hard cut-paper edge, `'lines'` = engraved lines that follow the form (quieter) |
 | `L.shine(S, pts, { light: 135, kind: 'glint'\|'rim', size, at })` | paper cut-out highlight (one slim sliver, or a hairline at the rim); ONLY for glossy, wet or metal surfaces (NEVER matte stone, wood, cloth or cells: use `L.texture`) |
-| `L.lens(S, { at: [x, y], r: 36, to: [X, Y], R: 250 }, fn(Z))` | magnifier window (`Z(pts)`, `Z.pose`, `via: Z` on `L.flow`) |
+| `L.lens(S, { at: [x, y], r: 36, to: [X, Y], R: 250 }, fn(Z))` | magnifier window (`Z(pts)`, `Z.len(v)`, `Z.pose`, `via: Z` on `L.flow`) |
 
 Color `'paper'` knocks out under-ink; drop fine marks when small (`if (P.k > 1)`).
 
@@ -224,6 +224,7 @@ Motion maps (`var K = Fable.kit`, pure):
 - `K.tweenBox(a, b, u, lift)` -> `{ x, y, w, h, cx, cy, r, b, u, air }` (`lift` = px or `[lx, ly]`): arc-lifted box glide for flying table rows, patches or cards.
 - `K.trail(map, uMax, samples)` -> `[[x, y], ...]` for `L.path`.
 - `K.field({ wind, body: { x, y, r, skin, leave: [a, b] }, swirl, source })`, `K.streams(field, K.rake(x1, y1, x2, y2, n), { n: 240, box })`, `L.flow(..., { t: c.now, w: 6, dash: 0.22, every: 0.9, dots, speed })`, `L.eddies(..., { t: c.now, n: 4, r: [10, 44], life: 2.4, spin })`, `K.wave(pts, { amp, len, t: c.now, speed, from, rough })`.
+- Data: `K.rng(seed)` -> seeded `[0, 1)` draws (number or string seed); `K.stat`: `erf`, `normPdf/Cdf/Inv`, `tPdf/Cdf/Inv`, `chi2Pdf/Cdf/Inv`, `binomPmf`.
 
 Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and cause scale; plots stay plain.
 
@@ -240,7 +241,7 @@ Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and
 - Hiding the focused part leaves nothing lit: set new `focus` (or `null`) on that beat.
 - Hidden parts never run: compute layout (`L.eqRow`, `L.table`, `S.measure`, `L.axes(..., { measure: true })`) outside parts.
 - `L.axes` text stays lit if unparted: put axes in their own part and hide when zooming in (counts toward 5 visible).
-- Zooming past faded neighbours or edge text cuts them: hide them or broaden `on: ['dot:4', 'line']`. (Pale `L.chip` boxes report true smaller bounds in v3, so zooms sit closer.)
+- Zooming past faded neighbours or edge text cuts them: hide them or broaden `on: ['dot:4', 'line']`. Dimmed axis text may run off frame on a lean (`z > 1`) without `cutText`; lit or wide axis text still fails. (Pale `L.chip` boxes report true smaller bounds in v3, so zooms sit closer.)
 - `c.since` replays on hide/show: drive staggers from `c.v`. Pick toy numbers without rounding drift (e.g. 1.22^2 -> 1.48).
 
 ## 8. Tool output

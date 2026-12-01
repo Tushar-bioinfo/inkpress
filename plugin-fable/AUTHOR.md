@@ -241,7 +241,7 @@ Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and
 - Hiding the focused part leaves nothing lit: set new `focus` (or `null`) on that beat.
 - Hidden parts never run: compute layout (`L.eqRow`, `L.table`, `S.measure`, `L.axes(..., { measure: true })`) outside parts.
 - `L.axes` text stays lit if unparted: put axes in their own part and hide when zooming in (counts toward 5 visible).
-- Zooming past faded neighbours or edge text cuts them: hide them or broaden `on: ['dot:4', 'line']`. Dimmed axis text may run off frame on a lean (`z > 1`) without `cutText`; lit or wide axis text still fails. (Pale `L.chip` boxes report true smaller bounds in v3, so zooms sit closer.)
+- Zooming past faded neighbours or edge text cuts them: hide them or broaden `on: ['dot:4', 'line']`. Dimmed axis text may run off frame on a lean (`z > 1.001`) without `cutText`; lit or wide axis text still fails. (Pale `L.chip` boxes report true smaller bounds in v3, so zooms sit closer.)
 - `c.since` replays on hide/show: drive staggers from `c.v`. Pick toy numbers without rounding drift (e.g. 1.22^2 -> 1.48).
 
 ## 8. Tool output

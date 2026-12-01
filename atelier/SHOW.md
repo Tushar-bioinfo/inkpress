@@ -3,6 +3,46 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## `fable/evolve-kit-fixes` — field-note fixes from the v3 cold runs (axes, lens, carry, card, paper number, short-beat strip)
+
+Kit commits `79d3b79`..`bdf5f6f` on base `2c4c5c4`. Proof film: `atelier/probe-evolve-pa1/films/evolve-proof.js`
+(`fable check`: 8 ok, 1 allow, 0 fail, 0 warn). Before frames were rendered at `2c4c5c4` from
+`/tmp/fable-evolve-preview/` (not durable). Rebuild any clip with
+`fable build evolve-proof --only <shot> --dir atelier/probe-evolve-pa1`.
+
+### Owner taste question: the dimmed axis may run off the frame
+- Frame: `atelier/probe-evolve-pa1/taste-dimmed-axis.png`. Clip (7.5 s, voiced): `atelier/probe-evolve-pa1/taste-dimmed-axis.mp4`.
+- What changed: on a lean (`cam: { on: 'bars', z: 1.5 }`) the dimmed axis ticks and the x name now run off the right
+  edge and `cutText` passes (0 fail). Lit axis text off the edge still fails.
+- **Decide:** is a dim axis cut by the frame edge acceptable on a lean, or should lint keep blocking it? **Owner verdict (2026-12-01): Yes — approved.**
+
+### What to watch
+| Fix | Proof | Watch for |
+|---|---|---|
+| `L.axes` `x.at: 'under'` | `atelier/probe-evolve-pa1/axes-under-compare.png` | `box.r = 1700`: the default `'end'` puts "time in months" off the frame (`FAIL offStage`, film `films/evolve-axes-end.js`); `'under'` centres it under the axis, 0 fail |
+| `L.lens` seal | `atelier/probe-evolve-pa1/lens-before-after.png` | Before: camera on the lens lands on blank paper. After: a textured `L.figure` drawn via `Z.pose` stays inside the lens and `cam: { on: 'lens', z: 1.35 }` frames it centred |
+| `c.carry` once per run | `atelier/probe-evolve-pa1/carry-before-after-strip.png`; clip (7.6 s, voiced) `atelier/probe-evolve-pa1/carry-after.mp4`; before clip `/tmp/fable-evolve-preview/a2-carry-replay.mp4` | Shot 2 opens with the sample already in its slot and does not glide again. (The after film also keeps the sample lit in shot 2; the before film dimmed it. Position is the point.) |
+| `L.card` Q tail | `atelier/probe-evolve-pa1/card-before-after.png` | `L.card(['Chi-square', 'test'], { size: 220 })`: the Q tail no longer touches line 2; 0 `textOverlap` |
+| `L.num` paper knock-out | `atelier/probe-evolve-pa1/paper-num-before-after.png` | Before: dark digits sunk in the violet block (`lowContrast`). After: a clean one-plate knock-out in `day` and `night`, 0 `lowContrast` |
+| `fable strip --moving` short beat | `atelier/probe-evolve-pa1/strip-moving-after.png` (film `films/evolve-strip.js`) | The only `c.now` motion sits in a 1.2 s beat; `fable strip --moving` lists it (`beat 2 of shot shortnow, moves by c.now`), frames all 5 tiles inside beat 2, and leaves out the reveal-fade-only sibling |
+
+### L1 review fixes (GPT-6.2 Sol follow-up)
+- `film.js`: conditional `c.carry` first invoked in shot 2 of a shared `scene` + `draw` now glides cleanly on shot 2 and stays landed on shot 3 (lazily caches the first shot in the chain that calls `c.carry`).
+- `kit.js`: `K.stat` hardened for extreme tails/parameters — log-space Newton tail refinement in `normInv(Number.MIN_VALUE)`, Temme uniform asymptotic `gammaTemmeP` for `a >= 1e4` (`chi2Cdf(1e8, 1e8)` matches SciPy to 12 digits), and cancellation-free `logBinom` (`binomPmf(1, 1e8, 1e-8)` matches exact to 12 digits).
+- `film.mjs` + `regress.sh`: short-beat `movingShots` probes two incommensurate shifts (`0.11 s` and `0.37 s`) to prevent periodic aliasing and frames strips directly inside the short moving beat.
+- `AUTHOR.md:244`: aligned zoom exemption threshold note to `z > 1.001`.
+
+### Sweep: no picture changed in existing films
+`node atelier/probe-evolve-pa1/sweep.mjs --diff atelier/probe-evolve-pa1/base.json atelier/probe-evolve-pa1/head.json`
+(`2c4c5c4` -> `fb94f18`): 20 films, 1,158 beats; 0 mark diffs, 0 cam diffs, 0 lint-issue diffs. Only 25 beats in
+4 films changed, all stale `offCentre` / `edgeSliver` warnings cleared on `L.lens` shots.
+
+### Triage
+All 9 open field notes (Bucket A) and all 11 harvested helpers (Bucket B) are settled in `atelier/TRIAGE-LOG.md`;
+`rng32` -> `K.rng` and `chi2Dist` -> `K.stat` promoted. `node atelier/triage.mjs`: Bucket A and B `_none open_`.
+
+---
+
 ## Fable v3 — Teaching Craft, Profile-Driven Depth & Calm Voice (`0.84` + `0.35 s` breath + `2.5 s` maxGap + static gain)
 
 Not committed yet. Built on `49d9b16`; every film below was built before the pre-commit audit fixes (see "Audit fixes").

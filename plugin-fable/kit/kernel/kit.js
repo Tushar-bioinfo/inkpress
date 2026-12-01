@@ -715,14 +715,34 @@
       return Math.exp(logGammaTerm(a, x)) * h;
     }
 
+    function gammaTemme(a, x, upper) {
+      var lam = x / a, u = uMinusLog1p((x - a) / a);
+      var eta = (x >= a ? 1 : -1) * Math.sqrt(2 * u);
+      var c0, c1, ae = Math.abs(eta);
+      if (ae < 0.06) {
+        var e2 = eta * eta, e3 = e2 * eta, e4 = e2 * e2, e5 = e4 * eta, e6 = e4 * e2;
+        c0 = -1 / 3 + eta / 12 - 2 * e2 / 135 + e3 / 864 + e4 / 2835 - 139 * e5 / 777600 + e6 / 25515;
+        c1 = -1 / 540 - eta / 288 + e2 / 378 - 77 * e3 / 77760 + e4 / 4860;
+      } else {
+        var d = lam - 1, d2 = d * d;
+        c0 = 1 / d - 1 / eta;
+        c1 = 1 / (eta * eta * eta) - 1 / (d2 * d) - 1 / d2 - 1 / (12 * d);
+      }
+      var corr = Math.exp(-0.5 * a * eta * eta) / Math.sqrt(2 * Math.PI * a) * (c0 + c1 / a);
+      var s0 = 0.5 * erfc((upper ? eta : -eta) * Math.sqrt(0.5 * a));
+      return Math.min(1, Math.max(0, upper ? (s0 + corr) : (s0 - corr)));
+    }
+
     function gammaP(a, x) {
       if (x <= 0) return 0;
+      if (a >= 1e4) return gammaTemme(a, x, false);
       if (x < a + 1) return Math.min(1, Math.max(0, gammaSeries(a, x)));
       return Math.min(1, Math.max(0, 1 - gammaCF(a, x)));
     }
 
     function gammaQ(a, x) {
       if (x <= 0) return 1;
+      if (a >= 1e4) return gammaTemme(a, x, true);
       if (x < a + 1) return Math.min(1, Math.max(0, 1 - gammaSeries(a, x)));
       return Math.min(1, Math.max(0, gammaCF(a, x)));
     }
@@ -807,9 +827,25 @@
         x = -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
              ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
       }
-      var err = p <= 0.5 ? (0.5 * erfc(-x * Math.SQRT1_2) - p) : ((1 - p) - 0.5 * erfc(x * Math.SQRT1_2));
-      var u = err * SQRT2PI * Math.exp(0.5 * x * x);
-      x -= u / (1 + 0.5 * x * u);
+      var ex = Math.exp(0.5 * x * x);
+      if (isFinite(ex)) {
+        var err = p <= 0.5 ? (0.5 * erfc(-x * Math.SQRT1_2) - p) : ((1 - p) - 0.5 * erfc(x * Math.SQRT1_2));
+        var u = err * SQRT2PI * ex, dx = u / (1 + 0.5 * x * u);
+        if (isFinite(dx)) x -= dx;
+      } else {
+        /* deep-tail log-space Newton refinement when exp(x^2/2) overflows (> ~37.5) */
+        var lp = Math.log(p <= 0.5 ? p : 1 - p), z = Math.abs(x);
+        for (var it = 0; it < 4; it++) {
+          var z2 = z * z, asym = 1 - 1 / z2 + 3 / (z2 * z2) - 15 / (z2 * z2 * z2);
+          var f = -0.5 * z2 - LOG_SQRT2PI - Math.log(z) + Math.log(asym) - lp;
+          var fp = -z - 1 / z + (2 / (z2 * z)) / asym;
+          var dz = f / fp;
+          if (!isFinite(dz)) break;
+          z -= dz;
+          if (Math.abs(dz) <= 1e-14 * z) break;
+        }
+        x = p <= 0.5 ? -z : z;
+      }
       return x;
     }
 
@@ -981,7 +1017,17 @@
       if (p === 0) return k === 0 ? 1 : 0;
       if (p === 1) return k === n ? 1 : 0;
       if (n === 0) return 1;
-      return Math.exp(logGamma(n + 1) - logGamma(k + 1) - logGamma(n - k + 1) + k * Math.log(p) + (n - k) * Math.log1p(-p));
+      var m = Math.min(k, n - k), lc;
+      if (m <= 128) {
+        lc = 0;
+        for (var j = 0; j < m; j++) lc += Math.log((n - j) / (j + 1));
+      } else if (n >= 20 && k >= 20 && n - k >= 20) {
+        lc = -0.5 * Math.log(2 * Math.PI * k * (n - k) / n) - k * Math.log(k / n) - (n - k) * Math.log((n - k) / n)
+           + stirling(n) - stirling(k) - stirling(n - k);
+      } else {
+        lc = logGamma(n + 1) - logGamma(k + 1) - logGamma(n - k + 1);
+      }
+      return Math.exp(lc + k * Math.log(p) + (n - k) * Math.log1p(-p));
     }
 
     return {

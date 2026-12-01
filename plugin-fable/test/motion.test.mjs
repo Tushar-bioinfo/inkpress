@@ -268,6 +268,35 @@ film('carrySame', `(function () {
     { id: 'b', scene: 's', draw: draw, beats: [{ say: 'Six seven eight nine ten.', focus: 'dot' }] }
   ] });
 })();`);
+film('carryCond', `(function () {
+  function draw(S, c) {
+    var g = { x: 160, y: 440, w: 200, h: 200 };
+    if (c.id !== 'a') {
+      g = c.carry({ x: 100, y: 440, w: 200, h: 200 }, { x: 500, y: 440, w: 200, h: 200 });
+      window.__condX = g.x;
+    }
+    c.part('dot', function () { Fable.look.block(S, g.x, g.y, g.w, g.h, { color: 'a2', seed: 'd' }); });
+  }
+  Fable.film({ id: 'carryCond', name: 'Carry cond', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [
+    { id: 'a', scene: 's', draw: draw, beats: [{ say: 'One two three four five.', show: 'dot', focus: 'dot' }] },
+    { id: 'b', scene: 's', draw: draw, beats: [{ say: 'Six seven eight nine ten.', focus: 'dot' }] },
+    { id: 'c', scene: 's', draw: draw, beats: [{ say: 'Eleven twelve thirteen fourteen.', focus: 'dot' }] }
+  ] });
+})();`);
+film('carryEarly', `(function () {
+  function draw(S, c) {
+    var g = { x: 500, y: 440, w: 200, h: 200 };
+    if (c.id !== 'a' || c.t < 1) {
+      g = c.carry({ x: 100, y: 440, w: 200, h: 200 }, { x: 500, y: 440, w: 200, h: 200 });
+      window.__earlyX = g.x;
+    }
+    c.part('dot', function () { Fable.look.block(S, g.x, g.y, g.w, g.h, { color: 'a2', seed: 'd' }); });
+  }
+  Fable.film({ id: 'carryEarly', name: 'Carry early', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [
+    { id: 'a', scene: 's', draw: draw, beats: [{ say: 'One two three four five.', show: 'dot', focus: 'dot' }] },
+    { id: 'b', scene: 's', draw: draw, beats: [{ say: 'Six seven eight nine ten.', focus: 'dot' }] }
+  ] });
+})();`);
 film('carryDiff', `(function () {
   function drawA(S, c) {
     c.part('dot', function () { Fable.look.block(S, 160, 440, 200, 200, { color: 'a2', seed: 'd' }); });
@@ -417,10 +446,16 @@ try {
     ok(!ww.includes('offCentre') && !ww.includes('tooSmall'), 'light walk: no offCentre / tooSmall on a wide centred stage at zoom 1', ww);
     ok(nw.includes('offCentre') && nw.includes('tooSmall'), 'no light walk when the whole stage is small and off centre', nw);
 
-    /* (a) c.carry same scene+draw vs different draw in same scene, plus explicit q untouched */
+    /* (a) c.carry same scene+draw vs conditional carry in shot 2 vs different draw in same scene, plus explicit q untouched */
     const { pg: pCs } = await T.loadFilm(b, T.filmPaths(PROJ, 'carrySame'), { silent: true });
     const cs = await pCs.eval('[__film.carry(0, 0.05), __film.carry(1, 0.05)]');
     ok(cs[0] === 1 && cs[1] === 0, 'c.carry: same scene+draw carries across shots (0 at 0.05 s -> 1, 1 at 0.05 s -> 0)', cs);
+    const { pg: pCc } = await T.loadFilm(b, T.filmPaths(PROJ, 'carryCond'), { silent: true });
+    const cc = await pCc.eval('[__film.carry(0, 0.05), __film.carry(1, 0.05), window.__condX, __film.carry(2, 0.05)]');
+    ok(cc[0] === 0 && cc[1] === 1 && cc[2] < 200 && cc[3] === 0, 'c.carry: conditional carry first invoked in shot 2 glides on shot 2 and stays landed on shot 3', cc);
+    const { pg: pCe } = await T.loadFilm(b, T.filmPaths(PROJ, 'carryEarly'), { silent: true });
+    const ce = await pCe.eval('[__film.carry(0, 0.05), __film.carry(1, 0.05), window.__earlyX]');
+    ok(ce[0] === 1 && ce[1] === 0 && ce[2] === 500, 'c.carry: early-only carry in shot 1 (c.t < 1) does not replay on shot 2', ce);
     const { pg: pCd } = await T.loadFilm(b, T.filmPaths(PROJ, 'carryDiff'), { silent: true });
     const cd = await pCd.eval('[__film.carry(1, 0.05), __film.carry(2, 2.0), window.__carryExp.dx]');
     ok(cd[0] === 1 && cd[1] === 1 && near(cd[2], -112.5), 'c.carry: different draw in same scene starts fresh (1 at 0.05 s -> 1); explicit q stays untouched', cd);

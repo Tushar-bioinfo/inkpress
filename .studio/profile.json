@@ -1,7 +1,7 @@
 {
   "schema": "studio.profile/1",
-  "preset": "max",
-  "committeeTier": "mid",
+  "preset": "daily",
+  "committeeTier": "economical",
   "caps": {
     "maxWorkersPerWave": 3,
     "maxTaskDispatches": 24,
@@ -53,10 +53,10 @@
     },
     "debugger": {
       "target": {
-        "providerInstanceId": "claudeAgent",
-        "model": "claude-opus-5-5",
+        "providerInstanceId": "antigravity",
+        "model": "gemini-pro-orchestrator-neon",
         "options": {
-          "effort": "xhigh"
+          "thought_level": "high"
         }
       },
       "trigger": "manual"
@@ -66,7 +66,7 @@
         "providerInstanceId": "codex",
         "model": "gpt-6.2-sol",
         "options": {
-          "reasoningEffort": "xhigh"
+          "reasoningEffort": "medium"
         }
       },
       "trigger": "required"
@@ -92,5 +92,5 @@
       "trigger": "on-deadlock"
     }
   },
-  "revision": 10
+  "revision": 17
 }

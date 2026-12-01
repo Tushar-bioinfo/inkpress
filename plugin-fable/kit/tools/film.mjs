@@ -629,7 +629,7 @@ async function stripFrames(pg, d, s, i, bt, n, tag, win) {
     const at = [...s.beats].reverse().find((x) => x.start <= t + 1e-6) || s.beats[0];
     items.push({ png, head: `${pad2(i + 1)}.${at.m + 1} ${s.id} · frame ${k + 1}/${n}`, tag: `${t.toFixed(2)} s` });
   }
-  return { items, span, what: win ? `the c.carry glide of shot ${s.id}` : bt ? `beat ${bt.m + 1} of shot ${s.id}` : `shot ${s.id}` };
+  return { items, span, what: win ? (win.beat ? `beat ${win.beat} of shot ${s.id}` : `the c.carry glide of shot ${s.id}`) : bt ? `beat ${bt.m + 1} of shot ${s.id}` : `shot ${s.id}` };
 }
 /* a shot moves when
    - a beat sets a number (set);
@@ -653,18 +653,25 @@ async function movingShots(pg, shots) {
         }
         if (glide != null) break;
       }
+      let longNow = false, shortWin = null;
       for (const b of s.beats) {
         const end = Math.min(s.dur, b.start + b.dur), a = Math.max(b.start + 1.3, b.start + 0.55 * b.dur), z = end - 0.05;
         if (z - a < 0.2) {
           const t = Math.min(s.dur, b.start + b.dur / 2);
-          if ((await pg.eval(`__film.mark(${s.i}, ${t})`)) !== (await pg.eval(`__film.mark(${s.i}, ${t}, 0.37)`))) { why = 'c.now'; break; }
+          const m0 = await pg.eval(`__film.mark(${s.i}, ${t})`);
+          if (m0 !== (await pg.eval(`__film.mark(${s.i}, ${t}, 0.11)`)) || m0 !== (await pg.eval(`__film.mark(${s.i}, ${t}, 0.37)`))) {
+            why = 'c.now';
+            if (!shortWin) shortWin = { t0: b.start, span: Math.max(0.2, Math.min(b.dur, s.dur - b.start)), beat: b.m + 1 };
+          }
           continue;
         }
-        if ((await pg.eval(`__film.mark(${s.i}, ${a})`)) !== (await pg.eval(`__film.mark(${s.i}, ${z})`))) { why = 'c.now'; break; }
+        if ((await pg.eval(`__film.mark(${s.i}, ${a})`)) !== (await pg.eval(`__film.mark(${s.i}, ${z})`))) { why = 'c.now'; longNow = true; break; }
       }
       if (glide != null) {
         if (why) why = 'c.carry, c.now';
         else { why = 'c.carry'; win = { t0: glide, span: Math.max(0.2, Math.min(CARRY_S, s.dur - glide)) }; }
+      } else if (why === 'c.now' && !longNow && shortWin) {
+        win = shortWin;
       }
     }
     if (why) out.push({ s, why, win });

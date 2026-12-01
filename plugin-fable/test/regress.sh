@@ -381,19 +381,32 @@ cat << 'EOF' > "$PROJ/films/reg-c15.js"
         { say: 'Here is the base shape.', show: 'base', focus: 'base' },
         { say: 'Go.', pause: 0.16, show: 'fade', focus: 'fade' },
         { say: 'Now the picture stays still.', hide: 'fade', focus: 'base' }
+      ] },
+      { id: 'shortper', scene: 's3', draw: function (S, c) {
+        var L = Fable.look;
+        c.part('base', function () { L.block(S, 300, 340, 300, 300, { color: 'a2', seed: 'b' }); });
+        c.part('pulse', function () {
+          var x = 820 + Math.sin(c.now * 2 * Math.PI / 0.37) * 180;
+          L.block(S, x, 440, 140, 140, { color: 'a1', seed: 'p' });
+        });
+      }, beats: [
+        { say: 'Here is the base shape.', show: 'base', focus: 'base' },
+        { say: 'Go.', pause: 0.16, show: 'pulse', focus: 'pulse' },
+        { say: 'Now the picture stays still.', hide: 'pulse', focus: 'base' }
       ] }
     ]
   });
 })();
 EOF
 run "C15 strip --moving short beat" 0 "$FABLE" strip reg-c15 --moving --dir "$PROJ"
-must_grep "C15 lists shortnow by c.now" 'strip-shortnow\.png.*moves by c\.now'
+must_grep "C15 lists shortnow beat 2 by c.now" 'strip-shortnow\.png.*beat 2 of shot shortnow, moves by c\.now'
+must_grep "C15 lists 0.37s-periodic shortper" 'strip-shortper\.png.*beat 2 of shot shortper, moves by c\.now'
 if echo "$LAST" | grep -q 'shortfade'; then
   echo "FAIL C15 listed shortfade"; fail=$((fail + 1))
 else
   echo "OK   C15 shortfade not listed"; pass=$((pass + 1))
 fi
-[ -s "$PROJ/out/reg-c15/strip-moving.png" ] && [ -s "$PROJ/out/reg-c15/strip-shortnow.png" ] || { echo "FAIL C15 missing strip output"; fail=$((fail + 1)); }
+[ -s "$PROJ/out/reg-c15/strip-moving.png" ] && [ -s "$PROJ/out/reg-c15/strip-shortnow.png" ] && [ -s "$PROJ/out/reg-c15/strip-shortper.png" ] || { echo "FAIL C15 missing strip output"; fail=$((fail + 1)); }
 [ ! -e "$PROJ/out/reg-c15/strip-shortfade.png" ] || { echo "FAIL C15 created strip-shortfade.png"; fail=$((fail + 1)); }
 
 # Cleanliness check: nothing written inside plugin-fable

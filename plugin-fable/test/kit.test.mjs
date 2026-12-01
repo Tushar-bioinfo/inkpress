@@ -383,6 +383,21 @@ const F = ctx.window.Fable, K = F.kit, G = F.geo, S = K.stat;
     ok(throws(() => S.binomPmf(0, 5, badP), /p /), `binomPmf throws on p=${badP}`);
     ok(throws(() => S.binomPmf(-1, 5, badP), /p /), `binomPmf throws on bad p=${badP} even when k out of range`);
   }
+
+  /* Extreme-parameter accuracy (L1 review regression cases, verified against SciPy) */
+  const zMin = S.normInv(Number.MIN_VALUE);
+  ok(Number.isFinite(zMin) && zMin < -38 && near(zMin, -38.4674056171, 1e-6), 'normInv(Number.MIN_VALUE) stays finite and accurate', zMin);
+  ok(near(S.chi2Cdf(1e4, 1e4), 0.501880634034, 1e-8), 'chi2Cdf(1e4, 1e4) accurate', S.chi2Cdf(1e4, 1e4));
+  ok(near(S.chi2Cdf(1e6, 1e6), 0.500188063197, 1e-8), 'chi2Cdf(1e6, 1e6) accurate', S.chi2Cdf(1e6, 1e6));
+  ok(near(S.chi2Cdf(1e8, 1e8), 0.500018806319, 1e-8), 'chi2Cdf(1e8, 1e8) accurate', S.chi2Cdf(1e8, 1e8));
+  ok(near(S.chi2Cdf(1e8 + 1e4, 1e8), 0.760257262339, 1e-8), 'chi2Cdf(1e8+1e4, 1e8) accurate', S.chi2Cdf(1e8 + 1e4, 1e8));
+  ok(near(S.binomPmf(1, 1e8, 1e-8), 0.367879443011, 1e-8), 'binomPmf(1, 1e8, 1e-8) avoids logGamma cancellation', S.binomPmf(1, 1e8, 1e-8));
+  ok(near(S.binomPmf(50, 1e8, 5e-7), 0.056325020406, 1e-8), 'binomPmf(50, 1e8, 5e-7) avoids logGamma cancellation', S.binomPmf(50, 1e8, 5e-7));
+  /* Continuity across a = 1e4 (df = 20000) Temme cutoff + upper-tail quantile precision */
+  const cBelow = S.chi2Cdf(20200, 19999.999999), cAt = S.chi2Cdf(20200, 20000);
+  ok(cAt < cBelow && near(cBelow - cAt, 1.21e-9, 5e-11), 'chi2Cdf monotonic and continuous across df=20000 Temme cutoff', { cBelow, cAt, diff: cAt - cBelow });
+  const qHi = S.chi2Inv(1 - Number.EPSILON / 2, 20000);
+  ok(near(qHi, 21686.443559786614, 1e-6), 'chi2Inv(1 - EPS/2, 20000) keeps full upper-tail precision', qHi);
 }
 
 /* ------------------------------------------------------------------ 5. Fable.geo.cam3d sign unit tests */

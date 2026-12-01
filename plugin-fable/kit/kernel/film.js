@@ -336,7 +336,7 @@
     var focus = null, hasFocusEv = false;
     evs.forEach(function (e) { if (e.kind === 'focus') { focus = e.keys; hasFocusEv = true; } });
     var dim = Th.film && Th.film.dim != null ? +Th.film.dim : LIMIT.dim;
-    var st = { run: run, shot: s, T: T, Trun: Trun, carryT: j === i ? T : Trun - tl.shots[j].off, evs: evs, settle: settle, focus: focus, dim: dim, warnings: [] };
+    var st = { run: run, shot: s, T: T, Trun: Trun, carryJ: j, carryT: j === i ? T : Trun - tl.shots[j].off, evs: evs, settle: settle, focus: focus, dim: dim, warnings: [] };
     st.vis = function (name) {
       if (run.legacy) return { vis: true, revealT: -1e9, hideT: null };
       var vis = false, revealT = null, hideT = null;
@@ -431,7 +431,7 @@
   }
 
   /* ------------------------------------------------------------------ c */
-  function makeC(S, L, sh, s, st, o, rec) {
+  function makeC(S, L, sh, s, st, o, rec, Th, tl) {
     var T = o.T, dur = s.dur, p = clamp(T / dur, 0, 1), settle = !!o.settle, measureMode = !!o.measure;
     var bi = o.upto != null ? o.upto : 0;
     if (o.upto == null) for (var k = 0; k < s.beats.length; k++) if (s.beats[k].start <= T + 1e-9) bi = k;
@@ -471,7 +471,30 @@
     };
     c.v = function (key, init) { return st.v(key, init); };
     c.carry = function (from, to, q) {
-      if (q == null) q = settle ? 1 : clamp(st.carryT / EASE.cam, 0, 1);
+      rec.carried = true;
+      if (q == null) {
+        if (settle) q = 1;
+        else {
+          var ct = st.carryT, si = s.i;
+          if (!o.probeCarry && tl && st.carryJ < si) {
+            tl._carryStart = tl._carryStart || {};
+            var ck = s.run + ':' + st.carryJ + ':' + si;
+            if (tl._carryStart[ck] == null) {
+              var k0 = si;
+              for (var kk = st.carryJ; kk < si; kk++) {
+                if (render(L, Th, tl, kk, { T: 0, settle: false, measure: true, noBack: true, probeCarry: true }).rec.carried ||
+                    render(L, Th, tl, kk, { T: tl.shots[kk].dur, settle: true, measure: true, noBack: true, probeCarry: true }).rec.carried) {
+                  k0 = kk; break;
+                }
+              }
+              tl._carryStart[ck] = k0;
+            }
+            var startK = tl._carryStart[ck];
+            ct = startK === si ? st.T : st.Trun - tl.shots[startK].off;
+          }
+          q = clamp(ct / EASE.cam, 0, 1);
+        }
+      }
       var cr = F.filmCarry(from, to, q);
       if (cr.transform !== null) c.gliding = (c.gliding || 0) + 1;   /* a thing is mid-glide in this frame: filmShot(...).carry, read by fable strip --moving */
       return cr;
@@ -573,7 +596,7 @@
       rec.alphaT.push([S.texts.length, aStack[aStack.length - 1]]);
       return pop0.apply(this, arguments);
     };
-    var c = makeC(S, L, sh, s, st, o, rec);
+    var c = makeC(S, L, sh, s, st, o, rec, Th, tl);
     rec.c0 = S.texts.length; rec.cs0 = S.strokes.length; rec.cg0 = S.solids.length;
     var stop = S.track(), rd = S.seedScope(st.run.scope);
     S.push({ cls: 'shot', transform: tf });

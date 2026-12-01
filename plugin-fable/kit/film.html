@@ -114,13 +114,16 @@
       var cloud = Q.get('cloud');   /* &ll=1&cloud=<url of cloud.js>: durations and shot pick for an outside renderer */
       return cloud ? load(cloud) : outDir ? load(outDir.replace(/\/?$/, '/') + 'durations.js') : true;
     }).then(function () {
-      /* keep only fresh audio: text, voice and speed must still match the film */
+      /* keep only fresh audio: text, voice, speed, the pronounce table and the voice version (VOICE_VER in voice.mjs) */
       var d = (window.FABLE_DURATIONS && window.FABLE_DURATIONS[fid]) || {}, a = (window.FABLE_AUDIO && window.FABLE_AUDIO[fid]) || {};
-      var wantVoice = L.voice || 'af_heart', wantSpeed = +(L.speed != null ? L.speed : 0.9);
-      L.shots.forEach(function (sh) {
+      var wantVoice = L.voice || 'af_heart', wantSpeed = +(L.speed != null ? L.speed : 0.84), wantVer = 3;
+      var pr = L.pronounce || {}, prSorted = {};
+      Object.keys(pr).sort().forEach(function (k) { prSorted[k] = pr[k]; });
+      var prOk = !!window.FABLE_PRONOUNCE && window.FABLE_PRONOUNCE[fid] === JSON.stringify(prSorted);
+      if (prOk) L.shots.forEach(function (sh) {
         sh._beats.forEach(function (b, m) {
           var k = F.filmBeatKey(sh.id, m), e = a[k];
-          if (e && e.text === b.say && e.voice === wantVoice && Number(e.speed) === wantSpeed && d[k] > 0) { D[k] = d[k]; AU[k] = e.file; }
+          if (e && e.text === b.say && e.ver === wantVer && e.voice === wantVoice && Number(e.speed) === wantSpeed && d[k] > 0) { D[k] = d[k]; AU[k] = e.file; }
         });
       });
       /* one look, two themes: day (riso) and night (riso-night). A --theme flag (t) wins over the film's own `theme` */
@@ -313,7 +316,7 @@
   }
   function audioTick() {
     var k = beatAt(st.g); audioFor(k);
-    var want = st.g - B[k].abs;
+    var want = st.g - B[k].abs - B[k].lead;   /* the voice enters bt.lead after the beat, as in the built MP4 */
     if (st.playing && au.ok && !au.started && want >= 0 && want < audio.duration) {
       try { audio.currentTime = want; } catch (e) { /* not seekable yet */ }
       var pr = audio.play(); if (pr && pr.catch) pr.catch(function () {});
@@ -345,7 +348,7 @@
   }
   function startPlayer() {
     TL = info();
-    TL.shots.forEach(function (s) { s.beats.forEach(function (b) { B.push({ i: s.i, m: b.m, abs: b.abs, key: b.key, say: b.say }); }); });
+    TL.shots.forEach(function (s) { s.beats.forEach(function (b) { B.push({ i: s.i, m: b.m, abs: b.abs, lead: b.lead || 0, key: b.key, say: b.say }); }); });
     colours();
     var dots = $('dots');
     TL.shots.forEach(function (s) {

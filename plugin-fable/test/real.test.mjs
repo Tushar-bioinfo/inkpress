@@ -289,7 +289,7 @@ try {
     const { pg } = await T.loadFilm(b, T.filmPaths(PROJ, 'kit'), { silent: true });
     const at = async (when) => { await pg.eval(`__film.frame(0, null, ${JSON.stringify(when)})`); return pg.eval('window.__r'); };
     const fills = `(function () { var g = document.querySelector('g[data-part="thing"]'); return [].map.call(g.querySelectorAll('path'), function (p) { return p.getAttribute('d'); }).join('|').length; })()`;
-    const B2 = 5 / 2.9 + 0.5;   /* beat 2 starts after 5 words at TIMING.wps = 2.9, plus TIMING.est */
+    const B2 = 0.35 + 5 / 2.4 + 0.5;   /* beat 2 starts after scene lead + 5 words at TIMING.wps = 2.4 + TIMING.est */
     let r = await at({ t: 0.5 });
     ok(near(r.now, 0.5) && near(r.x, 500), 'c.now is the scene clock', r.now);
     ok(near(r.box.x, 300, 3) && near(r.box.w, 400, 6) && near(r.box.cy, 540, 3), 'L.figure returns the box of the thing (what is cut to it does not grow the box)', r.box);
@@ -359,7 +359,7 @@ if (chrome) {
   ok(!/01\.[1-4] a FAIL textOnFigure "(STAMP|BESIDE|CHIP)"/.test(r.out) && !/01\.[1-4] a [A-Z]+ \w+ [^\n]*"STAMP"/.test(r.out), "textOnFigure: the figure's own mark, a name beside it and a name on a plain block are clean", r.out);
   ok(/01\.5 a FAIL textOverlap "STAMP" "BESIDE" \(mid-beat, [^)]+\)/.test(r.out), "mid-beat crossing: the moving figure's mark runs over the name beside it, and fails with no voice", r.out);
   ok(/01\.3 a FAIL textOnFigure "GLASS"/.test(r.out) && /01\.4 a FAIL textOnFigure "VIEW" figure=lens/.test(r.out), 'textOnFigure: a name on an L.within outline and on the window of an L.lens', r.out);
-  ok(/01\.5 a FAIL textOnFigure "BESIDE".*\(mid-beat\)/.test(r.out), 'textOnFigure: a figure that passes under a name in the middle of a beat', r.out);
+  ok(/01\.5 a FAIL textOnFigure "BESIDE".*\(mid-beat\b/.test(r.out), 'textOnFigure: a figure that passes under a name in the middle of a beat', r.out);
   ok(!/01\.6 a FAIL/.test(r.out) && /01\.6 a ALLOW textOnFigure "ON IT"/.test(r.out), 'textOnFigure: allow on the beat', r.out);
   ok(/check: \d+ ok, 1 allow, 4 fail, /.test(r.out), 'textOnFigure: four beats fail, one is allowed, the clean one passes', r.out);
 

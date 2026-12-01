@@ -144,6 +144,19 @@ ok(r.code === 2 && /inside the plugin/.test(r.out) && !existsSync(join(PLUGIN, '
 r = fable(['profile', 'frob']);
 ok(r.code === 2 && /unknown profile command/.test(r.out), 'unknown profile command exits 2', r.out);
 ok(sha(VY) === ysha && statSync(VY).mtimeMs === ymt, 'the viz-os YAML is untouched after every profile command');
+/* profileHint on a hand-edited profile: odd confusions, blank items and a fractional level never throw */
+{
+  const { profileHint } = await import(pathToFileURL(join(PLUGIN, 'kit', 'tools', 'profile.mjs')).href);
+  const PH = join(ROOT, 'hand-edited.json'), PH2 = join(ROOT, 'hand-edited-2.json');
+  writeFileSync(PH, JSON.stringify({ knows: { mid: 1.5, low: 0, one: 1, odd: 'x' }, confusions: 'bad', anchors: 'also bad' }));
+  writeFileSync(PH2, JSON.stringify({ knows: {}, confusions: ['  ', null, 'why does the curve bend', ''], anchors: ['', ' rain '] }));
+  let h = null, h2 = null, err = null;
+  try { h = profileHint(PH); h2 = profileHint(PH2); } catch (e) { err = e; }
+  ok(!err, 'profileHint does not throw on a string confusions / anchors', err && err.message);
+  ok(h && /recall in 1 beat \(knows >= 2\): mid;/.test(h) && /build from zero: low;/.test(h) && /0 past confusions, 0 anchors/.test(h)
+    && /rebuild in 2–3 beats \(knows 1\): one$/m.test(h) && !/odd/.test(h) && !/answer on the picture/.test(h), 'profileHint: 1.5 rounds to 2, a non-number level is skipped, string lists count 0', h);
+  ok(h2 && /1 past confusions, 1 anchors/.test(h2) && /answer on the picture: "why does the curve bend"$/m.test(h2) && !/null/.test(h2), 'profileHint: blank and null items dropped, count matches the list shown', h2);
+}
 
 /* ------------------------------------------------------------------ harvest */
 const HF = `/* a film with three tagged helpers */
@@ -358,6 +371,12 @@ if (chrome) {
   writeFileSync(PJ, good);
   r = fable(['plan', 'ep1', '--profile', PJ]);
   ok(r.code === 0 && /profile: recall in 1 beat \(knows >= 2\): .*poisson/.test(r.out) && /build from zero: none/.test(r.out), 'plan --profile prints what to recall', r.out);
+  const PJ1 = join(ROOT, 'learner-k1.json'), longConf = 'mixed up the rate of events with the count of events seen in one fixed window of time';
+  writeFileSync(PJ1, JSON.stringify({ ...JSON.parse(good), knows: { rate: 1, window: 1, poisson: 2 }, confusions: [longConf, 'symbols used before they are explained', 'third one', 'fourth one'] }));
+  r = fable(['plan', 'ep1', '--profile', PJ1]);
+  ok(r.code === 0 && /profile: rebuild in 2–3 beats \(knows 1\): rate, window/.test(r.out), 'plan --profile lists knows 1 concepts to rebuild in 2–3 beats', r.out);
+  const confLine = (r.out.match(/profile: answer on the picture: .*/) || [''])[0];
+  ok(confLine.includes('"mixed up the rate of events with the count of events seen in one…"') && confLine.includes('"symbols used before they are explained"') && confLine.includes('"third one"') && !confLine.includes('fourth one') && /\(\+1 more\)/.test(confLine), 'plan --profile prints the first 3 confusions, each cut to 70 chars', confLine);
   writeFileSync(join(PROJ, 'films', 'ep2.js'), `Fable.film({ id: 'ep2', name: 'Two', use: ['lib/missing.js'], shots: [{ id: 'a', draw: function () {}, say: 'x y z' }] });`);
   r = fable(['plan', 'ep2']);
   ok(r.code === 1 && /use names lib\/missing\.js, not found/.test(r.out), 'a missing use file fails with a fix', r.out);

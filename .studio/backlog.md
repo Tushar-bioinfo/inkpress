@@ -64,3 +64,7 @@ Each item says what is wrong and what proof to show the owner before the branch 
 ## 15. `fable strip --moving` skips short beats when it looks for motion on the scene clock
 - What is wrong: found while fixing the pre-lock audit. The test for a picture that changes on `c.now` compares two late moments of a beat and skips a beat shorter than about 1.5 s, so a medium that runs only in a short beat is not listed. A reveal drawn from `q` (a line that draws itself on) is not listed either.
 - Proof to show: a strip of a film whose only motion sits in a 1.2 s beat, before and after.
+
+## 16. Kokoro edge padding makes the audible gaps longer than the timing numbers
+- What is wrong: found in the pre-commit audit of the teaching-craft change. `kokoro_onnx` pads each spoken sentence with a little silence at both ends (its default `trim=True` still leaves some), so the heard breath between sentences is more than `0.35 s` and the heard beat-to-beat silence can pass `2.50 s`. The owner approved this sound, so it stays. Changing it needs a `VOICE_VER` bump (every film re-speaks) and an ear test. Also optional, from the Fable 5.2 review: a `termDrift` plan hint when a named real term is later replaced by the everyday word.
+- Proof to show: the waveform of one two-sentence beat with the measured padding, and a 5 s before / after clip of a calibrated gap.

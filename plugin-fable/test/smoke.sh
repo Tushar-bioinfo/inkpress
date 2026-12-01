@@ -17,6 +17,8 @@ fail=0
 step() { local name="$1"; shift; local t0=$SECONDS out code; out="$("$@" 2>&1)"; code=$?; printf '%-28s exit %s  %ss\n' "$name" "$code" "$((SECONDS - t0))"; LAST="$out"; return $code; }
 
 step "words test" node "$PLUGIN/test/words.test.mjs" || { echo "$LAST"; fail=1; }
+step "voice-teaching test" node "$PLUGIN/test/voice-teaching.test.mjs" || { echo "$LAST"; fail=1; }
+echo "$LAST" | tail -n 1
 step "motion test" node "$PLUGIN/test/motion.test.mjs" || { echo "$LAST"; fail=1; }
 step "real test" node "$PLUGIN/test/real.test.mjs" || { echo "$LAST"; fail=1; }
 echo "$LAST" | tail -n 1

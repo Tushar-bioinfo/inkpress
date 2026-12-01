@@ -1,7 +1,7 @@
 # fable-video
 
 Narrated teaching videos on any topic, in the Overprint look: pink and violet ink on warm paper. One picture per
-scene stays still; a light walks over it one part per spoken clause, the camera leans in and pulls back, and a calm
+scene stays still; a light walks over it one part per visual beat (1–2 short sentences), the camera leans in and pulls back, and a calm
 local voice builds the idea by hand, then ties each piece to its textbook term and its symbol. Text on screen is
 names and numbers only. An AI agent writes one film file; the `fable` tool checks it, renders it and encodes it.
 
@@ -27,7 +27,7 @@ Run from your project folder (or add `--dir <project>`); films live in `films/<i
 |---|---|
 | `fable doctor` | checks node, Chrome, ffmpeg and the voice |
 | `fable new <id> [--title "..."]` | writes `films/<id>.js` from the template; never overwrites |
-| `fable plan <id> [--table\|--brief] [--profile <learner.json>]` | text only: story and pace problems (2.9 wps, 75..300 s/episode); `--profile` adds recall hints (opt-in; never read unless passed) |
+| `fable plan <id> [--table\|--brief] [--profile <learner.json>]` | text only: story and pace problems (2.4 wps, 75..480 s/episode); `--profile` adds recall hints (opt-in; never read unless passed) |
 | `fable check <id> [--only a,b] [--workers N]` | one still per beat, picture lint, storyboard sheets |
 | `fable still <id> <shot>[.<beat>] [--p 0.5]` | one full-size PNG of one beat, or mid-motion |
 | `fable strip <id> <shot>[.<beat>] [--n 5]` | 2 to 9 mid-motion frames of a shot or a beat in one PNG |
@@ -43,8 +43,8 @@ Run from your project folder (or add `--dir <project>`); films live in `films/<i
 | `fable harvest <id>` | copies `/* @harvest name: contract */` domain-free helpers from `films/<id>.js` to `atelier/harvest/` + `queue.md` (never writes inside the plugin) |
 | `fable note --kind kit\|lint\|doc\|motion\|build --ref <rule\|api> --at <film:shot.beat> --text "..." [--notes <path>] [--global]` | logs one deduplicated line in `atelier/FIELD-NOTES.md` (cap 80 open; `--global` writes `$FABLE_HOME/field-notes.md`) |
 
-Exit codes: 0 ok, 1 lint or build failed, 2 usage or environment. Voice and speed are set in the film
-(`Fable.film({ voice, speed })`). Temp files go to `$FABLE_TMP` (or the system temp folder) and are removed.
+Exit codes: 0 ok, 1 lint or build failed, 2 usage or environment. Voice, speed and pronunciation are set in the film
+(`Fable.film({ voice, speed, pronounce })`). Temp files go to `$FABLE_TMP` (or the system temp folder) and are removed.
 Nothing is written inside this folder at run time: every command refuses (exit 2) a destination inside the plugin or the viz-os home (`~/.viz-os`, `$VIZOS_HOME`), also when a symbolic link leads there. Every command appends one line to `out/<id>/run.jsonl`. A 3-minute
 film builds in about 6 to 11 minutes on 6 cores.
 
@@ -60,4 +60,4 @@ without `--force`. `bin/fable-install --check` reports each link and runs `fable
   kit, motion basics). `ADV.md`: the opt-in page for `adv` (close detail and real motion, down to the cause); plots stay plain.
 - `agents/`: `fable-author` (makes one film from a topic) and `fable-critic` (fresh-eyes review of the sheets and strips).
 - `bin/fable`, `kit/`: the tool and the drawing kit. `examples/`: finished films (`spread` is the teaching model).
-- `test/smoke.sh` (runs `words`, `motion`, `real`, `table`, `v3-cli`, `install` unit tests + template smoke), `test/regress.sh`, `test/refs.sh` (full example builds).
+- `test/smoke.sh` (runs `words`, `voice-teaching`, `motion`, `real`, `table`, `v3-cli`, `install` unit tests + template smoke), `test/regress.sh`, `test/refs.sh` (full example builds).

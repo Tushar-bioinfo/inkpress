@@ -127,12 +127,15 @@ export const FIX = {
   camMissing: 'cam.on names no drawn part: check the name',
   noLean: "lean once in the scene: cam { on: '<part>', fit: 0.6 } (zoom >= 1.3), then cam: 'wide'",
   furnitureError: 'the look furniture threw: report it',
-  sayLength: 'one clause of 3..16 words: split the beat or join two',
+  sayLength: 'one visual step carries 1 to 2 short connected sentences (3..28 words): split a longer thought across beats so the light keeps moving',
+  longSentence: 'break into shorter sentences (<= 22 words each) so a non-native listener follows on the first listen',
+  staticBeat: 'more than 11 s since the picture last changed: give the beat a show, hide, set, focus or cam so the light moves, or split the beat',
+  lowBreath: 'less than 20% silence across the film: add pause: "land" (1.3 s) after calculations and definitions, or think: 2.5 on questions',
   manyDrivers: 'one cause in a beat: set the 1 to 3 numbers the clause names and compute the rest from them, or split the beat',
   sayDigit: 'write numbers as spoken words: build it with Fable.kit.words(fmt(v, d))',
-  camWords: 'say what it means, not where to look ("here we see", "as shown", "on screen", "look at the")',
+  camWords: 'avoid camera and presenter words ("here we see", "as shown", "on screen", "zoom in", "pan to", "cut to"); guide the eye to the thing instead ("look at the ...")',
   manyNew: 'bring at most 2 new top-level parts per beat: split the beat',
-  filmSize: 'aim for 14..28 shots, 35..70 beats, 75..300 s (a bigger topic: a series of 2 to 4 episodes, fable series)',
+  filmSize: 'aim for 12..32 shots, 30..95 beats, 75..480 s; over the range: split into a series (fable series); never cut worked steps or reinforcement to fit',
   allowMany: 'allow is for one deliberate exception: fix the layout instead',
   firstCard: "open with a card: { id: 'card', card: true, say, draw: (S) => Fable.look.card(S, ['Title']) }",
   error: 'the draw threw: fix the line named in the message',
@@ -340,11 +343,11 @@ async function planRun(fp, o = {}) {
     }
     const tail = [
       ...(shortPrompt ? [`table: fable plan ${fp.id} --table`] : []),
-      ...(profLine ? [profLine] : []),
+      ...(profLine ? profLine.split('\n') : []),
       ...(r.stats.said ? [`shown: ${r.stats.shown} of ${r.stats.said} beats that name an action change the picture in that beat (show, hide or set)` +
         (r.stats.still.length ? `; decide what moves in: ${r.stats.still.slice(0, 12).join(' ')}${r.stats.still.length > 12 ? ' …' : ''}` : '')] : []),
       ...(r.stats.series ? [`series ${r.stats.series}${r.stats.part != null ? ' part ' + r.stats.part : ''}: fable series show ${r.stats.series} (terms taught before, open loops)`] : []),
-      `plan ${fp.id}: ${r.stats.shots} shots, ${r.stats.beats} beats, est ${r.stats.secs.toFixed(1)} s (voice ${r.stats.voiced}/${r.stats.beats}) | ${fails} fail, ${warns} warn`,
+      `plan ${fp.id}: ${r.stats.shots} shots, ${r.stats.beats} beats, est ${r.stats.secs.toFixed(1)} s (voice ${r.stats.voiced}/${r.stats.beats}, breath ${r.stats.breathPct}%) | ${fails} fail, ${warns} warn`,
     ];
     out.blocks([{ list: r.problems, tail }]);
     return fails ? 1 : 0;
@@ -795,7 +798,7 @@ function moveFile(src, dst) {
   }
 }
 
-async function runCmd(cmd, args) {
+async function runCmd(cmd, args, o = {}) {
   return new Promise((res, rej) => {
     const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     trackProc(p);
@@ -804,10 +807,38 @@ async function runCmd(cmd, args) {
     p.stderr.on('data', (d) => { err = (err + d).slice(-8000); });
     p.on('error', (e) => rej(new EnvError(`${cmd}: ${e.message} | fix: install ${cmd}`)));
     p.on('close', (code) => {
-      if (code === 0) res(out);
+      if (code === 0) res(o.stderr ? err : out);
       else rej(new Error(`${cmd} failed (${code}): ${err.trim().split('\n').slice(-3).join(' / ')}`));
     });
   });
+}
+
+/* one static gain per build: lift the voice mix so its peak sits near -1.5 dBFS, never more than +4.5 dB */
+export function staticGainDb(maxVolumeDb) {
+  if (!Number.isFinite(maxVolumeDb)) return 0;
+  return Math.round(Math.min(4.5, -1.5 - maxVolumeDb) * 10) / 10;
+}
+
+/* mix the beat wavs over silence into the wav out; with voice, measure the peak once and apply one static gain in a
+   second clean pass (no limiter, no loudnorm). The raw beat wavs are never changed. */
+export async function mixAudio(ins, fc, out, hasVoice) {
+  if (!hasVoice) {
+    await runCmd('ffmpeg', ['-y', '-v', 'error', ...ins, '-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-ac', '1', out]);
+    return { gainDb: 0, peakDb: null };
+  }
+  const raw = /\.wav$/i.test(out) ? out.replace(/\.wav$/i, '.raw.wav') : out + '.raw.wav';
+  try {
+    await runCmd('ffmpeg', ['-y', '-v', 'error', ...ins, '-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-ac', '1', raw]);
+    const log = await runCmd('ffmpeg', ['-v', 'info', '-nostats', '-i', raw, '-af', 'volumedetect', '-f', 'null', '-'], { stderr: true });
+    const m = log.match(/max_volume:\s*(-?[0-9.]+|-inf) dB/);
+    const peakDb = m && m[1] !== '-inf' ? +m[1] : null;
+    const gainDb = staticGainDb(peakDb == null ? NaN : peakDb);
+    if (gainDb === 0) renameSync(raw, out);
+    else await runCmd('ffmpeg', ['-y', '-v', 'error', '-i', raw, '-af', `volume=${gainDb}dB`, '-ar', '48000', '-ac', '1', out]);
+    return { gainDb, peakDb };
+  } finally {
+    rmSync(raw, { force: true });
+  }
 }
 
 /* ------------------------------------------------------------------ build */
@@ -978,22 +1009,23 @@ async function buildRun(fp, o = {}) {
     await proofImage(ws[0].pg, moments.map((mo) => ({ ...mo, png: file(mo.g) })), tmpProof, `${info.name}${clip ? ' · clip' : ''}`, tiles);
     await Promise.all(ws.splice(0).map((b) => b.close()));
 
-    /* 5. audio: each beat's wav starts on the first frame that shows the beat; mixed over silence */
+    /* 5. audio: each beat's wav starts bt.lead after the beat's first frame; mixed over silence, then one static gain */
     const tE = Date.now();
     const TOT = (NF / FPS).toFixed(6), track = join(fdir, 'track.wav'), ins = [], chains = [], cues = [];
     P.forEach((s, j) => s.beats.forEach((bt, m) => {
       const g0 = start[j] + Math.min(nf[j] - 1, Math.ceil(bt.start * FPS - 1e-6));
       const g1 = m + 1 < s.beats.length ? start[j] + Math.ceil(s.beats[m + 1].start * FPS - 1e-6) : start[j] + nf[j];
-      cues.push({ s, bt, a: g0 / FPS, b: g1 / FPS, g0, g1 });
+      const lead = bt.lead || 0;
+      cues.push({ s, bt, a: g0 / FPS + lead, b: g1 / FPS, g0, g1 });
       if (silent || fr.durations[bt.key] == null) return;
       ins.push('-i', fr.files[bt.key]);
       const n = ins.length / 2 - 1;
-      chains.push(`[${n}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=mono,adelay=${Math.round(g0 / FPS * 1000)}:all=1[a${n}]`);
+      chains.push(`[${n}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=mono,adelay=${Math.round((g0 / FPS + lead) * 1000)}:all=1[a${n}]`);
     }));
     const nA = ins.length / 2;
     const fc = [`anullsrc=r=48000:cl=mono,atrim=0:${TOT},aformat=sample_fmts=fltp:channel_layouts=mono[base]`, ...chains,
       `[base]${Array.from({ length: nA }, (_, n) => `[a${n}]`).join('')}amix=inputs=${nA + 1}:normalize=0:duration=first:dropout_transition=0,atrim=0:${TOT},asetpts=N/SR/TB[out]`].join(';');
-    await runCmd('ffmpeg', ['-y', '-v', 'error', ...ins, '-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-ac', '1', track]);
+    const lvl = await mixAudio(ins, fc, track, nA > 0);
 
     /* 6. one CRF encode (preset fast), uncapped; with --max-mb a bit-rate cap keeps it under that size. Atomic move. */
     const mp4f = join(fp.out, clip ? `${fp.id}-clip.mp4` : `${fp.id}.mp4`);
@@ -1045,7 +1077,7 @@ async function buildRun(fp, o = {}) {
     const totalS = (Date.now() - T0) / 1000;
     const fmtTot = (s) => { const r = Math.round(s); return r >= 60 ? `${Math.floor(r / 60)} m ${r % 60} s` : `${r} s`; };
     const vStr = silent ? `${Math.round(voiceS)} s (silent)` : `${Math.round(voiceS)} s (${voiceCached} cached)`;
-    out.line(`mp4: ${show(mp4f)} ${(size / 1e6).toFixed(2)} MB ${(+probe.format.duration).toFixed(1)} s crf ${crf}${maxKbps ? ` cap ${maxKbps}k` : ''} (${encodes} encode) ${v.codec_name}+${a ? a.codec_name : 'NO AUDIO'}, voice ${nA}/${cues.length} beats`);
+    out.line(`mp4: ${show(mp4f)} ${(size / 1e6).toFixed(2)} MB ${(+probe.format.duration).toFixed(1)} s crf ${crf}${maxKbps ? ` cap ${maxKbps}k` : ''} (${encodes} encode) ${v.codec_name}+${a ? a.codec_name : 'NO AUDIO'}, voice ${nA}/${cues.length} beats${lvl.peakDb != null ? `, gain ${lvl.gainDb > 0 ? '+' : ''}${lvl.gainDb.toFixed(1)} dB, peak ${lvl.peakDb.toFixed(1)} dB` : ''}`);
     out.line(`proof: ${show(proofPng)}`);
     out.line(`time: lint ${Math.round(lintS)} s, voice ${vStr}, frames ${Math.round(framesS)} s (${cloudVideo ? `${NF} in the cloud` : `${stat.rendered} drawn, ${stat.reused} reused`}), encode ${Math.round(encodeS)} s, total ${fmtTot(totalS)}`);
     return 0;

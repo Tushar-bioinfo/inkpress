@@ -5,10 +5,14 @@
 // on the scene clock c.now is not on the sheet; `fable check` tests those beats on the drawn frames, saidNotShown).
 // sev 'fail' fails `fable plan` / `check` / `build`; 'warn' never fails. An `allow: ['rule']` on the beat, the shot or
 // the film (Fable.film({ allow })) moves a problem to 'allow'.
+import { splitSentences } from './voice.mjs';
+
 export const LEAN = 1.3;
-/* secs: one episode of 75 s to 5 min; a bigger topic is a series of 2 to 4 episodes (fable series), not one long film */
-export const RANGE = { shots: [14, 28], beats: [35, 70], secs: [75, 300], say: [3, 16] };
-const CAM_WORDS = /\b(here we see|as shown|on screen|look at the)\b/i;
+/* secs: one episode of 75 s to 8 min; a bigger topic is a series of 2 to 4 episodes (fable series), not one rushed film.
+   say: 1 to 2 short sentences per beat; sentence: words in one sentence; staticSec: longest stretch with no picture change
+   in a scene; minBreathPct: least silence across the film */
+export const RANGE = { shots: [12, 32], beats: [30, 95], secs: [75, 480], say: [3, 28], sentence: 22, staticSec: 11, minBreathPct: 20 };
+const CAM_WORDS = /\b(here we see|as shown|on screen|zoom in|pan to|cut to)\b/i;
 const pad2 = (n) => String(n).padStart(2, '0');
 const topOf = (k) => (k.indexOf(':') < 0 ? k : k.slice(0, k.indexOf(':')));
 const asList = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -36,6 +40,7 @@ export function planLint(info, filmAllow) {
   for (const [, shots] of runs) {
     const vis = new Set(), everTop = new Set();
     let focus, lean = false, cam = null, legacy = true, last = null, movingUntil = -1;
+    let lastVisualAt = shots[0].start, staticWarned = false;   /* last moment the picture changed in this scene (show, hide, set, focus, cam or motion) */
     const sname = shots[0].scene || shots[0].id, prior = seen.get(sname) || new Set();
     seen.set(sname, prior);
     for (const s of shots) for (const b of s.beats) if ((b.show && b.show.length) || (b.hide && b.hide.length) || (b.focus && b.focus.length)) legacy = false;
@@ -64,6 +69,19 @@ export function planLint(info, filmAllow) {
         /* say */
         const w = b.words;
         if (w < RANGE.say[0] || w > RANGE.say[1]) add(at, 'warn', 'sayLength', `${w} words, want ${RANGE.say[0]}..${RANGE.say[1]}`, allow);
+        const sents = splitSentences(b.say, 0);   /* the voice's own split: Dr., e.g., 63.2 and J. Smith are not breaks */
+        const maxSent = sents.reduce((mx, x) => Math.max(mx, x.split(/[\s-]+/).filter(Boolean).length), 0);
+        if (maxSent > RANGE.sentence) add(at, 'warn', 'longSentence', `${maxSent} words in one sentence (want <= ${RANGE.sentence})`, allow);
+        const moving = movingUntil > b.abs + 0.2;
+        if ((b.show || []).length || (b.hide || []).length || (b.set || []).length || b.focus !== undefined || b.cam || moving) {
+          lastVisualAt = Math.max(lastVisualAt, b.abs, moving ? Math.min(movingUntil, b.abs + b.dur) : b.abs);
+          staticWarned = false;
+        }
+        const stillFor = b.abs + b.dur - lastVisualAt;   /* one warning per still stretch */
+        if (!s.card && !staticWarned && stillFor > RANGE.staticSec) {
+          add(at, 'warn', 'staticBeat', `${stillFor.toFixed(1)} s since the picture last changed`, allow);
+          staticWarned = true;
+        }
         const dg = (b.say || '').match(/\d[\d.,]*/);
         if (dg) add(at, 'fail', 'sayDigit', `"${dg[0]}" in say`, allow);
         const cw = (b.say || '').match(CAM_WORDS);
@@ -83,13 +101,17 @@ export function planLint(info, filmAllow) {
       add(last.at, 'warn', 'noLean', `scene ${name}: ${everTop.size} parts, no cam fit or z >= ${LEAN}`, runAllow, { run: shots[0].run });
   }
   const nShots = info.shots.length, nBeats = info.shots.reduce((a, s) => a + s.nb, 0), secs = info.total;
+  const wps = info.timing?.wps || 2.4;
+  const speechSecs = info.shots.reduce((a, s) => a + s.beats.reduce((x, b) => x + (b.audio != null ? b.audio : (b.words ? b.words / wps : 0)), 0), 0);
+  const breathPct = secs > 0 ? Math.max(0, Math.round((secs - speechSecs) / secs * 100)) : 0;
   const out = [];
   if (nShots < RANGE.shots[0] || nShots > RANGE.shots[1]) out.push(`${nShots} shots (${RANGE.shots.join('..')})`);
   if (nBeats < RANGE.beats[0] || nBeats > RANGE.beats[1]) out.push(`${nBeats} beats (${RANGE.beats.join('..')})`);
   if (secs < RANGE.secs[0] || secs > RANGE.secs[1]) out.push(`${secs.toFixed(0)} s (${RANGE.secs.join('..')})`);
   if (out.length) add('film', 'warn', 'filmSize', out.join(', '), fAllow);
+  if (nBeats >= 10 && breathPct < RANGE.minBreathPct) add('film', 'warn', 'lowBreath', `${breathPct}% silence (want >= ${RANGE.minBreathPct}%)`, fAllow);
   if (allowBeats > 3) add('film', 'warn', 'allowMany', `${allowBeats} beats use allow (max 3)`, fAllow);
   if (!info.shots[0].card) add(`01.1 ${info.shots[0].id}`, 'warn', 'firstCard', 'first shot is not a card', [...fAllow, ...asList(info.shots[0].allow)]);
   const voiced = info.shots.reduce((a, s) => a + s.beats.filter((b) => b.audio).length, 0);
-  return { rows, problems, stats: { shots: nShots, beats: nBeats, secs, voiced, said, shown, still, series: info.series || null, part: info.part ?? null } };
+  return { rows, problems, stats: { shots: nShots, beats: nBeats, secs, speechSecs, breathPct, voiced, said, shown, still, series: info.series || null, part: info.part ?? null } };
 }

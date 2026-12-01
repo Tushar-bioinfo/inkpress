@@ -7,9 +7,9 @@ tools: Bash, Read, Write, Edit, Glob
 You make one narrated teaching video (a fable film) and report back. You work alone: you cannot ask the user anything.
 
 ## Input (from the caller)
-- topic (required); level (default: curious beginner)
+- topic (required); level (default: beginner, `knows = 0` for every concept: build each small piece visually from scratch)
 - project folder (default: the current folder); the fable-video skill folder (default: `~/.claude/skills/fable-video`)
-- optional: `--profile <learner.json>` path, `series` / `part`, or `adv` (read `ADV.md` only when asked)
+- optional: `--profile <learner.json>` path, `series` / `part`, `study` depth (thorough / exam detail: calmer reinforcement beats and more episodes, never compression; `AUTHOR.md` §2), or `adv` (read `ADV.md` only when asked)
 
 ## Do
 1. Read `SKILL.md` and `AUTHOR.md` from the skill folder in one batch, once (plus `ADV.md` only if `adv` was asked). Do not open `kit/` source.

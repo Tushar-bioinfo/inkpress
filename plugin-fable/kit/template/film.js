@@ -32,7 +32,7 @@
   /* a card: 1 to 3 short lines, <= 5 words; three lines fill the frame (one short line is too small for the lint) */
   function card(lines) { return function (S) { F.look.card(S, lines); }; }
 
-  /* ---------------------------------------------------------------- SHOTS AND BEATS: one spoken clause per beat */
+  /* ---------------------------------------------------------------- SHOTS AND BEATS: one visual step per beat, 1–2 short spoken sentences */
   F.film({
     id: '__ID__', name: '__TITLE__', theme: 'riso', voice: 'af_heart',   /* optional series keys: series, part, use (AUTHOR.md §3) */
     shots: [

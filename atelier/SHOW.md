@@ -3,6 +3,39 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## Fable v3 — Teaching Craft, Profile-Driven Depth & Calm Voice (`0.84` + `0.35 s` breath + `2.5 s` maxGap + static gain)
+
+Not committed yet. Built on `49d9b16`; every film below was built before the pre-commit audit fixes (see "Audit fixes").
+
+### What changed
+- **Voice & timing.** One flat Kokoro speed `0.84` (no WPM clamp). Each beat is split into sentences and joined by `0.35 s` of silence. Named pauses: `short` 0.7 s, `land` 1.3 s, `breath` 1.7 s; `think: 2.5` holds silence after a question. Every voiced beat-to-beat silence is capped at `2.5 s`. Voice enters a short lead after the picture (`0.35 s` scene, `0.12 s` beat, `0.2 s` card). One static mix gain per build lifts the peak toward -1.5 dBFS, at most +4.5 dB (no limiter, no loudnorm). Film-level `pronounce` table; `VOICE_VER` 3 re-speaks stale audio; the player (`film.html`) matches speed, version, pronounce and lead.
+- **Teaching craft & profile depth.** A beat is one visual step with 1–2 short sentences (<= 22 words each, cap 28). New plan checks: `longSentence`, `staticBeat` (> 11 s with no picture change), `lowBreath` (< 20 % silence). Film size 12..32 shots, 30..95 beats, 75..480 s. Depth follows the learner profile: `knows >= 2` = 1-beat recall, `knows = 1` = 2–3 rebuild beats, `knows = 0` or missing = its own visual scene; `fable plan --profile` prints these as hint lines.
+- **Pre-commit audit fixes** (Fable 5.2 high + GPT-6.2-Sol high reviews):
+  - All four silence-cap leaks closed in `kit/kernel/film.js`: a card's in-shot cap uses the card lead, and the last beat's own `pause` before a voiced shot is cut to fit `2.5 s` (same scene, scene cut, with `think`). `pause: true` is now refused. Dead `Fable.filmLead` removed.
+  - `kokoro_synth.py` passes the installed `kokoro_onnx` `create()` defaults explicitly (`trim=True, sentence_pause=0.25, clause_pause=0.1, continuous=False`, only the names the installed signature accepts), so an upgrade cannot change the approved sound. `VOICE_VER` unchanged.
+  - `voice.mjs`: custom pronounce values parked as private-use characters (keys like `P0` can no longer collide); micro sign `µ` -> "mu"; Greek letters get a space only next to a letter or digit (`β-cell` -> "beta-cell", `2σ` -> "2 sigma"); a lowercase single letter now ends a sentence (`number k. Now`), capital initials (`J. Smith`) do not.
+  - `plan.mjs` `longSentence` uses the voice's own sentence split (`Dr.`, `e.g.` no longer hide a long sentence). `profileHint` survives a hand-edited profile (string `confusions`, blank items, `knows: 1.5` rounds to 2).
+  - Doc, hint and agent parity: `AUTHOR.md` cap note, README "one visual beat", template comment, `fable-author` default level `knows = 0` and `study` depth, `fable-critic` profile levels, `lowBreath` hint `think: 2.5`.
+
+### Proof
+| Film | Source | Result | What to watch / listen for |
+|---|---|---|---|
+| 1-minute proof | `atelier/probe-teaching/films/ppv-proof.js` -> `atelier/probe-teaching/out/ppv-proof/ppv-proof.mp4` | 69.2 s, check `8 ok / 0 fail / 1 warn`, gain +4.5 dB on a raw peak of -6.3 dB (MP4 audio peak measured -1.8 dB) | One calm even pace; a short breath between the sentences of one beat; no silence longer than about 2.5 s; voice lands just after the picture changes; loud enough without pumping |
+| `adv` cold run, episode 1 | `atelier/cold/mod33-neon-orch/films/mod33-ep1.js` | `53 ok / 0 fail / 0 warn`, 495.2 s | Long series episode keeps the light moving; terms named after their picture |
+| `adv` cold run, episode 2 | `atelier/cold/mod33-neon-orch/films/mod33-ep2.js` | `47 ok / 0 fail / 0 warn`, 535.8 s | Episode 1 recalled in one beat (`ep1_recall` shot), then the new question |
+| Round 2 story probe, beginner + profile | `atelier/cold/story-probe-r2-opus/films/osmosis.js` (with `learner.json`) | plan only, `0 fail / 0 warn`; no MP4 | Brief maps each rung to its profile level (2 = recall, 1 = three beats, 0 = own scene) and answers the listed confusion on screen |
+| Round 2 story probe, beginner | `atelier/cold/story-probe-r2-hydrogen/films/pvalue-trap.js` | plan only, `0 fail / 0 warn`; no MP4 | Every rung marked `knows = 0` gets its own scene |
+
+Timing effect of the audit fixes on these films (same audio, old vs new kernel, measured with a Node replay of the timeline): `ppv-proof` and `mod33-ep2` are unchanged; `mod33-ep1` had one 2.60 s gap at a scene cut that now caps at 2.50 s, so a rebuild would run slightly shorter.
+
+### Receipts
+- `node ~/.claude/skills/studio/bin/studio.mjs verify unit`: **PASS**, exit 0, 251.91 s on the final tree (`smoke.sh` + `regress.sh`, head `49d9b16` with the uncommitted changes; an earlier run passed in 186.28 s).
+- Unit tests, run one by one in this session: words 20/20, voice-teaching 103/103 (25 new audit checks), motion 119/119, real 87/87, table 85/85, v3-cli 113/113 (3 new `profileHint` checks), install 45/45.
+- The new checks fail on the pre-fix code (7 timing, split and plan checks, plus the pinned-kwargs check).
+- `node ~/.claude/skills/studio/bin/studio.mjs guard check-docs`: **PASS** (61950 bytes of docs, 0 retired terms; run again after this file was written).
+
+---
+
 ## Fable v3 — Dry-Run Validation (3 New Topics × 2 Models, all 6 built in 1080p) + Cross-Harness `/fable-evolve`
 
 Six cold `adv` runs on commit `3a476f0` (zero coordinator edits, `0 fail, 0 allow` across all 6, zero post-voice lint fails, plus opt-in learner profile verified on `E1`/`E2` and live `fable harvest` + `fable note` telemetry collected):

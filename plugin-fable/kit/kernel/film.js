@@ -31,18 +31,18 @@
   'use strict';
   var F = window.Fable;
   F.films = F.films || {};
-  var TIMING = { wps: 2.9, est: 0.5, gap: 0.3, hold: 0.6, min: 2.5 };
+  var TIMING = { wps: 2.4, est: 0.5, gap: 0.55, hold: 0.9, cutHold: 1.2, leadScene: 0.35, leadBeat: 0.12, leadCard: 0.2, min: 2.5, thinkMin: 2.0, maxGap: 2.5 };
+  var PAUSE_NAMES = { short: 0.7, land: 1.3, breath: 1.7 };
   var EASE = { fade: 0.4, dur: 0.6, focus: 0.6, cam: 1.2, set: 1.4 };
   F.filmTiming = TIMING;
   F.filmEaseTimes = EASE;
-  F.filmLead = 0;                       /* each beat's voice starts at the beat start */
   F.filmFps = 30;
-  var LIMIT = { words: 6, cardWords: 5, floor: 40, dx: 170, dy: 120, hFrac: 0.45, wFrac: 0.45, say: 16,
+  var LIMIT = { words: 6, cardWords: 5, floor: 40, dx: 170, dy: 120, hFrac: 0.45, wFrac: 0.45, say: 28,
     topVisible: 5, topLit: 2, lean: 1.3, zMin: 1, zMax: 3, dim: 0.3, walk: 0.48, cells: 30, cellWords: 3, solid: 0.5 };
   F.filmLimits = LIMIT;
-  var FILM_KEYS = ['id', 'name', 'theme', 'voice', 'speed', 'seed', 'furniture', 'allow', 'series', 'part', 'use', 'shots'];
-  var SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'card', 'allow', 'furniture', 'beats'];
-  var SHORT_SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'card', 'allow', 'furniture', 'say', 'show', 'hide', 'focus', 'cam', 'set', 'pause'];
+  var FILM_KEYS = ['id', 'name', 'theme', 'voice', 'speed', 'seed', 'furniture', 'allow', 'series', 'part', 'use', 'pronounce', 'shots'];
+  var SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'think', 'card', 'allow', 'furniture', 'beats'];
+  var SHORT_SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'think', 'card', 'allow', 'furniture', 'say', 'show', 'hide', 'focus', 'cam', 'set', 'pause'];
   var BEAT_KEYS = ['say', 'show', 'hide', 'focus', 'cam', 'set', 'pause', 'allow'];
   var SHORT_KEYS = ['say', 'show', 'hide', 'focus', 'cam', 'set', 'pause'];
   var CAM_KEYS = ['on', 'fit', 'z'];
@@ -65,7 +65,7 @@
   var LAW_NAMES = Object.keys(LAWS), SET_KEYS = ['to', 'over', 'as', 'after'];
   F.filmLaws = LAWS;
   function capFirst(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }   /* spoken-number helpers return lowercase */
-  F.sayWords = function (say) { var s = String(say || '').trim(); return s ? s.split(/\s+/).length : 0; };
+  F.sayWords = function (say) { var s = String(say || '').trim(); return s ? s.split(/[\s-]+/).filter(Boolean).length : 0; };
   F.screenWords = function (str) {
     return String(str || '').split(/\s+/).filter(function (w) { var m = w.match(/\p{L}/gu); return m && m.length >= 2; });
   };
@@ -148,6 +148,17 @@
     });
     return out;
   }
+  function normPause(v, where) {
+    if (v == null || v === '') return 0;
+    if (typeof v === 'boolean') throw new Error(where + ': pause must be seconds >= 0 or short|land|breath, not ' + v);
+    if (typeof v === 'string') {
+      if (has(PAUSE_NAMES, v)) return PAUSE_NAMES[v];
+      throw new Error(where + ': unknown pause "' + v + '"; use seconds or one of: ' + Object.keys(PAUSE_NAMES).join(', '));
+    }
+    var n = +v;
+    if (!isFinite(n) || n < 0) throw new Error(where + ': pause must be seconds >= 0 or short|land|breath');
+    return n;
+  }
   function normBeat(b, where) {
     checkKeys(b, BEAT_KEYS, where, 'beat');
     return {
@@ -156,7 +167,7 @@
       hasFocus: has(b, 'focus') || b.focus === null, focus: keyList(b.focus, where, 'focus'),
       cam: b.cam == null ? null : normCam(b.cam, where),
       set: b.set == null ? [] : normSet(b.set, where),
-      pause: Math.max(0, +b.pause || 0), allow: allowList(b.allow, where)
+      pause: normPause(b.pause, where), allow: allowList(b.allow, where)
     };
   }
 
@@ -173,6 +184,12 @@
       def.use = Array.isArray(def.use) ? def.use.slice() : [def.use];
       def.use.forEach(function (u) { if (typeof u !== 'string' || !u) throw new Error(fw + ': use takes a project path or a list of them (series/x-shared.js)'); });
     }
+    if (def.pronounce != null) {
+      if (typeof def.pronounce !== 'object' || Array.isArray(def.pronounce)) throw new Error(fw + ': pronounce must be an object { term: "spoken words" }');
+      Object.keys(def.pronounce).forEach(function (k) {
+        if (typeof def.pronounce[k] !== 'string') throw new Error(fw + ': pronounce["' + k + '"] must be a string');
+      });
+    }
     var seen = {};
     def.shots.forEach(function (sh, i) {
       if (!sh || typeof sh.draw !== 'function') throw new Error('Fable.film "' + def.id + '": shot ' + (i + 1) + ' needs draw(S, c)');
@@ -183,6 +200,7 @@
       seen[sh.id] = true;
       var where = 'Fable.film "' + def.id + '" shot "' + sh.id + '"';
       sh.allow = allowList(sh.allow, where);
+      if (sh.think != null && (!(typeof sh.think === 'number' && isFinite(sh.think) && sh.think >= 0))) throw new Error(where + ': think must be seconds >= 0');
       if (sh.beats != null) {
         if (!Array.isArray(sh.beats) || !sh.beats.length) throw new Error(where + ': beats must be a non-empty list');
         SHORT_KEYS.forEach(function (k) {
@@ -221,18 +239,41 @@
     if (TLC.L === L && TLC.durs === durs) return TLC.tl;
     var at = 0, shots = [], runs = [];
     L.shots.forEach(function (sh, i) {
+      var name = sh.scene || null, last = runs[runs.length - 1];
+      var isNewScene = !(name && last && last.name === name);
+      if (isNewScene) { last = { k: runs.length, name: name, scope: 'scene:' + (name || sh.id), shots: [], ev: [], legacy: true, len: 0 }; runs.push(last); }
       var t = 0;
       var beats = sh._beats.map(function (b, m) {
         var key = F.filmBeatKey(sh.id, m), a = durs[key];
         a = a != null && isFinite(a) && +a > 0 ? +a : null;
-        var words = F.sayWords(b.say), d = (a != null ? a + TIMING.gap : words / TIMING.wps + TIMING.est) + b.pause;
-        var o = { m: m, key: key, say: b.say, words: words, audio: a, start: t, dur: d, b: b };
+        var words = F.sayWords(b.say);
+        var lead = !b.say ? 0 : (sh.card ? TIMING.leadCard : (isNewScene && m === 0 ? TIMING.leadScene : TIMING.leadBeat));
+        var postVoice = (a != null ? TIMING.gap : TIMING.est) + b.pause;
+        var nextInShot = sh._beats[m + 1];
+        if (b.say && nextInShot && nextInShot.say) postVoice = Math.min(postVoice, Math.max(0, TIMING.maxGap - (sh.card ? TIMING.leadCard : TIMING.leadBeat)));
+        var d = lead + (a != null ? a : words / TIMING.wps) + postVoice;
+        var o = { m: m, key: key, say: b.say, words: words, audio: a, lead: lead, start: t, dur: d, b: b };
         t += d;
         return o;
       });
-      var dur = Math.max(sh.min || TIMING.min, t + TIMING.hold);
-      var name = sh.scene || null, last = runs[runs.length - 1];
-      if (!(name && last && last.name === name)) { last = { k: runs.length, name: name, scope: 'scene:' + (name || sh.id), shots: [], ev: [], legacy: true, len: 0 }; runs.push(last); }
+      var nextSh = L.shots[i + 1], isCutNext = !!nextSh && !(name && nextSh.scene === name);
+      var baseHold = sh.think > 0 ? Math.max(TIMING.thinkMin, +sh.think) : (isCutNext ? TIMING.cutHold : TIMING.hold);
+      var endHold = baseHold;
+      var lb = beats[beats.length - 1];
+      if (nextSh && lb && lb.say) {
+        var nextFirst = nextSh._beats[0];
+        var nextLead = nextFirst && nextFirst.say ? (nextSh.card ? TIMING.leadCard : (isCutNext ? TIMING.leadScene : TIMING.leadBeat)) : 0;
+        var lbPost = lb.dur - lb.lead - (lb.audio != null ? lb.audio : lb.words / TIMING.wps);
+        var over = lbPost + nextLead - TIMING.maxGap;   /* the last beat's own pause may not pass the cap either */
+        if (nextFirst && nextFirst.say && over > 1e-9) { lb.dur -= over; t -= over; lbPost -= over; }
+        var wantTotal = sh.think > 0
+          ? Math.min(TIMING.maxGap, Math.max(TIMING.thinkMin, +sh.think))
+          : Math.min(TIMING.maxGap, lbPost + baseHold + nextLead);
+        endHold = Math.max(0, wantTotal - lbPost - nextLead);
+      } else {
+        endHold = Math.min(baseHold, TIMING.maxGap);
+      }
+      var dur = Math.max(sh.min || TIMING.min, t + endHold);
       var s = { i: i, id: sh.id, scene: name, run: last.k, off: last.len, start: at, dur: dur, hold: dur - t, beats: beats };
       last.shots.push(i); last.len += dur;
       beats.forEach(function (bt) {
@@ -258,15 +299,15 @@
     var L = film(filmId), tl = timeline(L, durations);
     var shots = tl.shots.map(function (s) {
       var sh = L.shots[s.i];
-      return { i: s.i, id: s.id, scene: s.scene, run: s.run, card: !!sh.card, allow: sh.allow || [], min: sh.min || null,
+      return { i: s.i, id: s.id, scene: s.scene, run: s.run, card: !!sh.card, allow: sh.allow || [], min: sh.min || null, think: sh.think || 0,
         say: s.beats.map(function (b) { return b.say; }).join(' '), sayWords: s.beats.reduce(function (a, b) { return a + b.words; }, 0),
         start: s.start, dur: s.dur, hold: s.hold, nb: s.beats.length,
         beats: s.beats.map(function (b) {
-          return { m: b.m, key: b.key, say: b.say, words: b.words, audio: b.audio, start: b.start, abs: s.start + b.start, dur: b.dur,
+          return { m: b.m, key: b.key, say: b.say, words: b.words, audio: b.audio, lead: b.lead, start: b.start, abs: s.start + b.start, dur: b.dur,
             acts: F.kit && F.kit.says ? F.kit.says(b.say) : [], pause: b.b.pause, show: b.b.show, hide: b.b.hide, focus: b.b.hasFocus ? b.b.focus : undefined, cam: b.b.cam, set: b.b.set, allow: b.b.allow };
         }) };
     });
-    return { id: L.id, name: L.name, theme: L.theme || null, voice: L.voice || null, speed: L.speed || null, allow: L.allow || [], n: shots.length,
+    return { id: L.id, name: L.name, theme: L.theme || null, voice: L.voice || null, speed: L.speed || null, pronounce: L.pronounce || null, allow: L.allow || [], n: shots.length,
       series: L.series || null, part: L.part != null ? +L.part : null, use: L.use || [],
       nbeats: shots.reduce(function (a, s) { return a + s.nb; }, 0), total: tl.total, timing: TIMING, shots: shots };
   };

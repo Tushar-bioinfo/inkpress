@@ -90,8 +90,8 @@ ok(throws(() => setOf({ m: 1, as: 'bounce' }), /unknown as "bounce"/), 'unknown 
 ok(throws(() => setOf({ m: { to: 1, after: -1 } }), /after must be seconds >= 0/), 'negative after');
 ok(throws(() => setOf({ m: { to: 1, ovr: 2 } }), /unknown set field "ovr".*did you mean "over"/), 'unknown set field');
 
-/* pre-voice timing tracks the voice: 2.9 words a second */
-ok(F.filmTiming.wps === 2.9, 'TIMING.wps is 2.9', F.filmTiming.wps);
+/* pre-voice timing tracks the 0.84 voice with sentence pauses: 2.4 words a second */
+ok(F.filmTiming.wps === 2.4, 'TIMING.wps is 2.4', F.filmTiming.wps);
 /* a series episode: series, part and use are film keys; bad values are refused */
 const ep = F.film({ id: 'ep1', series: 'pois', part: 2, use: 'series/pois-shared.js', shots: [{ id: 's', draw, say: 'x' }] });
 ok(ep.series === 'pois' && ep.part === 2 && JSON.stringify(ep.use) === '["series/pois-shared.js"]', 'series, part, use accepted (use as a list)', [ep.series, ep.part, ep.use]);
@@ -126,8 +126,8 @@ const fable = (...args) => { const r = spawnSync(FABLE, [...args, '--dir', PROJ]
 const journal = (id) => readFileSync(join(PROJ, 'out', id, 'run.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const pngSize = (f) => { const b = readFileSync(f); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
 
-/* a 5-word clause with no voice lasts 5 / 2.9 + 0.5 s; beat 2 starts there */
-const B2 = 5 / 2.9 + 0.5;
+/* a 5-word scene-start clause with no voice lasts leadScene (0.35) + 5 / 2.4 + 0.5 s; beat 2 starts there */
+const B2 = 0.35 + 5 / 2.4 + 0.5;
 film('mot', `Fable.film({ id: 'mot', name: 'Motion', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [{ id: 'a', scene: 's',
   draw: function (S, c) {
     window.__m = { lin: c.v('lin', 0), late: c.v('late', 0), jump: c.v('jump', 0), spr: c.v('spr', 0), old: c.v('old', 0), acc: c.v('acc', 0), brk: c.v('brk', 0), sh: c.v('sh', 0) };

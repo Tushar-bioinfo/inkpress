@@ -114,12 +114,29 @@ function summary(p, where) {
   if (p.theme) lines.push(`  theme: ${p.theme}`);
   return lines;
 }
-/* one line for `fable plan --profile <path>`: what to recall in one beat and what not to assume */
+/* lines for `fable plan --profile <path>` (joined by \n): what to recall in one beat, what not to assume, what to
+   rebuild in 2–3 beats, and the learner's past confusions to answer on the picture */
+const clip70 = (x) => {   /* <= 70 chars, cut at a word end when one is near, with … */
+  const t = String(x).replace(/\s+/g, ' ').trim();
+  if (t.length <= 70) return t;
+  const cut = t.slice(0, 69), sp = cut.lastIndexOf(' ');
+  return (sp >= 40 ? cut.slice(0, sp) : cut).replace(/[\s,;:.-]+$/, '') + '…';
+};
 export function profileHint(path) {
   const file = resolve(path), p = readProfile(file);
   if (!p) return `profile: none at ${file} | fix: fable profile knows <concept> <0..3> --profile ${file}`;
-  const recall = Object.entries(p.knows || {}).filter(([, v]) => v >= 2).map(([k]) => k), fresh = Object.entries(p.knows || {}).filter(([, v]) => v <= 0).map(([k]) => k);
-  return `profile: recall in 1 beat (knows >= 2): ${recall.slice(0, 8).join(', ') || 'none'}${recall.length > 8 ? ' …' : ''}; build from zero: ${fresh.slice(0, 6).join(', ') || 'none'}; ${(p.confusions || []).length} past confusions, ${(p.anchors || []).length} anchors`;
+  /* a hand-edited profile may hold odd values: a level rounds to 0..3 (1.5 -> 2), a non-number level is skipped,
+     a non-list confusions / anchors counts as none, blank items are dropped */
+  const knows = p.knows && typeof p.knows === 'object' && !Array.isArray(p.knows) ? p.knows : {};
+  const lv = Object.entries(knows).map(([k, v]) => [k, v === null || v === '' || typeof v === 'boolean' ? NaN : Math.round(+v)])
+    .filter(([, v]) => Number.isFinite(v)).map(([k, v]) => [k, Math.max(0, Math.min(3, v))]);
+  const texts = (a) => (Array.isArray(a) ? a.map((x) => String(x == null ? '' : x).trim()).filter(Boolean) : []);
+  const recall = lv.filter(([, v]) => v >= 2).map(([k]) => k), fresh = lv.filter(([, v]) => v <= 0).map(([k]) => k);
+  const rebuild = lv.filter(([, v]) => v === 1).map(([k]) => k), conf = texts(p.confusions), anchors = texts(p.anchors);
+  const lines = [`profile: recall in 1 beat (knows >= 2): ${recall.slice(0, 8).join(', ') || 'none'}${recall.length > 8 ? ' …' : ''}; build from zero: ${fresh.slice(0, 6).join(', ') || 'none'}; ${conf.length} past confusions, ${anchors.length} anchors`];
+  if (rebuild.length) lines.push(`profile: rebuild in 2–3 beats (knows 1): ${rebuild.slice(0, 8).join(', ')}${rebuild.length > 8 ? ' …' : ''}`);
+  if (conf.length) lines.push(`profile: answer on the picture: ${conf.slice(0, 3).map((x) => `"${clip70(x)}"`).join(' · ')}${conf.length > 3 ? ` (+${conf.length - 3} more)` : ''}`);
+  return lines.join('\n');
 }
 
 /* ------------------------------------------------------------------ commands */

@@ -10,13 +10,13 @@ description: Makes a narrated teaching video on any topic in the Overprint look 
 **Read once:** this file + `AUTHOR.md` in one batch; never open `kit/` source. Read `ADV.md` only when asked for `adv` (close detail, real motion, cause where it lives; plots stay plain).
 
 ## Ask, profile & series
-- **Cold run / one-shot / "just build":** ask nothing; never read `~/.fable/` unless `--profile <path>` is passed. Viewer = curious beginner, 1 film.
-- **Interactive:** optionally run `fable profile show` (`~/.fable/learner.json`, `$FABLE_HOME`, or `--profile <path>`; `fable profile import-vizos` imports `~/.viz-os/learner.yaml` read-only, never writes there). Ask at most 3 crisp lettered questions covering only unknowns not in the profile: (a) prior rungs, (b) toy/anchor, (c) 1 film vs 2–4 part series (`75..300 s`/ep). When `knows >= 2`, collapse basics to a 1-beat visual recall.
+- **Cold run / one-shot / "just build":** ask nothing; never read `~/.fable/` unless `--profile <path>` is passed. Viewer = beginner (`knows = 0`), 1 film: narrow scope and build every small piece used from scratch.
+- **Interactive:** run `fable profile show` (`~/.fable/learner.json`, `$FABLE_HOME`, or `--profile <path>`; `fable profile import-vizos` reads `~/.viz-os/learner.yaml` read-only). Ask <= 3 crisp lettered questions for unknowns only: (a) prior rungs, (b) toy/anchor, (c) 1 film vs 2–4 part series (`75..480 s`/ep; add `study` depth if asked). Match depth to profile (`AUTHOR.md` §2): `knows = 0`/missing = build every small piece visually from scratch (split into a series if > 3 new pieces); `knows = 1` = 2–3 calm rebuild beats; `knows >= 2` = 1-beat visual recall; answer listed `confusions` on screen.
 - **Series (2–4 episodes advised; `series init` accepts 1–6):** `fable series init <slug> --topic "..." --parts "Q1|Q2|Q3"`, `fable series show <slug>`, shared toy/hero in `series/<slug>-shared.js`, `Fable.film({ series, part, use })`; log done parts with `fable series record`.
 
 ## Workflow
 1. **Tools.** `fable doctor`. Chrome, ffmpeg or voice missing: report that line and stop.
-2. **Brief.** Top comment of `films/<id>.js` (`AUTHOR.md` §2): question, real-world hook, wrong guess, toy + numbers, cause chain (verb beside screen action), terms, moments; init/show series if multi-part.
+2. **Brief.** Top comment of `films/<id>.js` (`AUTHOR.md` §2): question, real-world hook, likely confusion, rungs (with profile level), toy + numbers, cause chain (verb beside screen action), real terms, moments; init/show series if multi-part.
 3. **Beat sheet.** Same file, stub scenes + computed numbers. `fable plan <id>` (add `--profile <path>` only if active); finish story here.
 4. **Scenes.** Fill `draw(S, c)`.
 5. **Check.** `fable check <id>` (`--only a,b` after edits) → read `out/<id>/sheet-N.png` (24 stills/page). Fix `FAIL`s; judge `WARN`s against the sheet.

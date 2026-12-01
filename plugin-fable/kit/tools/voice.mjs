@@ -1,8 +1,9 @@
-// Local narration (Kokoro ONNX, no network): one wav per beat, named by hash(text, voice, speed), so an unchanged
-// clause is never spoken again, even after beats move. One Python process speaks every changed beat.
-//   out/<id>/audio/<hash>.wav, audio/index.json ("<shotId>.<beat>" -> { key, text, voice, speed, sec, size, file }),
+// Local narration (Kokoro ONNX, no network): one wav per beat, its sentences joined by SENTENCE_PAUSE s of silence,
+// named by hash(sentences, voice, speed, pause, VOICE_VER), so an unchanged beat is never spoken again, even after
+// beats move. One Python process speaks every changed beat.
+//   out/<id>/audio/<hash>.wav, audio/index.json ("<shotId>.<beat>" -> { key, text, spokenText, segments, voice, speed, ver, sec, size, file }),
 //   out/<id>/durations.json + durations.js (for the player)
-// Env: KOKORO_PYTHON, KOKORO_MODEL, KOKORO_VOICES. Voice and speed come only from Fable.film({ voice, speed }).
+// Env: KOKORO_PYTHON, KOKORO_MODEL, KOKORO_VOICES. Voice, speed and pronounce come only from Fable.film({ voice, speed, pronounce }).
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync, openSync, readSync, closeSync } from 'node:fs';
@@ -12,8 +13,114 @@ import { fileURLToPath } from 'node:url';
 import { trackProc, EnvError } from './chrome.mjs';
 
 export const DEFAULT_VOICE = 'af_heart';
-export const DEFAULT_SPEED = 0.9;
+export const DEFAULT_SPEED = 0.84;
+/* bump when normalizeForSpeech, splitSentences or kokoro_synth.py changes what is spoken (or how it sounds): it is part
+   of every wav key, so stale audio re-speaks */
+export const VOICE_VER = 3;
+/* seconds of silence kokoro_synth.py puts between the sentences of one beat (a fixed engine value, not a film field) */
+export const SENTENCE_PAUSE = 0.35;
 class UsageError extends Error {}
+
+/* minimal built-in table; a film sets its domain acronyms with Fable.film({ pronounce }) */
+const DEFAULT_PRONOUNCE = Object.freeze([
+  [/\bchi-square(d)?\b/gi, 'kai-square$1'],
+  [/\bchi squared\b/gi, 'kai squared'],
+  [/\bPoisson\b/gi, 'pwah-sahn'],
+  [/\bsoftmax\b/gi, 'soft-max'],
+  [/\bReLU\b/g, 'rel-loo'],
+  [/\bUMAP\b/g, 'U-map'],
+  [/\bt-SNE\b/gi, 'T-snee'],
+  [/\bmRNA\b/g, 'M R N A'],
+  [/\bDNA\b/g, 'D N A'],
+  [/\bRNA\b/g, 'R N A'],
+]);
+
+const UNICODE_GREEK = Object.freeze({
+  'α': 'alpha', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'ε': 'epsilon', 'ζ': 'zeta', 'η': 'eta', 'θ': 'theta',
+  'ι': 'iota', 'κ': 'kappa', 'λ': 'lambda', 'μ': 'mu', 'ν': 'nu', 'ξ': 'xi', 'ο': 'omicron', 'π': 'pi',
+  'ρ': 'rho', 'σ': 'sigma', 'ς': 'sigma', 'τ': 'tau', 'υ': 'upsilon', 'φ': 'phi', 'χ': 'kai', 'ψ': 'psi', 'ω': 'omega',
+  'Α': 'alpha', 'Β': 'beta', 'Γ': 'gamma', 'Δ': 'delta', 'Ε': 'epsilon', 'Ζ': 'zeta', 'Η': 'eta', 'Θ': 'theta',
+  'Ι': 'iota', 'Κ': 'kappa', 'Λ': 'lambda', 'Μ': 'mu', 'Ν': 'nu', 'Ξ': 'xi', 'Ο': 'omicron', 'Π': 'pi',
+  'Ρ': 'rho', 'Σ': 'sigma', 'Τ': 'tau', 'Υ': 'upsilon', 'Φ': 'phi', 'Χ': 'kai', 'Ψ': 'psi', 'Ω': 'omega',
+  'µ': 'mu',   /* micro sign U+00B5, as in 5 µm */
+});
+const UNICODE_GREEK_RE = new RegExp(`([${Object.keys(UNICODE_GREEK).join('')}])`, 'g');
+/* a custom pronounce value is parked as one private-use character (U+E000 + index), which no say text or key can hold */
+const PARK0 = 0xE000;
+const PARKED_RE = /[\uE000-\uF8FF]/g;
+/* what a Greek letter is spaced from: a letter, a digit, another Greek letter or a parked value */
+const GREEK_NEXT_RE = new RegExp(`[A-Za-z0-9\\uE000-\\uF8FF${Object.keys(UNICODE_GREEK).join('')}]`);
+
+function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+/* custom pronounce first (longest key first, case-sensitive, literal value), parked behind private-use characters so
+   the Greek and built-in tables cannot rewrite them; word boundaries only on ASCII word-character ends. A Greek letter
+   gets a space only where it touches a letter or digit: 2σ -> 2 sigma, β-cell -> beta-cell, σ. -> sigma. */
+export function normalizeForSpeech(text, pronounce) {
+  let out = String(text || '').replace(PARKED_RE, '').trim();   /* private-use characters are reserved for parking */
+  if (!out) return '';
+  const parked = [];
+  if (pronounce && typeof pronounce === 'object') {
+    const keys = Object.keys(pronounce).filter((k) => String(k).trim() && typeof pronounce[k] === 'string')
+      .sort((a, b) => b.trim().length - a.trim().length || (a < b ? -1 : 1));
+    for (const rawKey of keys) {
+      const k = String(rawKey).trim(), val = pronounce[rawKey];
+      const pre = /^[A-Za-z0-9_]/.test(k) ? '\\b' : '', post = /[A-Za-z0-9_]$/.test(k) ? '\\b' : '';
+      const re = new RegExp(`${pre}${escapeRe(k)}${post}`, 'g');
+      out = out.replace(re, () => { parked.push(val); return String.fromCharCode(PARK0 + parked.length - 1); });
+    }
+  }
+  out = out.replace(UNICODE_GREEK_RE, (_, ch, at, all) => (GREEK_NEXT_RE.test(all[at - 1] || '') ? ' ' : '') + UNICODE_GREEK[ch]
+    + (GREEK_NEXT_RE.test(all[at + 1] || '') ? ' ' : ''));
+  for (const [re, rep] of DEFAULT_PRONOUNCE) out = out.replace(re, rep);
+  out = out.replace(PARKED_RE, (ch) => { const v = parked[ch.charCodeAt(0) - PARK0]; return v === undefined ? ch : v; });
+  return out.replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim();
+}
+
+export function countSpokenWords(text) {
+  const s = String(text || '').trim();
+  return s ? s.split(/[\s-]+/).filter(Boolean).length : 0;
+}
+
+/* split one beat's say into sentences: never inside decimals (63.2), capital initials (J. Smith, U.S.), common abbreviations
+   (Dr., e.g., vs.) or an ellipsis; a sentence under minWords words joins its neighbour */
+const ABBR = new Set(['dr', 'mr', 'mrs', 'ms', 'prof', 'st', 'vs', 'etc', 'approx', 'cf', 'e.g', 'i.e']);
+const nWords = (x) => x.trim().split(/[\s-]+/).filter(Boolean).length;
+export function splitSentences(text, minWords = 3) {
+  const s = String(text || '').trim().replace(/\s+/g, ' '), raw = [];
+  const re = /([.!?]+)(["'”’)\]]*) (?=["'“‘(\[]?(?:\p{Lu}|\p{Ll}{1,3}\p{Lu}))/gu;
+  let from = 0, m;
+  while ((m = re.exec(s))) {
+    if (/^\.{2,}$/.test(m[1])) continue;                       // ellipsis
+    if (m[1] === '.') {
+      const w = (s.slice(from, m.index).match(/[\p{L}.]+$/u) || [''])[0];
+      if ((w.length === 1 && /^\p{Lu}$/u.test(w)) || /^(?:\p{L}\.)+\p{L}$/u.test(w) || ABBR.has(w.toLowerCase())) continue;
+    }
+    const end = m.index + m[1].length + m[2].length;
+    raw.push(s.slice(from, end)); from = end + 1;
+  }
+  if (from < s.length) raw.push(s.slice(from));
+  const out = [];
+  for (const seg of raw) {
+    if (out.length && (nWords(seg) < minWords || nWords(out[out.length - 1]) < minWords)) out[out.length - 1] += ' ' + seg;
+    else out.push(seg);
+  }
+  return out;
+}
+
+/* what Kokoro speaks for one beat: its sentences, each normalized; speak() and freshDurations() both use this */
+export function speechSegments(say, pronounce) {
+  const segments = splitSentences(say).map((seg) => normalizeForSpeech(seg, pronounce)).filter(Boolean);
+  return { segments, spokenText: segments.join(' ') };
+}
+
+/* stamp of the film's pronounce table, written into durations.js so the player sees a pronounce change */
+export function pronounceStamp(pronounce) {
+  const p = pronounce && typeof pronounce === 'object' ? pronounce : {};
+  const o = {};
+  for (const k of Object.keys(p).sort()) o[k] = p[k];
+  return JSON.stringify(o);
+}
 
 const HOME = homedir();
 export const VOICE = {
@@ -91,16 +198,20 @@ export async function speak(outDir, info) {
   try { old = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')); } catch {}
   const known = {};
   for (const e of Object.values(old)) if (e && e.key && e.sec > 0 && e.size > 44) known[e.key] = { sec: e.sec, size: e.size };
-  const keyOf = (text) => createHash('sha1').update(JSON.stringify([text, voice, speed])).digest('hex').slice(0, 16);
+  const pronounce = info.pronounce || null;
+  const keyOf = (segments) => createHash('sha1').update(JSON.stringify([segments, voice, speed, SENTENCE_PAUSE, VOICE_VER])).digest('hex').slice(0, 16);
+  const lang = voice.startsWith('b') ? 'en-gb' : 'en-us';
   const jobs = new Map(), index = {};
   let cached = 0;
   for (const s of info.shots) for (const b of s.beats) {
     const text = String(b.say || '').trim();
     if (!text) continue;
-    const key = keyOf(text), file = `audio/${key}.wav`, wav = join(dir, key + '.wav');
-    index[b.key] = { key, text, voice, speed, sec: 0, size: 0, file };
+    const { segments, spokenText } = speechSegments(text, pronounce);
+    if (!segments.length) continue;
+    const key = keyOf(segments), file = `audio/${key}.wav`, wav = join(dir, key + '.wav');
+    index[b.key] = { key, text, spokenText, segments, voice, speed, ver: VOICE_VER, sec: 0, size: 0, file };
     if (validWav(wav)) { cached++; continue; }
-    if (!jobs.has(key)) jobs.set(key, { text, voice, speed, lang: voice.startsWith('b') ? 'en-gb' : 'en-us', out: wav });
+    if (!jobs.has(key)) jobs.set(key, { segments, pause: SENTENCE_PAUSE, voice, speed, lang, out: wav });
   }
   await runSynth([...jobs.values()], voice);
 
@@ -122,7 +233,7 @@ export async function speak(outDir, info) {
       else {
         try { rmSync(wav, { force: true }); } catch {}
         if (!retry.has(e.key)) {
-          retry.set(e.key, { text: e.text, voice, speed, lang: voice.startsWith('b') ? 'en-gb' : 'en-us', out: wav });
+          retry.set(e.key, { segments: e.segments, pause: SENTENCE_PAUSE, voice, speed, lang, out: wav });
           cached = Math.max(0, cached - 1);
         }
       }
@@ -144,20 +255,22 @@ export async function speak(outDir, info) {
   for (const fn of readdirSync(dir)) if (/^[0-9a-f]{16}\.wav$/.test(fn) && !used.has(fn)) { rmSync(join(dir, fn)); pruned++; }
   const durations = {}, audio = {};
   let seconds = 0;
-  for (const [k, e] of Object.entries(index)) { durations[k] = e.sec; audio[k] = { file: e.file, text: e.text, voice: e.voice, speed: e.speed }; seconds += e.sec; }
+  for (const [k, e] of Object.entries(index)) { durations[k] = e.sec; audio[k] = { file: e.file, text: e.text, spokenText: e.spokenText, voice: e.voice, speed: e.speed, ver: e.ver }; seconds += e.sec; }
   writeFileSync(join(dir, 'index.json'), JSON.stringify(index, null, 1));
   writeFileSync(join(outDir, 'durations.json'), JSON.stringify(durations, null, 1));
   writeFileSync(join(outDir, 'durations.js'), `/* written by fable voice: audio seconds and file per beat ("<shotId>.<beat>") */\n` +
     `window.FABLE_DURATIONS = window.FABLE_DURATIONS || {};\nwindow.FABLE_DURATIONS[${JSON.stringify(info.id)}] = ${JSON.stringify(durations)};\n` +
-    `window.FABLE_AUDIO = window.FABLE_AUDIO || {};\nwindow.FABLE_AUDIO[${JSON.stringify(info.id)}] = ${JSON.stringify(audio)};\n`);
+    `window.FABLE_AUDIO = window.FABLE_AUDIO || {};\nwindow.FABLE_AUDIO[${JSON.stringify(info.id)}] = ${JSON.stringify(audio)};\n` +
+    `window.FABLE_PRONOUNCE = window.FABLE_PRONOUNCE || {};\nwindow.FABLE_PRONOUNCE[${JSON.stringify(info.id)}] = ${JSON.stringify(pronounceStamp(pronounce))};\n`);
   return { spoken, cached, pruned, seconds, voice, speed, beats: Object.keys(index).length };
 }
 
-/* fresh audio only: text, voice, speed match the film and wav is valid */
+/* fresh audio only: text, sentence split, pronunciation, voice, speed and VOICE_VER match the film and wav is valid */
 export function freshDurations(outDir, info) {
   const shots = Array.isArray(info) ? info : info.shots;
   const wantVoice = (!Array.isArray(info) && info.voice) || DEFAULT_VOICE;
   const wantSpeed = +(!Array.isArray(info) && info.speed != null ? info.speed : DEFAULT_SPEED);
+  const pronounce = !Array.isArray(info) ? (info.pronounce || null) : null;
   const ixf = join(outDir, 'audio', 'index.json'), durations = {}, files = {}, stale = [], missing = [];
   let ix = {};
   try { ix = JSON.parse(readFileSync(ixf, 'utf8')); } catch {}
@@ -165,7 +278,9 @@ export function freshDurations(outDir, info) {
     if (!b.say) continue;
     const e = ix[b.key];
     const wav = e && e.file ? join(outDir, e.file) : null;
-    if (e && e.file && e.text === b.say && e.voice === wantVoice && Number(e.speed) === wantSpeed && e.sec > 0 && validWav(wav)) {
+    const wantSpoken = speechSegments(b.say, pronounce).spokenText;
+    const spokenOk = e && e.ver === VOICE_VER && e.spokenText === wantSpoken;
+    if (e && e.file && e.text === b.say && spokenOk && e.voice === wantVoice && Number(e.speed) === wantSpeed && e.sec > 0 && validWav(wav)) {
       durations[b.key] = e.sec; files[b.key] = wav;
     } else if (e && e.file) stale.push(b.key);
     else missing.push(b.key);

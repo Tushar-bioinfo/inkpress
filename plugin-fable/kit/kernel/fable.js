@@ -288,11 +288,12 @@
         return t.bb ? G.box(t.bb[0], t.bb[1], t.bb[2] - t.bb[0], t.bb[3] - t.bb[1]) : null;
       };
     };
-    /* S.quiet(fn, bb): what fn draws is left out of the tracked boxes (it is cut to a shape); bb is noted instead */
-    var muted = 0;
-    S.quiet = function (fn, bb) {
-      muted++;
-      try { return fn(); } finally { muted--; if (bb && tracks.length) note(bb); }
+    /* S.quiet(fn, bb, seal): what fn draws is left out of the tracked boxes (it is cut to a shape); bb is noted instead.
+       seal: true also seals nested S.quiet calls so only the outer bb is noted */
+    var muted = 0, sealed = 0;
+    S.quiet = function (fn, bb, seal) {
+      muted++; if (seal) sealed++;
+      try { return fn(); } finally { muted--; if (seal) sealed--; if (bb && tracks.length && !sealed) note(bb); }
     };
     function grow(r, bb, pad) {
       if (tracks.length && !muted) note(bb);

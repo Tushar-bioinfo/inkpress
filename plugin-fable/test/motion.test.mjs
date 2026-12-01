@@ -256,6 +256,79 @@ film('online', `(function () {
   ] }] });
 })();`);
 
+/* c.carry across shots in the same scene: shared draw keeps the scene-entry carry clock (landed by shot 2);
+   a different draw function resets the carry clock for the new shot; explicit q stays untouched */
+film('carrySame', `(function () {
+  function draw(S, c) {
+    var g = c.carry({ x: 160, y: 440, w: 200, h: 200 }, { x: 1500, y: 440, w: 200, h: 200 });
+    c.part('dot', function () { Fable.look.block(S, g.x, g.y, g.w, g.h, { color: 'a2', seed: 'd' }); });
+  }
+  Fable.film({ id: 'carrySame', name: 'Carry same', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [
+    { id: 'a', scene: 's', draw: draw, beats: [{ say: 'One two three four five.', show: 'dot', focus: 'dot' }] },
+    { id: 'b', scene: 's', draw: draw, beats: [{ say: 'Six seven eight nine ten.', focus: 'dot' }] }
+  ] });
+})();`);
+film('carryDiff', `(function () {
+  function drawA(S, c) {
+    c.part('dot', function () { Fable.look.block(S, 160, 440, 200, 200, { color: 'a2', seed: 'd' }); });
+  }
+  function drawB(S, c) {
+    var g = c.carry({ x: 160, y: 440, w: 200, h: 200 }, { x: 1500, y: 440, w: 200, h: 200 });
+    c.part('dot', function () { Fable.look.block(S, g.x, g.y, g.w, g.h, { color: 'a2', seed: 'd' }); });
+  }
+  function drawC(S, c) {
+    window.__carryExp = c.carry({ x: 100, y: 100, w: 200, h: 100 }, { x: 900, y: 500, w: 400, h: 200 }, 0.5);
+    c.part('dot', function () { Fable.look.block(S, 160, 440, 200, 200, { color: 'a2', seed: 'd' }); });
+  }
+  Fable.film({ id: 'carryDiff', name: 'Carry diff', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [
+    { id: 'a', scene: 's', draw: drawA, beats: [{ say: 'One two three four five.', show: 'dot', focus: 'dot' }] },
+    { id: 'b', scene: 's', draw: drawB, beats: [{ say: 'Six seven eight nine ten.', focus: 'dot' }] },
+    { id: 'c', scene: 's', draw: drawC, beats: [{ say: 'Explicit q stays untouched.', focus: 'dot' }] }
+  ] });
+})();`);
+
+/* nowShift + movingShots on 1.2 s beats: c.now motion is detected; reveal-fade-only is NOT listed */
+film('shortNow', `Fable.film({ id: 'shortNow', name: 'ShortNow', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'], shots: [{ id: 'a', scene: 's',
+  draw: function (S, c) {
+    window.__now = c.now;
+    c.part('base', function () { Fable.look.block(S, 300, 340, 300, 300, { color: 'a2', seed: 'b' }); });
+    c.part('mover', function () { Fable.look.block(S, 760 + (c.now % 10) * 30, 440, 200, 200, { color: 'a1', seed: 'm' }); });
+  },
+  beats: [
+    { say: 'One two three four five.', show: 'base', focus: 'base' },
+    { say: 'Go.', pause: 0.16, show: 'mover', focus: 'mover' },
+    { say: 'Six seven eight nine ten.', hide: 'mover', focus: 'base' }
+  ] }] });`);
+film('shortFade', `Fable.film({ id: 'shortFade', name: 'ShortFade', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'], shots: [{ id: 'a', scene: 's',
+  draw: function (S, c) {
+    c.part('base', function () { Fable.look.block(S, 300, 340, 300, 300, { color: 'a2', seed: 'b' }); });
+    c.part('fader', function (q) { Fable.look.block(S, 800 + 200 * q, 440, 200, 200, { color: 'a1', seed: 'f' }); }, { dur: 1.2 });
+    c.part('fadeonly', function () { Fable.look.label(S, 'FADE', 960, 250, { size: 48 }); });
+  },
+  beats: [
+    { say: 'One two three four five.', show: 'base', focus: 'base' },
+    { say: 'Go.', pause: 0.16, show: ['fader', 'fadeonly'], focus: 'fader' },
+    { say: 'Six seven eight nine ten.', hide: ['fader', 'fadeonly'], focus: 'base' }
+  ] }] });`);
+
+/* cutText + offStage on axis: true text: dimmed axis text at z > 1.001 skips cutText; lit or wide still fails,
+   and axis: true gets the targeted axis hint without affecting non-axis cutText */
+film('axisCut', `Fable.film({ id: 'axisCut', name: 'AxisCut', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'edgeSliver'], shots: [{ id: 'a', scene: 's',
+  draw: function (S, c) {
+    var L = Fable.look;
+    c.part('hero', function () { L.block(S, 760, 340, 400, 400, { color: 'a2', seed: 'h' }); });
+    c.part('ax', function () { L.label(S, 'AXIS LABEL', 1600, 540, { size: 44 }); S.texts[S.texts.length - 1].axis = true; });
+    c.part('axwide', function () { L.label(S, 'WIDE AXIS', 1920, 540, { size: 44 }); S.texts[S.texts.length - 1].axis = true; });
+    c.part('plain', function () { L.label(S, 'PLAIN LABEL', 1600, 300, { size: 44 }); });
+  },
+  beats: [
+    { say: 'One two three four five.', show: ['hero', 'ax'], focus: 'hero', cam: { on: [960, 540], z: 1.5 } },
+    { say: 'Six seven eight nine ten.', focus: ['hero', 'ax'], allow: ['offStage'] },
+    { say: 'One two three four five.', focus: ['hero', 'ax'] },
+    { say: 'Six seven eight nine ten.', hide: 'ax', show: 'axwide', focus: 'hero', cam: 'wide' },
+    { say: 'One two three four five.', hide: 'axwide', show: 'plain', focus: 'hero', cam: { on: [960, 540], z: 1.5 } }
+  ] }] });`);
+
 const { launch } = await import(pathToFileURL(join(PLUGIN, 'kit', 'tools', 'chrome.mjs')).href);
 const T = await import(pathToFileURL(join(PLUGIN, 'kit', 'tools', 'film.mjs')).href);
 let chrome = true;
@@ -343,6 +416,74 @@ try {
     const ww = await warnOf('walk'), nw = await warnOf('nowalk');
     ok(!ww.includes('offCentre') && !ww.includes('tooSmall'), 'light walk: no offCentre / tooSmall on a wide centred stage at zoom 1', ww);
     ok(nw.includes('offCentre') && nw.includes('tooSmall'), 'no light walk when the whole stage is small and off centre', nw);
+
+    /* (a) c.carry same scene+draw vs different draw in same scene, plus explicit q untouched */
+    const { pg: pCs } = await T.loadFilm(b, T.filmPaths(PROJ, 'carrySame'), { silent: true });
+    const cs = await pCs.eval('[__film.carry(0, 0.05), __film.carry(1, 0.05)]');
+    ok(cs[0] === 1 && cs[1] === 0, 'c.carry: same scene+draw carries across shots (0 at 0.05 s -> 1, 1 at 0.05 s -> 0)', cs);
+    const { pg: pCd } = await T.loadFilm(b, T.filmPaths(PROJ, 'carryDiff'), { silent: true });
+    const cd = await pCd.eval('[__film.carry(1, 0.05), __film.carry(2, 2.0), window.__carryExp.dx]');
+    ok(cd[0] === 1 && cd[1] === 1 && near(cd[2], -112.5), 'c.carry: different draw in same scene starts fresh (1 at 0.05 s -> 1); explicit q stays untouched', cd);
+
+    /* (b) S.quiet(..., true) seals nested S.quiet calls */
+    const quietRes = await pCd.eval(`(function () {
+      function run(sealOuter, withThrow) {
+        var S = Fable.stage({ theme: Fable.themes.riso, seed: 1 }), stop = S.track();
+        var outer = { x: 100, y: 100, w: 200, h: 200 }, inner = { x: 0, y: 0, w: 1800, h: 1000 };
+        if (withThrow) {
+          try { S.quiet(function () { throw new Error('boom'); }, null, true); } catch (e) {}
+          S.quiet(function () {}, outer);
+          return stop();
+        }
+        S.quiet(function () {
+          S.quiet(function () { S.rect(0, 0, 1800, 1000); }, inner);
+        }, outer, sealOuter);
+        return stop();
+      }
+      function runDouble() {
+        var S = Fable.stage({ theme: Fable.themes.riso, seed: 1 }), stop = S.track();
+        S.quiet(function () {
+          S.quiet(function () {
+            S.quiet(function () { S.rect(0, 0, 1800, 1000); }, { x: 0, y: 0, w: 1800, h: 1000 });
+          }, { x: 50, y: 50, w: 900, h: 900 }, true);
+        }, { x: 100, y: 100, w: 200, h: 200 }, true);
+        return stop();
+      }
+      return { sealed: run(true, false), unsealed: run(false, false), dbl: runDouble(), afterThrow: run(true, true) };
+    })()`);
+    ok(quietRes.sealed && quietRes.sealed.x === 100 && quietRes.sealed.w === 200 && quietRes.sealed.h === 200, 'S.quiet(..., true): seals nested S.quiet so only outer bb is noted', quietRes.sealed);
+    ok(quietRes.dbl && quietRes.dbl.x === 100 && quietRes.dbl.w === 200, 'S.quiet(..., true): doubly nested sealed S.quiet stays sealed until outermost exits', quietRes.dbl);
+    ok(quietRes.unsealed && quietRes.unsealed.x === 0 && quietRes.unsealed.w === 1800 && quietRes.unsealed.h === 1000, 'S.quiet 2-arg: unsealed behavior unchanged (nested bb still noted)', quietRes.unsealed);
+    ok(quietRes.afterThrow && quietRes.afterThrow.x === 100 && quietRes.afterThrow.w === 200, 'S.quiet(..., true): restores sealed counter on throw', quietRes.afterThrow);
+
+    /* (c) nowShift + movingShots on 1.2 s beats */
+    const { pg: pSn } = await T.loadFilm(b, T.filmPaths(PROJ, 'shortNow'), { silent: true });
+    const sn = await pSn.eval(`(function () {
+      var sh = __film.info().shots[0], b0 = sh.beats[0], b1 = sh.beats[1];
+      var t0 = b0.start + b0.dur / 2, t1 = b1.start + b1.dur / 2;
+      Fable.filmShot('shortNow', 0, __film.info().theme, null, { t: t1 });
+      var n0 = window.__now;
+      Fable.filmShot('shortNow', 0, __film.info().theme, null, { t: t1, nowShift: 0.37 });
+      var n1 = window.__now;
+      return { b1Dur: b1.dur, n0: n0, n1: n1, m0a: __film.mark(0, t0), m0b: __film.mark(0, t0, 0.37), m1a: __film.mark(0, t1), m1b: __film.mark(0, t1, 0.37) };
+    })()`);
+    ok(Math.abs(sn.b1Dur - 1.2) < 0.05 && near(sn.n1 - sn.n0, 0.37), 'nowShift shifts c.now by exact delta on a ~1.2 s beat', sn);
+    ok(sn.m1a !== sn.m1b && sn.m0a === sn.m0b, 'mark(i, t, shift) detects c.now motion inside a 1.2 s beat and keeps non-c.now beats equal', sn);
+    const { pg: pSf } = await T.loadFilm(b, T.filmPaths(PROJ, 'shortFade'), { silent: true });
+    const sf = await pSf.eval(`(function () {
+      var b1 = __film.info().shots[0].beats[1], tMid = b1.start + b1.dur / 2, tFade = b1.start + 0.15;
+      return { b1Dur: b1.dur, mMidA: __film.mark(0, tMid), mMidB: __film.mark(0, tMid, 0.37), mFadeA: __film.mark(0, tFade), mFadeB: __film.mark(0, tFade, 0.37) };
+    })()`);
+    ok(Math.abs(sf.b1Dur - 1.2) < 0.05 && sf.mMidA === sf.mMidB && sf.mFadeA === sf.mFadeB, 'nowShift does not move reveal-fade or q-animated beats', sf);
+
+    /* (d) cutText skips dimmed axis: true text at z > 1.001, fails lit or wide, and sets axis: true */
+    const { pg: pAx } = await T.loadFilm(b, T.filmPaths(PROJ, 'axisCut'), { silent: true });
+    const axL = await pAx.eval('[0, 1, 2, 3, 4].map(function (m) { return __film.lintBeat(0, m); })');
+    ok(axL[0].camZ === 1.5 && axL[0].issues.length === 0, 'cutText skips dimmed axis: true text at z = 1.5', axL[0]);
+    ok(axL[1].issues.some((x) => x.rule === 'cutText' && x.axis === true) && axL[1].allowed.some((x) => x.rule === 'offStage' && x.axis === true), 'cutText fails lit axis: true text (with axis: true) when offStage is allowed', axL[1]);
+    ok(axL[2].issues.some((x) => x.rule === 'offStage' && x.axis === true), 'offStage fails lit axis: true text and sets axis: true', axL[2]);
+    ok(axL[3].camZ === 1 && axL[3].issues.some((x) => x.rule === 'cutText' && x.axis === true), 'cutText still fails dimmed axis: true text at wide (z = 1)', axL[3]);
+    ok(axL[4].camZ === 1.5 && axL[4].issues.some((x) => x.rule === 'cutText' && !x.axis), 'cutText still fails dimmed non-axis text at z = 1.5 without axis flag', axL[4]);
   } finally { await b.close(); }
 } catch (e) {
   if (e && e.constructor && e.constructor.name === 'EnvError') { chrome = false; console.log(`motion engine: skipped, no Chrome (${String(e.message).split('|')[0].trim()})`); }
@@ -433,6 +574,22 @@ if (chrome) {
   ok(r.code === 2 && /drop the shot spec/.test(r.out), 'strip --moving with a shot spec exits 2', r.out);
   const jm = journal('mot').find((j) => j.only === 'a,a.2') || {};
   ok(jm.exitCode === 0 && (jm.images || []).length === 3 && jm.images.includes('out/mot/strip-multi.png'), 'journal: a multi strip lists every image', jm);
+
+  /* (c) CLI: strip --moving finds 1.2 s c.now beat and does NOT list reveal-fade-only 1.2 s beat */
+  r = fable('strip', 'shortNow', '--moving');
+  const ssn = join(PROJ, 'out', 'shortNow', 'strip-moving.png');
+  ok(r.code === 0 && existsSync(ssn) && /moves by c\.now/.test(r.out), 'strip --moving finds a 1.2 s c.now beat', r.out);
+  r = fable('strip', 'shortFade', '--moving');
+  ok(r.code === 0 && /no moving shots/.test(r.out), 'strip --moving does NOT list a reveal-fade-only 1.2 s beat', r.out);
+
+  /* (d) CLI: cutText / offStage axis hint vs non-axis hint */
+  r = fable('check', 'axisCut', '--verbose');
+  ok(r.code === 1 && !/01\.1 a FAIL/.test(r.out), 'axisCut beat 1 (dimmed axis at z=1.5) passes', r.out);
+  ok(/01\.2 a FAIL cutText .*\| fix: axis text past the edge: narrow the box, pass x\.at: 'under', or put the axes in their own c\.part and focus elsewhere/.test(r.out), 'axisCut beat 2 prints targeted axis hint on cutText', r.out);
+  ok(/01\.3 a FAIL offStage .*\| fix: axis text past the edge: narrow the box, pass x\.at: 'under', or put the axes in their own c\.part and focus elsewhere/.test(r.out), 'axisCut beat 3 prints targeted axis hint on offStage', r.out);
+  ok(/01\.4 a FAIL cutText .*\| fix: axis text past the edge: narrow the box, pass x\.at: 'under', or put the axes in their own c\.part and focus elsewhere/.test(r.out), 'axisCut beat 4 prints targeted axis hint at wide', r.out);
+  ok(/01\.5 a FAIL cutText .*\| fix: text cut by the frame edge:/.test(r.out) && !/axis=/.test(r.out), 'axisCut beat 5 prints standard cutText hint for non-axis text and omits axis= token', r.out);
+
   console.log(`motion engine, strip, journal: ${n - n1} checks`);
 }
 rmSync(PROJ, { recursive: true, force: true });

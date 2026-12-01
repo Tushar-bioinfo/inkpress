@@ -140,9 +140,11 @@ export const FIX = {
   firstCard: "open with a card: { id: 'card', card: true, say, draw: (S) => Fable.look.card(S, ['Title']) }",
   error: 'the draw threw: fix the line named in the message',
 };
+const AXIS_FIX = "axis text past the edge: narrow the box, pass x.at: 'under', or put the axes in their own c.part and focus elsewhere";
+const fixOf = (x) => (x.axis && (x.rule === 'cutText' || x.rule === 'offStage') ? AXIS_FIX : undefined);
 const short = (s, n = 34) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 function detail(x) {
-  return Object.keys(x).filter((k) => !['rule', 'b', 'mid', 'note'].includes(k)).map((k) => {
+  return Object.keys(x).filter((k) => !['rule', 'b', 'mid', 'note', 'axis'].includes(k)).map((k) => {
     const v = x[k];
     if (k === 'text' || k === 'other') return `"${short(v)}"`;
     if (Array.isArray(v)) return `${k}=${v.map((e) => (typeof e === 'string' ? short(e, 20) : e)).join(',')}`;
@@ -157,15 +159,15 @@ function groupProblems(list, verbose) {
   const groups = [];
   for (const p of list) {
     if (p.sev === 'allow' && !verbose) continue;
-    const [lab, sh = lab] = p.at.split(' '), g = groups.find((x) => x.sh === sh && x.rule === p.rule && x.msg === p.msg && x.sev === p.sev);
-    if (g) g.at.push(lab); else groups.push({ sh, rule: p.rule, msg: p.msg, sev: p.sev, at: [lab], one: p.at });
+    const [lab, sh = lab] = p.at.split(' '), g = groups.find((x) => x.sh === sh && x.rule === p.rule && x.msg === p.msg && x.sev === p.sev && x.fix === p.fix);
+    if (g) g.at.push(lab); else groups.push({ sh, rule: p.rule, msg: p.msg, sev: p.sev, fix: p.fix, at: [lab], one: p.at });
   }
   const rank = { fail: 0, warn: 1, allow: 2 };
   return groups.sort((a, b) => rank[a.sev] - rank[b.sev]);
 }
 function groupLine(g) {
   const at = g.at.length === 1 ? g.one : `${g.at.length > 4 ? g.at[0] + '..' + g.at[g.at.length - 1] + ' (' + g.at.length + ' beats)' : g.at.join(',')} ${g.sh}`;
-  return `  ${at} ${g.sev.toUpperCase()} ${g.rule} ${g.msg} | fix: ${FIX[g.rule] || 'see AUTHOR.md lint table'}`;
+  return `  ${at} ${g.sev.toUpperCase()} ${g.rule} ${g.msg} | fix: ${g.fix || FIX[g.rule] || 'see AUTHOR.md lint table'}`;
 }
 
 /* shared 40-line output budget per command */
@@ -359,9 +361,9 @@ export const plan = journaled('plan', planRun);
 function lintProblems(l, shots) {
   const s = shots[l.i], at = `${pad2(l.i + 1)}.${l.m + 1} ${s.id}`, out = [];
   if (l.error) out.push({ at, sev: 'fail', rule: 'error', msg: short(String(l.error).split('\n')[0], 120) });
-  for (const x of l.issues || []) out.push({ at, sev: 'fail', rule: x.rule, msg: detail(x) });
-  for (const x of l.allowed || []) out.push({ at, sev: 'allow', rule: x.rule, msg: detail(x) });
-  for (const x of l.warnings || []) if (x.rule !== 'sayLength') out.push({ at, sev: 'warn', rule: x.rule, msg: detail(x) });
+  for (const x of l.issues || []) out.push({ at, sev: 'fail', rule: x.rule, msg: detail(x), fix: fixOf(x) });
+  for (const x of l.allowed || []) out.push({ at, sev: 'allow', rule: x.rule, msg: detail(x), fix: fixOf(x) });
+  for (const x of l.warnings || []) if (x.rule !== 'sayLength') out.push({ at, sev: 'warn', rule: x.rule, msg: detail(x), fix: fixOf(x) });
   return out;
 }
 /* measured noLean: a fully picked scene with 3+ top-level parts and no beat at zoom >= 1.3 (plan noLean not already said) */
@@ -653,7 +655,11 @@ async function movingShots(pg, shots) {
       }
       for (const b of s.beats) {
         const end = Math.min(s.dur, b.start + b.dur), a = Math.max(b.start + 1.3, b.start + 0.55 * b.dur), z = end - 0.05;
-        if (z - a < 0.2) continue;
+        if (z - a < 0.2) {
+          const t = Math.min(s.dur, b.start + b.dur / 2);
+          if ((await pg.eval(`__film.mark(${s.i}, ${t})`)) !== (await pg.eval(`__film.mark(${s.i}, ${t}, 0.37)`))) { why = 'c.now'; break; }
+          continue;
+        }
         if ((await pg.eval(`__film.mark(${s.i}, ${a})`)) !== (await pg.eval(`__film.mark(${s.i}, ${z})`))) { why = 'c.now'; break; }
       }
       if (glide != null) {

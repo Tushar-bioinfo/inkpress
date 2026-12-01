@@ -64,7 +64,7 @@
    &use=<url1>,<url2> (both modes): helper scripts loaded in order BEFORE the film file (a series' shared toy data and hero
      drawings, series/<slug>-shared.js; tools/film.mjs adds them from the film's `series` and `use`). A comma inside a URL is %2C.
    In shot mode window.__film = { info(), setDurations(map), frame(i, p, {t, beat, draft}), lint(i), lintBeat(i, m),
-     backKey(i), showBack(i), setBack(key, dataUrl), mark(i, t), carry(i, t) } drives tools/film.mjs. */
+     backKey(i), showBack(i), setBack(key, dataUrl), mark(i, t, shift), carry(i, t) } drives tools/film.mjs. */
 (function () {
   'use strict';
   var F = window.Fable, Q = new URLSearchParams(location.search);
@@ -217,10 +217,12 @@
       },
       lint: function (i) { return F.filmLint(fid, i, theme, { durations: D }); },
       lintBeat: function (i, m) { return F.filmBeatLint(fid, i, m, theme, { durations: D }); },
-      /* mark(i, t): a hash of what shot i draws at t seconds (opacity, ids and clip URLs left out, camera on the group
-         itself left out): equal marks = the picture did not change (fable strip --moving) */
-      mark: function (i, t) {
-        var g = F.filmShot(fid, i, theme, null, { t: t, durations: D, lint: false }).S.svg.querySelector('g.shot');
+      /* mark(i, t, shift): a hash of what shot i draws at t seconds (opacity, ids and clip URLs left out, camera on the group
+         itself left out); optional shift advances c.now alone to detect scene-clock motion in short beats (fable strip --moving) */
+      mark: function (i, t, shift) {
+        var o = { t: t, durations: D, lint: false };
+        if (shift != null) o.nowShift = shift;
+        var g = F.filmShot(fid, i, theme, null, o).S.svg.querySelector('g.shot');
         return g ? String(F.hash(g.innerHTML.replace(/ opacity="[^"]*"/g, '').replace(/url\(#[^)]*\)/g, '').replace(/ id="[^"]*"/g, ''))) : '';
       },
       /* carry(i, t): how many c.carry glides are under way in shot i at t seconds (0 = none, or all have landed) */

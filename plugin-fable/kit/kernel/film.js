@@ -330,11 +330,13 @@
   /* the scene state at (shot i, time T in the shot); upto = beat index for a settled beat still */
   function stateOf(L, Th, tl, i, T, upto, settle, noCam, camRest) {
     var s = tl.shots[i], run = tl.runs[s.run], Trun = s.off + T;
+    var j = i;
+    while (j > 0 && tl.shots[j - 1].run === s.run && L.shots[j - 1].draw === L.shots[i].draw) j--;
     var evs = run.ev.filter(upto != null ? function (e) { return e.i < i || (e.i === i && e.m <= upto); } : function (e) { return e.t <= Trun + 1e-9; });
     var focus = null, hasFocusEv = false;
     evs.forEach(function (e) { if (e.kind === 'focus') { focus = e.keys; hasFocusEv = true; } });
     var dim = Th.film && Th.film.dim != null ? +Th.film.dim : LIMIT.dim;
-    var st = { run: run, shot: s, T: T, Trun: Trun, evs: evs, settle: settle, focus: focus, dim: dim, warnings: [] };
+    var st = { run: run, shot: s, T: T, Trun: Trun, carryT: j === i ? T : Trun - tl.shots[j].off, evs: evs, settle: settle, focus: focus, dim: dim, warnings: [] };
     st.vis = function (name) {
       if (run.legacy) return { vis: true, revealT: -1e9, hideT: null };
       var vis = false, revealT = null, hideT = null;
@@ -436,7 +438,7 @@
     var bt = s.beats[bi];
     var c = { p: p, t: T, dur: dur, i: s.i, n: L.shots.length, still: !!o.still, draft: !!o.draft, id: sh.id,
       beat: bi, nb: s.beats.length, bp: o.upto != null ? 1 : clamp((T - bt.start) / bt.dur, 0, 1), say: bt.say,
-      now: st.Trun };          /* seconds on the scene's own clock: runs on through every beat and every shot of the scene */
+      now: st.Trun + (o.nowShift || 0) };          /* seconds on the scene's own clock: runs on through every beat and every shot of the scene */
     var scope = st.run.scope, curScope = scope, path = [], counters = [0], wipes = 0, inPart = null;
     c.at = function (a, b) {
       a = a == null ? 0 : a; b = b == null ? 1 : b;
@@ -469,7 +471,7 @@
     };
     c.v = function (key, init) { return st.v(key, init); };
     c.carry = function (from, to, q) {
-      if (q == null) q = settle ? 1 : clamp(T / EASE.cam, 0, 1);
+      if (q == null) q = settle ? 1 : clamp(st.carryT / EASE.cam, 0, 1);
       var cr = F.filmCarry(from, to, q);
       if (cr.transform !== null) c.gliding = (c.gliding || 0) + 1;   /* a thing is mid-glide in this frame: filmShot(...).carry, read by fable strip --moving */
       return cr;
@@ -654,13 +656,14 @@
       var a = t.a, bb = t.bb, rb = [Math.round(bb.x), Math.round(bb.y), Math.round(bb.w), Math.round(bb.h)], offFail = false;
       if (want('smallText') && t.size < floor - 0.01) out.push({ rule: 'smallText', text: a.str, size: Math.round(t.size), floor: floor });
       if (want('offStage') && t.lit && (bb.x < safe || bb.y < safe || bb.x + bb.w > F.W - safe || bb.y + bb.h > F.H - safe)) {
-        out.push({ rule: 'offStage', text: a.str, box: rb });
+        out.push(a.axis ? { rule: 'offStage', text: a.str, box: rb, axis: true } : { rule: 'offStage', text: a.str, box: rb });
         if (allow.indexOf('offStage') < 0) offFail = true;
       }
-      /* cutText: a visible text (lit or faded) cut by the frame edge (1 % .. 99 % inside); fully outside is fine */
-      if (want('cutText') && !offFail && !t.furn) {
+      /* cutText: a visible text (lit or faded) cut by the frame edge (1 % .. 99 % inside); fully outside is fine.
+         Dimmed axis text cut while the camera leans in (z > 1.001) is skipped; lit or wide (z <= 1.001) still fails. */
+      if (want('cutText') && !offFail && !t.furn && !(a.axis && !t.lit && z > 1.001)) {
         var fr = inFrame(bb);
-        if (fr > 0.01 && fr < 0.99) out.push({ rule: 'cutText', text: a.str, inside: Math.round(fr * 100) + '%', box: rb });
+        if (fr > 0.01 && fr < 0.99) out.push(a.axis ? { rule: 'cutText', text: a.str, inside: Math.round(fr * 100) + '%', box: rb, axis: true } : { rule: 'cutText', text: a.str, inside: Math.round(fr * 100) + '%', box: rb });
       }
       var bg = a.on || Th.paper.color, cr = F.color.contrast(a.color, bg), need = a.big ? 3 : 4.5;
       if (want('lowContrast') && a.color.charAt(0) === '#' && cr < need) out.push({ rule: 'lowContrast', text: a.str, ratio: Math.round(cr * 100) / 100, need: need });
@@ -830,7 +833,7 @@
     var L = film(filmId), Th = F.themes[themeId];
     if (!Th) throw new Error('Fable: no theme "' + themeId + '"');
     var tl = timeline(L, opts.durations), i = F.filmIndex(L, which == null ? 0 : which), s = tl.shots[i];
-    var o = { draft: !!opts.draft, noBack: !!opts.noBack, camRest: !!opts.camRest };
+    var o = { draft: !!opts.draft, noBack: !!opts.noBack, camRest: !!opts.camRest, nowShift: +opts.nowShift || 0 };
     if (opts.beat != null) {
       var m = clamp(Math.round(+opts.beat), 0, s.beats.length - 1), bt = s.beats[m];
       o.upto = m; o.settle = opts.settle !== false; o.still = true;

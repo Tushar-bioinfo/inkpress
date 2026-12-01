@@ -23,7 +23,8 @@
         accepted and ignored (swipe, textColor, outline, passes, rise, labelColor, smooth).
      L.G = 40, L.snap(v), L.union(box...)
      L.card(S, lines, { x=960, y=540, size, maxW=1560, color })          chapter card, centred, two plates
-     L.num(S, text, x, y, { size=220, color='a2', anchor='middle', baseline='middle', maxW })   hero number, two plates
+     L.num(S, text, x, y, { size=220, color='a2', anchor='middle', baseline='middle', maxW, on })   hero number, two plates;
+                                                                          color 'paper' = one knock-out plate (pass on: the ink under it)
      L.label(S, text, x, y, { size=44, color='ink', anchor='middle', baseline='middle', caps=true, hand, on })
      L.tag(S, text, x, y, o)                                              short pointer word (label face, lower case, 46)
      L.eq(S, tex, x, y, { size=72, color='a2', anchor='middle', baseline='middle' })   bold KaTeX, centred on y
@@ -34,7 +35,9 @@
      L.line(S, x1, y1, x2, y2, { color='a2', w='data'|'thin'|'guide'|px, dash, lint })
      L.path(S, pts, { color='a2', w='data', closed, fill, stroke, lint, cap })  fill: role, true (a2) or { color, tone, screen };
                                                                           cap 'butt' = square ends (two runs that meet)
-     L.axes(S, box, { x: { dom, ticks, label, fmt }, y: {...}, xAxis, yAxis })   -> { sx, sy, box }
+     L.axes(S, box, { x: { dom, ticks, label, fmt, at }, y: {...}, xAxis, yAxis })   -> { sx, sy, box }
+                                                                          x.at 'end' (default: name right of the axis) or
+                                                                          'under' (name centred below the tick numbers)
                                                                           lines, curves, axis lines, arrow shafts
                                                                           and arcs count for the textOnLine check (a
                                                                           text or formula they cross fails); lint: false
@@ -268,6 +271,11 @@
     if (o.maxW) { var mw = S.measure(String(text), { role: o.role || 'num', size: size, caps: o.caps, tracking: o.tracking }).w; if (mw > o.maxW) size = size * o.maxW / mw; }
     var base = { role: o.role || 'num', size: size, anchor: o.anchor || 'middle', baseline: o.baseline || 'middle', blend: pal(S).mul, caps: o.caps, tracking: o.tracking };
     var b;
+    if (c === 'paper') {   /* knock-out: the paper as printed, one plate, no pink under it; pass on: the ink behind it */
+      b = S.text(text, x, y, Object.assign({}, base, { color: koOf(S), tex: null, blend: null, on: o.on }));
+      b.plates = 1;
+      return b;
+    }
     if (pinkLead) {
       S.text(text, x + MIS[0], y + MIS[1], Object.assign({}, base, { color: 'a1', tex: 'inkBigP', lint: false, blend: pal(S).dk }));
       b = S.text(text, x, y, Object.assign({}, base, { color: 'url(#' + htPattern(S, 0.42) + ')', tex: 'inkBigV' }));
@@ -297,10 +305,11 @@
       var w1 = Math.max.apply(null, lines.map(function (l) { return S.measure(l, { role: 'display', size: 100 }).w; }));
       size = Math.min(lines.length > 2 ? 170 : 200, Math.floor(maxW / w1 * 100));
     }
-    var lh = size * (lines.some(function (l) { return /[,;]/.test(l); }) ? 1.1 : 0.98), x = o.x == null ? 960 : o.x,   /* room for a comma's tail */
+    var tall = lines.some(function (l, i) { return /[,;]/.test(l) || (i < lines.length - 1 && /[Q()\[\]{}@]/.test(String(l).toUpperCase())); });
+    var lh = size * (tall ? 1.1 : 0.98), x = o.x == null ? 960 : o.x,   /* room for a comma's tail, or a Q's tail over the next line */
      y0 = (o.y == null ? 540 : o.y) - lh * (lines.length - 1) / 2, bb = null;
     lines.forEach(function (l, i) {
-      var b = L.num(S, l, x, y0 + i * lh, { role: 'display', size: size, color: o.color || 'a2' });
+      var b = L.num(S, l, x, y0 + i * lh, { role: 'display', size: size, color: o.color || 'a2', on: o.on });
       bb = bb ? union(bb, b) : b;
     });
     return bb;
@@ -762,21 +771,32 @@
     o = o || {};
     box = boxIn(box);
     var line1 = !o.y, x = o.x || { dom: [0, 1] }, y = o.y || { dom: [0, 1] }, K = F.kit;   /* no y (or y: false) = a number line */
+    if (x.at !== undefined && x.at !== 'end' && x.at !== 'under') throw new Error("L.axes: x.at is 'end' or 'under'");
     var sx = K.scale(x.dom[0], x.dom[1], box.x, box.r), sy = K.scale(y.dom[0], y.dom[1], box.b, box.y);
     if (o.measure) return { sx: sx, sy: sy, box: box };   /* scales only: draws nothing, no ink, no text */
     var aw = o.w || 5, ov = o.over == null ? 22 : o.over, tl = 14, ts = o.tickSize || 42;
     /* the axis names and tick numbers are placed by this call: they are not tested against its own axis lines */
     var s0 = S.strokes.length, tx0 = S.texts.length;
-    function own() { for (var k = tx0; k < S.texts.length; k++) S.texts[k].ownS = [s0, S.strokes.length]; }
+    function own() { for (var k = tx0; k < S.texts.length; k++) { S.texts[k].ownS = [s0, S.strokes.length]; S.texts[k].axis = true; } }
+    /* x.at 'under': the x name centred on the box, its top 18 px below the lowest tick number (or tick mark) */
+    var low = box.b + tl;
+    function lowest(b) { if (b && b.b > low) low = b.b; return b; }
+    function under(l) {
+      var top = low + 18;
+      if (l.tex) return L.eq(S, l.tex, box.cx, top, { size: l.size || 64, baseline: 'top' });
+      var cap = S.measure(l, { role: 'label', size: 44, caps: false }).h;   /* a label's box starts 0.06 cap above its top */
+      return L.label(S, l, box.cx, top + cap * 0.06, { size: 44, caps: false, baseline: 'top' });
+    }
     function fmt(ax, v) { return ax.fmt ? ax.fmt(v) : Math.abs(v - Math.round(v)) < 1e-9 ? K.fmt(v, 0) : K.fmt(v, 1); }
     if (line1) {   /* number line: the x axis at box.b, overshooting both ends; ticks cross it; up to 11 ticks */
       if (o.xAxis !== false) L.line(S, box.x - ov, box.b, box.r + ov, box.b, { w: aw, seed: 'axx', lint: o.lint });
       (x.ticks || []).slice(0, 11).forEach(function (v, i) {
         var px = sx(v);
         L.line(S, px, box.b - tl, px, box.b + tl, { w: 4, seed: 'tx' + i, lint: false });
-        S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul });
+        lowest(S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul }));
       });
-      if (x.label) { if (x.label.tex) L.eq(S, x.label.tex, box.r + ov + 18, box.b, { size: x.label.size || 64, anchor: 'start' }); else L.label(S, x.label, box.r + ov + 18, box.b, { size: 44, anchor: 'start', caps: false }); }
+      if (x.label && x.at === 'under') under(x.label);
+      else if (x.label) { if (x.label.tex) L.eq(S, x.label.tex, box.r + ov + 18, box.b, { size: x.label.size || 64, anchor: 'start' }); else L.label(S, x.label, box.r + ov + 18, box.b, { size: 44, anchor: 'start', caps: false }); }
       own();
       return { sx: sx, sy: sy, box: box };
     }
@@ -785,7 +805,7 @@
     (x.ticks || []).slice(0, 4).forEach(function (v, i) {
       var px = sx(v);
       L.line(S, px, box.b, px, box.b + tl, { w: 3, seed: 'tx' + i, lint: false });
-      S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul });
+      lowest(S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul }));
     });
     (y.ticks || []).slice(0, 4).forEach(function (v, i) {
       var py = sy(v);
@@ -796,7 +816,8 @@
       if (l && l.tex) return L.eq(S, l.tex, px, py, { size: l.size || 64, anchor: anchor });
       return L.label(S, l, px, py, { size: 44, anchor: anchor, caps: false });
     }
-    if (x.label) name(x.label, box.r + ov + 18, box.b, 'start');
+    if (x.label && x.at === 'under') under(x.label);
+    else if (x.label) name(x.label, box.r + ov + 18, box.b, 'start');
     if (y.label) name(y.label, box.x - 12, box.y - ov - 40, 'start');
     own();
     return { sx: sx, sy: sy, box: box };
@@ -1433,8 +1454,9 @@
   /* L.lens(S, { at: [x, y], r: 36, to: [X, Y], R: 250, color: 'a2' }, function (Z) {...}) : a magnifier. A small ring at
      the spot, a large round window elsewhere, two tie lines between them; the function draws what is seen there,
      R / r times larger, cut to the window. Z = Fable.geo.frame that carries a stage point to its place in the
-     window (Z(pts), Z.pose({ x, y, k, turn }) for a figure). The thing stays whole on the stage while the lens shows
-     the skin of air on it, the pores of the leaf, the gap in the synapse. Returns the box of the window. */
+     window (Z(pts), Z.pose({ x, y, k, turn }) for a figure, Z.len(d) for a length or a line width). The thing stays whole on the stage while the lens shows
+     the skin of air on it, the pores of the leaf, the gap in the synapse. What fn draws is sealed in the window: only
+     the window's box counts for the boxes around it. Returns the box of the window. */
   L.lens = function (S, o, fn) {
     o = o || {};
     var at = o.at || [960, 540], to = o.to || [1400, 400], r = o.r || 36, R = o.R || 250, k = R / r, c = o.color || 'a2', w = o.w || 8;
@@ -1451,7 +1473,7 @@
     s0 = S.strokes.length;
     S.push({ clip: outlineD(win) });
     WITHIN++;
-    try { if (fn) S.quiet(function () { fn(Z); }, boxOf(win)); } finally { WITHIN--; S.pop(); }
+    try { if (fn) S.quiet(function () { fn(Z); }, boxOf(win), true); } finally { WITHIN--; S.pop(); }
     S.strokes.length = Math.min(S.strokes.length, s0);
     for (var q = t0; q < S.texts.length; q++) if (!S.texts[q].fig) S.texts[q].fig = id;
     S.circle(to[0], to[1], R, { stroke: true, pen: penFor(S, c, w), color: penCol(S, c), smooth: true, seed: id + 'r', wobble: 0.2 });

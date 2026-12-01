@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test: words unit test, motion test (set laws, kit maps, mid-beat lint, tie, carry, fable strip one / many /
-# --moving, run journal), real test (figure and medium calls, textOnFigure, saidNotShown), table test (L.table, when
+# --moving, run journal), real test (figure and medium calls, textOnFigure, saidNotShown), look test, kit test, table test (L.table, when
 # present), v3 cli test (series, profile, harvest, note, cold-run hygiene), install test (fable-install, triage), doctor, then new + plan + check (riso) + still
 # on the template film in a throw-away project. Exits 0 when all pass. Needs Chrome; does not need ffmpeg or the voice.
 # About 2 minutes.
@@ -22,6 +22,16 @@ echo "$LAST" | tail -n 1
 step "motion test" node "$PLUGIN/test/motion.test.mjs" || { echo "$LAST"; fail=1; }
 step "real test" node "$PLUGIN/test/real.test.mjs" || { echo "$LAST"; fail=1; }
 echo "$LAST" | tail -n 1
+if step "look test" node "$PLUGIN/test/look.test.mjs"; then
+  echo "$LAST" | tail -n 1
+else
+  echo "$LAST"; fail=1
+fi
+if step "kit test" node "$PLUGIN/test/kit.test.mjs"; then
+  echo "$LAST" | tail -n 1
+else
+  echo "$LAST"; fail=1
+fi
 if [ -f "$PLUGIN/test/table.test.mjs" ]; then
   step "table test" node "$PLUGIN/test/table.test.mjs" || { echo "$LAST"; fail=1; }
   echo "$LAST" | tail -n 1

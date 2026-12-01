@@ -246,6 +246,156 @@ echo "$LAST" | grep -q 'sceneEnd' && { echo "FAIL A1 sceneEnd still fires"; fail
 run "M8 still --p no lint" 0 "$FABLE" still reg-t1 tiny.1 --p 0.5 --dir "$PROJ"
 [ -s "$PROJ/out/reg-t1/stills/still-02-b1-p0.5.png" ] || { echo "FAIL M8 missing still-02-b1-p0.5.png"; fail=$((fail + 1)); }
 
+# A7: lens part bbox sealed (L.lens + L.figure + L.within + L.texture via Z.pose)
+cat << 'EOF' > "$PROJ/films/reg-a7.js"
+(function () {
+  var G = Fable.geo;
+  function drawTower(S, pose) {
+    var L = Fable.look;
+    return L.figure(S, 'tower', pose, function (P) {
+      var body = P(G.rect(-60, -310, 120, 620, 20));
+      L.path(S, body, { fill: 'a1', stroke: false });
+      L.within(S, body, function () {
+        L.path(S, P([[-60, -140], [60, -140]]), { color: 'a2', w: P.len(8) });
+        L.texture(S, body, 'grain', { angle: 90, color: 'paper' });
+      });
+      L.texture(S, body, 'hatch', { angle: 30, color: 'a2' });
+    });
+  }
+  Fable.film({
+    id: 'reg-a7', name: 'A7 Lens Seal',
+    shots: [
+      { id: 'card', card: true, say: 'Lens sealing check.', draw: function (S) { Fable.look.card(S, ['Lens', 'seal']); } },
+      { id: 'zoom', scene: 's1', draw: function (S, c) {
+        var L = Fable.look, towerPose = { x: 560, y: 570, k: 1, turn: 0 };
+        c.part('tower', function () { drawTower(S, towerPose); });
+        c.part('lens', function () {
+          L.lens(S, { at: [560, 420], r: 30, to: [1260, 520], R: 250, w: 8 }, function (Z) {
+            drawTower(S, Z.pose(towerPose));
+          });
+        });
+      }, beats: [
+        { say: 'One tall tower and its lens.', show: ['tower', 'lens'], focus: 'lens', cam: 'wide' },
+        { say: 'Close look inside the lens.', focus: 'lens', cam: { on: 'lens', z: 1.35 } }
+      ] }
+    ]
+  });
+})();
+EOF
+run "A7 lens seal check" 0 "$FABLE" check reg-a7 --dir "$PROJ"
+must_grep "A7 0 fail" '^check: 3 ok, 0 allow, 0 fail'
+if echo "$LAST" | grep -q 'offCentre'; then
+  echo "FAIL A7 offCentre warning"; fail=$((fail + 1))
+else
+  echo "OK   A7 no offCentre warning"; pass=$((pass + 1))
+fi
+if PROJ_DIR="$PROJ" PLUGIN_DIR="$PLUGIN" node --input-type=module -e '
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const { launch } = await import(pathToFileURL(join(process.env.PLUGIN_DIR, "kit", "tools", "chrome.mjs")).href);
+const T = await import(pathToFileURL(join(process.env.PLUGIN_DIR, "kit", "tools", "film.mjs")).href);
+const b = await launch();
+try {
+  const { pg } = await T.loadFilm(b, T.filmPaths(process.env.PROJ_DIR, "reg-a7"), { silent: true });
+  const res = await pg.eval(`(function () {
+    var b0 = Fable.filmShot("reg-a7", "zoom", "riso", null, { beat: 0 });
+    var b1 = Fable.filmShot("reg-a7", "zoom", "riso", null, { beat: 1 });
+    return { box: b0.box, cam: b1.cam };
+  })()`);
+  const okBox = res.box && res.box[3] <= 2 * 250 + 8;
+  const okCam = res.cam && res.cam[2] === 1.35 && Math.abs(res.cam[0] - 1020) <= 15 && Math.abs(res.cam[1] - 520) <= 15;
+  if (!okBox || !okCam) { console.error("FAIL A7 bbox/cam:", JSON.stringify(res)); process.exit(1); }
+  console.log("OK   A7 lens bbox & cam              ->", JSON.stringify(res));
+} finally { await b.close(); }
+'; then
+  pass=$((pass + 1))
+else
+  fail=$((fail + 1))
+fi
+
+# A1/A3/A9: axis cutText on camera lean and x.at: 'under'
+cat << 'EOF' > "$PROJ/films/reg-axis.js"
+(function () {
+  function drawChart(S, c, box, xAt) {
+    var L = Fable.look, xOpt = { dom: [0, 10], ticks: [0, 5, 10], label: 'time in months' };
+    if (xAt) xOpt.at = xAt;
+    c.part('axes', function () {
+      L.axes(S, box, { x: xOpt, y: { dom: [0, 10], ticks: [0, 5, 10], label: 'count' } });
+    });
+    c.part('bars', function () {
+      L.block(S, 500, 560, 160, 260, { color: 'a1' });
+      L.block(S, 820, 360, 160, 460, { color: 'a2' });
+      L.block(S, 1140, 480, 160, 340, { color: 'a1' });
+    });
+  }
+  Fable.film({
+    id: 'reg-axis', name: 'Axis Framing',
+    shots: [
+      { id: 'card', card: true, say: 'Axis framing check.', draw: function (S) { Fable.look.card(S, ['Axis', 'framing']); } },
+      { id: 'dimlean', scene: 's1', draw: function (S, c) { drawChart(S, c, { x: 260, y: 240, w: 1200, h: 580 }); }, beats: [
+        { say: 'Dimmed axes while zoomed on bars.', show: ['axes', 'bars'], focus: 'bars', cam: { on: 'bars', z: 1.5 } }
+      ] },
+      { id: 'litlean', scene: 's2', draw: function (S, c) { drawChart(S, c, { x: 260, y: 240, w: 1200, h: 580 }); }, beats: [
+        { say: 'Lit axes while zoomed fail cut text.', show: ['axes', 'bars'], focus: ['axes', 'bars'], cam: { on: 'bars', z: 1.5 }, allow: ['offStage'] }
+      ] },
+      { id: 'wideedge', scene: 's3', draw: function (S, c) { drawChart(S, c, { x: 260, y: 240, w: 1440, h: 580 }); }, beats: [
+        { say: 'Wide lit axis label past edge.', show: ['axes', 'bars'], focus: ['axes', 'bars'], cam: 'wide' },
+        { say: 'Wide dimmed axis label past edge.', focus: 'bars', cam: 'wide' }
+      ] },
+      { id: 'under', scene: 's4', draw: function (S, c) { drawChart(S, c, { x: 260, y: 240, w: 1440, h: 580 }, 'under'); }, beats: [
+        { say: 'Wide chart with label under axis.', show: ['axes', 'bars'], focus: ['axes', 'bars'], cam: 'wide' }
+      ] }
+    ]
+  });
+})();
+EOF
+run "A1/A3/A9 dimlean + under pass" 0 "$FABLE" check reg-axis --only dimlean,under --dir "$PROJ"
+must_grep "A1/A3/A9 2 ok 0 fail" '^check: 2 ok, 0 allow, 0 fail'
+run "A1/A3/A9 litlean + wideedge fail" 1 "$FABLE" check reg-axis --only litlean,wideedge --dir "$PROJ"
+must_grep "A1/A3 litlean cutText axis hint" "03\\.1 litlean FAIL cutText .*\\| fix: axis text past the edge:.*x\\.at: 'under'"
+must_grep "A1/A9 wideedge offStage axis hint" "04\\.1 wideedge FAIL offStage .*\\| fix: axis text past the edge:.*x\\.at: 'under'"
+must_grep "A1/A9 wideedge cutText axis hint" "04\\.2 wideedge FAIL cutText .*\\| fix: axis text past the edge:.*x\\.at: 'under'"
+
+# C15: short-beat (~1.2 s) c.now motion listed by fable strip --moving; reveal-fade-only NOT listed
+cat << 'EOF' > "$PROJ/films/reg-c15.js"
+(function () {
+  Fable.film({
+    id: 'reg-c15', name: 'C15 Short Beat Moving',
+    allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'],
+    shots: [
+      { id: 'card', card: true, say: 'Short beat strip check.', draw: function (S) { Fable.look.card(S, ['Short', 'motion']); } },
+      { id: 'shortnow', scene: 's1', draw: function (S, c) {
+        var L = Fable.look;
+        c.part('base', function () { L.block(S, 300, 340, 300, 300, { color: 'a2', seed: 'b' }); });
+        c.part('flow', function () { L.flow(S, [[[720, 540], [1600, 540]]], { t: c.now, speed: 240, color: 'a1' }); });
+      }, beats: [
+        { say: 'Here is the base shape.', show: 'base', focus: 'base' },
+        { say: 'Go.', pause: 0.16, show: 'flow', focus: 'flow' },
+        { say: 'Now the picture stays still.', hide: 'flow', focus: 'base' }
+      ] },
+      { id: 'shortfade', scene: 's2', draw: function (S, c) {
+        var L = Fable.look;
+        c.part('base', function () { L.block(S, 300, 340, 300, 300, { color: 'a2', seed: 'b' }); });
+        c.part('fade', function () { L.block(S, 920, 340, 300, 300, { color: 'a1', seed: 'f' }); });
+      }, beats: [
+        { say: 'Here is the base shape.', show: 'base', focus: 'base' },
+        { say: 'Go.', pause: 0.16, show: 'fade', focus: 'fade' },
+        { say: 'Now the picture stays still.', hide: 'fade', focus: 'base' }
+      ] }
+    ]
+  });
+})();
+EOF
+run "C15 strip --moving short beat" 0 "$FABLE" strip reg-c15 --moving --dir "$PROJ"
+must_grep "C15 lists shortnow by c.now" 'strip-shortnow\.png.*moves by c\.now'
+if echo "$LAST" | grep -q 'shortfade'; then
+  echo "FAIL C15 listed shortfade"; fail=$((fail + 1))
+else
+  echo "OK   C15 shortfade not listed"; pass=$((pass + 1))
+fi
+[ -s "$PROJ/out/reg-c15/strip-moving.png" ] && [ -s "$PROJ/out/reg-c15/strip-shortnow.png" ] || { echo "FAIL C15 missing strip output"; fail=$((fail + 1)); }
+[ ! -e "$PROJ/out/reg-c15/strip-shortfade.png" ] || { echo "FAIL C15 created strip-shortfade.png"; fail=$((fail + 1)); }
+
 # Cleanliness check: nothing written inside plugin-fable
 new="$(find "$PLUGIN" -newer "$MARK" -type f 2>/dev/null | head -5)"
 [ -z "$new" ] || { echo "FAIL written inside plugin: $new"; fail=$((fail + 1)); }

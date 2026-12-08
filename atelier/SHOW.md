@@ -3,6 +3,23 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## `fable/kokoro-say` — Kokoro pronunciation fixes, 30 ms edge trim & `refs.sh --cloud`
+
+Commits `5e8fdc7`..`d1b3336` on base `be57a07`. All 6 before/after ear-check pairs live in `atelier/v4/kokoro-say-proof/` (approved by owner at Gate G2 D1, 2026-12-08). Reference films built via `FABLE_REFS_CLOUD=1 FABLE_REFS_TASKS=24 FABLE_REFS_TASK_TIMEOUT=30m studio verify refs-build` (note: `studio` receipts record argv only; frames rendered on Cloud Run).
+
+### What to listen for
+| Fix | Proof (`atelier/v4/kokoro-say-proof/`) | Listen for |
+|---|---|---|
+| `DNA` / `mRNA` / `RNA` splits removed | `dogma-DNA-before.wav` / `dogma-DNA-after.wav` | `"DNA"` and `"mRNA"` no longer turn trailing `A` into unstressed `"uh"` (`ɐ` → `ˈeɪ`) |
+| Standalone letter `A` (R2 `"eh"`, Unicode-safe) | `dogma-AT-before.wav` / `dogma-AT-after.wav` | `"A and T"` and `"A always pairs with T"` pronounce `ˈeɪ`; 0 article harms (incl. `La Niña`, `"Stop." A cell`) |
+| `siRNA` / `siRNAs` (`S-I RNA`) | `siRNA-before.wav` / `siRNA-after.wav` | `"see RNA"` → `"S-I RNA"` with natural `"The"` assimilation (`ðɪ`) |
+| 14 clause-level uppercase acronyms (`ATP`, `AUC`, ...) | `ATP-clause-before.wav` / `ATP-clause-after.wav` | `"Use ATP."`, `"In short, use ATP."`, `"One number, the AUC..."` spell cleanly instead of `ˈætp`/`ˈɔːk` |
+| Backlog #16 30 ms outer trim + cadence preservation | `backlog16-2sent-before.wav` / `backlog16-2sent-after.wav` | Outer padding drops `345 ms → 60 ms` (`30.0 ms` exact edges); heard internal sentence gap stays `700 ms → 685 ms` |
+| `think: 2.5` parity (`thinkPad: +0.27 s`) | `think25-before.wav` / `think25-after.wav` | Heard `think` silence holds `2.835 s → 2.840 s` (`Δ = +5 ms`) |
+| 4 reference films (`spread`, `least-squares`, `softmax`, `dogma`) | `/tmp/fable-refs/out/<id>/<id>.mp4` | All 4 rebuilt via `refs.sh --cloud` (`VOICE_VER = 4`, 0 check fails) |
+
+---
+
 ## `fable/evolve-kit-fixes` — field-note fixes from the v3 cold runs (axes, lens, carry, card, paper number, short-beat strip)
 
 Kit commits `79d3b79`..`bdf5f6f` on base `2c4c5c4`. Proof film: `atelier/probe-evolve-pa1/films/evolve-proof.js`

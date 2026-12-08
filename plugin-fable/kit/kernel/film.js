@@ -35,6 +35,7 @@
   var LEGACY_TIMING = { gap: 0.82, maxGap: 2.77, thinkMin: 2.27, thinkPad: 0.27 };
   var PAUSE_NAMES = { short: 0.7, land: 1.3, breath: 1.7 };
   var ADAPTIVE_PAUSES = { bridge: 1.50, short: 1.50, known: 1.65, see: 1.85, anim: 2.00, term: 2.15, land: 2.45, cut: 2.55, breath: 2.65, think: 3.50 };
+  var PUBLIC_PAUSES = Object.keys(ADAPTIVE_PAUSES).filter(function (k) { return k !== 'short'; });
   var EASE = { fade: 0.4, dur: 0.6, focus: 0.6, cam: 1.2, set: 1.4 };
   F.filmTiming = TIMING;
   F.filmLegacyTiming = LEGACY_TIMING;
@@ -154,13 +155,13 @@
   }
   function normPause(v, where) {
     if (v == null || v === '') return { kind: 'auto', name: null, val: 0 };
-    if (typeof v === 'boolean') throw new Error(where + ': pause must be seconds >= 0 or ' + Object.keys(ADAPTIVE_PAUSES).join('|') + ', not ' + v);
+    if (typeof v === 'boolean') throw new Error(where + ': pause must be seconds >= 0 or ' + PUBLIC_PAUSES.join('|') + ', not ' + v);
     if (typeof v === 'string') {
       if (has(ADAPTIVE_PAUSES, v)) return { kind: 'name', name: v, val: ADAPTIVE_PAUSES[v] };
-      throw new Error(where + ': unknown pause "' + v + '"; use seconds or one of: ' + Object.keys(ADAPTIVE_PAUSES).join(', '));
+      throw new Error(where + ': unknown pause "' + v + '"; use seconds or one of: ' + PUBLIC_PAUSES.join(', '));
     }
     var n = +v;
-    if (!isFinite(n) || n < 0) throw new Error(where + ': pause must be seconds >= 0 or ' + Object.keys(ADAPTIVE_PAUSES).join('|'));
+    if (!isFinite(n) || n < 0) throw new Error(where + ': pause must be seconds >= 0 or ' + PUBLIC_PAUSES.join('|'));
     return { kind: 'num', name: null, val: n };
   }
   function normBeat(b, where) {
@@ -265,7 +266,7 @@
     else { tier = 'bridge'; target = ADAPTIVE_PAUSES.bridge; }
     if (isLastInShot && isCutNext && !sh.card) {
       tier = tier === 'term' ? 'cut+term' : 'cut';
-      target = Math.max(target, 2.50);
+      target = Math.max(target, ADAPTIVE_PAUSES.cut);
     }
     return { tier: tier, target: clamp(target, ADAPTIVE_PAUSES.bridge, TIMING.maxGap) };
   }
@@ -281,9 +282,8 @@
       var nm = b.pauseName, tgt = ADAPTIVE_PAUSES[nm];
       var cap = nm === 'think' ? TIMING.thinkMax : TIMING.maxGap;
       if (isLastInShot && isCutNext && !sh.card && nm !== 'think') {
-        if (nm === 'land' || nm === 'breath') tgt = Math.max(tgt, 2.65);
-        else if (nm === 'cut') tgt = Math.max(tgt, 2.55);
-        else tgt = Math.max(tgt, 2.50);
+        if (nm === 'land' || nm === 'breath') tgt = Math.max(tgt, ADAPTIVE_PAUSES.breath);
+        else tgt = Math.max(tgt, ADAPTIVE_PAUSES.cut);
       }
       var expTgt = clamp(tgt, 0.4, cap);
       if (expTgt < auto.target - 1e-6) {
@@ -331,7 +331,7 @@
         sceneVis = {};
       }
       var nextSh = L.shots[i + 1], isCutNext = !!nextSh && !(name && nextSh.scene === name);
-      var t = 0, endHold = 0;
+      var t = 0, endHold = 0, silSinceVoice = null;
       var beats = sh._beats.map(function (b, m) {
         var key = F.filmBeatKey(sh.id, m), a = durs[key];
         a = a != null && isFinite(a) && +a > 0 ? +a : null;
@@ -353,12 +353,28 @@
         }
         if (!b.say) {
           var autoSil = inferAutoTier(b, sh, sceneVis, isLastInShot, isCutNext);
-          var silAutoTarget = (isLastInShot && sh.think > 0) ? Math.max(autoSil.target, clamp(+sh.think, TIMING.thinkMin, TIMING.thinkMax)) : autoSil.target;
+          var clampedThinkSil = (isLastInShot && sh.think > 0) ? clamp(+sh.think, TIMING.thinkMin, TIMING.thinkMax) : 0;
+          var silAutoTarget = clampedThinkSil > 0 ? Math.max(autoSil.target, clampedThinkSil) : autoSil.target;
           var silentDur = b.pauseKind === 'num' ? b.pause : b.pauseKind === 'name' ? b.pause : TIMING.est;
           silentDur = Math.max(TIMING.silentMin, silentDur, maxSetEndOf(b));
+          if (silSinceVoice != null) silSinceVoice += silentDur;
+          var silTier = clampedThinkSil > 0 ? 'think' : 'silent';
+          var silSource = clampedThinkSil > 0 ? 'shot:think' : 'silent';
+          var silNote = (clampedThinkSil > 0 && Math.abs(clampedThinkSil - +sh.think) > 1e-6) ? 'from ' + sh.think : null;
+          if (isLastInShot) {
+            var baseHoldSil = isCutNext ? TIMING.cutHold : TIMING.hold;
+            var hasNextVoicedSil = !!(nextSh && nextSh._beats[0] && nextSh._beats[0].say);
+            var nextLeadSil = hasNextVoicedSil ? (nextSh.card ? TIMING.leadCard : (isCutNext ? TIMING.leadScene : TIMING.leadBeat)) : 0;
+            if (clampedThinkSil > 0) {
+              var priorSil = silSinceVoice != null ? silSinceVoice : silentDur;
+              endHold = Math.max(baseHoldSil, clampedThinkSil - priorSil - nextLeadSil);
+            } else {
+              endHold = baseHoldSil;
+            }
+          }
           var oSil = { m: m, key: key, say: b.say, words: 0, audio: null, lead: 0, start: t, dur: silentDur, b: b,
-            pauseTier: 'silent', pauseSource: 'silent', pauseNote: null, ignoredPause: null, byMin: false,
-            targetHeard: null, heardGap: null, _postVoice: 0, _target: silAutoTarget, _autoTarget: silAutoTarget, _cap: TIMING.maxGap };
+            pauseTier: silTier, pauseSource: silSource, pauseNote: silNote, ignoredPause: null, byMin: false,
+            targetHeard: null, heardGap: null, _postVoice: 0, _target: silAutoTarget, _autoTarget: silAutoTarget, _cap: clampedThinkSil > 0 ? TIMING.thinkMax : TIMING.maxGap };
           t += silentDur;
           updateSceneVis(sceneVis, b);
           return oSil;
@@ -411,6 +427,7 @@
           heardGap = +(TIMING.edgePad + postVoice + endHold + nextLead).toFixed(3);
         }
         var d = lead + speechDur + postVoice;
+        silSinceVoice = TIMING.edgePad + postVoice;
         var o = { m: m, key: key, say: b.say, words: words, audio: a, lead: lead, start: t, dur: d, b: b,
           pauseTier: inf.tier, pauseSource: inf.source, pauseNote: inf.note, ignoredPause: inf.ignoredPause, byMin: false,
           targetHeard: targetHeard, heardGap: heardGap, _postVoice: postVoice, _target: inf.target, _autoTarget: inf.target, _cap: inf.cap };
@@ -451,7 +468,19 @@
         if (!V.bt.say) continue;
         var ni = -1;
         for (var fj = fi + 1; fj < flat.length; fj++) { if (flat[fj].bt.say) { ni = fj; break; } }
-        if (ni < 0) { V.bt.heardGap = null; V.bt.targetHeard = null; continue; }
+        if (ni < 0) {
+          if (V.rs.sh.think > 0 && V.bt.m === V.rs.beats.length - 1 && V.rs.i < rawShots.length - 1) {
+            var trailSpan = V.bt._postVoice + V.rs.hold;
+            for (var ti = V.rs.i + 1; ti < rawShots.length; ti++) trailSpan += rawShots[ti].dur;
+            var trailMiss = V.bt._target - (TIMING.edgePad + trailSpan);
+            if (trailMiss > 1e-6) {
+              V.rs.endHold = V.rs.hold + trailMiss;
+              V.rs.dur = Math.max(V.rs.sh.min || TIMING.min, V.rs.t + V.rs.endHold);
+              V.rs.hold = V.rs.dur - V.rs.t;
+            }
+          }
+          V.bt.heardGap = null; V.bt.targetHeard = null; continue;
+        }
         var W = flat[ni];
         if (ni === fi + 1) {
           if (V.rs !== W.rs) {
@@ -1080,7 +1109,7 @@
       }
       if (st2.length) warn.push({ rule: 'stackedParts', parts: st2.join(', ') });
       var sw = bt.words;
-      if (sw > LIMIT.say) warn.push({ rule: 'sayLength', words: sw, want: '1..' + LIMIT.say });
+      if (sw > LIMIT.say) warn.push({ rule: 'sayLength', words: sw, want: '<= ' + LIMIT.say });
       /* V4 anti-burdening frame hints (warn only, non-card beats): heavyReveal, opposingReveal, eqDump */
       var newEqSteps = 0;
       if (!sh.card) {

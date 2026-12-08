@@ -6,10 +6,10 @@ rungs:     vector as right+up arrow (0) -> 2x2 matrix columns as landing spots o
 toy:       A = [[2, 1], [1, 2]] on [-4, 4] x [-4, 4]; intro vector (2, 1); ordinary (2, 0)->(4, 2) and (2, -1)->(3, 0); eigenvector 1 (1, 1)->(3, 3) and (-1, -1)->(-3, -3) with lambda = 3; eigenvector 2 (1, -1)->(1, -1) with lambda = 1; break case R = [[0, -1], [1, 0]] (90 deg rotation, 0 eigenvectors on the flat plane).
 picture:   A flat 2D coordinate grid on warm paper with violet input arrows, dashed direction tracks, and pink output arrows that either split off into a V (ordinary) or print plum along the same line (eigenvectors).
 chain:     build arrow from steps -> track where two one-step arrows land -> store landing columns in matrix -> combine columns on ordinary arrows (they turn) -> combine columns on diagonal arrows (they stay on line, stretching by lambda) -> test rotation (every arrow turns, zero eigenvectors) -> repeat matrix along eigenvector (predict multi-step growth directly).
-moments:   whole-grid morph from square to sheared diamond; ordinary arrow splitting away from its dashed line with a pink wedge; prediction pause then (1, 1) gliding straight to (3, 3) along its track; all three arrows transforming together; 90-degree rotation swinging every arrow off its line; repeated steps scaling 1 -> 3 -> 9 -> 27 in one jump.
+moments:   whole-grid morph from square to sheared diamond; ordinary arrow splitting away from its dashed line with a pink wedge; prediction pause then (1, 1) gliding straight to (3, 3) along its track; all three arrows transforming together; 90-degree rotation swinging every arrow off its line; wildlife-habitat vector gliding straight along its diagonal eigenvector track as yearly totals scale 1 -> 3 -> 9 to exact scale.
 terms:     vector (arrow made from right and up steps), matrix (two-column box recording where right and up steps land), eigenvector (nonzero vector kept on its own line by the matrix), eigenvalue (lambda, the stretch factor along that eigenvector's line).
 breaks:    Pure 90-degree rotation matrix R = [[0, -1], [1, 0]] swings every vector sideways off its dashed line, leaving zero eigenvectors on the flat plane.
-matters:   When a matrix is applied step after step to model growth or change, eigenvectors stay fixed in direction so repeated steps just multiply length by the eigenvalue (1 -> 3 -> 9 -> 27), letting you forecast far ahead without recomputing every twist.
+matters:   Forecasting wildlife populations split evenly between a north and south habitat: along the eigenvector line, each yearly matrix update keeps the balance fixed and multiplies the count by the eigenvalue (1 -> 3 -> 9), letting you predict future totals in one step.
 remember:  An eigenvector is a direction a matrix only stretches, letting you predict repeated steps along that line at a glance.
 */
 
@@ -53,7 +53,7 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
   var E1N = [-1, -1], AE1N = mul(A, E1N);
   var E2 = [1, -1], AE2 = mul(A, E2), L2 = 1;
   var R1 = [2, 0], R2 = [1, 1], R3 = [1, -1];
-  var POWS = [1, L1, L1 * L1, L1 * L1 * L1];
+  var POWS = [1, L1, L1 * L1];
 
   /* Shared left-stage 2D coordinate grid: [-4, 4] x [-4, 4] inside x: 180..940, y: 160..920 */
   var OX = 560, OY = 540, U = 95, DOM = 4;
@@ -249,8 +249,10 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
       var cur = lerpVec(U1, AU1, p1);
       safeArrow(S, OX, OY, gx(cur[0]), gy(cur[1]), { color: 'a1', w: 14, seed: 'u1o' });
     });
-    c.part('calc:1', function () {
-      L.eq(S, '2' + colTex(B1) + ' + 0' + colTex(B2), RX, 485, { size: 54 });
+    c.part('calc:1:set', function () {
+      L.eq(S, 'A' + colTex(U1) + ' = 2' + colTex(B1) + ' + 0' + colTex(B2), RX, 485, { size: 46 });
+    });
+    c.part('calc:1:res', function () {
       L.eq(S, '= ' + colTex(AU1), RX, 695, { size: 62 });
     });
     c.part('u2:in', function () {
@@ -265,8 +267,10 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
       var cur = lerpVec(U2, AU2, p2);
       safeArrow(S, OX, OY, gx(cur[0]), gy(cur[1]), { color: 'a1', w: 14, seed: 'u2o' });
     });
-    c.part('calc:2', function () {
-      L.eq(S, '2' + colTex(B1) + ' - 1' + colTex(B2), RX, 485, { size: 54 });
+    c.part('calc:2:set', function () {
+      L.eq(S, 'A' + colTex(U2) + ' = 2' + colTex(B1) + ' - 1' + colTex(B2), RX, 485, { size: 46 });
+    });
+    c.part('calc:2:res', function () {
       L.eq(S, '= ' + colTex(AU2), RX, 695, { size: 62 });
     });
   }
@@ -291,8 +295,10 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
       safeArrow(S, OX, OY, gx(cur[0]), gy(cur[1]), { color: 'a1', w: 15, seed: 'e1o' });
       safeArrow(S, OX, OY, gx(E1[0]), gy(E1[1]), { color: 'a2', w: 9, seed: 'e1io' });
     });
-    c.part('calc:pos', function () {
-      L.eq(S, colTex(B1) + ' + ' + colTex(B2), RX, 475, { size: 58 });
+    c.part('calc:pos:set', function () {
+      L.eq(S, 'A' + colTex(E1) + ' = ' + colTex(B1) + ' + ' + colTex(B2), RX, 475, { size: 50 });
+    });
+    c.part('calc:pos:res', function () {
       L.eq(S, '= ' + colTex(AE1), RX, 690, { size: 64 });
     });
     c.part('ev:neg:in', function () {
@@ -303,8 +309,10 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
       safeArrow(S, OX, OY, gx(cur[0]), gy(cur[1]), { color: 'a1', w: 15, seed: 'e1no' });
       safeArrow(S, OX, OY, gx(E1N[0]), gy(E1N[1]), { color: 'a2', w: 9, seed: 'e1nio' });
     });
-    c.part('calc:neg', function () {
-      L.eq(S, '-' + colTex(B1) + ' - ' + colTex(B2), RX, 485, { size: 54 });
+    c.part('calc:neg:set', function () {
+      L.eq(S, 'A' + colTex(E1N) + ' = -' + colTex(B1) + ' - ' + colTex(B2), RX, 485, { size: 46 });
+    });
+    c.part('calc:neg:res', function () {
       L.eq(S, '= ' + colTex(AE1N), RX, 690, { size: 62 });
     });
     c.part('term:ev', function () {
@@ -337,8 +345,10 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
       safeArrow(S, OX, OY, gx(cur[0]), gy(cur[1]), { color: 'a1', w: 15, seed: 'e2o' });
       safeArrow(S, OX, OY, gx(E2[0]), gy(E2[1]), { color: 'a2', w: 9, seed: 'e2io' });
     });
-    c.part('calc', function () {
-      L.eq(S, colTex(B1) + ' - ' + colTex(B2), RX, 480, { size: 58 });
+    c.part('calc:set', function () {
+      L.eq(S, 'A' + colTex(E2) + ' = ' + colTex(B1) + ' - ' + colTex(B2), RX, 480, { size: 50 });
+    });
+    c.part('calc:res', function () {
       L.eq(S, '= ' + colTex(AE2), RX, 690, { size: 64 });
     });
     c.part('val', function () {
@@ -479,37 +489,61 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
     });
   }
 
-  /* ------------------------------------------------------------------ Scene 9: Why it matters — repeated steps forecast */
+  /* ------------------------------------------------------------------ Scene 9: Why it matters — wildlife habitat forecasting (100% computed to scale) */
   function drawMatters(S, c) {
     var L = F.look;
     var st = c.v('st', 0);
-    var BASEY = 760, XS = [480, 800, 1120, 1440], HS = [36, 100, 220, 390], BW = 136;
+    var PX = 330, PY = 280, PW = 500, PH = 500, DOMM = 10;
+    var BASEY = PY + PH;
+    var XS = [1100, 1340, 1580], BW = 120, BAR_MAX_H = 450, MAX_POW = POWS[POWS.length - 1];
+    function mx(v) { return PX + (v / DOMM) * PW; }
+    function my(v) { return BASEY - (v / DOMM) * PH; }
+    function barH(v) { return (v / MAX_POW) * BAR_MAX_H; }
 
-    c.part('mhead', function () {
-      L.eq(S, 'A = ' + matTex(A), 480, 235, { size: 58 });
-    });
-    c.part('start', function () {
-      L.axes(S, { x: XS[0], y: 310, w: XS[3] - XS[0], h: BASEY - 310 }, {
-        x: { dom: [0, 3], ticks: [0, 1, 2, 3], label: 'steps', at: 'under' },
+    c.part('mgrid', function () {
+      c.dim(0.16, function () {
+        [3, 9].forEach(function (v, idx) {
+          L.line(S, mx(v), PY, mx(v), BASEY, { color: 'a2', w: 2, lint: false, seed: 'mgv' + idx });
+          L.line(S, PX, my(v), PX + PW, my(v), { color: 'a2', w: 2, lint: false, seed: 'mgh' + idx });
+        });
+      });
+      L.axes(S, { x: PX, y: PY, w: PW, h: PH }, {
+        x: { dom: [0, DOMM], ticks: [0, 3, 9], label: 'north', at: 'under' },
+        y: { dom: [0, DOMM], ticks: [0, 3, 9], label: 'south' }
+      });
+      L.line(S, mx(0), my(0), mx(DOMM), my(DOMM), { color: 'a2', w: 'guide', lint: false, seed: 'mtrack' });
+      L.axes(S, { x: XS[0], y: 310, w: XS[2] - XS[0], h: BASEY - 310 }, {
+        x: { dom: [0, 2], ticks: [0, 1, 2], label: 'years', at: 'under' },
         y: false
       });
-      L.block(S, XS[0] - BW / 2, BASEY - HS[0], BW, HS[0], { color: 'a2', seed: 'mb0' });
-      L.num(S, fmt(POWS[0], 0), XS[0], BASEY - HS[0] - 52, { size: 74, color: 'a2' });
     });
-    c.part('steps', function () {
-      for (var k = 1; k <= 3; k++) {
+    c.part('mstart', function () {
+      safeArrow(S, mx(0), my(0), mx(POWS[0]), my(POWS[0]), { color: 'a2', w: 9, seed: 'mv0' });
+      L.disc(S, mx(POWS[0]), my(POWS[0]), 9, { color: 'a2', seed: 'md0' });
+      var h0 = barH(POWS[0]);
+      L.block(S, XS[0] - BW / 2, BASEY - h0, BW, h0, { color: 'a2', seed: 'mb0' });
+      L.num(S, fmt(POWS[0], 0), XS[0], BASEY - h0 - 48, { size: 68, color: 'a2' });
+    });
+    c.part('mstep', function () {
+      var cur = Math.pow(L1, st);
+      safeArrow(S, mx(0), my(0), mx(cur), my(cur), { color: 'a1', w: 14, seed: 'mv1' });
+      safeArrow(S, mx(0), my(0), mx(POWS[0]), my(POWS[0]), { color: 'a2', w: 9, seed: 'mv0b' });
+      if (st >= 0.95) L.disc(S, mx(POWS[1]), my(POWS[1]), 10, { color: 'a1', seed: 'md1' });
+      if (st >= 1.95) L.disc(S, mx(POWS[2]), my(POWS[2]), 11, { color: 'a1', seed: 'md2' });
+      for (var k = 1; k < POWS.length; k++) {
         var frac = Math.max(0, Math.min(1, st - (k - 1)));
         if (frac <= 0.01) continue;
-        var h = HS[k] * frac;
+        var h = barH(POWS[k]) * frac;
         L.block(S, XS[k] - BW / 2, BASEY - h, BW, h, { color: 'a1', seed: 'mb' + k });
         if (frac > 0.6) {
-          L.num(S, fmt(POWS[k], 0), XS[k], BASEY - h - 52, { size: 78, color: 'a1' });
+          L.num(S, fmt(POWS[k], 0), XS[k], BASEY - h - 48, { size: 72, color: 'a1' });
         }
       }
     });
-    c.part('jump', function () {
-      L.arrow(S, XS[0] + 40, BASEY - HS[0] - 110, XS[3] - 90, BASEY - HS[3] - 25, { color: 'a2', w: 'data', bend: -0.14, seed: 'mjump' });
-      L.eq(S, '\\times 3 \\; \\text{EACH STEP}', 1080, 235, { size: 56 });
+    c.part('mjump', function () {
+      L.label(S, 'EIGENVECTOR LINE', PX + PW * 0.72, 200, { size: 40 });
+      L.arrow(S, XS[0] + 24, BASEY - barH(POWS[0]) - 108, XS[2] - 78, BASEY - barH(POWS[2]) - 18, { color: 'a2', w: 'data', bend: -0.14, seed: 'mjump' });
+      L.eq(S, '\\times ' + fmt(L1, 0) + ' \\; \\text{EACH YEAR}', XS[1], 200, { size: 52 });
     });
   }
 
@@ -653,9 +687,14 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
             focus: 'u1:in'
           },
           {
-            say: 'Because each step lands on its column, ' + words(fmt(U1[0], 0)) + ' right steps double column one to reach ' + words(fmt(AU1[0], 0)) + ' and ' + words(fmt(AU1[1], 0)) + '.',
-            show: 'calc:1',
-            focus: ['mat', 'calc:1']
+            say: 'Because each step lands on its column, ' + words(fmt(U1[0], 0)) + ' right steps take ' + words(fmt(U1[0], 0)) + ' copies of column one and none of column two.',
+            show: 'calc:1:set',
+            focus: ['mat', 'calc:1:set']
+          },
+          {
+            say: 'That doubling lands the output at ' + words(fmt(AU1[0], 0)) + ' right and ' + words(fmt(AU1[1], 0)) + ' up.',
+            show: 'calc:1:res',
+            focus: 'calc:1'
           },
           {
             say: 'Watch the pink output swing upward off that dashed track, turning through a clear angle.',
@@ -679,8 +718,13 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
           },
           {
             say: 'Here we take ' + words(fmt(U2[0], 0)) + ' copies of column one, then subtract one copy of column two.',
-            show: 'calc:2',
-            focus: ['mat', 'calc:2']
+            show: 'calc:2:set',
+            focus: ['mat', 'calc:2:set']
+          },
+          {
+            say: 'Combining those two columns gives an output at ' + words(fmt(AU2[0], 0)) + ' right and ' + words(fmt(AU2[1], 0)) + ' up.',
+            show: 'calc:2:res',
+            focus: 'calc:2'
           },
           {
             say: 'Again the pink arrow swings up off its dashed line, flattening onto the horizontal axis.',
@@ -724,8 +768,13 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
         beats: [
           {
             say: 'Because this vector takes one copy of each column, we add both columns straight together.',
-            show: 'calc:pos',
-            focus: ['mat', 'calc:pos']
+            show: 'calc:pos:set',
+            focus: ['mat', 'calc:pos:set']
+          },
+          {
+            say: 'Adding them gives ' + words(fmt(AE1[0], 0)) + ' right and ' + words(fmt(AE1[1], 0)) + ' up, lying directly along that same diagonal.',
+            show: 'calc:pos:res',
+            focus: 'calc:pos'
           },
           {
             say: 'Watch the pink arrow glide straight outward along the exact same diagonal line, never turning.',
@@ -755,9 +804,19 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
             focus: 'ev:neg:in'
           },
           {
-            say: 'Once again it stays right on the track, stretching backward by the exact same factor of ' + words(fmt(L1, 0)) + '.',
-            show: ['ev:neg:out', 'calc:neg'],
-            focus: ['ev:neg', 'calc:neg'],
+            say: 'Because it points backward along both axes, we subtract one copy of each column.',
+            show: 'calc:neg:set',
+            focus: ['mat', 'calc:neg:set']
+          },
+          {
+            say: 'That sum lands at ' + words(fmt(AE1N[0], 0)) + ' and ' + words(fmt(AE1N[1], 0)) + ', pointing the exact same backward way.',
+            show: 'calc:neg:res',
+            focus: 'calc:neg'
+          },
+          {
+            say: 'Once again the pink arrow glides right along the track, stretching backward by the exact same factor of ' + words(fmt(L1, 0)) + '.',
+            show: 'ev:neg:out',
+            focus: 'ev:neg',
             set: { p2: 1, over: 1.8 },
             pause: 'land'
           },
@@ -800,8 +859,13 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
         beats: [
           {
             say: 'Here we take one copy of the first column and subtract one copy of the second.',
-            show: 'calc',
-            focus: ['mat', 'calc']
+            show: 'calc:set',
+            focus: ['mat', 'calc:set']
+          },
+          {
+            say: 'That subtraction returns ' + words(fmt(AE2[0], 0)) + ' right and ' + words(fmt(Math.abs(AE2[1]), 0)) + ' down, the exact vector we started with.',
+            show: 'calc:res',
+            focus: 'calc'
           },
           {
             say: 'As the whole grid stretches diagonally, this eigenvector neither turns nor grows, staying right on itself.',
@@ -951,22 +1015,22 @@ remember:  An eigenvector is a direction a matrix only stretches, letting you pr
         draw: drawMatters,
         beats: [
           {
-            say: 'So why do eigenvectors matter in real work? Imagine applying our same matrix step after step to model growth.',
-            show: ['mhead', 'start'],
-            focus: 'start'
+            say: 'So when a matrix does have an eigenvector, it helps forecast wildlife populations split evenly between a north and south habitat.',
+            show: ['mgrid', 'mstart'],
+            focus: 'mstart'
           },
           {
-            say: 'Along our eigenvector, the direction never turns, so each step multiplies its length by the eigenvalue ' + words(fmt(L1, 0)) + '.',
-            show: 'steps',
-            focus: 'steps',
-            set: { st: 3, over: 2.4 },
+            say: 'Because this vector lies on our eigenvector line, each yearly update keeps both habitats balanced and multiplies the count by ' + words(fmt(L1, 0)) + '.',
+            show: 'mstep',
+            focus: 'mstep',
+            set: { st: 2, over: 2.2 },
             pause: 'land'
           },
           {
-            say: 'That lets scientists and engineers jump straight to step ten or step one hundred without computing every twist in between.',
-            show: 'jump',
-            focus: ['steps', 'jump'],
-            cam: { on: [960, 540], z: 1.3 },
+            say: 'Instead of re-running the matrix year after year, you can predict future wildlife totals in one step using the eigenvalue alone.',
+            show: 'mjump',
+            focus: ['mstep', 'mjump'],
+            cam: { on: [960, 535], z: 1.3 },
             pause: 'land'
           }
         ]

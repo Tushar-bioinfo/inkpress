@@ -3,7 +3,7 @@
 
 export const BRIDGE_CUES = /\b(now|next|then|so|but|yet|still|that|this|these|those|same|our|carry|bring|back|again|once|with|after|before|could|does|what|how|why|here|let us|both|first|when)\b/i;
 
-export const STALE_PHRASES = /\b(the books call|most people guess|let's dive in|here's the kicker|the beauty is|mind-blowing|simply put|surprisingly|counterintuitively|paradoxically)\b/i;
+export const STALE_PHRASES = /\b(the books call|most people guess|let['’]s dive in|here['’]s the kicker|the beauty is|mind-blowing|simply put|surprisingly|counterintuitively|paradoxically)\b/i;
 
 export const LABEL_COLON = /^(?:step\s+\w+|the\s+(?:answer|result|rule|secret|key|trick|fix|catch)):\s/i;
 

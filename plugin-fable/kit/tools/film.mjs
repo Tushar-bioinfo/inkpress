@@ -791,7 +791,7 @@ function writeScript(fp, info, lints, rows, total, by) {
   const esc = (x) => String(x == null ? '' : x).replace(/\|/g, '\\|');
   const camTxt = (c) => !c ? '' : c.wide ? 'wide' : c.point ? `[${c.point.join(', ')}]${c.z != null ? ' z ' + c.z : ''}` : `on ${c.keys.join('+')}${c.fit != null ? ' fit ' + c.fit : ''}${c.z != null ? ' z ' + c.z : ''}`;
   const lintOf = (i, m) => lints.find((l) => l && l.i === i && l.m === m) || {};
-  const lookName = `Overprint (${info.theme === 'riso-night' ? 'night' : 'day'})`;
+  const lookName = `Overprint (${info.theme === 'night' || info.theme === 'riso-night' ? 'night' : 'day'})`;
   const md = [`# ${info.name} — script`, '', `Look ${lookName}, ${info.shots.length} shots, ${rows.length} beats, ${total.toFixed(1)} s. Written by ${by}.`, '',
     '| shot | beat | at s | say | show | focus | cam | on screen |', '|---|---|---|---|---|---|---|---|',
     ...rows.map((c) => `| ${c.bt.m === 0 ? `${c.s.i + 1} ${esc(c.s.id)}${c.s.scene ? ' (' + esc(c.s.scene) + ')' : ''}` : ''} | ${c.bt.m + 1} | ${c.at.toFixed(1)} | ${esc(c.bt.say)} | ${esc((c.bt.show || []).join(', '))}${c.bt.hide && c.bt.hide.length ? ' −' + esc(c.bt.hide.join(', ')) : ''} | ${c.bt.focus === undefined ? '' : c.bt.focus === null ? 'all' : esc(c.bt.focus.join(', '))} | ${esc(camTxt(c.bt.cam))} | ${esc((lintOf(c.s.i, c.bt.m).screen || []).join(' · ')) || '—'} |`)].join('\n') + '\n';

@@ -198,6 +198,7 @@ const fm = F.film({
 });
 ok(fm.pronounce && fm.pronounce.Balochistan === 'buh-loh-chi-stahn', 'pronounce stored on film');
 ok(throws(() => F.film({ id: 'badp', shots: [{ id: 's', draw, say: 'Hi', pause: 'huge' }] }), /unknown pause "huge"/), 'unknown pause name refused');
+ok(throws(() => F.film({ id: 'badp2', shots: [{ id: 's', draw, say: 'Hi', pause: 'huge' }] }), /^(?!.*\bshort\b)/), 'unknown pause error omits unlisted legacy "short"');
 ok(throws(() => F.film({ id: 'badt', shots: [{ id: 's', draw, say: 'Hi', think: -1 }] }), /think must be seconds/), 'negative think refused');
 ok(throws(() => F.film({ id: 'badpr', pronounce: 'nope', shots: [{ id: 's', draw, say: 'Hi' }] }), /pronounce must be an object/), 'non-object pronounce refused');
 
@@ -280,6 +281,7 @@ F.film({ id: 'v4lint', name: 'V4 Lint', shots: [
     { say: 'Compare four, one, three, and six.', focus: 'p' },
     { say: 'Move one right and one up on a two by two matrix.', focus: 'p' },
     { say: 'Step two: the books call this a score.', focus: 'p' },
+    { say: 'Let’s dive in right away.', focus: 'p' },
   ] },
   { id: 's2', scene: 'b', draw, beats: [
     { say: 'Collect every student product into a clean bucket.', show: 'bkt' },
@@ -295,6 +297,8 @@ ok(byRule('unbridgedScene').length === 1 && byRule('unbridgedScene')[0].at === '
 ok(byRule('termWithNew').length === 1 && byRule('termWithNew')[0].at === '02.6 s1', 'termWithNew fires when term:dev shown with another new part', byRule('termWithNew'));
 ok(byRule('staleLingo').some((p) => p.at === '02.7 s1' && /gap/.test(p.msg)), 'staleLingo catches conditional nickname "gap" when film uses "deviation"', byRule('staleLingo'));
 ok(byRule('staleLingo').some((p) => p.at === '02.12 s1'), 'staleLingo catches stock phrase / label-colon opener', byRule('staleLingo'));
+ok(byRule('staleLingo').some((p) => p.at === '02.13 s1'), 'staleLingo catches curly-apostrophe contraction ("Let’s dive in")', byRule('staleLingo'));
+ok(byRule('filmSize').some((p) => /expand|calm steps/i.test(p.msg) && !/make a series/i.test(p.msg)), 'short film filmSize warns to expand/add calm steps, not make a series', byRule('filmSize'));
 ok(byRule('sayRecital').length === 3 && !byRule('sayRecital').some((p) => p.at === '02.11 s1'), 'sayRecital catches "Two times two is four", "Twelve divided by six is two", "four, one, three, and six", quiet on "one right and one up / two by two matrix"', byRule('sayRecital'));
 ok(pl4.rows[0].includes('gap 1.85s(see)') && pl4.rows[pl4.rows.length - 1].includes('end hold'), 'plan rows show gap tier and end hold on last beat', [pl4.rows[0], pl4.rows[pl4.rows.length - 1]]);
 ok(typeof pl4.stats.medianWords === 'number' && typeof pl4.stats.flowPct === 'number' && pl4.stats.pauseMin >= 1.50, 'plan stats include medianWords, flowPct, pauseMin/Max', pl4.stats);
@@ -407,7 +411,58 @@ ok(!('filmLead' in F), 'dead Fable.filmLead removed');
     { id: 's2', scene: 'b', draw, beats: [{ say: '', pause: 0.5 }, { say: 'Start scene two.' }] }
   ] });
   const iR8b = F.filmInfo('adR8b', { 's1.1': 2, 's2.2': 2 });
-  ok(near(iR8b.shots[0].beats[0].heardGap, 2.50) && near(heard(iR8b, 0, 0, 1, 1), 2.50), 'Rule 8: cross-shot voiced -> silent -> voiced reaches 2.50 s cut target', [iR8b.shots[0].beats[0].heardGap, heard(iR8b, 0, 0, 1, 1)]);
+  ok(near(iR8b.shots[0].beats[0].heardGap, 2.55) && near(heard(iR8b, 0, 0, 1, 1), 2.55), 'Rule 8: cross-shot voiced -> silent -> voiced reaches 2.55 s cut target', [iR8b.shots[0].beats[0].heardGap, heard(iR8b, 0, 0, 1, 1)]);
+
+  /* Rule 8c: silent-ending shots (voiced -> silent) honor think: 4 and give clean hold without think */
+  F.film({ id: 'adSilThink', shots: [
+    { id: 's1', scene: 'a', think: 4, draw, beats: [
+      { say: 'Pause and predict what happens next.', show: 'p' },
+      { say: '', pause: 0.5 }
+    ] },
+    { id: 's2', scene: 'b', draw, say: 'Now watch the answer.' }
+  ] });
+  const iSilT = F.filmInfo('adSilThink', { 's1.1': 2, 's2.1': 2 });
+  ok(near(iSilT.shots[0].beats[0].heardGap, 4.00) && near(heard(iSilT, 0, 0, 1, 0), 4.00) && iSilT.shots[0].hold >= T.cutHold,
+    'Silent-ending shot with think: 4 before cut holds full 4.00 s heard gap', [iSilT.shots[0].hold, iSilT.shots[0].beats[0].heardGap]);
+
+  F.film({ id: 'adSilEndThink', shots: [
+    { id: 's1', scene: 'a', think: 4, draw, beats: [
+      { say: 'Final question before the end.', show: 'p' },
+      { say: '', pause: 0.5 }
+    ] }
+  ] });
+  const iSilEndT = F.filmInfo('adSilEndThink', { 's1.1': 2 });
+  const tailSilEndT = T.edgePad + (iSilEndT.shots[0].dur - (iSilEndT.shots[0].beats[0].lead + iSilEndT.shots[0].beats[0].audio));
+  ok(near(tailSilEndT, 4.00) && iSilEndT.shots[0].hold >= 2.5,
+    'Film ending on silent beat with think: 4 honors full 4.00 s post-speech think', [iSilEndT.shots[0].hold, tailSilEndT]);
+
+  F.film({ id: 'adSilNoThink', shots: [
+    { id: 's1', scene: 'a', draw, beats: [
+      { say: 'Look at this first view.', show: 'p' },
+      { say: '', pause: 0.5 }
+    ] },
+    { id: 's2', scene: 'b', draw, beats: [
+      { say: 'Look at this final view.', show: 'q' },
+      { say: '', pause: 0.5 }
+    ] }
+  ] });
+  const iSilNoT = F.filmInfo('adSilNoThink', { 's1.1': 2, 's2.1': 2 });
+  ok(near(iSilNoT.shots[0].hold, T.cutHold) && near(iSilNoT.shots[1].hold, T.hold),
+    'Silent-ending shots without think get clean 1.2 s cutHold before cut and 0.9 s hold at end', [iSilNoT.shots[0].hold, iSilNoT.shots[1].hold]);
+
+  F.film({ id: 'legSilThink', pace: 'legacy', shots: [
+    { id: 's1', scene: 'a', think: 4, draw, beats: [
+      { say: 'Legacy question before silent beat.', show: 'p' },
+      { say: '' }
+    ] },
+    { id: 's2', scene: 'b', draw, beats: [
+      { say: 'Legacy final beat before silent.', show: 'q' },
+      { say: '' }
+    ] }
+  ] });
+  const iLegSil = F.filmInfo('legSilThink', { 's1.1': 2, 's2.1': 2 });
+  ok(near(iLegSil.shots[0].hold, LT.maxGap) && near(iLegSil.shots[1].hold, T.hold),
+    'Legacy silent-ending shots honor thinkMin..maxGap (2.77 s) and clean 0.9 s end hold', [iLegSil.shots[0].hold, iLegSil.shots[1].hold]);
 
   /* Rule 9: explicit pause can only raise, never lower */
   F.film({ id: 'adR9', shots: [

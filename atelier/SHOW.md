@@ -3,6 +3,58 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## `fable/v4-teaching` — Smart Adaptive Pauses, V4 Teaching Lints, Lean Docs, `eigenvectors` Example & Zero-Stale Gate
+
+Built on `fable/kokoro-say` (`d1b3336`), reviewed by Primary Thinker (Fable 5.2 High) + 4-film Sonnet 5.5 golden critic calibration, with all 5 must-fixes, 7 minor fixes, and 4 critic rubric calibrations applied.
+
+### 1. Smart Adaptive Pause Engine — Heard-Gap Parity Table
+Every beat's silence is automatic from its visual load (`edgePad = 0.06 s` included in heard gap; explicit `pause` can only raise, never lower; silent-ending shots honor `think` `3.50–4.50 s` and give clean `0.90 s` / `1.20 s` end holds — verified across 6,000 random films / 5,274 silent-ending shots / 13,997 voiced pairs with `0` fails):
+
+| Beat load / tier | Trigger | Target heard gap | Measured `heardGap` | Parity |
+|---|---|---:|---:|---|
+| `bridge` | voice-only continuation | `1.50 s` | `1.50 s` | exact (`0.000 s`) |
+| `known` | focus on already-visible part | `1.65 s` | `1.65 s` | exact (`0.000 s`) |
+| `see` | `show`, `hide`, card, or newly focused part | `1.85 s` | `1.85 s` | exact (`0.000 s`) |
+| `anim` | `set` motion or `cam` move | `2.00 s` | `2.00 s` | exact (`0.000 s`) |
+| `term` | `term` or `term:<x>` naming part | `2.15 s` | `2.15 s` | exact (`0.000 s`) |
+| `land` | explicit `pause: 'land'` | `2.45 s` | `2.45 s` | exact (`0.000 s`) |
+| `cut` | scene cut (`ADAPTIVE_PAUSES.cut`) | `2.55 s` | `2.55 s` | exact (`0.000 s`) |
+| `cut + land` | explicit `land` / `breath` at scene cut | `2.65 s` | `2.65 s` | exact (`0.000 s`) |
+| `think` | shot-level `think` (clamped `3.50–4.50 s`) | `3.50 s` | `3.50 s` | exact (`0.000 s`) |
+
+### 2. Reference Film `plugin-fable/examples/eigenvectors.js` — Split Calculations & To-Scale `matters` Stills
+- `fable plan eigenvectors`: **18 shots, 62 beats, est 538.3 s (breath 24%) | 0 fail, 0 warn** (`median 15 words/beat`, `flow 93%`, pauses `1.85..3.50 s`, `1 think`, `22/22` actions shown).
+- `fable check eigenvectors`: **57 ok, 0 allow, 0 fail, 5 warn** (framing hints only; **0 teaching warns**, **0 `eqDump`** with `eq steps max 1`, **0 `heavyReveal`**, **0 `opposingReveal`**).
+- All five calculations (`ord-horiz`, `ord-mix`, `eig1-reveal`, `eig1-name`, `eig2-action`) restore the full `A[v] = ...` setup and reveal setup and result in separate beats.
+- `matters-forecast` shows concrete wildlife-habitat forecasting (north vs south) with **100% computed, to-scale geometry** (`1 -> 3 -> 9`: exact `1:3:9` vector lengths on the dashed eigenvector line and exact `50 px : 150 px : 450 px` bars), zero untaught jargon, and zero new formulas.
+
+| What to inspect | Proof still (in research repo `atelier/v4/v4-teaching-proof/`) | Watch for |
+|---|---|---|
+| Split calculation (setup) | `atelier/v4/v4-teaching-proof/split-calc-setup.png` | Complete `A[2 0] = 2[2 1] + 0[1 2]` revealed alone (`eq steps max 1`) |
+| Split calculation (result) | `atelier/v4/v4-teaching-proof/split-calc-result.png` | `= [4 2]` lands cleanly on the next beat below the setup |
+| `matters` beat 1 (start) | `atelier/v4/v4-teaching-proof/matters-forecast-b1.png` | Balanced `(1, 1)` violet arrow on the dashed eigenvector track beside the Year 0 bar (`1`) |
+| `matters` beat 2 (scale) | `atelier/v4/v4-teaching-proof/matters-forecast-b2.png` | Pink arrow glides to `(9, 9)` along the eigenvector line as Year 1 (`3`) and Year 2 (`9`) bars rise to exact 1:3:9 scale |
+| `matters` beat 3 (forecast) | `atelier/v4/v4-teaching-proof/matters-forecast-b3.png` | Lean at `z: 1.3` with `EIGENVECTOR LINE` and `×3 EACH YEAR` jump arrow; zero text overlap or clipping |
+
+### 3. Four-Film V4 Teaching Lint Matrix (`planLint`)
+Run across the 4 Stage 1 / Stage 2 reference evaluations plus the V4 `eigenvectors` example:
+
+| Film | Shots / Beats | Est. length | Median words | Flow | Pause range | V4 teaching & plan warns |
+|---|---:|---:|---:|---:|---|---|
+| Stage 1 Neon `covariance` | 14 / 25 | 114.1 s | 6 | 55% | 1.85..2.65 s | `telegraphicRun: 1`, `unbridgedScene: 3` |
+| Stage 1 Opus `covariance` | 8 / 24 | 150.0 s | 10 | 81% | 1.85..2.65 s | `termWithNew: 1`, `manyNew: 1`, `noLean: 4` |
+| Stage 2 Neon `eigenvectors` | 17 / 53 | 450.7 s | 15 | 90% | 1.85..3.50 s | **0 warns** |
+| Stage 2 Opus `eigenvectors` | 19 / 60 | 524.8 s | 16 | 88% | 1.65..3.50 s | **0 teaching warns** (`noLean: 9` framing only) |
+| **V4 example `eigenvectors`** | **18 / 62** | **538.3 s** | **15** | **93%** | **1.85..3.50 s** | **0 fail, 0 warn** |
+
+### 4. Golden Critic Evaluation (`fable-critic.md`) & Zero-Stale Gate
+- **4-film Sonnet 5.5 critic evaluation** (`atelier/v4/critic-eval/RESULTS.md` in research repo): `fable-critic.md` caught every Stage 1 fault (telegraphic commands K5, skipped mean/denominator K1/K6, bundled contrasting cases K2, unmade products K1/K4, missing break & K7) and Stage 2's missing K7. Four rubric calibrations were applied directly to `plugin-fable/agents/fable-critic.md` (37 lines, under the 60-line cap): K4 accepts a bridge just before or just after the cut, term drift allows a tied picture word (like `"arrow"` for a vector) while failing vague nicknames, K6 scopes Zero-Assumption to topic-specific prerequisites, and K2 clarifies newly revealed opposing cases/regions. `plugin-fable/agents/fable-author.md` (29 lines) now includes a self-audit fallback when no subagent tool is available.
+- **Zero-stale gate (`node plugin-fable/test/stale.test.mjs`):** `PASS (0 hits, S1-S6 ok)`.
+- **Unit tests & docs:** `node plugin-fable/test/voice-teaching.test.mjs` (`243/243 ok`), `node ~/.claude/skills/studio/bin/studio.mjs guard check-docs` (`PASS`), and `studio verify unit` recorded after the final commit on `fable/v4-teaching`.
+- **Human-only North Star / manifest proposal:** `atelier/v4/NORTH-STAR-V4-PATCH.md` (preserves `"No file-size limit: picture quality comes first."` and documents lines 18 and 26 status).
+
+---
+
 ## `fable/evolve-kit-fixes` — field-note fixes from the v3 cold runs (axes, lens, carry, card, paper number, short-beat strip)
 
 Kit commits `79d3b79`..`bdf5f6f` on base `2c4c5c4`. Proof film: `atelier/probe-evolve-pa1/films/evolve-proof.js`

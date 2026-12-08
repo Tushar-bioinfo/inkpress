@@ -189,7 +189,9 @@ export function planLint(info, filmAllow) {
   const wps = info.timing?.wps || 2.4;
   const speechSecs = info.shots.reduce((a, s) => a + s.beats.reduce((x, b) => x + (b.audio != null ? b.audio : (b.words ? b.words / wps : 0)), 0), 0);
   const breathPct = secs > 0 ? Math.max(0, Math.round((secs - speechSecs) / secs * 100)) : 0;
-  if (secs < RANGE.secs[0] || secs > RANGE.secs[1]) {
+  if (secs < RANGE.secs[0]) {
+    add('film', 'warn', 'filmSize', `${secs.toFixed(0)} s (under ${RANGE.secs[0]} s); expand or add calm steps so nothing feels rushed`, fAllow);
+  } else if (secs > RANGE.secs[1]) {
     add('film', 'warn', 'filmSize', `${secs.toFixed(0)} s (${RANGE.secs.join('..')} s); make a series; never cut steps`, fAllow);
   }
   if (info.pace === 'legacy') add('film', 'warn', 'legacyPace', 'film uses legacy pace; omit pace for adaptive pauses', fAllow);

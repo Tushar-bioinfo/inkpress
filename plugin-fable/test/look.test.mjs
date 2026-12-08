@@ -198,6 +198,33 @@ try {
       return { wide: one('mean score'), narrow: one('mean') };`);
     ok(r.wide.spill === 0 && r.wide.size < r.wide.sz && r.wide.size >= 0.7 * r.wide.sz && r.wide.small === 0, "L.table: cell.draw({ kind: 'wash', text: 'rounded 2.81' }) on a column measured for 2.80 scales its type to fit: no spill", r.wide);
     ok(r.narrow.spill === 1 && r.narrow.size >= 40, 'L.table: a text that cannot fit at 0.7 x size (nor 40 px) is left, and textSpill names it', r.narrow);
+
+    /* ---------------- (10) the pink hero number: pink face, dark outline; a2, mix and paper as on the base commit */
+    for (const th of ['riso', 'riso-night']) {
+      r = await ev(`var s = K.stage('${th}'), S = s.S, b = s.L.num(S, '11.2', 960, 540, { size: 110, color: 'a1' }), ts = S.svg.querySelectorAll('text');
+        function tsp(t) { var q = t.querySelector('tspan'); return { fill: q.getAttribute('fill'), stroke: q.getAttribute('stroke'), sw: q.getAttribute('stroke-width'), join: q.getAttribute('stroke-linejoin') }; }
+        var m = s.L.num(K.stage('${th}').S, '11.2', 960, 540, { size: 110, color: 'a1', measure: true });
+        return { pattern: S.svg.querySelectorAll('pattern').length, n: ts.length, a: tsp(ts[0]), b: tsp(ts[1]), pink: S.col('a1'), ink: S.col('a2'), plates: b.plates,
+          texts: S.texts.length, color: S.texts[0].color, box: [b.x, b.w], mbox: [m.x, m.w], low: K.rules(S, 'lowContrast').length };`);
+      ok(r.pattern === 0 && r.n === 2 && r.plates === 2, `L.num a1 (${th}): no <pattern>, two texts`, r);
+      ok(r.a.fill === r.pink && !r.a.stroke, `L.num a1 (${th}): one filled pink text`, r.a);
+      ok(r.b.fill === 'none' && r.b.stroke === r.ink && +r.b.sw >= 3 && +r.b.sw <= 7 && r.b.join === 'round', `L.num a1 (${th}): one outline text (fill none, ink stroke 3..7 px, round joins)`, r.b);
+      ok(r.texts === 1 && r.color === r.ink && r.low === 0 && Math.abs(r.box[0] - r.mbox[0]) < 0.01 && Math.abs(r.box[1] - r.mbox[1]) < 0.01, `L.num a1 (${th}): the outline is the linted text; measure: true gives its box`, r);
+    }
+    r = await ev(`var s = K.stage(), out = {};
+      [40, 72, 110, 200, 400].forEach(function (sz) { var t = K.stage(); t.L.num(t.S, '7', 960, 540, { size: sz, color: 'a1' }); var q = t.S.svg.querySelectorAll('text');
+        out[sz] = { dx: +q[0].getAttribute('x') - +q[1].getAttribute('x'), sw: +q[1].querySelector('tspan').getAttribute('stroke-width') }; });
+      return out;`);
+    ok(Math.abs(r[72].dx - 2.16) < 0.06 && Math.abs(r[110].dx - 3.3) < 0.06 && Math.abs(r[200].dx - 6) < 0.06 && Math.abs(r[400].dx - 6) < 0.06 && Math.abs(r[40].dx - 2) < 0.06, 'L.num a1: the pink face is set off by MIS x clamp(size / 200, 1/3, 1)', r);
+    ok(r[72].sw === 3 && r[110].sw === 3.3 && r[200].sw === 6 && r[400].sw === 7, 'L.num a1: the outline is clamp(0.03 x size, 3, 7) px', r);
+    /* markup hashes of L.num '11.2' at 960, 540 drawn by the kit at fable/voice-providers (5b9fe85) */
+    const BASE_NUM = {"riso:a2:72":761993714,"riso:a2:110":119649694,"riso:a2:220":3010715181,"riso:paper:72":444276153,"riso:paper:110":3868817536,"riso:paper:220":1554570744,"riso:mix:72":761993714,"riso:mix:110":119649694,"riso:mix:220":3010715181,"riso-night:a2:72":3415340563,"riso-night:a2:110":3761499855,"riso-night:a2:220":1781578912,"riso-night:paper:72":141312516,"riso-night:paper:110":4279873065,"riso-night:paper:220":3448748449,"riso-night:mix:72":3415340563,"riso-night:mix:110":3761499855,"riso-night:mix:220":1781578912};
+    r = await ev(`var out = {};
+      ['riso', 'riso-night'].forEach(function (th) { ['a2', 'paper', 'mix'].forEach(function (c) { [72, 110, 220].forEach(function (sz) {
+        var s = K.stage(th); s.L.num(s.S, '11.2', 960, 540, { size: sz, color: c }); out[th + ':' + c + ':' + sz] = Fable.hash(s.S.svg.outerHTML); }); }); });
+      return out;`);
+    const diff = Object.keys(BASE_NUM).filter((k) => BASE_NUM[k] !== r[k]);
+    ok(diff.length === 0, "L.num a2, mix and paper: markup equal to the base commit's (day and night, 72 / 110 / 220 px)", diff);
   } finally { await b.close(); }
 
   /* ---------------- (9) a theme face that did not load fails the page */

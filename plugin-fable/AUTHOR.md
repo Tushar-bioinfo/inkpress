@@ -151,7 +151,7 @@ Every call takes `S` first and returns `{ x, y, w, h, cx, cy, r, b }`: lay out f
 | call | use; key options |
 |---|---|
 | `L.card(S, lines, { size })` | chapter card: 1–3 lines, 1–3 short words, centred |
-| `L.num(S, text, x, y, { size: 220, anchor, maxW, color, on })` | hero number; `y` = figure centre; `color: 'paper', on: <ink behind>` = one knock-out plate over a dark block |
+| `L.num(S, text, x, y, { size: 220, anchor, maxW, color, on })` | hero number; `y` = figure centre; `color: 'a1'` = pink face with a dark edge; `color: 'paper', on: <ink behind>` = one knock-out plate over a dark block |
 | `L.label(S, text, x, y, { size: 44, anchor, caps })` | name; CAPITALS unless `caps: false` (symbols, units, lower-case) |
 | `L.term(S, text, x, y, { size: 56 })` | textbook term: caps word on pink bar; terms only (§2) |
 | `L.tag(S, text, x, y)` | short lower-case pointer word |

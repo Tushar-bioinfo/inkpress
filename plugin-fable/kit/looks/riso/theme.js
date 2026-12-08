@@ -24,7 +24,8 @@
      L.G = 40, L.snap(v), L.union(box...)
      L.card(S, lines, { x=960, y=540, size, maxW=1560, color })          chapter card, centred, two plates
      L.num(S, text, x, y, { size=220, color='a2', anchor='middle', baseline='middle', maxW, on })   hero number, two plates;
-                                                                          color 'paper' = one knock-out plate (pass on: the ink under it)
+                                                                          color 'a1' = pink face, dark outline; color 'paper' =
+                                                                          one knock-out plate (pass on: the ink under it)
      L.label(S, text, x, y, { size=44, color='ink', anchor='middle', baseline='middle', caps=true, hand, on })
      L.tag(S, text, x, y, o)                                              short pointer word (label face, lower case, 46)
      L.eq(S, tex, x, y, { size=72, color='a2', anchor='middle', baseline='middle' })   bold KaTeX, centred on y
@@ -265,22 +266,26 @@
   function W(w) { return w === 'thin' ? 5 : w === 'guide' ? 4 : w === 'hair' ? 3 : typeof w === 'number' ? w : 12; }
 
   /* hero number. a2 (default): violet plate, pink plate under it at MIS -> plum core, a violet and a pink edge.
-     a1: the pink plate leads (flat) and the violet plate prints as a fine halftone of the same numeral. */
+     a1: a pink face with a dark edge, as a colour plate and a line plate print it: the pink plate flat, set off by
+     MIS x clamp(size / 200, 1/3, 1) (a small numeral reads as one numeral slightly off register, not a double image);
+     the violet plate (cyan by night) prints the same numeral as an outline only, clamp(0.03 x size, 3, 7) px. The
+     outline carries the contrast (pink alone is 2.6:1 on day paper), so it is not optional. */
   L.num = function (S, text, x, y, o) {
     o = o || {};
     var size = o.size || 220, c = o.color || 'a2', pinkLead = isPink(S, c);
     if (o.maxW) { var mw = S.measure(String(text), { role: o.role || 'num', size: size, caps: o.caps, tracking: o.tracking }).w; if (mw > o.maxW) size = size * o.maxW / mw; }
     var base = { role: o.role || 'num', size: size, anchor: o.anchor || 'middle', baseline: o.baseline || 'middle', blend: pal(S).mul, caps: o.caps, tracking: o.tracking };
-    var b;
-    if (o.measure) return S.text(text, x, y, Object.assign({}, base, { measure: true }));
+    var b, ow = pinkLead ? Math.max(3, Math.min(7, 0.03 * size)) : 0;
+    if (o.measure) return S.text(text, x, y, Object.assign({}, base, { measure: true, outline: ow || undefined }));
     if (c === 'paper') {   /* knock-out: the paper as printed, one plate, no pink under it; pass on: the ink behind it */
       b = S.text(text, x, y, Object.assign({}, base, { color: koOf(S), tex: null, blend: null, on: o.on }));
       b.plates = 1;
       return b;
     }
     if (pinkLead) {
-      S.text(text, x + MIS[0], y + MIS[1], Object.assign({}, base, { color: 'a1', tex: 'inkBigP', lint: false, blend: pal(S).dk }));
-      b = S.text(text, x, y, Object.assign({}, base, { color: 'url(#' + htPattern(S, 0.42) + ')', tex: 'inkBigV' }));
+      var k = Math.max(1 / 3, Math.min(1, size / 200));
+      S.text(text, x + MIS[0] * k, y + MIS[1] * k, Object.assign({}, base, { color: 'a1', tex: 'inkBigP', lint: false, blend: pal(S).dk }));
+      b = S.text(text, x, y, Object.assign({}, base, { color: 'a2', outline: ow, tex: 'inkBigV' }));
     } else {
       S.text(text, x + MIS[0], y + MIS[1], Object.assign({}, base, { color: 'a1', tex: 'inkBigP', lint: false, blend: pal(S).dk }));
       b = S.text(text, x, y, Object.assign({}, base, { color: c === 'mix' ? 'a2' : c, tex: 'inkBigV' }));
@@ -288,15 +293,6 @@
     b.plates = 2;
     return b;
   };
-  /* a violet dot screen usable as a text fill (one per stage and tone) */
-  function htPattern(S, tone) {
-    var id = 'riso-ht' + (pal(S).night ? 'n' : '') + Math.round(tone * 100);
-    if (!S.defs.querySelector('#' + id)) {
-      var p = 8, r = p * Math.sqrt(tone / Math.PI);
-      S.defs.insertAdjacentHTML('beforeend', '<pattern id="' + id + '" width="' + p + '" height="' + p + '" patternUnits="userSpaceOnUse" patternTransform="rotate(22)"><circle cx="' + p / 2 + '" cy="' + p / 2 + '" r="' + r.toFixed(2) + '" fill="' + pal(S).ink + '"/></pattern>');
-    }
-    return id;
-  }
 
   /* chapter card: 1 to 3 short lines, centred on (x, y), each line two plates */
   L.card = function (S, lines, o) {

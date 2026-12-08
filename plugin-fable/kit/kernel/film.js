@@ -31,7 +31,7 @@
   'use strict';
   var F = window.Fable;
   F.films = F.films || {};
-  var TIMING = { wps: 2.4, est: 0.5, gap: 0.82, hold: 0.9, cutHold: 1.2, leadScene: 0.35, leadBeat: 0.12, leadCard: 0.2, min: 2.5, thinkMin: 2.0, maxGap: 2.77 };
+  var TIMING = { wps: 2.4, est: 0.5, gap: 0.82, hold: 0.9, cutHold: 1.2, leadScene: 0.35, leadBeat: 0.12, leadCard: 0.2, min: 2.5, thinkMin: 2.27, thinkPad: 0.27, maxGap: 2.77 };
   var PAUSE_NAMES = { short: 0.7, land: 1.3, breath: 1.7 };
   var EASE = { fade: 0.4, dur: 0.6, focus: 0.6, cam: 1.2, set: 1.4 };
   F.filmTiming = TIMING;
@@ -257,7 +257,7 @@
         return o;
       });
       var nextSh = L.shots[i + 1], isCutNext = !!nextSh && !(name && nextSh.scene === name);
-      var baseHold = sh.think > 0 ? Math.max(TIMING.thinkMin, +sh.think) : (isCutNext ? TIMING.cutHold : TIMING.hold);
+      var baseHold = sh.think > 0 ? Math.max(TIMING.thinkMin, +sh.think + TIMING.thinkPad) : (isCutNext ? TIMING.cutHold : TIMING.hold);
       var endHold = baseHold;
       var lb = beats[beats.length - 1];
       if (nextSh && lb && lb.say) {
@@ -267,7 +267,7 @@
         var over = lbPost + nextLead - TIMING.maxGap;   /* the last beat's own pause may not pass the cap either */
         if (nextFirst && nextFirst.say && over > 1e-9) { lb.dur -= over; t -= over; lbPost -= over; }
         var wantTotal = sh.think > 0
-          ? Math.min(TIMING.maxGap, Math.max(TIMING.thinkMin, +sh.think))
+          ? Math.min(TIMING.maxGap, Math.max(TIMING.thinkMin, +sh.think + TIMING.thinkPad))
           : Math.min(TIMING.maxGap, lbPost + baseHold + nextLead);
         endHold = Math.max(0, wantTotal - lbPost - nextLead);
       } else {

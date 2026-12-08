@@ -78,6 +78,8 @@ const R2_UNCHANGED_CONTROLS = [
   'Give each sample a number.', 'A squared paper sheet helps.', 'If a times table is known, skip it.',
   'It works. A cell divides.', 'One fact: A cell divides.', 'How does a cell turn DNA into a protein?',
   'Half a second later it lands.', 'What a result.', 'Such a one is rare.',
+  /* Unicode non-ASCII + closing-quote/ellipsis/paren lookbehind regressions */
+  'La Niña is cold.', 'A piña or mango.', '“Stop.” A cell divides.', 'Wait… A cell divides.', 'Step 1) A cell divides.',
   /* 4 ambiguous letter cases intentionally left untouched for film pronounce */
   'Where a plus b is ten.', 'A pairs with T.', 'A has two rings.', 'Divide a by b.',
 ];
@@ -87,16 +89,26 @@ eq('siRNA', null, 'S-I RNA', 'siRNA alone');
 eq('siRNA silences the gene.', null, 'S-I RNA silences the gene.', 'siRNA start');
 eq('The siRNA silences the gene.', null, 'The S-I RNA silences the gene.', 'siRNA middle');
 eq('This cell uses siRNA.', null, 'This cell uses S-I RNA.', 'siRNA end');
+eq('Multiple siRNAs bind here.', null, 'Multiple S-I RNAs bind here.', 'siRNAs plural');
+eq('SiRNA starts the sentence.', null, 'S-I RNA starts the sentence.', 'capitalized SiRNA');
 eq('The siRNA silences the gene.', { siRNA: 'ess eye RNA' }, 'The ess eye RNA silences the gene.', 'custom pronounce overrides siRNA');
 
-eq('ATP', null, 'eh-T-P', 'short 1w ATP');
-eq('Use ATP.', null, 'Use eh-T-P.', 'short 2w ATP');
-eq('It is ATP.', null, 'It is eh-T-P.', 'short 3w ATP');
-eq('The cell grows. Use ATP.', null, 'The cell grows. Use eh-T-P.', 'short sentence inside multi-sentence text');
+eq('ATP', null, 'eh-T-P', 'clause upper>=lower 1w ATP');
+eq('Use ATP.', null, 'Use eh-T-P.', 'clause upper>=lower 2w ATP');
+eq('It is ATP.', null, 'It is eh-T-P.', 'clause upper>=lower 3w ATP');
+eq('The cell grows. Use ATP.', null, 'The cell grows. Use eh-T-P.', 'upper-heavy sentence inside multi-sentence text');
+eq('In short, use ATP.', null, 'In short, use eh-T-P.', 'comma clause upper>=lower ATP');
+eq('One number, the AUC, sums it up.', null, 'One number, the eh-U-C, sums it up.', 'comma clause upper>=lower AUC');
+eq('Two tools, EEG and ECG, read it.', null, 'Two tools, E-E-G and E-C-G, read it.', 'comma clause upper>=lower EEG and ECG');
+eq('Not ATP but ADP.', null, 'Not eh-T-P but eh-D-P.', 'sentence upper>=lower ATP/ADP');
+eq('ATP and ADP are AMP.', null, 'eh-T-P and eh-D-P are eh-M-P.', 'sentence upper>=lower ATP/ADP/AMP');
+eq('Which is bigger, MAE or MSE?', null, 'Which is bigger, M-eh-E or MSE?', 'comma clause upper>=lower MAE');
+eq('ATP powers cells.', null, 'ATP powers cells.', 'lower-heavy clause leaves ATP unsplit');
+eq('The IQR grows.', null, 'The IQR grows.', 'lower-heavy clause leaves IQR unsplit');
 eq('Cells use ATP every day.', null, 'Cells use ATP every day.', 'normal sentence leaves ATP unsplit');
-eq('Use ATP.', { ATP: 'adenosine triphosphate' }, 'Use adenosine triphosphate.', 'custom pronounce overrides short ATP');
-eq('A is ATP.', null, 'eh is eh-T-P.', 'R2 + short ATP compose cleanly');
-eq('siRNA and ATP.', null, 'S-I RNA and eh-T-P.', 'siRNA + short ATP compose cleanly');
+eq('Use ATP.', { ATP: 'adenosine triphosphate' }, 'Use adenosine triphosphate.', 'custom pronounce overrides clause ATP');
+eq('A is ATP.', null, 'eh is eh-T-P.', 'R2 + clause ATP compose cleanly');
+eq('siRNA and ATP.', null, 'S-I RNA and eh-T-P.', 'siRNA + clause ATP compose cleanly');
 for (const [ac, spRep] of [
   ['ADP', 'eh-D-P'], ['AMP', 'eh-M-P'], ['NAD', 'N-eh-D'], ['FAD', 'F-eh-D'],
   ['AUC', 'eh-U-C'], ['ROC', 'R-O-C'], ['VAE', 'V-eh-E'], ['MAE', 'M-eh-E'],
@@ -274,6 +286,14 @@ F.film({ id: 'gC', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
   { id: 's1', scene: 'a', draw, think: 4, say: 'What happens to the cell now?', pause: 'breath' }, { id: 's2', scene: 'b', draw, say: say8 }] });
 const gC = gapAt(F.filmInfo('gC', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
 ok(near(gC, 2.77), "think: 4 + pause: 'breath' before a scene cut: silence gap is 2.77 s", gC);
+F.film({ id: 'gT20', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
+  { id: 's1', scene: 'a', draw, think: 2.0, say: 'What happens to the cell now?' }, { id: 's2', scene: 'b', draw, say: say8 }] });
+const gT20 = gapAt(F.filmInfo('gT20', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
+ok(near(gT20, 2.27), 'think: 2.0 compensated by +0.27 s -> 2.27 s timeline (2.33 s heard)', gT20);
+F.film({ id: 'gT25', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
+  { id: 's1', scene: 'a', draw, think: 2.5, say: 'What happens to the cell now?' }, { id: 's2', scene: 'b', draw, say: say8 }] });
+const gT25 = gapAt(F.filmInfo('gT25', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
+ok(near(gT25, 2.77), 'think: 2.5 compensated by +0.27 s -> 2.77 s timeline (2.83 s heard)', gT25);
 F.film({ id: 'gD', shots: [{ id: 'c', card: true, draw, beats: [{ say: 'A title card here.', pause: 5 }, { say: 'And its second line.' }] },
   { id: 's1', scene: 'a', draw, say: say8 }] });
 const gD = gapAt(F.filmInfo('gD', { 'c.1': 2, 'c.2': 2, 's1.1': 3 }), 0, 0, 0, 1);

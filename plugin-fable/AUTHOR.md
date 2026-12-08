@@ -64,7 +64,7 @@ For a process, mechanism, system or grammar rule, the "formula" step is the fiel
 - Avoid: *"Double the room and the stuff spreads thin — cramming the same weight into a bigger box cuts the packedness clean in half."*
 - Aim for: *"Keep the mass at twelve grams, and watch the volume double from three to six. Twelve divided by six is two, so the density drops from four to two."*
 
-**Voice settings.** `speed` (default `0.84`) keeps one flat, even pace, and the voice tool puts `0.35 s` of silence between the sentences of one beat. `pronounce` on the film sets how domain names and acronyms are spoken (captions keep the written form). Rest after definitions, calculations and conclusions with `pause: 'short'` (0.7 s), `'land'` (1.3 s) or `'breath'` (1.7 s); `think: 2.5` on a question shot adds silence after the voice (every inter-beat gap is capped at `2.5 s`). `TIMING` (§3): `2.4` words/s estimate, `0.35 s` scene lead / `0.12 s` beat lead, `0.55 s` gap, `0.9 s` hold / `1.2 s` cut hold, `2.5 s` max gap.
+**Voice settings.** `speed` (default `0.84`) keeps one flat, even pace, and the voice tool puts `0.62 s` of silence between the sentences of one beat (after trimming quiet edges to `30 ms`). `pronounce` on the film sets how domain names and acronyms are spoken (captions keep the written form). Rest after definitions, calculations and conclusions with `pause: 'short'` (0.7 s), `'land'` (1.3 s) or `'breath'` (1.7 s); `think: 2.5` on a question shot adds silence after the voice (every inter-beat gap is capped at `2.77 s`). `TIMING` (§3): `2.4` words/s estimate, `0.35 s` scene lead / `0.12 s` beat lead, `0.82 s` gap, `0.9 s` hold / `1.2 s` cut hold, `2.77 s` max gap.
 
 ## 3. Film API
 
@@ -105,7 +105,7 @@ Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional: `scene`, `card: true`
 | `Fable.kit.words(text)` | shown number as spoken words (`'−1.22'` -> "minus one point two two", `'1,000,000'` -> "one million"; split dotted codes with `.split('.').map(words).join(' dot ')`) |
 | `S.measure(text, { role: 'num'\|'label', size })` | `{ w, h }` before drawing |
 
-**Timing.** Pre-voice estimate is **2.4 words/s** (+ 0.5 s base + lead + `pause`, tracking the `0.84` Kokoro voice with `0.35 s` between sentences); voiced beat = lead (`0.35 s` scene start, `0.12 s` mid-scene, `0.2 s` card) + voice + `0.55 s` gap + `pause`. Shot adds up to `0.9 s` hold (`1.2 s` before a scene cut, or `2.0..2.5 s` total when `think` is set), capping every voiced beat-to-beat silence at `2.5 s` (a long `pause` or `think` is cut to fit; only a `min` that stretches a short shot can add more), and lasts at least `min` (default `2.5 s`).
+**Timing.** Pre-voice estimate is **2.4 words/s** (+ 0.5 s base + lead + `pause`, tracking the `0.84` Kokoro voice with `0.62 s` between sentences); voiced beat = lead (`0.35 s` scene start, `0.12 s` mid-scene, `0.2 s` card) + voice + `0.82 s` gap + `pause`. Shot adds up to `0.9 s` hold (`1.2 s` before a scene cut, or `2.27..2.77 s` total when `think` is set), capping every voiced beat-to-beat silence at `2.77 s` (a long `pause` or `think` is cut to fit; only a `min` that stretches a short shot can add more), and lasts at least `min` (default `2.5 s`).
 
 **Example**: card and one scene of three shots.
 

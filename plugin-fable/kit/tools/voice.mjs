@@ -31,18 +31,19 @@ const DEFAULT_PRONOUNCE = Object.freeze([
   [/\bReLU\b/g, 'rel-loo'],
   [/\bUMAP\b/g, 'U-map'],
   [/\bt-SNE\b/gi, 'T-snee'],
-  [/\bsiRNA\b/g, 'S-I RNA'],
+  [/\b[sS]iRNA(s)?\b/g, 'S-I RNA$1'],
 ]);
 
 /* Kokoro standalone-A rules (R2, two principles): "eh" respelling keeps one espeak-ng pass so surrounding function words
    stay naturally assimilated (0 harm on 24 adversarial article controls, 0 off-target on 546 real sentences).
-   V: lone "a"/"A" before a vowel-initial word (where the article would be "an") is the letter.
+   V: lone "a"/"A" before a vowel-initial word (where the article would be "an") is the letter (Unicode-safe boundaries).
    C: mid-sentence capital "A" before a word (where the article would be lowercase) is the letter. */
-const R2_V = /\b[Aa](?=\s+(?:and|or|is|are|in|on|at|of|as|into|onto|over|under|equals?|always|also|already|only)\b)/g;
-const R2_C = /(?<![.!?:;"“(—-]\s)(?<!^)(?<=\S\s)A(?=\s+[A-Za-z])/g;
+const R2_V = /(?<![\p{L}\p{N}_])[Aa](?=\s+(?:and|or|is|are|in|on|at|of|as|into|onto|over|under|equals?|always|also|already|only)(?![\p{L}\p{N}_]))/gu;
+const R2_C = /(?<![.!?:;"“”’)\]\u2026(—-]\s)(?<!^)(?<=\S\s)A(?=\s+[A-Za-z])/gu;
 
-/* espeak-ng reads these 14 initialisms as words only in short (<= 3 word) sentences ("ATP.", "Use ATP.", "It is ATP.");
-   longer sentences already spell them naturally. Plain hyphenated forms with "eh" for A keep one espeak-ng pass. */
+/* espeak-ng reads these 14 initialisms as words in clauses (comma/colon/semicolon/sentence bounded) where uppercase
+   letters are at least as many as lowercase letters ("Use ATP.", "In short, use ATP.", "One number, the AUC, ...").
+   Plain hyphenated forms with "eh" for A keep one espeak-ng pass. */
 const SHORT_ACRONYMS = Object.freeze({
   ATP: 'eh-T-P', ADP: 'eh-D-P', AMP: 'eh-M-P',
   NAD: 'N-eh-D', FAD: 'F-eh-D', AUC: 'eh-U-C',
@@ -51,6 +52,15 @@ const SHORT_ACRONYMS = Object.freeze({
   ECG: 'E-C-G', EM: 'E-M',
 });
 const SHORT_ACRONYM_RE = new RegExp(`\\b(${Object.keys(SHORT_ACRONYMS).join('|')})\\b`, 'g');
+function spellUpperClauses(text) {
+  return text.split(/([,;:!?.]+|\s+—\s+)/).map((part, idx) => {
+    if (idx % 2 === 1 || !SHORT_ACRONYM_RE.test(part)) return part;
+    SHORT_ACRONYM_RE.lastIndex = 0;
+    const up = (part.match(/\p{Lu}/gu) || []).length;
+    const lo = (part.match(/\p{Ll}/gu) || []).length;
+    return up > 0 && up >= lo ? part.replace(SHORT_ACRONYM_RE, (m) => SHORT_ACRONYMS[m]) : part;
+  }).join('');
+}
 
 const UNICODE_GREEK = Object.freeze({
   'α': 'alpha', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'ε': 'epsilon', 'ζ': 'zeta', 'η': 'eta', 'θ': 'theta',
@@ -89,10 +99,8 @@ export function normalizeForSpeech(text, pronounce) {
   }
   out = out.replace(UNICODE_GREEK_RE, (_, ch, at, all) => (GREEK_NEXT_RE.test(all[at - 1] || '') ? ' ' : '') + UNICODE_GREEK[ch]
     + (GREEK_NEXT_RE.test(all[at + 1] || '') ? ' ' : ''));
-  /* per-sentence short-utterance (<= 3 words) acronym spelling before DEFAULT_PRONOUNCE expands token counts */
-  out = splitSentences(out, 0).map((seg) => (countSpokenWords(seg) <= 3
-    ? seg.replace(SHORT_ACRONYM_RE, (m) => SHORT_ACRONYMS[m])
-    : seg)).join(' ');
+  /* per-clause uppercase-heavy acronym spelling before DEFAULT_PRONOUNCE expands token counts */
+  out = spellUpperClauses(out);
   for (const [re, rep] of DEFAULT_PRONOUNCE) out = out.replace(re, rep);
   out = out.replace(R2_V, 'eh').replace(R2_C, 'eh');
   out = out.replace(PARKED_RE, (ch) => { const v = parked[ch.charCodeAt(0) - PARK0]; return v === undefined ? ch : v; });

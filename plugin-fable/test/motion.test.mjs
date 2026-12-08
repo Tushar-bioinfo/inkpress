@@ -126,8 +126,7 @@ const fable = (...args) => { const r = spawnSync(FABLE, [...args, '--dir', PROJ]
 const journal = (id) => readFileSync(join(PROJ, 'out', id, 'run.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const pngSize = (f) => { const b = readFileSync(f); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
 
-/* a 5-word scene-start clause with no voice lasts leadScene (0.35) + 5 / 2.4 + 0.5 s; beat 2 starts there */
-const B2 = 0.35 + 5 / 2.4 + 0.5;
+/* beat 2 start is read from __film.info() below (mot uses adaptive pace) */
 film('mot', `Fable.film({ id: 'mot', name: 'Motion', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre'], shots: [{ id: 'a', scene: 's',
   draw: function (S, c) {
     window.__m = { lin: c.v('lin', 0), late: c.v('late', 0), jump: c.v('jump', 0), spr: c.v('spr', 0), old: c.v('old', 0), acc: c.v('acc', 0), brk: c.v('brk', 0), sh: c.v('sh', 0) };
@@ -316,8 +315,8 @@ film('carryDiff', `(function () {
   ] });
 })();`);
 
-/* nowShift + movingShots on 1.2 s beats: c.now motion is detected; reveal-fade-only is NOT listed */
-film('shortNow', `Fable.film({ id: 'shortNow', name: 'ShortNow', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'], shots: [{ id: 'a', scene: 's',
+/* nowShift + movingShots on 1.2 s beats (legacy pace to exercise the short-beat <1.55 s path): c.now motion is detected; reveal-fade-only is NOT listed */
+film('shortNow', `Fable.film({ id: 'shortNow', name: 'ShortNow', pace: 'legacy', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'], shots: [{ id: 'a', scene: 's',
   draw: function (S, c) {
     window.__now = c.now;
     c.part('base', function () { Fable.look.block(S, 300, 340, 300, 300, { color: 'a2', seed: 'b' }); });
@@ -328,7 +327,7 @@ film('shortNow', `Fable.film({ id: 'shortNow', name: 'ShortNow', allow: ['firstC
     { say: 'Go.', pause: 0.16, show: 'mover', focus: 'mover' },
     { say: 'Six seven eight nine ten.', hide: 'mover', focus: 'base' }
   ] }] });`);
-film('shortFade', `Fable.film({ id: 'shortFade', name: 'ShortFade', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'], shots: [{ id: 'a', scene: 's',
+film('shortFade', `Fable.film({ id: 'shortFade', name: 'ShortFade', pace: 'legacy', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'], shots: [{ id: 'a', scene: 's',
   draw: function (S, c) {
     c.part('base', function () { Fable.look.block(S, 300, 340, 300, 300, { color: 'a2', seed: 'b' }); });
     c.part('fader', function (q) { Fable.look.block(S, 800 + 200 * q, 440, 200, 200, { color: 'a1', seed: 'f' }); }, { dur: 1.2 });
@@ -358,6 +357,48 @@ film('axisCut', `Fable.film({ id: 'axisCut', name: 'AxisCut', allow: ['firstCard
     { say: 'One two three four five.', hide: 'axwide', show: 'plain', focus: 'hero', cam: { on: [960, 540], z: 1.5 } }
   ] }] });`);
 
+/* V4 frame hints (heavyReveal, opposingReveal, eqDump) + silent beat c.bp finite */
+film('v4frame', `(function () {
+  Fable.film({ id: 'v4frame', name: 'V4 Frame Hints', allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean', 'tooManyWords'], shots: [{ id: 'a', scene: 's',
+    draw: function (S, c) {
+      var L = Fable.look;
+      window.__bp = c.bp;
+      c.part('heavy', function () {
+        for (var k = 0; k < 6; k++) L.num(S, String(k + 1), 300 + k * 240, 300, { size: 70 });
+      });
+      c.part('tbl', function () {
+        var T = L.table(S, { cols: ['A', 'B', 'C'], rows: [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']], cx: 960, cy: 540, size: 48 });
+        T.draw();
+      });
+      c.part('opp', function () {
+        L.block(S, 300, 300, 120, 120, { color: 'a1', seed: 'p1' });
+        L.block(S, 500, 300, 120, 120, { color: 'a1', seed: 'p2' });
+        L.block(S, 900, 300, 120, 120, { color: 'a2', seed: 'v1' });
+        L.block(S, 1100, 300, 120, 120, { color: 'a2', seed: 'v2' });
+      });
+      c.part('oneSide', function () {
+        L.block(S, 300, 300, 120, 120, { color: 'a1', seed: 'o1' });
+        L.block(S, 500, 300, 120, 120, { color: 'a1', seed: 'o2' });
+      });
+      c.part('dump', function () {
+        L.eq(S, 'A v = 2 c_1 + 0 c_2', 960, 420, { size: 64 });
+        L.eq(S, '= [4, 2]', 960, 620, { size: 64 });
+      });
+      c.part('singleEq', function () {
+        L.eq(S, 'A v = \\\\lambda v', 960, 540, { size: 72 });
+      });
+    },
+    beats: [
+      { say: 'Six new numbers revealed at once.', show: 'heavy', focus: 'heavy' },
+      { say: 'A data table with nine cells is exempt from heavy reveal.', hide: 'heavy', show: 'tbl', focus: 'tbl' },
+      { say: 'Both pink and violet groups revealed together.', hide: 'tbl', show: 'opp', focus: 'opp' },
+      { say: 'Pink group revealed alone passes opposing reveal.', hide: 'opp', show: 'oneSide', focus: 'oneSide' },
+      { say: 'Two new equals steps revealed in one beat.', hide: 'oneSide', show: 'dump', focus: 'dump' },
+      { say: 'One equation definition passes eq dump.', hide: 'dump', show: 'singleEq', focus: 'singleEq' },
+      { say: '', pause: 0 }
+    ] }] });
+})();`);
+
 const { launch } = await import(pathToFileURL(join(PLUGIN, 'kit', 'tools', 'chrome.mjs')).href);
 const T = await import(pathToFileURL(join(PLUGIN, 'kit', 'tools', 'film.mjs')).href);
 let chrome = true;
@@ -365,6 +406,7 @@ try {
   const b = await launch();
   try {
     const { pg } = await T.loadFilm(b, T.filmPaths(PROJ, 'mot'), { silent: true });
+    const B2 = await pg.eval('__film.info().shots[0].beats[1].start');
     const at = async (when) => { await pg.eval(`__film.frame(0, null, ${JSON.stringify(when)})`); return pg.eval('window.__m'); };
     let m = await at({ t: 0.4 });
     ok(near(m.lin, 2) && m.late === 0 && m.jump === 0, 'linear at 0.4 s; delayed numbers have not started', m);
@@ -519,6 +561,18 @@ try {
     ok(axL[2].issues.some((x) => x.rule === 'offStage' && x.axis === true), 'offStage fails lit axis: true text and sets axis: true', axL[2]);
     ok(axL[3].camZ === 1 && axL[3].issues.some((x) => x.rule === 'cutText' && x.axis === true), 'cutText still fails dimmed axis: true text at wide (z = 1)', axL[3]);
     ok(axL[4].camZ === 1.5 && axL[4].issues.some((x) => x.rule === 'cutText' && !x.axis), 'cutText still fails dimmed non-axis text at z = 1.5 without axis flag', axL[4]);
+
+    /* (e) V4 frame hints: heavyReveal, opposingReveal, eqDump (warn only) + silent beat c.bp finite */
+    const { pg: pV4 } = await T.loadFilm(b, T.filmPaths(PROJ, 'v4frame'), { silent: true });
+    const v4L = await pV4.eval('[0, 1, 2, 3, 4, 5].map(function (m) { return __film.lintBeat(0, m); })');
+    ok(v4L[0].warnings.some((w) => w.rule === 'heavyReveal' && w.count === 6) && !v4L[0].issues.some((w) => w.rule === 'heavyReveal'), 'heavyReveal warns on 6 newly revealed numbers', v4L[0].warnings);
+    ok(!v4L[1].warnings.some((w) => w.rule === 'heavyReveal'), 'heavyReveal exempts L.table cells', v4L[1].warnings);
+    ok(v4L[2].warnings.some((w) => w.rule === 'opposingReveal' && w.a1 === 2 && w.a2 === 2), 'opposingReveal warns on 2 pink + 2 violet blocks', v4L[2].warnings);
+    ok(!v4L[3].warnings.some((w) => w.rule === 'opposingReveal'), 'opposingReveal quiet when pink shown alone', v4L[3].warnings);
+    ok(v4L[4].warnings.some((w) => w.rule === 'eqDump' && w.steps === 2) && v4L[4].newEqSteps === 2, 'eqDump warns on 2 new "=" steps in one beat', v4L[4].warnings);
+    ok(!v4L[5].warnings.some((w) => w.rule === 'eqDump') && v4L[5].newEqSteps === 1, 'eqDump quiet on 1 "=" definition', v4L[5].warnings);
+    const bpVal = await pV4.eval(`(function () { var b6 = __film.info().shots[0].beats[6]; Fable.filmShot('v4frame', 0, __film.info().theme, null, { t: b6.start + 0.1 }); return { dur: b6.dur, bp: window.__bp }; })()`);
+    ok(Number.isFinite(bpVal.bp) && bpVal.dur >= 0.25, 'Rule 3: silent beat pause: 0 has dur >= 0.25 and finite c.bp', bpVal);
   } finally { await b.close(); }
 } catch (e) {
   if (e && e.constructor && e.constructor.name === 'EnvError') { chrome = false; console.log(`motion engine: skipped, no Chrome (${String(e.message).split('|')[0].trim()})`); }

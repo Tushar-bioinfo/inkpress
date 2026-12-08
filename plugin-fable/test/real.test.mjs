@@ -289,7 +289,7 @@ try {
     const { pg } = await T.loadFilm(b, T.filmPaths(PROJ, 'kit'), { silent: true });
     const at = async (when) => { await pg.eval(`__film.frame(0, null, ${JSON.stringify(when)})`); return pg.eval('window.__r'); };
     const fills = `(function () { var g = document.querySelector('g[data-part="thing"]'); return [].map.call(g.querySelectorAll('path'), function (p) { return p.getAttribute('d'); }).join('|').length; })()`;
-    const B2 = 0.35 + 5 / 2.4 + 0.5;   /* beat 2 starts after scene lead + 5 words at TIMING.wps = 2.4 + TIMING.est */
+    const B2 = await pg.eval('__film.info().shots[0].beats[1].start');
     let r = await at({ t: 0.5 });
     ok(near(r.now, 0.5) && near(r.x, 500), 'c.now is the scene clock', r.now);
     ok(near(r.box.x, 300, 3) && near(r.box.w, 400, 6) && near(r.box.cy, 540, 3), 'L.figure returns the box of the thing (what is cut to it does not grow the box)', r.box);

@@ -229,7 +229,7 @@
   function ctx2d() { return cv || (cv = document.createElement('canvas').getContext('2d')); }
 
   F.stage = function (opts) {
-    var T = opts.theme, S = { theme: T, seed: opts.seed || 1, W: F.W, H: F.H, texts: [], strokes: [], solids: [], geo: G, meta: opts.meta || {}, draft: !!opts.draft };
+    var T = opts.theme, S = { theme: T, seed: opts.seed || 1, W: F.W, H: F.H, texts: [], strokes: [], solids: [], fills: [], geo: G, meta: opts.meta || {}, draft: !!opts.draft };
     var svg = el('svg', { xmlns: NS, viewBox: '0 0 ' + F.W + ' ' + F.H, width: F.W, height: F.H });
     var defs = el('defs', {}, svg);
     var parent = svg, run = null, runs = [], uid = 0, autoSeed = 0, stack = [];
@@ -448,6 +448,7 @@
       if (Array.isArray(spec)) { spec.forEach(function (s) { S.fill(shape, s, o); }); return; }
       if (spec.kind === 'none') return;
       var color = col(spec.color), bb = shape.bb, seed = nextSeed(o.seed), clipId = null;
+      if (bb && bb.w > 0 && bb.h > 0 && (spec.alpha == null || spec.alpha >= 0.05)) S.fills.push({ color: String(color).toLowerCase(), area: bb.w * bb.h, w: bb.w, h: bb.h });
       var blend = spec.blend !== undefined ? spec.blend : (T.blend || null);
       var plain = spec.kind === 'flat' || spec.kind === 'tint', alpha = spec.alpha;
       if (spec.kind === 'tint') alpha = Math.round(clamp(spec.tone == null ? 0.3 : +spec.tone, 0.02, 1) * (alpha == null ? 1 : alpha) * 1000) / 1000;

@@ -1,8 +1,8 @@
 # fable-video
 
 Narrated teaching videos on any topic, in the Overprint look: pink and violet ink on warm paper. One picture per
-scene stays still; a light walks over it one part per visual beat (1–2 short sentences), the camera leans in and pulls back, and a calm
-local voice builds the idea by hand, then ties each piece to its textbook term and its symbol. Text on screen is
+scene stays still; a light walks over it one part per visual beat, the camera leans in and pulls back, and a calm
+local voice builds the idea by hand with automatic cognitive-load pauses, then ties each piece to its textbook term and its symbol. Text on screen is
 names and numbers only. An AI agent writes one film file; the `fable` tool checks it, renders it and encodes it.
 
 **Output** per film, in `out/<id>/`: `<id>.mp4` (1920 x 1080, 30 fps) with voice, `<id>.srt`, `script.md` (the spoken
@@ -27,7 +27,7 @@ Run from your project folder (or add `--dir <project>`); films live in `films/<i
 |---|---|
 | `fable doctor` | checks node, Chrome, ffmpeg and the voice |
 | `fable new <id> [--title "..."]` | writes `films/<id>.js` from the template; never overwrites |
-| `fable plan <id> [--table\|--brief] [--profile <learner.json>]` | text only: story and pace problems (2.4 wps, 75..480 s/episode); `--profile` adds recall hints (opt-in; never read unless passed) |
+| `fable plan <id> [--table\|--brief] [--profile <learner.json>]` | text only: story, flow and pause check (2.4 wps, 75..600 s/episode); `--profile` adds recall hints (opt-in; never read unless passed) |
 | `fable check <id> [--only a,b] [--workers N]` | one still per beat, picture lint, storyboard sheets |
 | `fable still <id> <shot>[.<beat>] [--p 0.5]` | one full-size PNG of one beat, or mid-motion |
 | `fable strip <id> <shot>[.<beat>] [--n 5]` | 2 to 9 mid-motion frames of a shot or a beat in one PNG |
@@ -59,5 +59,5 @@ without `--force`. `bin/fable-install --check` reports each link and runs `fable
 - `SKILL.md`: the agent's workflow. `AUTHOR.md`: the one guide for writing a film (form, teaching, API, drawing
   kit, motion basics). `ADV.md`: the opt-in page for `adv` (close detail and real motion, down to the cause); plots stay plain.
 - `agents/`: `fable-author` (makes one film from a topic) and `fable-critic` (fresh-eyes review of the sheets and strips).
-- `bin/fable`, `kit/`: the tool and the drawing kit. `examples/`: finished films (`spread` is the teaching model).
-- `test/smoke.sh` (runs `words`, `voice-teaching`, `motion`, `real`, `table`, `v3-cli`, `install` unit tests + template smoke), `test/regress.sh`, `test/refs.sh` (full example builds).
+- `bin/fable`, `kit/`: the tool and the drawing kit. `examples/`: finished reference film (`eigenvectors`).
+- `test/smoke.sh` (runs `words`, `voice-teaching`, `motion`, `real`, `look`, `kit`, `table`, `v3-cli`, `install`, `stale` unit tests + template smoke), `test/regress.sh`, `test/refs.sh` (full example builds).

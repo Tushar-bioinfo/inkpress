@@ -42,6 +42,8 @@ step "v3 cli test" node "$PLUGIN/test/v3-cli.test.mjs" || { echo "$LAST"; fail=1
 echo "$LAST" | tail -n 1
 step "install test" node "$PLUGIN/test/install.test.mjs" || { echo "$LAST"; fail=1; }
 echo "$LAST" | tail -n 1
+step "stale test" node "$PLUGIN/test/stale.test.mjs" || { echo "$LAST"; fail=1; }
+echo "$LAST" | tail -n 1
 step "doctor" "$FABLE" doctor; code=$?
 if [ $code -ne 0 ]; then
   echo "$LAST" | grep -q '^ok      chrome' || { echo "$LAST"; fail=1; }      # voice / ffmpeg may be missing: still fine here

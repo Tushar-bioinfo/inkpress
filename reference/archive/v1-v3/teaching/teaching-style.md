@@ -1,3 +1,5 @@
+> **RETIRED (v1/v3 archive):** Superseded by `reference/teaching/v4-style.md` and `plugin-fable/AUTHOR.md`. Do not copy into new films.
+
 # Teaching style to carry into Fable films
 
 Sources read on 2026-11-29: `reference/source-engine/plugin-video/TEACH-VIDEO.md` (sections 1 to 4, 8, 9), the owner's

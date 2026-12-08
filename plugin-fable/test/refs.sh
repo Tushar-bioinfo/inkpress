@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reference build: the example films built through the plugin, voiced.
-#   refs.sh                                  all four films in full (local Chrome)
-#   refs.sh --first                          only the first three shots of softmax, as a voiced clip
+#   refs.sh                                  every film in plugin-fable/examples/*.js in full (local Chrome)
+#   refs.sh --first                          only the first three shots of the first example, as a voiced clip
 #   refs.sh --cloud [--tasks N] [--task-timeout DUR]   render frames in Google Cloud Run (voice & encode stay local)
 # Env: FABLE_REFS (output project dir), FABLE_REFS_CLOUD=1, FABLE_REFS_TASKS, FABLE_REFS_TASK_TIMEOUT.
 # The project is kept so the videos can be watched: $FABLE_REFS, else <tmp>/fable-refs. Needs Chrome, ffmpeg, voice.
@@ -58,10 +58,20 @@ one() {   # one <id> <mp4 name> [build flags]
   echo "$out" | grep -qE 'voice 0/' && { echo "FAIL $id: silent"; fail=1; }
   echo "OK   $id  $mp4  $size bytes"
 }
+examples=()
+for f in "$PLUGIN"/examples/*.js; do
+  [ -e "$f" ] || continue
+  examples+=("$(basename "$f" .js)")
+done
+if [ "${#examples[@]}" -eq 0 ]; then
+  echo "FAIL refs.sh: no example films in $PLUGIN/examples/"
+  exit 2
+fi
 if [ "$first" -eq 1 ]; then
-  one softmax softmax-clip.mp4 --only 1,2,3 "${build_flags[@]}"
+  id="${examples[0]}"
+  one "$id" "$id-clip.mp4" --only 1,2,3 "${build_flags[@]}"
 else
-  for id in spread least-squares softmax dogma; do one "$id" "$id.mp4" "${build_flags[@]}"; done
+  for id in "${examples[@]}"; do one "$id" "$id.mp4" "${build_flags[@]}"; done
 fi
 [ $fail -eq 0 ] && echo "refs: PASS  ($PROJ)" || echo "refs: FAIL  ($PROJ)"
 exit $fail

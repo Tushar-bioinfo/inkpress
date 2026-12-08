@@ -360,7 +360,7 @@ must_grep "A1/A9 wideedge cutText axis hint" "04\\.2 wideedge FAIL cutText .*\\|
 cat << 'EOF' > "$PROJ/films/reg-c15.js"
 (function () {
   Fable.film({
-    id: 'reg-c15', name: 'C15 Short Beat Moving',
+    id: 'reg-c15', name: 'C15 Short Beat Moving', pace: 'legacy',
     allow: ['firstCard', 'filmSize', 'tooSmall', 'offCentre', 'noLean'],
     shots: [
       { id: 'card', card: true, say: 'Short beat strip check.', draw: function (S) { Fable.look.card(S, ['Short', 'motion']); } },

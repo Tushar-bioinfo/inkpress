@@ -1,10 +1,10 @@
 /* __ID__ — __TITLE__. A Fable film (written by `fable new`; see AUTHOR.md).
 
-   BRIEF (AUTHOR.md section 2): question, hook, wrong, toy, picture, chain, moments, terms, breaks, remember: one
-   line each. chain = the cause as verbs, each beside what on screen does it.
+   BRIEF (AUTHOR.md section 2): question, hook, trap, rungs, toy, picture, chain, moments, terms, breaks, matters, remember:
+   one line each. chain = the cause as verbs, each beside what on screen does it.
    This scaffold: card · bar (a whole bar, its length, cut in half) · end card.
 
-   Run: fable plan __ID__ -> fable check __ID__ (read sheets) -> fable strip __ID__ --moving -> fable build __ID__ */
+   Run: fable plan __ID__ -> fable check __ID__ (read sheets) -> fable strip __ID__ --moving -> fable-critic -> fable build __ID__ */
 (function () {
   var F = Fable;
 
@@ -32,17 +32,17 @@
   /* a card: 1 to 3 short lines, <= 5 words; three lines fill the frame (one short line is too small for the lint) */
   function card(lines) { return function (S) { F.look.card(S, lines); }; }
 
-  /* ---------------------------------------------------------------- SHOTS AND BEATS: one visual step per beat, 1–2 short spoken sentences */
+  /* ---------------------------------------------------------------- SHOTS AND BEATS: one atomic visual step per beat, connected voice */
   F.film({
-    id: '__ID__', name: '__TITLE__', theme: 'riso', voice: 'af_heart',   /* optional series keys: series, part, use (AUTHOR.md §3) */
+    id: '__ID__', name: '__TITLE__', theme: 'day', voice: 'af_heart',   /* optional series keys: series, part, use (AUTHOR.md §3) */
     shots: [
-      { id: 'card', card: true, say: 'What does half of something mean?', draw: card(['What is', 'half of', 'a whole?']) },
+      { id: 'card', card: true, say: 'When we split a whole object cleanly in half, how much stays on each side?', draw: card(['What is', 'half of', 'a whole?']) },
       { id: 'bar', scene: 'bar', draw: bar, beats: [
-        { say: 'Start with one whole bar.', show: 'bar', focus: 'bar' },
-        { say: 'It is ' + words(fmt(WHOLE, 0)) + ' units long.', show: 'num', focus: 'num', cam: { on: 'num', fit: 0.6 } },   /* lean */
-        { say: 'Cut it in the middle, and ' + words(fmt(HALF, 0)) + ' units are left.', show: 'cut', focus: ['bar', 'cut'],
-          set: { v: HALF, over: 1.2 }, cam: 'wide' } ] },                                                       /* back */
-      { id: 'end', card: true, say: 'Half means two even parts.', draw: card(['Half is', 'two even', 'parts']) }
+        { say: 'Begin with one solid violet bar resting flat across the middle of the stage.', show: 'bar', focus: 'bar' },
+        { say: 'That whole bar measures ' + words(fmt(WHOLE, 0)) + ' equal units from its left edge to its right edge.', show: 'num', focus: 'num', cam: { on: 'num', fit: 0.6 } },   /* lean */
+        { say: 'Now cut right through the center, and ' + words(fmt(HALF, 0)) + ' units remain on the lit side.', show: 'cut', focus: ['bar', 'cut'],
+          set: { v: HALF, over: 1.2 }, cam: 'wide', pause: 'land' } ] },                                         /* back */
+      { id: 'end', card: true, say: 'Taking half splits a whole into two equal parts so you can share or scale cleanly.', draw: card(['Half is', 'two even', 'parts']) }
     ]
   });
 })();

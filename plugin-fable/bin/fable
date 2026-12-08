@@ -41,7 +41,7 @@ function parse(argv) {
     if (a.startsWith('--')) {
       const raw = a.slice(2), eq = raw.indexOf('='), hasEq = eq >= 0;
       const k = hasEq ? raw.slice(0, eq) : raw;
-      if (k === 'look') throw usage('--look is not supported: one look only (riso) | fix: remove --look');
+      if (k === 'look') throw usage('--look is not supported: one look only (Overprint) | fix: remove --look');
       if (k === 'voice' || k === 'speed') throw usage(`--${k} was removed; set ${k} in Fable.film({ ${k} }) | fix: remove --${k}`);
       if (!VALUE.has(k) && !BOOL.has(k)) throw usage(`unknown flag --${k} | fix: run fable --help`);
       if (BOOL.has(k)) {

@@ -175,15 +175,17 @@ const ctx = { window: { Fable: { geo: { box: (x, y, w, h) => ({ x, y, w, h }) } 
 for (const f of ['kit.js', 'film.js']) runInNewContext(readFileSync(join(PLUGIN, 'kit', 'kernel', f), 'utf8'), ctx);
 const F = ctx.window.Fable;
 const draw = () => {};
-const T = F.filmTiming;
+const T = F.filmTiming, LT = F.filmLegacyTiming, AP = F.filmAdaptivePauses;
 
 ok(F.sayWords('twenty-four false positives') === 4, 'film.js sayWords splits hyphens', F.sayWords('twenty-four false positives'));
-ok(T.wps === 2.4 && T.est === 0.5 && T.gap === 0.82 && T.hold === 0.9 && T.cutHold === 1.2 && T.maxGap === 2.77, 'TIMING wps 2.4, est 0.5, gap 0.82, hold 0.9, cutHold 1.2, maxGap 2.77', T);
+ok(T.wps === 2.4 && T.est === 0.5 && T.gap === 0.55 && T.hold === 0.9 && T.cutHold === 1.2 && T.maxGap === 3.0 && T.edgePad === 0.06 && T.thinkMin === 3.5 && T.thinkMax === 4.5 && T.silentMin === 0.25, 'V4 TIMING constants', T);
+ok(LT.gap === 0.82 && LT.maxGap === 2.77 && LT.thinkMin === 2.27 && LT.thinkPad === 0.27, 'LEGACY_TIMING preserves d1b3336 constants', LT);
+ok(AP.bridge === 1.50 && AP.known === 1.65 && AP.see === 1.85 && AP.anim === 2.00 && AP.term === 2.15 && AP.land === 2.45 && AP.cut === 2.55 && AP.breath === 2.65 && AP.think === 3.50, 'ADAPTIVE_PAUSES table', AP);
 ok(T.leadScene === 0.35 && T.leadBeat === 0.12 && T.leadCard === 0.2 && T.land === undefined, 'TIMING leads, no TIMING.land', T);
-ok(F.filmLimits.say === 28, 'LIMIT.say is 28', F.filmLimits.say);
+ok(F.filmLimits.say === 24, 'LIMIT.say is 24', F.filmLimits.say);
 
 const fm = F.film({
-  id: 'vt1', name: 'Voice & Teaching', pronounce: { Balochistan: 'buh-loh-chi-stahn' },
+  id: 'vt1', name: 'Voice & Teaching', pace: 'legacy', pronounce: { Balochistan: 'buh-loh-chi-stahn' },
   shots: [
     { id: 'c', card: true, say: 'Why does eighty drop to sixty-three?', draw },
     { id: 's1', scene: 'a', draw, beats: [
@@ -212,13 +214,13 @@ ok(near(gap12, 2.77), 'land pause + hold capped at 2.77 s total silence between 
 const gap23 = (info.shots[3].beats[0].abs + info.shots[3].beats[0].lead) - (info.shots[2].beats[0].abs + info.shots[2].beats[0].lead + info.shots[2].beats[0].audio);
 ok(near(gap23, 2.77), 'think: 4 capped at 2.77 s total silence between voiced beats', gap23);
 
-/* 3. Plan lint */
-ok(RANGE.say[1] === 28 && RANGE.sentence === 22 && RANGE.staticSec === 11 && RANGE.minBreathPct === 20, 'RANGE say 28, sentence 22, static 11 s, breath 20%', RANGE);
-ok(RANGE.shots.join() === '12,32' && RANGE.beats.join() === '30,95' && RANGE.secs.join() === '75,480', 'RANGE film size 12..32, 30..95, 75..480', RANGE);
+/* 3. Plan lint (V4) */
+ok(RANGE.say === 24 && RANGE.staticSec === 13 && RANGE.secs.join() === '75,600' && RANGE.sentence === undefined && RANGE.minBreathPct === undefined, 'V4 RANGE say 24, staticSec 13, secs 75..600', RANGE);
 const pl = planLint(info, []);
 ok(!pl.problems.some((p) => p.rule === 'camWords'), '"look at the" does not trigger camWords', pl.problems.filter((p) => p.rule === 'camWords'));
+ok(pl.problems.some((p) => p.rule === 'legacyPace'), 'legacyPace hint fires on pace: legacy', pl.problems);
 ok(typeof pl.stats.breathPct === 'number' && pl.stats.breathPct >= 20, 'breathPct reported and healthy', pl.stats.breathPct);
-ok(!pl.problems.some((p) => p.rule === 'lowBreath'), 'no lowBreath on a short film', pl.problems);
+ok(!pl.problems.some((p) => p.rule === 'lowBreath'), 'lowBreath removed', pl.problems);
 
 const rules = (id, durs) => planLint(F.filmInfo(id, durs), []).problems;
 /* light walk: every beat moves the focus or the camera, ~8.7 s each -> no staticBeat */
@@ -233,7 +235,7 @@ F.film({ id: 'vt3', name: 'Light walk', shots: [
 ] });
 const p3 = rules('vt3', { 'c.1': 2, 'w.1': 8, 'w.2': 8, 'w.3': 8, 'w.4': 8 });
 ok(!p3.some((p) => p.rule === 'staticBeat'), 'staticBeat does not fire on light-walk (focus/cam) beats', p3.filter((p) => p.rule === 'staticBeat'));
-/* static run: one show, then three still beats of ~4.7 s -> > 11 s since the last change, warned once */
+/* static run: one show, then three still beats -> > 13 s since the last change, warned once */
 F.film({ id: 'vt4', name: 'Static run', shots: [
   { id: 'c', card: true, say: 'A title card here.', draw },
   { id: 'w', scene: 'x', draw, beats: [
@@ -245,61 +247,194 @@ F.film({ id: 'vt4', name: 'Static run', shots: [
 ] });
 const p4 = rules('vt4', { 'c.1': 2, 'w.1': 4, 'w.2': 4, 'w.3': 4, 'w.4': 4 });
 const st4 = p4.filter((p) => p.rule === 'staticBeat');
-ok(st4.length === 1 && st4[0].at === '02.3 w', 'staticBeat fires once, on the beat that passes 11 s of a static run', st4);
-/* one long show beat > 11 s is caught too */
-const p4b = rules('vt4', { 'c.1': 2, 'w.1': 12, 'w.2': 1, 'w.3': 1, 'w.4': 1 });
-ok(p4b.some((p) => p.rule === 'staticBeat'), 'staticBeat fires on one overly long show beat', p4b);
+ok(st4.length === 1 && st4[0].at === '02.3 w', 'staticBeat fires once, on the beat that passes 13 s of a static run', st4);
+/* one long show beat > 13 s is caught too */
+const p4b = rules('vt4', { 'c.1': 2, 'w.1': 14, 'w.2': 1, 'w.3': 1, 'w.4': 1 });
+ok(p4b.some((p) => p.rule === 'staticBeat'), 'staticBeat fires on one overly long show beat (> 13 s)', p4b);
 
 F.film({ id: 'vt2', name: 'Warn checks', shots: [
   { id: 'c', card: true, say: 'Title card.', draw },
   { id: 'w', scene: 'x', draw, beats: [
     { say: 'Zoom in on this diagram right now.', show: 'a' },
-    { say: 'This single sentence keeps going on and on with way more than twenty two spoken words in one breath without ever stopping cleanly for us.', show: 'b' },
+    { say: 'This single beat keeps going on and on with twenty-five spoken words in one breath without ever stopping cleanly so it exceeds twenty four words.', show: 'b' },
   ] },
 ] });
 const p2 = rules('vt2', {});
 ok(p2.some((p) => p.rule === 'camWords'), 'zoom in still triggers camWords', p2);
-ok(p2.some((p) => p.rule === 'longSentence'), 'sentence > 22 words triggers longSentence', p2);
+ok(p2.some((p) => p.rule === 'sayLength'), 'beat > 24 words triggers sayLength', p2);
+ok(!p2.some((p) => p.rule === 'longSentence'), 'longSentence removed', p2);
 
-/* low breath: 10+ beats of nearly wall-to-wall speech */
-F.film({ id: 'vt5', name: 'No breath', shots: [
-  { id: 'c', card: true, say: 'A title card here.', draw },
-  { id: 'w', scene: 'x', draw, beats: Array.from({ length: 10 }, (_, i) => ({ say: 'One more long spoken line goes here.', show: 'p' + i })) },
+/* V4 teaching hints: telegraphicRun, unbridgedScene, staleLingo (+ conditional nickname), sayRecital, termWithNew, row read-outs */
+F.film({ id: 'v4lint', name: 'V4 Lint', shots: [
+  { id: 'c', card: true, say: 'Title card here.', draw },
+  { id: 's1', scene: 'a', draw, beats: [
+    { say: 'Track five students.', show: 'tbl' },
+    { say: 'Find the mean.', show: 'm' },
+    { say: 'Subtract the mean.', show: 'd' },
+    { say: 'Multiply the results.', show: 'p' },
+    { say: 'Short fifth line.', show: 'q' },
+    { say: 'This is a deviation from the average.', show: ['term:dev', 'extra'] },
+    { say: 'Look at that gap between points.', focus: 'd' },
+    { say: 'Two times two is four.', focus: 'p' },
+    { say: 'Twelve divided by six is two.', focus: 'p' },
+    { say: 'Compare four, one, three, and six.', focus: 'p' },
+    { say: 'Move one right and one up on a two by two matrix.', focus: 'p' },
+    { say: 'Step two: the books call this a score.', focus: 'p' },
+  ] },
+  { id: 's2', scene: 'b', draw, beats: [
+    { say: 'Collect every student product into a clean bucket.', show: 'bkt' },
+  ] },
+  { id: 's3', scene: 'c', draw, beats: [
+    { say: 'Now carry that same bucket onto a fresh grid.', show: 'grid' },
+  ] }
 ] });
-const durs5 = { 'c.1': 2 }; for (let i = 1; i <= 10; i++) durs5['w.' + i] = 10;
-const p5 = planLint(F.filmInfo('vt5', durs5), []);
-ok(p5.stats.breathPct < 20 && p5.problems.some((p) => p.rule === 'lowBreath'), 'lowBreath fires under 20% silence', [p5.stats.breathPct, p5.problems.map((p) => p.rule)]);
+const pl4 = planLint(F.filmInfo('v4lint', {}), []);
+const byRule = (r) => pl4.problems.filter((p) => p.rule === r);
+ok(byRule('telegraphicRun').length === 1 && byRule('telegraphicRun')[0].at === '02.4 s1', 'telegraphicRun fires once on 4th consecutive <=7w beat', byRule('telegraphicRun'));
+ok(byRule('unbridgedScene').length === 1 && byRule('unbridgedScene')[0].at === '03.1 s2', 'unbridgedScene fires on scene b without cue, quiet on bridged scene c', byRule('unbridgedScene'));
+ok(byRule('termWithNew').length === 1 && byRule('termWithNew')[0].at === '02.6 s1', 'termWithNew fires when term:dev shown with another new part', byRule('termWithNew'));
+ok(byRule('staleLingo').some((p) => p.at === '02.7 s1' && /gap/.test(p.msg)), 'staleLingo catches conditional nickname "gap" when film uses "deviation"', byRule('staleLingo'));
+ok(byRule('staleLingo').some((p) => p.at === '02.12 s1'), 'staleLingo catches stock phrase / label-colon opener', byRule('staleLingo'));
+ok(byRule('sayRecital').length === 3 && !byRule('sayRecital').some((p) => p.at === '02.11 s1'), 'sayRecital catches "Two times two is four", "Twelve divided by six is two", "four, one, three, and six", quiet on "one right and one up / two by two matrix"', byRule('sayRecital'));
+ok(pl4.rows[0].includes('gap 1.85s(see)') && pl4.rows[pl4.rows.length - 1].includes('end hold'), 'plan rows show gap tier and end hold on last beat', [pl4.rows[0], pl4.rows[pl4.rows.length - 1]]);
+ok(typeof pl4.stats.medianWords === 'number' && typeof pl4.stats.flowPct === 'number' && pl4.stats.pauseMin >= 1.50, 'plan stats include medianWords, flowPct, pauseMin/Max', pl4.stats);
 
-/* 4. Pre-commit audit regressions */
-/* 4a. every voiced gap is capped at 2.77 s, even when a beat's own pause would pass it */
+/* 4. Pre-commit audit regressions (legacy pace parity: Rule 1) */
+/* 4a. every voiced gap in legacy pace is capped at 2.77 s, even when a beat's own pause would pass it */
 const gapAt = (inf, i1, m1, i2, m2) => { const a = inf.shots[i1].beats[m1], b = inf.shots[i2].beats[m2]; return (b.abs + b.lead) - (a.abs + a.lead + a.audio); };
 const say8 = 'Look at the small cell on the page.';
-F.film({ id: 'gA', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
+F.film({ id: 'gA', pace: 'legacy', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
   { id: 's1', scene: 'a', draw, say: say8, pause: 5 }, { id: 's2', scene: 'a', draw, say: say8 }] });
 const gA = gapAt(F.filmInfo('gA', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
-ok(near(gA, 2.77), 'pause: 5 on the last beat of a shot (same scene): silence gap is 2.77 s', gA);
-F.film({ id: 'gB', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
+ok(near(gA, 2.77), 'legacy pause: 5 on the last beat of a shot (same scene): silence gap is 2.77 s', gA);
+F.film({ id: 'gB', pace: 'legacy', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
   { id: 's1', scene: 'a', draw, say: say8, pause: 'breath' }, { id: 's2', scene: 'b', draw, say: say8 }] });
 const gB = gapAt(F.filmInfo('gB', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
-ok(near(gB, 2.77), "pause: 'breath' before a scene cut: silence gap is 2.77 s", gB);
-F.film({ id: 'gC', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
+ok(near(gB, 2.77), "legacy pause: 'breath' before a scene cut: silence gap is 2.77 s", gB);
+F.film({ id: 'gC', pace: 'legacy', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
   { id: 's1', scene: 'a', draw, think: 4, say: 'What happens to the cell now?', pause: 'breath' }, { id: 's2', scene: 'b', draw, say: say8 }] });
 const gC = gapAt(F.filmInfo('gC', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
-ok(near(gC, 2.77), "think: 4 + pause: 'breath' before a scene cut: silence gap is 2.77 s", gC);
-F.film({ id: 'gT20', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
+ok(near(gC, 2.77), "legacy think: 4 + pause: 'breath' before a scene cut: silence gap is 2.77 s", gC);
+F.film({ id: 'gT20', pace: 'legacy', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
   { id: 's1', scene: 'a', draw, think: 2.0, say: 'What happens to the cell now?' }, { id: 's2', scene: 'b', draw, say: say8 }] });
 const gT20 = gapAt(F.filmInfo('gT20', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
-ok(near(gT20, 2.27), 'think: 2.0 compensated by +0.27 s -> 2.27 s timeline (2.33 s heard)', gT20);
-F.film({ id: 'gT25', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
+ok(near(gT20, 2.27), 'legacy think: 2.0 compensated by +0.27 s -> 2.27 s timeline (2.33 s heard)', gT20);
+F.film({ id: 'gT25', pace: 'legacy', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
   { id: 's1', scene: 'a', draw, think: 2.5, say: 'What happens to the cell now?' }, { id: 's2', scene: 'b', draw, say: say8 }] });
 const gT25 = gapAt(F.filmInfo('gT25', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
-ok(near(gT25, 2.77), 'think: 2.5 compensated by +0.27 s -> 2.77 s timeline (2.83 s heard)', gT25);
-F.film({ id: 'gD', shots: [{ id: 'c', card: true, draw, beats: [{ say: 'A title card here.', pause: 5 }, { say: 'And its second line.' }] },
+ok(near(gT25, 2.77), 'legacy think: 2.5 compensated by +0.27 s -> 2.77 s timeline (2.83 s heard)', gT25);
+F.film({ id: 'gD', pace: 'legacy', shots: [{ id: 'c', card: true, draw, beats: [{ say: 'A title card here.', pause: 5 }, { say: 'And its second line.' }] },
   { id: 's1', scene: 'a', draw, say: say8 }] });
 const gD = gapAt(F.filmInfo('gD', { 'c.1': 2, 'c.2': 2, 's1.1': 3 }), 0, 0, 0, 1);
-ok(near(gD, 2.77), '2-beat card, pause: 5 on beat 1: silence gap is 2.77 s', gD);
+ok(near(gD, 2.77), 'legacy 2-beat card, pause: 5 on beat 1: silence gap is 2.77 s', gD);
 ok(throws(() => F.film({ id: 'gE', shots: [{ id: 's', draw, say: 'Hi there you.', pause: true }] }), /pause must be seconds/), 'pause: true is refused (not 1 s)');
+ok(throws(() => F.film({ id: 'gPace', pace: 'fast', shots: [{ id: 's', draw, say: 'Hi.' }] }), /pace must be "adaptive" or "legacy"/), 'unknown pace refused');
 ok(!('filmLead' in F), 'dead Fable.filmLead removed');
+
+/* 4a2. V4 Smart Adaptive Pause Engine (Rules 1-10) */
+{
+  const heard = (inf, i1, m1, i2, m2) => +(T.edgePad + gapAt(inf, i1, m1, i2, m2)).toFixed(3);
+  /* Rule 2: sh.min stretches shot -> extra added to lb.heardGap and byMin set */
+  F.film({ id: 'adR2', shots: [
+    { id: 'c', card: true, say: 'Card line.', draw },
+    { id: 's1', scene: 'a', min: 10, draw, say: 'Short beat here.', show: 'p' },
+    { id: 's2', scene: 'a', draw, say: 'Next beat here.' }
+  ] });
+  const iR2 = F.filmInfo('adR2', { 'c.1': 2, 's1.1': 2, 's2.1': 2 });
+  const bR2 = iR2.shots[1].beats[0];
+  ok(bR2.byMin === true && near(bR2.heardGap, heard(iR2, 1, 0, 2, 0), 1e-3) && bR2.heardGap > 5, 'Rule 2: sh.min extra added to heardGap with byMin', bR2);
+
+  /* Rule 3: silent beat pause: 0 floored at 0.25 s; c.bp finite */
+  F.film({ id: 'adR3', shots: [
+    { id: 's1', scene: 'a', draw, beats: [
+      { say: 'Before silent.', show: 'p' },
+      { say: '', pause: 0 },
+      { say: 'After silent.' }
+    ] }
+  ] });
+  const iR3 = F.filmInfo('adR3', { 's1.1': 2, 's1.3': 2 });
+  ok(near(iR3.shots[0].beats[1].dur, 0.25), 'Rule 3: silent beat pause: 0 floored at 0.25 s', iR3.shots[0].beats[1].dur);
+
+  /* Rule 4: card before scene 1 gets endHold > 0 and see (1.85) heard gap */
+  ok(iR2.shots[0].hold > 0 && near(iR2.shots[0].beats[0].heardGap, 1.85) && iR2.shots[0].beats[0].pauseTier === 'see', 'Rule 4: title card before scene 1 has endHold > 0 and 1.85 s see gap', [iR2.shots[0].hold, iR2.shots[0].beats[0]]);
+
+  /* Rule 5: closing card with pause: 'land' gets endHold ~1.84, heardGap null */
+  F.film({ id: 'adR5', shots: [
+    { id: 'c1', card: true, say: 'Open card.', draw },
+    { id: 'c2', card: true, say: 'Close card.', pause: 'land', draw }
+  ] });
+  const iR5 = F.filmInfo('adR5', { 'c1.1': 2, 'c2.1': 2 });
+  ok(near(iR5.shots[1].hold, 1.84, 1e-3) && iR5.shots[1].beats[0].heardGap === null, 'Rule 5: closing card pause: land -> endHold ~1.84, heardGap null', [iR5.shots[1].hold, iR5.shots[1].beats[0].heardGap]);
+
+  /* Rule 6: 3.0 s set on a scene-change beat is not clipped */
+  F.film({ id: 'adR6', shots: [
+    { id: 's1', scene: 'a', draw, say: 'Go.', show: 'p', set: { x: { to: 1, over: 3.0 } } },
+    { id: 's2', scene: 'b', draw, say: 'Next scene here.' }
+  ] });
+  const iR6 = F.filmInfo('adR6', { 's1.1': 0.5, 's2.1': 2 });
+  ok(iR6.shots[0].beats[0].dur >= 3.0 - 1e-6 && iR6.shots[0].beats[0].heardGap <= 3.0 + 1e-6, 'Rule 6: 3.0 s set on scene-change beat is not clipped (within maxGap cap)', [iR6.shots[0].beats[0].dur, iR6.shots[0].beats[0].heardGap]);
+
+  /* Rule 7: sceneVis tracks full keys; sibling sub-part via focus gets see (1.85), already-shown child gets known (1.65) */
+  F.film({ id: 'adR7', shots: [
+    { id: 's1', scene: 'a', draw, beats: [
+      { say: 'Show arrows.', show: 's5:arrows' },
+      { say: 'Focus calc sibling.', focus: 's5:calc' },
+      { say: 'Focus arrows again.', focus: 's5:arrows' },
+      { say: 'Focus parent s5.', focus: 's5' },
+      { say: 'Focus child now known.', focus: 's5:other' },
+      { say: 'Done.' }
+    ] }
+  ] });
+  const iR7 = F.filmInfo('adR7', { 's1.1': 2, 's1.2': 2, 's1.3': 2, 's1.4': 2, 's1.5': 2, 's1.6': 2 });
+  ok(iR7.shots[0].beats[1].pauseTier === 'see' && near(iR7.shots[0].beats[1].heardGap, 1.85), 'Rule 7: sibling focus s5:calc after s5:arrows -> see 1.85', iR7.shots[0].beats[1]);
+  ok(iR7.shots[0].beats[2].pauseTier === 'known' && near(iR7.shots[0].beats[2].heardGap, 1.65), 'Rule 7: re-focus s5:arrows -> known 1.65', iR7.shots[0].beats[2]);
+  ok(iR7.shots[0].beats[3].pauseTier === 'see' && near(iR7.shots[0].beats[3].heardGap, 1.85), 'Rule 7: focus parent s5 when only children shown -> see 1.85', iR7.shots[0].beats[3]);
+  ok(iR7.shots[0].beats[4].pauseTier === 'known' && near(iR7.shots[0].beats[4].heardGap, 1.65), 'Rule 7: focus child s5:other after parent s5 shown -> known 1.65', iR7.shots[0].beats[4]);
+
+  /* Rule 8: 1.50+ floor across silent beats (voiced -> silent 0.5 s -> voiced) */
+  F.film({ id: 'adR8', shots: [
+    { id: 's1', scene: 'a', draw, beats: [
+      { say: 'Show a part.', show: 'p' },
+      { say: '', pause: 0.5 },
+      { say: 'Continue after silent.' }
+    ] }
+  ] });
+  const iR8 = F.filmInfo('adR8', { 's1.1': 2, 's1.3': 2 });
+  ok(near(iR8.shots[0].beats[0].heardGap, 1.85) && near(heard(iR8, 0, 0, 0, 2), 1.85), 'Rule 8: voiced -> silent (0.5 s) -> voiced reaches 1.85 s heard', [iR8.shots[0].beats[0].heardGap, heard(iR8, 0, 0, 0, 2)]);
+  /* Rule 8 across shot boundary */
+  F.film({ id: 'adR8b', shots: [
+    { id: 's1', scene: 'a', draw, say: 'End scene one.', show: 'p' },
+    { id: 's2', scene: 'b', draw, beats: [{ say: '', pause: 0.5 }, { say: 'Start scene two.' }] }
+  ] });
+  const iR8b = F.filmInfo('adR8b', { 's1.1': 2, 's2.2': 2 });
+  ok(near(iR8b.shots[0].beats[0].heardGap, 2.50) && near(heard(iR8b, 0, 0, 1, 1), 2.50), 'Rule 8: cross-shot voiced -> silent -> voiced reaches 2.50 s cut target', [iR8b.shots[0].beats[0].heardGap, heard(iR8b, 0, 0, 1, 1)]);
+
+  /* Rule 9: explicit pause can only raise, never lower */
+  F.film({ id: 'adR9', shots: [
+    { id: 's1', scene: 'a', draw, beats: [
+      { say: 'Term with zero.', show: 'term:a', pause: 0 },
+      { say: 'Term with point six.', show: 'term:b', pause: 0.6 },
+      { say: 'Term with bridge.', show: 'term:c', pause: 'bridge' },
+      { say: 'Term with two.', show: 'term:d', pause: 2 },
+      { say: 'Closing beat.' }
+    ] }
+  ] });
+  const iR9 = F.filmInfo('adR9', { 's1.1': 2, 's1.2': 2, 's1.3': 2, 's1.4': 2, 's1.5': 2 });
+  ok(near(iR9.shots[0].beats[0].heardGap, 2.15) && iR9.shots[0].beats[0].ignoredPause === '0', 'Rule 9: pause 0 on term beat -> 2.15 (ignored)', iR9.shots[0].beats[0]);
+  ok(near(iR9.shots[0].beats[1].heardGap, 2.15) && iR9.shots[0].beats[1].ignoredPause === '0.6', 'Rule 9: pause 0.6 on term beat -> 2.15 (ignored)', iR9.shots[0].beats[1]);
+  ok(near(iR9.shots[0].beats[2].heardGap, 2.15) && iR9.shots[0].beats[2].ignoredPause === "'bridge'", "Rule 9: pause 'bridge' on term beat -> 2.15 (ignored)", iR9.shots[0].beats[2]);
+  ok(near(iR9.shots[0].beats[3].heardGap, 2.73) && iR9.shots[0].beats[3].ignoredPause === null, 'Rule 9: pause 2 on term beat -> 2.73', iR9.shots[0].beats[3]);
+
+  /* Rule 10: think clamped 3.5..4.5 with pauseNote */
+  F.film({ id: 'adR10', shots: [
+    { id: 's1', scene: 'a', think: 2.5, draw, say: 'Predict low.' },
+    { id: 's2', scene: 'b', think: 6, draw, say: 'Predict high.' },
+    { id: 's3', scene: 'c', draw, say: 'Answer here.' }
+  ] });
+  const iR10 = F.filmInfo('adR10', { 's1.1': 2, 's2.1': 2, 's3.1': 2 });
+  ok(near(iR10.shots[0].beats[0].heardGap, 3.50) && iR10.shots[0].beats[0].pauseNote === 'from 2.5', 'Rule 10: think 2.5 clamped to 3.50', iR10.shots[0].beats[0]);
+  ok(near(iR10.shots[1].beats[0].heardGap, 4.50) && iR10.shots[1].beats[0].pauseNote === 'from 6', 'Rule 10: think 6 clamped to 4.50', iR10.shots[1].beats[0]);
+}
 
 /* 4b. voice: parked custom values never collide; Greek spacing; lowercase single letters end sentences */
 const pk = normalizeForSpeech('Group P0 ran the AB test.', { P0: 'pee zero', AB: 'eh bee' });
@@ -311,11 +446,17 @@ eq('Call it σ.', null, 'Call it sigma.', 'σ. -> sigma.');
 sp('Call this number k. Now watch k grow fast.', ['Call this number k.', 'Now watch k grow fast.'], 'a lowercase single letter ends a sentence');
 sp('Dr. J. Smith arrived.', ['Dr. J. Smith arrived.'], 'Dr. J. Smith stays one sentence');
 
-/* 4c. plan: longSentence uses the voice's own split, so Dr. does not hide a 24-word sentence */
+/* 4c. plan: 24-word beat passes sayLength (25+ warns); row prints ignored pause & min & think clamp */
 F.film({ id: 'gF', shots: [{ id: 'c', card: true, say: 'A title card here.', draw },
   { id: 'w', scene: 'x', draw, beats: [{ say: 'The small cell that keeps its water inside a tight wall was first drawn by Dr. Lee who saw it hold firm under pressure.', show: 'a' }] }] });
 const pF = rules('gF', {});
-ok(pF.some((p) => p.rule === 'longSentence' && /24 words/.test(p.msg)), 'longSentence catches a 24-word sentence with Dr. inside', pF);
+ok(!pF.some((p) => p.rule === 'sayLength'), '24-word beat passes sayLength (cap 24)', pF);
+const plR9 = planLint(F.filmInfo('adR9', { 's1.1': 2, 's1.2': 2, 's1.3': 2, 's1.4': 2, 's1.5': 2 }), []);
+ok(plR9.rows[2].includes("gap 2.15s(term; pause 'bridge' ignored)"), 'row prints ignored pause tag', plR9.rows[2]);
+const plR10 = planLint(F.filmInfo('adR10', { 's1.1': 2, 's2.1': 2, 's3.1': 2 }), []);
+ok(plR10.rows[1].includes('gap 4.50s(think, from 6)'), 'row prints clamped think tag', plR10.rows[1]);
+const plR2 = planLint(F.filmInfo('adR2', { 'c.1': 2, 's1.1': 2, 's2.1': 2 }), []);
+ok(/gap \d+\.\d\ds\(see, min\)/.test(plR2.rows[1]), 'row prints min tag when shot min stretches gap', plR2.rows[1]);
 
 /* 4d. the player (film.html) agrees with the voice tool */
 const html = readFileSync(join(PLUGIN, 'kit', 'film.html'), 'utf8');

@@ -1,3 +1,5 @@
+> **RETIRED (v1/v3 archive):** Superseded by `reference/teaching/v4-style.md` and `plugin-fable/AUTHOR.md`. Do not copy into new films.
+
 # How the Inkpress source engine moved focus, part by part
 
 Evidence file for Fable round 3 film authors. Read-only study of the source engine (`reference/source-engine/`),

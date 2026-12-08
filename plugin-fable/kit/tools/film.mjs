@@ -12,7 +12,7 @@ import { cpus, homedir } from 'node:os';
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launch, tempDir, dropTemp, killAll, trackProc, onCleanup, EnvError, TMP, temps } from './chrome.mjs';
-import { planLint, LEAN } from './plan.mjs';
+import { planLint, LEAN, RANGE } from './plan.mjs';
 import { speak, freshDurations, voiceMissing } from './voice.mjs';
 import { proofImage, pickMoments } from './proof.mjs';
 import { assertSafeTree, assertSafeWritePath } from './safe.mjs';
@@ -51,7 +51,7 @@ function runLive(cmd, args, onLine) {
 }
 
 function rejectLook(o) {
-  if (o && o.look != null) throw new UsageError('--look is not supported: one look only (riso) | fix: remove --look');
+  if (o && o.look != null) throw new UsageError('--look is not supported: one look only (Overprint) | fix: remove --look');
 }
 function numOpt(v, name, min, max, intOnly) {
   if (v === undefined) return undefined;
@@ -127,15 +127,22 @@ export const FIX = {
   camMissing: 'cam.on names no drawn part: check the name',
   noLean: "lean once in the scene: cam { on: '<part>', fit: 0.6 } (zoom >= 1.3), then cam: 'wide'",
   furnitureError: 'the look furniture threw: report it',
-  sayLength: 'one visual step carries 1 to 2 short connected sentences (3..28 words): split a longer thought across beats so the light keeps moving',
-  longSentence: 'break into shorter sentences (<= 22 words each) so a non-native listener follows on the first listen',
-  staticBeat: 'more than 11 s since the picture last changed: give the beat a show, hide, set, focus or cam so the light moves, or split the beat',
-  lowBreath: 'less than 20% silence across the film: add pause: "land" (1.3 s) after calculations and definitions, or think: 2.5 on questions',
+  sayLength: `keep each beat within ${RANGE.say} spoken words: split a longer thought across beats so the light keeps moving`,
+  staticBeat: `more than ${RANGE.staticSec} s since the picture last changed: give the beat a show, hide, set, focus or cam so the light moves, or split the beat`,
+  telegraphicRun: 'link sentences naturally out of the beat before instead of isolated short commands',
+  unbridgedScene: 'open each new scene by linking back to what was just shown and stating the next question',
+  staleLingo: 'use everyday global English plus real taught terms; avoid stock hype phrases, label-colon openers, or nicknames',
+  sayRecital: 'show the arithmetic on screen and explain what the operation does instead of reciting raw calculations',
+  termWithNew: 'show the visual element first in its own beat, then name its real term in the next beat',
+  heavyReveal: 'reveal at most 5 new labels/numbers in one beat: split into atomic steps',
+  opposingReveal: 'isolate Group A alone, then Group B alone, then combine both',
+  eqDump: 'reveal the operation setup and its result in separate beats (at most one new "=" step per beat)',
+  legacyPace: 'omit pace (or use pace: "adaptive") for automatic cognitive-load pauses',
   manyDrivers: 'one cause in a beat: set the 1 to 3 numbers the clause names and compute the rest from them, or split the beat',
   sayDigit: 'write numbers as spoken words: build it with Fable.kit.words(fmt(v, d))',
   camWords: 'avoid camera and presenter words ("here we see", "as shown", "on screen", "zoom in", "pan to", "cut to"); guide the eye to the thing instead ("look at the ...")',
   manyNew: 'bring at most 2 new top-level parts per beat: split the beat',
-  filmSize: 'aim for 12..32 shots, 30..95 beats, 75..480 s; over the range: split into a series (fable series); never cut worked steps or reinforcement to fit',
+  filmSize: `keep each episode within ${RANGE.secs[0]}..${RANGE.secs[1]} s; over that, make a series (fable series); never cut steps`,
   allowMany: 'allow is for one deliberate exception: fix the layout instead',
   firstCard: "open with a card: { id: 'card', card: true, say, draw: (S) => Fable.look.card(S, ['Title']) }",
   error: 'the draw threw: fix the line named in the message',
@@ -343,15 +350,21 @@ async function planRun(fp, o = {}) {
       const { profileHint } = await import('./profile.mjs');
       profLine = profileHint(o.profile);
     }
+    const teach0 = r.problems.filter((p) => p.sev === 'warn' && TEACH_HINTS.includes(p.rule));
+    const foldTeach = !o.verbose && teach0.length > TEACH_FOLD_AT;
+    const listedPlan = foldTeach ? r.problems.filter((p) => !(p.sev === 'warn' && TEACH_HINTS.includes(p.rule))) : r.problems;
+    const pauseSpan = r.stats.pauseMin != null ? `${r.stats.pauseMin.toFixed(2)}..${r.stats.pauseMax.toFixed(2)}s (${r.stats.thinkCount} think)` : 'none';
+    const teachLine = `teach: words/beat median ${r.stats.medianWords} · flow ${r.stats.flowPct}% · pauses ${pauseSpan}${foldTeach ? '; ' + teachSummary(teach0) : ''}`;
     const tail = [
       ...(shortPrompt ? [`table: fable plan ${fp.id} --table`] : []),
       ...(profLine ? profLine.split('\n') : []),
       ...(r.stats.said ? [`shown: ${r.stats.shown} of ${r.stats.said} beats that name an action change the picture in that beat (show, hide or set)` +
         (r.stats.still.length ? `; decide what moves in: ${r.stats.still.slice(0, 12).join(' ')}${r.stats.still.length > 12 ? ' …' : ''}` : '')] : []),
       ...(r.stats.series ? [`series ${r.stats.series}${r.stats.part != null ? ' part ' + r.stats.part : ''}: fable series show ${r.stats.series} (terms taught before, open loops)`] : []),
+      teachLine,
       `plan ${fp.id}: ${r.stats.shots} shots, ${r.stats.beats} beats, est ${r.stats.secs.toFixed(1)} s (voice ${r.stats.voiced}/${r.stats.beats}, breath ${r.stats.breathPct}%) | ${fails} fail, ${warns} warn`,
     ];
-    out.blocks([{ list: r.problems, tail }]);
+    out.blocks([{ list: listedPlan, tail }]);
     return fails ? 1 : 0;
   } finally { await b.close(); }
 }
@@ -401,6 +414,16 @@ function tally(problemsByBeat, keys) {
   return t;
 }
 const FRAMING = ['offCentre', 'tooSmall'], FOLD_AT = 4;
+const TEACH_HINTS = ['telegraphicRun', 'unbridgedScene', 'staleLingo', 'sayRecital', 'termWithNew', 'sayLength', 'heavyReveal', 'opposingReveal', 'eqDump'];
+const TEACH_FOLD_AT = 3;
+function teachSummary(list) {
+  if (!list.length) return '';
+  const parts = TEACH_HINTS.map((rule) => {
+    const labs = [...new Set(list.filter((p) => p.rule === rule).map((p) => p.at.split(' ')[0]))];
+    return labs.length ? `${rule} ${labs.length} (${labs.slice(0, 3).join(' ')}${labs.length > 3 ? ' …' : ''})` : '';
+  }).filter(Boolean);
+  return `hints: ${parts.join(', ')} (--verbose lists them)`;
+}
 function framingSummary(list, verbose) {
   if (!list.length) return '';
   const parts = FRAMING.map((rule) => {
@@ -536,13 +559,20 @@ async function checkRun(fp, o = {}) {
        (edgeSliver, saidNotShown, fails) are never pushed out of the 40-line budget; --verbose lists them one by one */
     const framing0 = probs.filter((p) => p.sev === 'warn' && FRAMING.includes(p.rule));
     const fold = !o.verbose && new Set(framing0.map((p) => p.key)).size > FOLD_AT, framing = fold ? framing0 : [];
-    const listed = fold ? probs.filter((p) => !(p.sev === 'warn' && FRAMING.includes(p.rule))) : probs;
+    const teachAll = [...planProbs, ...probs].filter((p) => p.sev === 'warn' && TEACH_HINTS.includes(p.rule));
+    const foldTeach = !o.verbose && teachAll.length > TEACH_FOLD_AT;
+    const listedPlan = foldTeach ? planProbs.filter((p) => !(p.sev === 'warn' && TEACH_HINTS.includes(p.rule))) : planProbs;
+    const listed = probs.filter((p) => !(fold && p.sev === 'warn' && FRAMING.includes(p.rule)) && !(foldTeach && p.sev === 'warn' && TEACH_HINTS.includes(p.rule)));
+    const maxEqSteps = lints.reduce((mx, l) => Math.max(mx, (l && l.newEqSteps) || 0), 0);
+    const pauseSpan = pr.stats.pauseMin != null ? `${pr.stats.pauseMin.toFixed(2)}..${pr.stats.pauseMax.toFixed(2)}s (${pr.stats.thinkCount} think)` : 'none';
+    const teachLine = `teach: words/beat median ${pr.stats.medianWords} · flow ${pr.stats.flowPct}% · pauses ${pauseSpan} · eq steps max ${maxEqSteps}${foldTeach ? '; ' + teachSummary(teachAll) : ''}`;
     const out = new Out(MAX_LINES, o.verbose);
     out.blocks([
-      { list: planProbs, tail: [`plan: ${pf} fail, ${pw} warn`] },
+      { list: listedPlan, tail: [`plan: ${pf} fail, ${pw} warn`] },
       { list: listed, tail: [`check: ${t.ok} ok, ${t.allow} allow, ${t.fail} fail, ${t.warn} warn`] },
-    ], 3 + (allowLine ? 1 : 0));
+    ], 4 + (allowLine ? 1 : 0));
     if (allowLine) out.line(allowLine);
+    out.line(teachLine);
     /* how big the lit thing is drawn, as a share of the frame (the larger of width and height): a feel for boldness */
     const spans = jobs.map(({ i }, j) => (shots[i].card || !lints[j] || !lints[j].box ? null : Math.min(1, Math.max(lints[j].box[2] / 1920, lints[j].box[3] / 1080)))).filter((v) => v != null).sort((x, y) => x - y);
     const fr0 = framingSummary(framing, o.verbose);
@@ -761,7 +791,8 @@ function writeScript(fp, info, lints, rows, total, by) {
   const esc = (x) => String(x == null ? '' : x).replace(/\|/g, '\\|');
   const camTxt = (c) => !c ? '' : c.wide ? 'wide' : c.point ? `[${c.point.join(', ')}]${c.z != null ? ' z ' + c.z : ''}` : `on ${c.keys.join('+')}${c.fit != null ? ' fit ' + c.fit : ''}${c.z != null ? ' z ' + c.z : ''}`;
   const lintOf = (i, m) => lints.find((l) => l && l.i === i && l.m === m) || {};
-  const md = [`# ${info.name} — script`, '', `Look ${LOOK}, ${info.shots.length} shots, ${rows.length} beats, ${total.toFixed(1)} s. Written by ${by}.`, '',
+  const lookName = `Overprint (${info.theme === 'riso-night' ? 'night' : 'day'})`;
+  const md = [`# ${info.name} — script`, '', `Look ${lookName}, ${info.shots.length} shots, ${rows.length} beats, ${total.toFixed(1)} s. Written by ${by}.`, '',
     '| shot | beat | at s | say | show | focus | cam | on screen |', '|---|---|---|---|---|---|---|---|',
     ...rows.map((c) => `| ${c.bt.m === 0 ? `${c.s.i + 1} ${esc(c.s.id)}${c.s.scene ? ' (' + esc(c.s.scene) + ')' : ''}` : ''} | ${c.bt.m + 1} | ${c.at.toFixed(1)} | ${esc(c.bt.say)} | ${esc((c.bt.show || []).join(', '))}${c.bt.hide && c.bt.hide.length ? ' −' + esc(c.bt.hide.join(', ')) : ''} | ${c.bt.focus === undefined ? '' : c.bt.focus === null ? 'all' : esc(c.bt.focus.join(', '))} | ${esc(camTxt(c.bt.cam))} | ${esc((lintOf(c.s.i, c.bt.m).screen || []).join(' · ')) || '—'} |`)].join('\n') + '\n';
   writeFileSync(join(fp.out, 'script.md'), md);

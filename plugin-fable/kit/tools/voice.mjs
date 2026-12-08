@@ -1,25 +1,24 @@
 // Narration orchestrator: local Kokoro ONNX by default (zero network), plus opt-in external command providers via
-// explicit per-command CLI flags (--voice-provider <profile> from $FABLE_HOME/config.json, or --voice-cmd <cmd>).
+// explicit per-command CLI flag (--voice-provider <profile> from $FABLE_HOME/config.json).
 //   out/<id>/audio/<hash>.wav, audio/index.json, out/<id>/durations.json + durations.js (for the player).
 // Policy: Kokoro is ALWAYS the default. FABLE_VOICE_PROVIDER accepts only "kokoro" (lock for tests/cold runs).
 // Config files define named profiles only and never override Kokoro as a standing default.
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync, openSync, readSync, closeSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { EnvError } from './chrome.mjs';
 import {
   DEFAULT_VOICE, DEFAULT_SPEED, VOICE_VER, SENTENCE_PAUSE, VOICE, UsageError,
   normalizeForSpeech, normalizeRawForSpeech, isKokoroVoiceId, voiceMissing, kokoroKeyOf, runKokoroSynth, kokoroDoctorChecks,
 } from './providers/kokoro.mjs';
 import {
-  redactSecrets, splitCmdString, commandFingerprint, commandKeyOf, runCommandSynth, checkCommandDoctor,
+  redactSecrets, splitCmdString, commandFingerprint, commandKeyOf, runCommandSynth, checkCommandDoctor, validWav, tryProbe,
 } from './providers/command.mjs';
 
 export {
   DEFAULT_VOICE, DEFAULT_SPEED, VOICE_VER, SENTENCE_PAUSE, VOICE, UsageError,
   normalizeForSpeech, normalizeRawForSpeech, isKokoroVoiceId, voiceMissing, kokoroDoctorChecks,
-  redactSecrets, splitCmdString, commandFingerprint, commandKeyOf, checkCommandDoctor,
+  redactSecrets, splitCmdString, commandFingerprint, commandKeyOf, runCommandSynth, checkCommandDoctor,
 };
 
 export function countSpokenWords(text) {
@@ -123,7 +122,7 @@ let warnedStandingDefault = false;
 
 /* Resolve active voice provider.
    1. FABLE_VOICE_PROVIDER env var accepts ONLY "kokoro" (lock); any other value exits 2 (UsageError).
-   2. Explicit --voice-provider <profile> or --voice-cmd <cmd> opts in for that one command (unless locked by env).
+   2. Explicit --voice-provider <profile> opts in for that one command (unless locked by env).
    3. Otherwise ALWAYS Kokoro (config.json never sets a standing default). */
 export function resolveVoiceProvider(o = {}, env = process.env) {
   const envVal = env && env.FABLE_VOICE_PROVIDER !== undefined ? String(env.FABLE_VOICE_PROVIDER).trim() : '';
@@ -134,14 +133,10 @@ export function resolveVoiceProvider(o = {}, env = process.env) {
     );
   }
   const flagProv = o && o['voice-provider'] !== undefined ? String(o['voice-provider']).trim() : null;
-  const flagCmd = o && o['voice-cmd'] !== undefined ? o['voice-cmd'] : null;
 
-  if (flagProv !== null && flagCmd !== null) {
-    throw new UsageError('cannot pass both --voice-provider and --voice-cmd | fix: pass only one');
-  }
-  if (lockedKokoro && ((flagProv !== null && flagProv !== 'kokoro') || flagCmd !== null)) {
+  if (lockedKokoro && flagProv !== null && flagProv !== 'kokoro') {
     throw new UsageError(
-      'FABLE_VOICE_PROVIDER=kokoro locks this run to Kokoro (cannot override with --voice-provider or --voice-cmd) | fix: unset FABLE_VOICE_PROVIDER or drop the flag'
+      'FABLE_VOICE_PROVIDER=kokoro locks this run to Kokoro (cannot override with --voice-provider) | fix: unset FABLE_VOICE_PROVIDER or drop --voice-provider'
     );
   }
 
@@ -149,15 +144,6 @@ export function resolveVoiceProvider(o = {}, env = process.env) {
   if (cfg.ignoredDefault && !warnedStandingDefault) {
     warnedStandingDefault = true;
     console.error(`warning: ignoring standing provider "${cfg.ignoredDefault}" in ${cfg.file} (Kokoro is always the default; pass --voice-provider <profile> per command)`);
-  }
-
-  if (flagCmd !== null) {
-    const cmd = Array.isArray(flagCmd) ? flagCmd.map(String).filter(Boolean) : splitCmdString(flagCmd);
-    if (!cmd.length) throw new UsageError('--voice-cmd needs an executable command | fix: pass --voice-cmd "<executable> [args]"');
-    const ver = 1;
-    const spec = { kind: 'command', profile: 'cmd', cmd, ver, voice: null, doctorCmd: null, options: {} };
-    spec.fingerprint = commandFingerprint(spec);
-    return spec;
   }
 
   if (flagProv !== null) {
@@ -168,7 +154,7 @@ export function resolveVoiceProvider(o = {}, env = process.env) {
       const names = Object.keys(cfg.profiles);
       const avail = names.length ? ` (available: ${names.join(', ')})` : '';
       throw new UsageError(
-        `unknown voice provider "${flagProv}"${avail} | fix: define voiceProfiles.${flagProv} in ${cfg.file}, use --voice-provider kokoro, or pass --voice-cmd <cmd>`
+        `unknown voice provider "${flagProv}"${avail} | fix: define voiceProfiles.${flagProv} in ${cfg.file} or use --voice-provider kokoro`
       );
     }
     const cmd = parseProfileCmd(flagProv, entry, cfg.file);
@@ -182,31 +168,39 @@ export function resolveVoiceProvider(o = {}, env = process.env) {
   return { kind: 'kokoro', profile: 'kokoro' };
 }
 
-/* ------------------------------------------------------------------ WAV helpers */
-function validWav(p) {
-  let fd;
-  try {
-    if (statSync(p).size <= 44) return false;
-    const hdr = Buffer.alloc(12);
-    fd = openSync(p, 'r');
-    const n = readSync(fd, hdr, 0, 12, 0);
-    return n === 12 && hdr.toString('ascii', 0, 4) === 'RIFF' && hdr.toString('ascii', 8, 12) === 'WAVE';
-  } catch { return false; }
-  finally { if (fd != null) try { closeSync(fd); } catch {} }
+/* ------------------------------------------------------------------ WAV & notice helpers */
+const RUNNERS = new Set(['node', 'nodejs', 'python', 'python3', 'sh', 'bash', 'zsh', 'env', 'bun', 'deno']);
+const EVAL_FLAGS = new Set(['-e', '-c', '--eval', '-p']);
+export function providerExecLabel(cmd) {
+  if (!Array.isArray(cmd) || !cmd.length) return 'command';
+  let idx = 0;
+  while (idx < cmd.length - 1 && RUNNERS.has(basename(cmd[idx]).toLowerCase())) {
+    const nextTok = String(cmd[idx + 1]);
+    if (EVAL_FLAGS.has(nextTok)) break;
+    let next = idx + 1;
+    while (next < cmd.length && String(cmd[next]).startsWith('-')) next++;
+    if (next < cmd.length) idx = next;
+    else break;
+  }
+  return basename(cmd[idx]) || cmd[0];
 }
-
-function tryProbe(wav) {
-  const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', wav], { encoding: 'utf8' });
-  const v = parseFloat(r.stdout);
-  return r.status === 0 && v > 0 ? v : null;
+function providerNoticeLabel(provider) {
+  return `profile "${provider.profile}" (${providerExecLabel(provider.cmd)})`;
+}
+function prevProviderLabel(oldIndex) {
+  const sample = Object.values(oldIndex || {}).find((e) => e && typeof e === 'object' && e.key);
+  if (!sample) return null;
+  if (sample.provider === 'command') return sample.profile ? `command:${sample.profile}` : 'command';
+  return 'kokoro';
 }
 
 function cleanStaleTemps(dir) {
   for (const fn of readdirSync(dir)) {
-    const m = fn.match(/\.wav\.tmp\.(\d+)$/);
+    const m = fn.match(/\.wav\.tmp(?:\.(\d+)|-(\d+)-\d+\.wav)$/);
     if (!m) continue;
+    const pid = +(m[1] || m[2]);
     let alive = false;
-    try { process.kill(+m[1], 0); alive = true; } catch {}
+    try { process.kill(pid, 0); alive = true; } catch {}
     if (!alive) try { rmSync(join(dir, fn), { force: true }); } catch {}
   }
 }
@@ -230,6 +224,10 @@ export async function speak(outDir, info, providerSpec = null) {
     cleanStaleTemps(dir);
     let old = {};
     try { old = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')); } catch {}
+    const prevProv = prevProviderLabel(old);
+    if (prevProv && prevProv !== 'kokoro') {
+      console.log(`voice: audio on disk came from ${prevProv}; re-voicing with kokoro`);
+    }
     const known = {};
     for (const e of Object.values(old)) if (e && e.key && e.sec > 0 && e.size > 44) known[e.key] = { sec: e.sec, size: e.size };
     const pronounce = info.pronounce || null;
@@ -304,13 +302,18 @@ export async function speak(outDir, info, providerSpec = null) {
   cleanStaleTemps(dir);
   let old = {};
   try { old = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')); } catch {}
+  const prevProv = prevProviderLabel(old);
+  const curProv = `command:${provider.profile}`;
+  if (prevProv && prevProv !== curProv) {
+    console.log(`voice: audio on disk came from ${prevProv}; re-voicing with ${providerNoticeLabel(provider)}`);
+  }
   const known = {};
   for (const e of Object.values(old)) if (e && e.key && e.sec > 0 && e.size > 44) known[e.key] = { sec: e.sec, size: e.size };
   const pronounce = info.pronounce || null;
   let filmVoice = null;
   if (typeof info.voice === 'string' && info.voice.trim()) {
     if (isKokoroVoiceId(info.voice)) {
-      console.log(`voice provider ${provider.profile}: ignoring Kokoro voice "${info.voice}" from film; using profile default`);
+      console.log(`voice ${providerNoticeLabel(provider)}: ignoring Kokoro voice "${info.voice}" from film; using profile default`);
     } else {
       filmVoice = info.voice.trim();
     }
@@ -337,9 +340,9 @@ export async function speak(outDir, info, providerSpec = null) {
       });
     }
   }
-  let meta = null;
+  let meta = null, synthDurs = {}, synthSizes = {};
   if (jobs.size > 0) {
-    console.log(`voice provider ${provider.profile} (${provider.cmd[0]}): sending ${jobs.size} beat${jobs.size === 1 ? '' : 's'} to external command`);
+    console.log(`voice ${providerNoticeLabel(provider)}: sending ${jobs.size} beat${jobs.size === 1 ? '' : 's'} to external command`);
     const r = await runCommandSynth(provider, {
       protocol: 1,
       profile: provider.profile,
@@ -350,6 +353,8 @@ export async function speak(outDir, info, providerSpec = null) {
       jobs: [...jobs.values()],
     });
     meta = r.meta;
+    synthDurs = r.durations || {};
+    synthSizes = r.sizes || {};
   }
 
   const retry = new Map();
@@ -359,9 +364,9 @@ export async function speak(outDir, info, providerSpec = null) {
     let sz = 0;
     try { sz = statSync(wav).size; } catch {}
     if (jobs.has(e.key)) {
-      const v = tryProbe(wav);
+      const v = synthDurs[e.key] > 0 ? synthDurs[e.key] : tryProbe(wav);
       if (!(v > 0)) throw new EnvError(`ffprobe could not read ${wav} after voice provider "${provider.profile}" | fix: check the provider command output`);
-      e.sec = +v.toFixed(3); e.size = sz;
+      e.sec = +v.toFixed(3); e.size = synthSizes[e.key] || sz;
     } else if (known[e.key] && known[e.key].size === sz) {
       e.sec = known[e.key].sec; e.size = sz;
     } else {
@@ -383,7 +388,8 @@ export async function speak(outDir, info, providerSpec = null) {
     }
   }
   if (retry.size) {
-    await runCommandSynth(provider, {
+    console.log(`voice ${providerNoticeLabel(provider)}: retrying ${retry.size} beat${retry.size === 1 ? '' : 's'} via external command`);
+    const rr = await runCommandSynth(provider, {
       protocol: 1,
       profile: provider.profile,
       filmId: info.id,
@@ -392,13 +398,14 @@ export async function speak(outDir, info, providerSpec = null) {
       profileConfig: provider.options || {},
       jobs: [...retry.values()],
     });
+    const retryDurs = rr.durations || {}, retrySizes = rr.sizes || {};
     spoken += retry.size;
     for (const e of Object.values(index)) {
       if (!retry.has(e.key)) continue;
       const wav = join(dir, e.key + '.wav');
-      const v = tryProbe(wav);
+      const v = retryDurs[e.key] > 0 ? retryDurs[e.key] : tryProbe(wav);
       if (!(v > 0)) throw new EnvError(`ffprobe could not read ${wav} | fix: check voice provider "${provider.profile}" and ffmpeg`);
-      e.sec = +v.toFixed(3); e.size = statSync(wav).size;
+      e.sec = +v.toFixed(3); e.size = retrySizes[e.key] || statSync(wav).size;
     }
   }
 

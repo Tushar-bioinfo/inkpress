@@ -608,11 +608,12 @@ function pickBeat(sw, bw, shots) {
 async function stillRun(fp, spec, o = {}) {
   rejectLook(o);
   needFilm(fp);
+  const voiceProvider = resolveVoiceProvider(o);
   const pVal = numOpt(o.p, 'p', 0, 1, false);
   const [sw, bw] = shotSpec(spec, 'still', '[--p 0.5]');
   const b = await launch();
   try {
-    const { pg, info } = await loadFilm(b, fp);
+    const { pg, info } = await loadFilm(b, fp, { voiceProvider });
     const [i, s] = pickBeat(sw, bw, info.shots);
     const dir = join(fp.out, 'stills');
     mkdirSync(dir, { recursive: true });
@@ -713,6 +714,7 @@ async function movingShots(pg, shots) {
 async function stripRun(fp, spec, o = {}) {
   rejectLook(o);
   needFilm(fp);
+  const voiceProvider = resolveVoiceProvider(o);
   const n = numOpt(o.n, 'n', 2, 9, true) ?? 5;
   const many = !!o.moving || String(spec || '').includes(',');
   if (o.moving && spec) throw new UsageError('fable strip --moving finds the shots itself | fix: drop the shot spec, or drop --moving');
@@ -721,7 +723,7 @@ async function stripRun(fp, spec, o = {}) {
     const b = await launch();
     const d = tempDir('fable_strip-');
     try {
-      const { pg, info } = await loadFilm(b, fp);
+      const { pg, info } = await loadFilm(b, fp, { voiceProvider });
       const [i, s] = pickBeat(sw, bw, info.shots);
       const bt = bw !== undefined ? s.beats[+bw - 1] : null;
       const { items, span, what } = await stripFrames(pg, d, s, i, bt, n, 'one');
@@ -743,7 +745,7 @@ async function stripRun(fp, spec, o = {}) {
   } else note({ only: '--moving' });
   const T0 = Date.now(), b = await launch(), d = tempDir('fable_strip-');
   try {
-    const { pg, info } = await loadFilm(b, fp);
+    const { pg, info } = await loadFilm(b, fp, { voiceProvider });
     let picks;
     if (specs) picks = specs.map((sp) => { const [sw, bw] = sp.split('.'); const [i, s] = pickBeat(sw, bw, info.shots); return { i, s, bt: bw !== undefined ? s.beats[+bw - 1] : null, why: null }; });
     else picks = (await movingShots(pg, info.shots)).map(({ s, why, win }) => ({ i: s.i, s, bt: null, why, win }));
@@ -920,7 +922,7 @@ async function buildRun(fp, o = {}) {
       return 1;
     }
 
-    /* 2. voice (Kokoro default; external command only on explicit --voice-provider / --voice-cmd) */
+    /* 2. voice (Kokoro default; external command only on explicit --voice-provider) */
     const tVoice0 = Date.now();
     let silent = false, voiceCached = 0;
     const miss = voiceProvider.kind === 'kokoro' ? voiceMissing() : [];

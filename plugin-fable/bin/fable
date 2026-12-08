@@ -15,8 +15,8 @@ const USAGE = `usage: fable <command> [--dir <project>]   (project = cwd; films/
   still <id> <shot>[.<beat>] [--p 0.5]    one full-size PNG
   strip <id> <shot>[.<beat>] [--n 5]      N (2..9) mid-motion frames of a shot or a beat in one PNG: look at a motion once
   strip <id> a,b.2,c | --moving           many strips on one warm Chrome + one contact sheet (--moving: every shot that moves)
-  voice <id> [--voice-provider <profile>|--voice-cmd <cmd>]   local Kokoro voice by default (cached); optional per-command provider
-  build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N] [--voice-provider <profile>|--voice-cmd <cmd>]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
+  voice <id> [--voice-provider <profile>]   local Kokoro voice by default (cached); optional per-command provider
+  build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N] [--voice-provider <profile>]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
         [--cloud [--tasks N] [--task-timeout 30m]]                  frames render in Cloud Run (needs the cloud render tool)
   example [name]                      list the example films, or print one's path
   series init <slug> --topic "..." --parts "Q1|Q2|Q3" [--toy "..."] [--hero "..."]   a series of 1..6 episodes (2..4 advised): series/<slug>.json
@@ -29,7 +29,7 @@ const USAGE = `usage: fable <command> [--dir <project>]   (project = cwd; films/
 flags: --verbose (all lines), --dir <project>, --theme day|night (night = dark paper; or theme: 'night' in the film). Docs: ${join(ROOT, 'AUTHOR.md')}`;
 
 const VALUE = new Set(['dir', 'only', 'workers', 'p', 'n', 'title', 'crf', 'max-mb', 'theme', 'tasks', 'task-timeout',
-  'voice-provider', 'voice-cmd',
+  'voice-provider',
   'topic', 'parts', 'toy', 'hero', 'part', 'id', 'terms', 'loop', 'close-loop', 'secs', 'profile', 'note', 'from', 'kind', 'ref', 'at', 'text', 'notes']);
 const BOOL = new Set(['verbose', 'brief', 'table', 'help', 'cloud', 'moving', 'global']);
 function parse(argv) {
@@ -83,7 +83,11 @@ function numOpt(o, k, min, max, intOnly) {
 class Usage extends Error {}
 function usage(msg) { return new Usage(msg); }
 
-async function doctor() {
+async function doctor(o = {}) {
+  const { kokoroDoctorChecks, listVoiceProfiles, checkCommandDoctor, resolveVoiceProvider, redactSecrets } = await import(join(KIT, 'tools', 'voice.mjs'));
+  /* Enforce FABLE_VOICE_PROVIDER=kokoro-only lock (exits 2 on any non-kokoro env value). */
+  resolveVoiceProvider(o);
+  const lockedKokoro = String(process.env.FABLE_VOICE_PROVIDER || '').trim() === 'kokoro';
   let bad = 0;
   const line = (ok, name, msg) => { console.log(`${ok ? 'ok     ' : 'missing'} ${name.padEnd(8)} ${msg}`); if (!ok) bad++; };
   const nv = +process.versions.node.split('.')[0];
@@ -97,12 +101,13 @@ async function doctor() {
     const r = spawnSync(tool, ['-version'], { encoding: 'utf8' });
     line(r.status === 0, tool, r.status === 0 ? r.stdout.split('\n')[0].split(' ').slice(0, 3).join(' ') : 'not on PATH | fix: install ffmpeg (needs libx264 + aac)');
   }
-  const { kokoroDoctorChecks, listVoiceProfiles, checkCommandDoctor } = await import(join(KIT, 'tools', 'voice.mjs'));
   for (const c of kokoroDoctorChecks()) line(c.ok, c.name, c.msg);
-  const profiles = listVoiceProfiles();
-  for (const [name, entry] of Object.entries(profiles)) {
-    const r = checkCommandDoctor(name, entry);
-    console.log(`opt     ${r.name.padEnd(8)} ${r.detail}`);
+  if (!lockedKokoro) {
+    const profiles = listVoiceProfiles();
+    for (const [name, entry] of Object.entries(profiles)) {
+      const r = checkCommandDoctor(name, entry);
+      console.log(redactSecrets(`opt     ${r.name.padEnd(8)} ${r.detail}`));
+    }
   }
   console.log(bad ? `${bad} missing (no voice = silent mp4 with estimated timing)` : 'all ok');
   return bad ? 2 : 0;
@@ -139,7 +144,7 @@ async function main() {
   const cmd = pos[0];
   if (!cmd || o.help) { console.log(USAGE); return cmd || o.help ? 0 : 2; }
   const dir = resolve(typeof o.dir === 'string' ? o.dir : process.cwd());
-  if (cmd === 'doctor') return doctor();
+  if (cmd === 'doctor') return doctor(o);
   if (cmd === 'new') {
     /* films/<id>.js is a write: refused (exit 2) inside the plugin folder or the viz-os home, also through a link */
     if (pos[1] && /^[\w-]+$/.test(pos[1])) (await import(join(KIT, 'tools', 'safe.mjs'))).assertSafeWritePath(join(dir, 'films', pos[1] + '.js'));

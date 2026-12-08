@@ -12,14 +12,16 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN = resolve(process.argv[2] || join(HERE, '..'));
 const list = (dir, re) => (existsSync(join(PLUGIN, dir)) ? readdirSync(join(PLUGIN, dir)).filter((f) => re.test(f)).map((f) => join(dir, f)) : []);
 
-/* A: files an agent reads as guidance or copies from. B: tool files whose strings reach the agent as output.
+/* A: files an agent reads as guidance or copies from (including README.md). G: A minus README.md (for bare "gemini" harness mention).
+   B: tool files whose strings reach the agent as output. V: voice provider & player files scanned for vendor names.
    C: in-repo teaching references (absent when the plugin is installed alone: then skipped). */
 const A = ['SKILL.md', 'AUTHOR.md', 'ADV.md', 'README.md', ...list('agents', /\.md$/), 'kit/template/film.js', ...list('examples', /\.(js|md)$/)];
 const G = ['SKILL.md', 'AUTHOR.md', 'ADV.md', ...list('agents', /\.md$/), 'kit/template/film.js', ...list('examples', /\.(js|md)$/)];
 const B = ['bin/fable', 'kit/tools/film.mjs', 'kit/tools/plan.mjs', 'kit/kernel/film.js'];
+const V = ['kit/tools/voice.mjs', ...list('kit/tools/providers', /\.(mjs|md)$/), 'kit/film.html'];
 const C = ['../reference/README.md', ...list('../reference/teaching', /\.md$/)];
 
-/* 18 phrase rules (no ban-line exemptions). */
+/* 19 phrase rules (no ban-line exemptions). */
 const RULES = [
   ['booksCall', /the books call/i, 'ABC', 'v1 term bridge'],
   ['middleStep', /middle (arithmetic )?(or logic )?step|spoken aloud|every middle step/i, 'ABC', 'v1 arithmetic recital rule'],
@@ -37,9 +39,9 @@ const RULES = [
   ['briefKey', /hook, wrong,/, 'A', 'v1 brief key'],
   ['model', /teaching model/i, 'A', 'v1 example named as the model'],
   ['version', /\bin v[1-3]\b|\bv[1-3] (cadence|style|examples?)\b/i, 'A', 'version history in a guide'],
-  ['vendorVoice', /\b(gemini|gem-audio)\b/i, 'GBC', 'vendor TTS name inside agent guide, tool, or film'],
+  ['vendorVoice', /\b(gemini|gem-audio)\b/i, 'GBCV', 'vendor TTS name inside agent guide, tool, provider, player, or film'],
   ['vendorVoiceDoc', /\bgem-audio\b|\bgemini[\w.-]*tts\b/i, 'A', 'vendor TTS name in plugin README'],
-  ['providerFlag', /voice-provider|voice-cmd/i, 'G', 'opt-in voice flag in agent guide or film'],
+  ['providerFlag', /\b(voice-provider|voice-cmd)\b/i, 'A', 'opt-in voice flag in agent guide, README, or film'],
 ];
 
 let hits = 0;
@@ -50,7 +52,7 @@ const fail = (where, rule, msg) => {
   console.log(`${where}  [${rule}]  ${msg}`);
 };
 
-for (const [set, files] of [['A', A], ['G', G], ['B', B], ['C', C]]) {
+for (const [set, files] of [['A', A], ['G', G], ['B', B], ['C', C], ['V', V]]) {
   for (const rel of files) {
     const abs = join(PLUGIN, rel);
     if (!existsSync(abs)) continue;

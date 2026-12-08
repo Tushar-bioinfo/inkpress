@@ -15,10 +15,11 @@ const list = (dir, re) => (existsSync(join(PLUGIN, dir)) ? readdirSync(join(PLUG
 /* A: files an agent reads as guidance or copies from. B: tool files whose strings reach the agent as output.
    C: in-repo teaching references (absent when the plugin is installed alone: then skipped). */
 const A = ['SKILL.md', 'AUTHOR.md', 'ADV.md', 'README.md', ...list('agents', /\.md$/), 'kit/template/film.js', ...list('examples', /\.(js|md)$/)];
+const G = ['SKILL.md', 'AUTHOR.md', 'ADV.md', ...list('agents', /\.md$/), 'kit/template/film.js', ...list('examples', /\.(js|md)$/)];
 const B = ['bin/fable', 'kit/tools/film.mjs', 'kit/tools/plan.mjs', 'kit/kernel/film.js'];
 const C = ['../reference/README.md', ...list('../reference/teaching', /\.md$/)];
 
-/* 16 phrase rules (no ban-line exemptions). */
+/* 18 phrase rules (no ban-line exemptions). */
 const RULES = [
   ['booksCall', /the books call/i, 'ABC', 'v1 term bridge'],
   ['middleStep', /middle (arithmetic )?(or logic )?step|spoken aloud|every middle step/i, 'ABC', 'v1 arithmetic recital rule'],
@@ -36,6 +37,9 @@ const RULES = [
   ['briefKey', /hook, wrong,/, 'A', 'v1 brief key'],
   ['model', /teaching model/i, 'A', 'v1 example named as the model'],
   ['version', /\bin v[1-3]\b|\bv[1-3] (cadence|style|examples?)\b/i, 'A', 'version history in a guide'],
+  ['vendorVoice', /\b(gemini|gem-audio)\b/i, 'GBC', 'vendor TTS name inside agent guide, tool, or film'],
+  ['vendorVoiceDoc', /\bgem-audio\b|\bgemini[\w.-]*tts\b/i, 'A', 'vendor TTS name in plugin README'],
+  ['providerFlag', /voice-provider|voice-cmd/i, 'G', 'opt-in voice flag in agent guide or film'],
 ];
 
 let hits = 0;
@@ -46,7 +50,7 @@ const fail = (where, rule, msg) => {
   console.log(`${where}  [${rule}]  ${msg}`);
 };
 
-for (const [set, files] of [['A', A], ['B', B], ['C', C]]) {
+for (const [set, files] of [['A', A], ['G', G], ['B', B], ['C', C]]) {
   for (const rel of files) {
     const abs = join(PLUGIN, rel);
     if (!existsSync(abs)) continue;

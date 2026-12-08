@@ -13,7 +13,7 @@ import { join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launch, tempDir, dropTemp, killAll, trackProc, onCleanup, EnvError, TMP, temps } from './chrome.mjs';
 import { planLint, LEAN, RANGE } from './plan.mjs';
-import { speak, freshDurations, voiceMissing } from './voice.mjs';
+import { speak, freshDurations, voiceMissing, resolveVoiceProvider } from './voice.mjs';
 import { proofImage, pickMoments } from './proof.mjs';
 import { assertSafeTree, assertSafeWritePath } from './safe.mjs';
 
@@ -307,10 +307,10 @@ export async function openPage(b, fp, q = {}) {
   return { pg, res };
 }
 /* film info with fresh audio durations set on the page (skips shot 0 draw via info=1) */
-export async function loadFilm(b, fp, { silent = false } = {}) {
+export async function loadFilm(b, fp, { silent = false, voiceProvider = null } = {}) {
   const { pg, res } = await openPage(b, fp, { info: '1' });
   const info0 = await pg.eval('__film.info()');
-  const fr = silent ? { durations: {}, files: {}, stale: [], missing: [] } : freshDurations(fp.out, info0);
+  const fr = silent ? { durations: {}, files: {}, stale: [], missing: [] } : freshDurations(fp.out, info0, voiceProvider);
   await pg.eval(`__film.setDurations(${JSON.stringify(fr.durations)})`);
   const info = await pg.eval('__film.info()');
   return { pg, res, info, fr, filmAllow: info.allow || [], look: res.theme };
@@ -334,10 +334,11 @@ export function pickShots(arg, shots) {
 async function planRun(fp, o = {}) {
   rejectLook(o);
   needFilm(fp);
+  const voiceProvider = resolveVoiceProvider(o);
   const out = new Out(MAX_LINES, o.verbose);
   const b = await launch();
   try {
-    const { info, filmAllow } = await loadFilm(b, fp);
+    const { info, filmAllow } = await loadFilm(b, fp, { voiceProvider });
     const r = planLint(info, filmAllow);
     const showTable = !!o.table || (!o.brief && info.nbeats <= 30);
     if (showTable) for (const row of r.rows) out.line(row);
@@ -483,12 +484,13 @@ export async function tiles(pg, items, outPng, title, o = {}) {
 async function checkRun(fp, o = {}) {
   rejectLook(o);
   needFilm(fp);
+  const voiceProvider = resolveVoiceProvider(o);
   if (o.only != null) note({ only: String(o.only) });
   const W = numOpt(o.workers, 'workers', 1, 16, true) ?? defaultWorkers();
   const T0 = Date.now(), full = !o.only;
   const b0 = await launch(), bs = [b0];
   try {
-    const { info, fr, filmAllow } = await loadFilm(b0, fp);
+    const { info, fr, filmAllow } = await loadFilm(b0, fp, { voiceProvider });
     const shots = info.shots, pick = pickShots(o.only, shots), stillsDir = join(fp.out, 'stills');
     mkdirSync(fp.out, { recursive: true });
     mkdirSync(stillsDir, { recursive: true });
@@ -499,7 +501,7 @@ async function checkRun(fp, o = {}) {
     for (let k = 1; k < n; k++) bs.push(await launch());
     const res = new Array(jobs.length);
     await Promise.all(bs.map(async (b, k) => {
-      if (k > 0) await loadFilm(b, fp);
+      if (k > 0) await loadFilm(b, fp, { voiceProvider });
       const pg = b.pg;
       for (let j = k * per; j < Math.min(jobs.length, (k + 1) * per); j++) {
         const { i, bt } = jobs[j], s = shots[i], png = join(stillsDir, `shot-${pad2(i + 1)}-b${bt.m + 1}.png`);
@@ -775,13 +777,17 @@ export const strip = journaled('strip', stripRun);
 async function voiceRun(fp, o = {}) {
   rejectLook(o);
   needFilm(fp);
-  const miss = voiceMissing();
-  if (miss.length) { console.log(`voice: missing ${miss.map((m) => m.what + (m.env ? ' (' + m.env + ')' : '')).join(', ')} | fix: fable doctor`); return 2; }
+  const voiceProvider = resolveVoiceProvider(o);
+  if (voiceProvider.kind === 'kokoro') {
+    const miss = voiceMissing();
+    if (miss.length) { console.log(`voice: missing ${miss.map((m) => m.what + (m.env ? ' (' + m.env + ')' : '')).join(', ')} | fix: fable doctor`); return 2; }
+  }
   const b = await launch();
   let info;
-  try { info = (await loadFilm(b, fp)).info; } finally { await b.close(); }
-  const T0 = Date.now(), r = await speak(fp.out, info);
-  console.log(`voice ${r.voice} ${r.speed}: ${r.beats} beats, ${r.spoken} spoken, ${r.cached} cached, ${r.pruned} removed; ${r.seconds.toFixed(1)} s of voice; wall ${((Date.now() - T0) / 1000).toFixed(1)} s`);
+  try { info = (await loadFilm(b, fp, { voiceProvider })).info; } finally { await b.close(); }
+  const T0 = Date.now(), r = await speak(fp.out, info, voiceProvider);
+  const tag = r.provider === 'command' ? `${r.profile} (${r.voice})` : `${r.voice} ${r.speed}`;
+  console.log(`voice ${tag}: ${r.beats} beats, ${r.spoken} spoken, ${r.cached} cached, ${r.pruned} removed; ${r.seconds.toFixed(1)} s of voice; wall ${((Date.now() - T0) / 1000).toFixed(1)} s`);
   return 0;
 }
 export const voice = journaled('voice', voiceRun);
@@ -889,6 +895,7 @@ export async function mixAudio(ins, fc, out, hasVoice) {
 async function buildRun(fp, o = {}) {
   rejectLook(o);
   needFilm(fp);
+  const voiceProvider = resolveVoiceProvider(o);
   if (o.only != null) note({ only: String(o.only) });
   const wOpt = numOpt(o.workers, 'workers', 1, 16, true);
   const crfOpt = numOpt(o.crf, 'crf', 0, 51, true);
@@ -902,7 +909,7 @@ async function buildRun(fp, o = {}) {
     const tPlan0 = Date.now();
     let info, filmAllow;
     const bPlan = await launch();
-    try { ({ info, filmAllow } = await loadFilm(bPlan, fp)); } finally { await bPlan.close(); }
+    try { ({ info, filmAllow } = await loadFilm(bPlan, fp, { voiceProvider })); } finally { await bPlan.close(); }
     const pick = pickShots(o.only, info.shots), pr = planLint(info, filmAllow);
     const planProbs = pr.problems.filter((p) => p.at === 'film' || pick.includes(parseInt(p.at, 10) - 1));
     const pf = planProbs.filter((p) => p.sev === 'fail');
@@ -913,18 +920,19 @@ async function buildRun(fp, o = {}) {
       return 1;
     }
 
-    /* 2. voice (voice and speed come only from Fable.film; silent means silent) */
+    /* 2. voice (Kokoro default; external command only on explicit --voice-provider / --voice-cmd) */
     const tVoice0 = Date.now();
     let silent = false, voiceCached = 0;
-    const miss = voiceMissing();
+    const miss = voiceProvider.kind === 'kokoro' ? voiceMissing() : [];
     if (miss.length) {
       silent = true;
       out.line(`voice: missing ${miss.map((m) => m.what).join(', ')}: silent mp4, estimated timing | fix: run fable doctor`);
     } else {
       try {
-        const v = await speak(fp.out, info);
+        const v = await speak(fp.out, info, voiceProvider);
         voiceCached = v.cached;
-        out.line(`voice: ${v.beats} beats, ${v.spoken} spoken, ${v.cached} cached, ${v.seconds.toFixed(1)} s`);
+        const pTag = v.provider === 'command' ? ` (${v.profile})` : '';
+        out.line(`voice${pTag}: ${v.beats} beats, ${v.spoken} spoken, ${v.cached} cached, ${v.seconds.toFixed(1)} s`);
       } catch (e) {
         if (e.constructor.name === 'UsageError') throw e;
         /* a film without its voice is not a result: stop here (finished beats stay cached) */
@@ -936,7 +944,7 @@ async function buildRun(fp, o = {}) {
     /* 3 + 4. launch warm workers once -> parallel beat lint -> frame render -> proof */
     const tFrameLint0 = Date.now();
     const b0 = await launch(); ws.push(b0);
-    const loaded = await loadFilm(b0, fp, { silent });
+    const loaded = await loadFilm(b0, fp, { silent, voiceProvider });
     info = loaded.info;
     const fr = loaded.fr, shots = info.shots;
     if (!silent && fr.stale.length) out.line(`${fr.stale.length} beats changed since voice ran: silent there | fix: run fable voice ${fp.id}`);
@@ -949,7 +957,7 @@ async function buildRun(fp, o = {}) {
     for (const i of pick) for (const bt of shots[i].beats) jobs.push({ i, bt });
     const nLintW = Math.min(W, Math.max(1, jobs.length));
     for (let k = 1; k < W; k++) ws.push(await launch());
-    await Promise.all(ws.slice(1).map((b) => loadFilm(b, fp, { silent })));
+    await Promise.all(ws.slice(1).map((b) => loadFilm(b, fp, { silent, voiceProvider })));
 
     const lints = new Array(jobs.length), lintPer = Math.ceil(jobs.length / nLintW);
     await Promise.all(ws.slice(0, nLintW).map(async (b, k) => {

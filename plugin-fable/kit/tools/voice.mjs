@@ -1,111 +1,26 @@
-// Local narration (Kokoro ONNX, no network): one wav per beat, its sentences joined by SENTENCE_PAUSE s of silence,
-// named by hash(sentences, voice, speed, pause, VOICE_VER), so an unchanged beat is never spoken again, even after
-// beats move. One Python process speaks every changed beat.
-//   out/<id>/audio/<hash>.wav, audio/index.json ("<shotId>.<beat>" -> { key, text, spokenText, segments, voice, speed, ver, sec, size, file }),
-//   out/<id>/durations.json + durations.js (for the player)
-// Env: KOKORO_PYTHON, KOKORO_MODEL, KOKORO_VOICES. Voice, speed and pronounce come only from Fable.film({ voice, speed, pronounce }).
-import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+// Narration orchestrator: local Kokoro ONNX by default (zero network), plus opt-in external command providers via
+// explicit per-command CLI flags (--voice-provider <profile> from $FABLE_HOME/config.json, or --voice-cmd <cmd>).
+//   out/<id>/audio/<hash>.wav, audio/index.json, out/<id>/durations.json + durations.js (for the player).
+// Policy: Kokoro is ALWAYS the default. FABLE_VOICE_PROVIDER accepts only "kokoro" (lock for tests/cold runs).
+// Config files define named profiles only and never override Kokoro as a standing default.
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { trackProc, EnvError } from './chrome.mjs';
+import { join, resolve } from 'node:path';
+import { EnvError } from './chrome.mjs';
+import {
+  DEFAULT_VOICE, DEFAULT_SPEED, VOICE_VER, SENTENCE_PAUSE, VOICE, UsageError,
+  normalizeForSpeech, normalizeRawForSpeech, isKokoroVoiceId, voiceMissing, kokoroKeyOf, runKokoroSynth, kokoroDoctorChecks,
+} from './providers/kokoro.mjs';
+import {
+  redactSecrets, splitCmdString, commandFingerprint, commandKeyOf, runCommandSynth, checkCommandDoctor,
+} from './providers/command.mjs';
 
-export const DEFAULT_VOICE = 'af_heart';
-export const DEFAULT_SPEED = 0.84;
-/* bump when normalizeForSpeech, splitSentences or kokoro_synth.py changes what is spoken (or how it sounds): it is part
-   of every wav key, so stale audio re-speaks */
-export const VOICE_VER = 4;
-/* seconds of silence kokoro_synth.py puts between the trimmed (30 ms edge) sentences of one beat (raised from 0.35 s
-   by +0.27 s to match the trimmed Kokoro padding so legacy multi-sentence beats keep their ~0.68 s heard gap) */
-export const SENTENCE_PAUSE = 0.62;
-class UsageError extends Error {}
-
-/* minimal built-in table; a film sets its domain acronyms with Fable.film({ pronounce }) */
-const DEFAULT_PRONOUNCE = Object.freeze([
-  [/\bchi-square(d)?\b/gi, 'kai-square$1'],
-  [/\bchi squared\b/gi, 'kai squared'],
-  [/\bPoisson\b/gi, 'pwah-sahn'],
-  [/\bsoftmax\b/gi, 'soft-max'],
-  [/\bReLU\b/g, 'rel-loo'],
-  [/\bUMAP\b/g, 'U-map'],
-  [/\bt-SNE\b/gi, 'T-snee'],
-  [/\b[sS]iRNA(s)?\b/g, 'S-I RNA$1'],
-]);
-
-/* Kokoro standalone-A rules (R2, two principles): "eh" respelling keeps one espeak-ng pass so surrounding function words
-   stay naturally assimilated (0 harm on 24 adversarial article controls, 0 off-target on 546 real sentences).
-   V: lone "a"/"A" before a vowel-initial word (where the article would be "an") is the letter (Unicode-safe boundaries).
-   C: mid-sentence capital "A" before a word (where the article would be lowercase) is the letter. */
-const R2_V = /(?<![\p{L}\p{N}_])[Aa](?=\s+(?:and|or|is|are|in|on|at|of|as|into|onto|over|under|equals?|always|also|already|only)(?![\p{L}\p{N}_]))/gu;
-const R2_C = /(?<![.!?:;"“”’)\]\u2026(—-]\s)(?<!^)(?<=\S\s)A(?=\s+[A-Za-z])/gu;
-
-/* espeak-ng reads these 14 initialisms as words in clauses (comma/colon/semicolon/sentence bounded) where uppercase
-   letters are at least as many as lowercase letters ("Use ATP.", "In short, use ATP.", "One number, the AUC, ...").
-   Plain hyphenated forms with "eh" for A keep one espeak-ng pass. */
-const SHORT_ACRONYMS = Object.freeze({
-  ATP: 'eh-T-P', ADP: 'eh-D-P', AMP: 'eh-M-P',
-  NAD: 'N-eh-D', FAD: 'F-eh-D', AUC: 'eh-U-C',
-  ROC: 'R-O-C', VAE: 'V-eh-E', MAE: 'M-eh-E',
-  IQR: 'I-Q-R', LED: 'L-E-D', EEG: 'E-E-G',
-  ECG: 'E-C-G', EM: 'E-M',
-});
-const SHORT_ACRONYM_RE = new RegExp(`\\b(${Object.keys(SHORT_ACRONYMS).join('|')})\\b`, 'g');
-function spellUpperClauses(text) {
-  return text.split(/([,;:!?.]+|\s+—\s+)/).map((part, idx) => {
-    if (idx % 2 === 1 || !SHORT_ACRONYM_RE.test(part)) return part;
-    SHORT_ACRONYM_RE.lastIndex = 0;
-    const up = (part.match(/\p{Lu}/gu) || []).length;
-    const lo = (part.match(/\p{Ll}/gu) || []).length;
-    return up > 0 && up >= lo ? part.replace(SHORT_ACRONYM_RE, (m) => SHORT_ACRONYMS[m]) : part;
-  }).join('');
-}
-
-const UNICODE_GREEK = Object.freeze({
-  'α': 'alpha', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'ε': 'epsilon', 'ζ': 'zeta', 'η': 'eta', 'θ': 'theta',
-  'ι': 'iota', 'κ': 'kappa', 'λ': 'lambda', 'μ': 'mu', 'ν': 'nu', 'ξ': 'xi', 'ο': 'omicron', 'π': 'pi',
-  'ρ': 'rho', 'σ': 'sigma', 'ς': 'sigma', 'τ': 'tau', 'υ': 'upsilon', 'φ': 'phi', 'χ': 'kai', 'ψ': 'psi', 'ω': 'omega',
-  'Α': 'alpha', 'Β': 'beta', 'Γ': 'gamma', 'Δ': 'delta', 'Ε': 'epsilon', 'Ζ': 'zeta', 'Η': 'eta', 'Θ': 'theta',
-  'Ι': 'iota', 'Κ': 'kappa', 'Λ': 'lambda', 'Μ': 'mu', 'Ν': 'nu', 'Ξ': 'xi', 'Ο': 'omicron', 'Π': 'pi',
-  'Ρ': 'rho', 'Σ': 'sigma', 'Τ': 'tau', 'Υ': 'upsilon', 'Φ': 'phi', 'Χ': 'kai', 'Ψ': 'psi', 'Ω': 'omega',
-  'µ': 'mu',   /* micro sign U+00B5, as in 5 µm */
-});
-const UNICODE_GREEK_RE = new RegExp(`([${Object.keys(UNICODE_GREEK).join('')}])`, 'g');
-/* a custom pronounce value is parked as one private-use character (U+E000 + index), which no say text or key can hold */
-const PARK0 = 0xE000;
-const PARKED_RE = /[\uE000-\uF8FF]/g;
-/* what a Greek letter is spaced from: a letter, a digit, another Greek letter or a parked value */
-const GREEK_NEXT_RE = new RegExp(`[A-Za-z0-9\\uE000-\\uF8FF${Object.keys(UNICODE_GREEK).join('')}]`);
-
-function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-
-/* custom pronounce first (longest key first, case-sensitive, literal value), parked behind private-use characters so
-   the Greek and built-in tables cannot rewrite them; word boundaries only on ASCII word-character ends. A Greek letter
-   gets a space only where it touches a letter or digit: 2σ -> 2 sigma, β-cell -> beta-cell, σ. -> sigma. */
-export function normalizeForSpeech(text, pronounce) {
-  let out = String(text || '').replace(PARKED_RE, '').trim();   /* private-use characters are reserved for parking */
-  if (!out) return '';
-  const parked = [];
-  if (pronounce && typeof pronounce === 'object') {
-    const keys = Object.keys(pronounce).filter((k) => String(k).trim() && typeof pronounce[k] === 'string')
-      .sort((a, b) => b.trim().length - a.trim().length || (a < b ? -1 : 1));
-    for (const rawKey of keys) {
-      const k = String(rawKey).trim(), val = pronounce[rawKey];
-      const pre = /^[A-Za-z0-9_]/.test(k) ? '\\b' : '', post = /[A-Za-z0-9_]$/.test(k) ? '\\b' : '';
-      const re = new RegExp(`${pre}${escapeRe(k)}${post}`, 'g');
-      out = out.replace(re, () => { parked.push(val); return String.fromCharCode(PARK0 + parked.length - 1); });
-    }
-  }
-  out = out.replace(UNICODE_GREEK_RE, (_, ch, at, all) => (GREEK_NEXT_RE.test(all[at - 1] || '') ? ' ' : '') + UNICODE_GREEK[ch]
-    + (GREEK_NEXT_RE.test(all[at + 1] || '') ? ' ' : ''));
-  /* per-clause uppercase-heavy acronym spelling before DEFAULT_PRONOUNCE expands token counts */
-  out = spellUpperClauses(out);
-  for (const [re, rep] of DEFAULT_PRONOUNCE) out = out.replace(re, rep);
-  out = out.replace(R2_V, 'eh').replace(R2_C, 'eh');
-  out = out.replace(PARKED_RE, (ch) => { const v = parked[ch.charCodeAt(0) - PARK0]; return v === undefined ? ch : v; });
-  return out.replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim();
-}
+export {
+  DEFAULT_VOICE, DEFAULT_SPEED, VOICE_VER, SENTENCE_PAUSE, VOICE, UsageError,
+  normalizeForSpeech, normalizeRawForSpeech, isKokoroVoiceId, voiceMissing, kokoroDoctorChecks,
+  redactSecrets, splitCmdString, commandFingerprint, commandKeyOf, checkCommandDoctor,
+};
 
 export function countSpokenWords(text) {
   const s = String(text || '').trim();
@@ -152,20 +67,122 @@ export function pronounceStamp(pronounce) {
   return JSON.stringify(o);
 }
 
-const HOME = homedir();
-export const VOICE = {
-  python: process.env.KOKORO_PYTHON || join(HOME, '.inkpress/venvs/kokoro/bin/python'),
-  synth: join(dirname(fileURLToPath(import.meta.url)), 'kokoro_synth.py'),
-  model: process.env.KOKORO_MODEL || join(HOME, '.inkpress/models/kokoro/kokoro-v1.0.onnx'),
-  voices: process.env.KOKORO_VOICES || join(HOME, '.inkpress/models/kokoro/voices-v1.0.bin'),
-};
-const ENV = { python: 'KOKORO_PYTHON', model: 'KOKORO_MODEL', voices: 'KOKORO_VOICES', synth: '' };
-
-/* missing voice pieces: [{ what, path, env }] */
-export function voiceMissing() {
-  return Object.keys(VOICE).filter((k) => !existsSync(VOICE[k])).map((k) => ({ what: k, path: VOICE[k], env: ENV[k] }));
+/* ------------------------------------------------------------------ config & strict opt-in provider resolution */
+function homeDirOf(env) {
+  if (env && env.FABLE_HOME) return resolve(env.FABLE_HOME);
+  if (env && env.HOME) return join(resolve(env.HOME), '.fable');
+  return join(homedir(), '.fable');
+}
+export function configPath(env = process.env) {
+  return join(homeDirOf(env), 'config.json');
 }
 
+/* Read named voice profiles from $FABLE_HOME/config.json (supports voiceProfiles.<name> and audio.providers.<name>).
+   Never returns a standing default provider; surfaces a warning if config attempts to set one. */
+export function loadVoiceConfig(env = process.env, { strict = false } = {}) {
+  const file = configPath(env);
+  if (!existsSync(file)) return { file, exists: false, profiles: {}, ignoredDefault: null };
+  let cfg;
+  try { cfg = JSON.parse(readFileSync(file, 'utf8')); }
+  catch (e) {
+    if (strict) throw new UsageError(`${file} is not valid JSON (${e.message}) | fix: repair ${file}`);
+    return { file, exists: true, profiles: {}, ignoredDefault: null, parseError: e.message };
+  }
+  if (!cfg || typeof cfg !== 'object') return { file, exists: true, profiles: {}, ignoredDefault: null };
+  let ignoredDefault = null;
+  const standing = (cfg.audio && typeof cfg.audio === 'object' ? cfg.audio.provider : null) || cfg.voiceProvider || null;
+  if (typeof standing === 'string' && standing.trim() && standing.trim() !== 'kokoro') ignoredDefault = standing.trim();
+  const profiles = {};
+  if (cfg.audio && cfg.audio.providers && typeof cfg.audio.providers === 'object') {
+    for (const [k, v] of Object.entries(cfg.audio.providers)) if (v && typeof v === 'object') profiles[k] = v;
+  }
+  if (cfg.voiceProfiles && typeof cfg.voiceProfiles === 'object') {
+    for (const [k, v] of Object.entries(cfg.voiceProfiles)) if (v && typeof v === 'object') profiles[k] = v;
+  }
+  return { file, exists: true, profiles, ignoredDefault };
+}
+
+export function listVoiceProfiles(env = process.env) {
+  return loadVoiceConfig(env, { strict: false }).profiles;
+}
+
+function parseProfileCmd(name, entry, file) {
+  let cmd = [];
+  if (Array.isArray(entry.cmd) && entry.cmd.length) cmd = entry.cmd.map((x) => String(x)).filter(Boolean);
+  else if (typeof entry.cmd === 'string' && entry.cmd.trim()) cmd = splitCmdString(entry.cmd);
+  else if (typeof entry.bin === 'string' && entry.bin.trim()) {
+    cmd = [entry.bin.trim(), ...(Array.isArray(entry.args) ? entry.args.map(String) : [])];
+  }
+  if (!cmd.length) {
+    throw new UsageError(`voice profile "${name}" in ${file} needs "cmd" or "bin" | fix: set voiceProfiles.${name}.cmd in ${file}`);
+  }
+  return cmd;
+}
+
+let warnedStandingDefault = false;
+
+/* Resolve active voice provider.
+   1. FABLE_VOICE_PROVIDER env var accepts ONLY "kokoro" (lock); any other value exits 2 (UsageError).
+   2. Explicit --voice-provider <profile> or --voice-cmd <cmd> opts in for that one command (unless locked by env).
+   3. Otherwise ALWAYS Kokoro (config.json never sets a standing default). */
+export function resolveVoiceProvider(o = {}, env = process.env) {
+  const envVal = env && env.FABLE_VOICE_PROVIDER !== undefined ? String(env.FABLE_VOICE_PROVIDER).trim() : '';
+  const lockedKokoro = envVal === 'kokoro';
+  if (envVal && !lockedKokoro) {
+    throw new UsageError(
+      `FABLE_VOICE_PROVIDER="${envVal}" is not allowed (only "kokoro" is accepted in env; external providers are per-command opt-in) | fix: unset FABLE_VOICE_PROVIDER and pass --voice-provider <profile>`
+    );
+  }
+  const flagProv = o && o['voice-provider'] !== undefined ? String(o['voice-provider']).trim() : null;
+  const flagCmd = o && o['voice-cmd'] !== undefined ? o['voice-cmd'] : null;
+
+  if (flagProv !== null && flagCmd !== null) {
+    throw new UsageError('cannot pass both --voice-provider and --voice-cmd | fix: pass only one');
+  }
+  if (lockedKokoro && ((flagProv !== null && flagProv !== 'kokoro') || flagCmd !== null)) {
+    throw new UsageError(
+      'FABLE_VOICE_PROVIDER=kokoro locks this run to Kokoro (cannot override with --voice-provider or --voice-cmd) | fix: unset FABLE_VOICE_PROVIDER or drop the flag'
+    );
+  }
+
+  const cfg = loadVoiceConfig(env, { strict: flagProv !== null && flagProv !== 'kokoro' });
+  if (cfg.ignoredDefault && !warnedStandingDefault) {
+    warnedStandingDefault = true;
+    console.error(`warning: ignoring standing provider "${cfg.ignoredDefault}" in ${cfg.file} (Kokoro is always the default; pass --voice-provider <profile> per command)`);
+  }
+
+  if (flagCmd !== null) {
+    const cmd = Array.isArray(flagCmd) ? flagCmd.map(String).filter(Boolean) : splitCmdString(flagCmd);
+    if (!cmd.length) throw new UsageError('--voice-cmd needs an executable command | fix: pass --voice-cmd "<executable> [args]"');
+    const ver = 1;
+    const spec = { kind: 'command', profile: 'cmd', cmd, ver, voice: null, doctorCmd: null, options: {} };
+    spec.fingerprint = commandFingerprint(spec);
+    return spec;
+  }
+
+  if (flagProv !== null) {
+    if (!flagProv) throw new UsageError('--voice-provider needs a profile name | fix: pass --voice-provider kokoro or a profile in ~/.fable/config.json');
+    if (flagProv === 'kokoro') return { kind: 'kokoro', profile: 'kokoro' };
+    const entry = cfg.profiles[flagProv];
+    if (!entry) {
+      const names = Object.keys(cfg.profiles);
+      const avail = names.length ? ` (available: ${names.join(', ')})` : '';
+      throw new UsageError(
+        `unknown voice provider "${flagProv}"${avail} | fix: define voiceProfiles.${flagProv} in ${cfg.file}, use --voice-provider kokoro, or pass --voice-cmd <cmd>`
+      );
+    }
+    const cmd = parseProfileCmd(flagProv, entry, cfg.file);
+    const ver = Number(entry.ver || 1);
+    const voice = typeof entry.voice === 'string' && entry.voice.trim() ? entry.voice.trim() : null;
+    const spec = { kind: 'command', profile: flagProv, cmd, ver, voice, doctorCmd: entry.doctorCmd || null, options: entry };
+    spec.fingerprint = commandFingerprint(spec);
+    return spec;
+  }
+
+  return { kind: 'kokoro', profile: 'kokoro' };
+}
+
+/* ------------------------------------------------------------------ WAV helpers */
 function validWav(p) {
   let fd;
   try {
@@ -194,33 +211,94 @@ function cleanStaleTemps(dir) {
   }
 }
 
-async function runSynth(jobs, voice) {
-  if (!jobs.length) return;
-  const res = await new Promise((ok) => {
-    const p = spawn(VOICE.python, [VOICE.synth], { stdio: ['pipe', 'pipe', 'pipe'], detached: true });
-    trackProc(p);
-    let err = '';
-    p.stdout.on('data', () => {}); p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
-    p.stdin.on('error', () => {});
-    p.on('error', (e) => ok({ code: -1, err: String(e.message) }));
-    p.on('close', (code) => ok({ code, err }));
-    p.stdin.end(JSON.stringify({ model: VOICE.model, voices: VOICE.voices, jobs }));
-  });
-  if (res.code !== 0) {
-    const uv = res.err.match(/UNKNOWN_VOICE=([^\s]+)/);
-    if (uv) throw new UsageError(`unknown voice "${uv[1] || voice}" in Fable.film | fix: set a valid Kokoro voice such as ${DEFAULT_VOICE}`);
-    throw new EnvError(`kokoro synth failed (${res.code}): ${res.err.trim().split('\n').slice(-2).join(' / ')} | fix: run fable doctor`);
-  }
-}
-
-/* speak every beat of info (Fable.filmInfo); returns { spoken, cached, pruned, seconds, missing } */
-export async function speak(outDir, info) {
-  const missing = voiceMissing();
-  if (missing.length) return { missing };
-  const voice = info.voice || DEFAULT_VOICE;
+/* ------------------------------------------------------------------ speak */
+/* speak every beat of info (Fable.filmInfo); returns { spoken, cached, pruned, seconds, voice, speed, beats, provider, profile, missing } */
+export async function speak(outDir, info, providerSpec = null) {
+  const provider = providerSpec || { kind: 'kokoro', profile: 'kokoro' };
   const speed = +(info.speed != null ? info.speed : DEFAULT_SPEED);
-  if (typeof voice !== 'string' || !voice.trim()) throw new UsageError('invalid voice in Fable.film | fix: set voice (e.g. af_heart)');
-  if (!Number.isFinite(speed) || speed <= 0 || speed > 4) throw new UsageError(`invalid speed "${info.speed}" in Fable.film | fix: set speed between 0.5 and 2.0`);
+  if (!Number.isFinite(speed) || speed <= 0 || speed > 4) {
+    throw new UsageError(`invalid speed "${info.speed}" in Fable.film | fix: set speed between 0.5 and 2.0`);
+  }
+
+  if (provider.kind === 'kokoro') {
+    const missing = voiceMissing();
+    if (missing.length) return { missing };
+    const voice = info.voice || DEFAULT_VOICE;
+    if (typeof voice !== 'string' || !voice.trim()) throw new UsageError('invalid voice in Fable.film | fix: set voice (e.g. af_heart)');
+    const dir = join(outDir, 'audio');
+    mkdirSync(dir, { recursive: true });
+    cleanStaleTemps(dir);
+    let old = {};
+    try { old = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')); } catch {}
+    const known = {};
+    for (const e of Object.values(old)) if (e && e.key && e.sec > 0 && e.size > 44) known[e.key] = { sec: e.sec, size: e.size };
+    const pronounce = info.pronounce || null;
+    const lang = voice.startsWith('b') ? 'en-gb' : 'en-us';
+    const jobs = new Map(), index = {};
+    let cached = 0;
+    for (const s of info.shots) for (const b of s.beats) {
+      const text = String(b.say || '').trim();
+      if (!text) continue;
+      const { segments, spokenText } = speechSegments(text, pronounce);
+      if (!segments.length) continue;
+      const key = kokoroKeyOf(segments, voice, speed), file = `audio/${key}.wav`, wav = join(dir, key + '.wav');
+      index[b.key] = { key, text, spokenText, segments, voice, speed, ver: VOICE_VER, sec: 0, size: 0, file };
+      if (validWav(wav)) { cached++; continue; }
+      if (!jobs.has(key)) jobs.set(key, { segments, pause: SENTENCE_PAUSE, voice, speed, lang, out: wav });
+    }
+    await runKokoroSynth([...jobs.values()], voice);
+
+    const retry = new Map();
+    let spoken = jobs.size;
+    for (const e of Object.values(index)) {
+      const wav = join(dir, e.key + '.wav');
+      let sz = 0;
+      try { sz = statSync(wav).size; } catch {}
+      if (jobs.has(e.key)) {
+        const v = tryProbe(wav);
+        if (!(v > 0)) throw new EnvError(`ffprobe could not read ${wav} | fix: remove ${wav} and run fable voice`);
+        e.sec = +v.toFixed(3); e.size = sz;
+      } else if (known[e.key] && known[e.key].size === sz) {
+        e.sec = known[e.key].sec; e.size = sz;
+      } else {
+        const v = tryProbe(wav);
+        if (v > 0) { e.sec = +v.toFixed(3); e.size = sz; }
+        else {
+          try { rmSync(wav, { force: true }); } catch {}
+          if (!retry.has(e.key)) {
+            retry.set(e.key, { segments: e.segments, pause: SENTENCE_PAUSE, voice, speed, lang, out: wav });
+            cached = Math.max(0, cached - 1);
+          }
+        }
+      }
+    }
+    if (retry.size) {
+      await runKokoroSynth([...retry.values()], voice);
+      spoken += retry.size;
+      for (const e of Object.values(index)) {
+        if (!retry.has(e.key)) continue;
+        const wav = join(dir, e.key + '.wav');
+        const v = tryProbe(wav);
+        if (!(v > 0)) throw new EnvError(`ffprobe could not read ${wav} | fix: check kokoro and ffmpeg installation`);
+        e.sec = +v.toFixed(3); e.size = statSync(wav).size;
+      }
+    }
+    const used = new Set(Object.values(index).map((e) => e.key + '.wav'));
+    let pruned = 0;
+    for (const fn of readdirSync(dir)) if (/^[0-9a-f]{16}\.wav$/.test(fn) && !used.has(fn)) { rmSync(join(dir, fn)); pruned++; }
+    const durations = {}, audio = {};
+    let seconds = 0;
+    for (const [k, e] of Object.entries(index)) {
+      durations[k] = e.sec;
+      audio[k] = { file: e.file, text: e.text, spokenText: e.spokenText, voice: e.voice, speed: e.speed, ver: e.ver };
+      seconds += e.sec;
+    }
+    const cfg = { provider: 'kokoro', profile: 'kokoro', voice, speed, ver: VOICE_VER };
+    writeAudioOutputs(outDir, dir, info.id, index, durations, audio, pronounce, cfg);
+    return { spoken, cached, pruned, seconds, voice, speed, beats: Object.keys(index).length, provider: 'kokoro', profile: 'kokoro' };
+  }
+
+  /* External opt-in command provider */
   const dir = join(outDir, 'audio');
   mkdirSync(dir, { recursive: true });
   cleanStaleTemps(dir);
@@ -229,31 +307,60 @@ export async function speak(outDir, info) {
   const known = {};
   for (const e of Object.values(old)) if (e && e.key && e.sec > 0 && e.size > 44) known[e.key] = { sec: e.sec, size: e.size };
   const pronounce = info.pronounce || null;
-  const keyOf = (segments) => createHash('sha1').update(JSON.stringify([segments, voice, speed, SENTENCE_PAUSE, VOICE_VER])).digest('hex').slice(0, 16);
-  const lang = voice.startsWith('b') ? 'en-gb' : 'en-us';
+  let filmVoice = null;
+  if (typeof info.voice === 'string' && info.voice.trim()) {
+    if (isKokoroVoiceId(info.voice)) {
+      console.log(`voice provider ${provider.profile}: ignoring Kokoro voice "${info.voice}" from film; using profile default`);
+    } else {
+      filmVoice = info.voice.trim();
+    }
+  }
+  const effectiveVoice = filmVoice || provider.voice || provider.profile;
   const jobs = new Map(), index = {};
   let cached = 0;
   for (const s of info.shots) for (const b of s.beats) {
     const text = String(b.say || '').trim();
     if (!text) continue;
-    const { segments, spokenText } = speechSegments(text, pronounce);
-    if (!segments.length) continue;
-    const key = keyOf(segments), file = `audio/${key}.wav`, wav = join(dir, key + '.wav');
-    index[b.key] = { key, text, spokenText, segments, voice, speed, ver: VOICE_VER, sec: 0, size: 0, file };
+    const rawText = normalizeRawForSpeech(text, pronounce);
+    if (!rawText) continue;
+    const key = commandKeyOf(provider, rawText, effectiveVoice), file = `audio/${key}.wav`, wav = join(dir, key + '.wav');
+    index[b.key] = {
+      key, text, spokenText: rawText,
+      provider: 'command', profile: provider.profile, fingerprint: provider.fingerprint,
+      voice: effectiveVoice, speed, ver: provider.ver, sec: 0, size: 0, file,
+    };
     if (validWav(wav)) { cached++; continue; }
-    if (!jobs.has(key)) jobs.set(key, { segments, pause: SENTENCE_PAUSE, voice, speed, lang, out: wav });
+    if (!jobs.has(key)) {
+      jobs.set(key, {
+        id: b.key, key, scene: s.scene || null, shot: s.id, shotIndex: s.i, beat: b.m,
+        rawText, text: rawText, out: wav,
+      });
+    }
   }
-  await runSynth([...jobs.values()], voice);
+  let meta = null;
+  if (jobs.size > 0) {
+    console.log(`voice provider ${provider.profile} (${provider.cmd[0]}): sending ${jobs.size} beat${jobs.size === 1 ? '' : 's'} to external command`);
+    const r = await runCommandSynth(provider, {
+      protocol: 1,
+      profile: provider.profile,
+      filmId: info.id,
+      voice: filmVoice,
+      pronounce: pronounce || {},
+      profileConfig: provider.options || {},
+      jobs: [...jobs.values()],
+    });
+    meta = r.meta;
+  }
 
   const retry = new Map();
   let spoken = jobs.size;
-  for (const e of Object.values(index)) {
+  for (const [bKey, e] of Object.entries(index)) {
     const wav = join(dir, e.key + '.wav');
     let sz = 0;
     try { sz = statSync(wav).size; } catch {}
     if (jobs.has(e.key)) {
       const v = tryProbe(wav);
-      if (!(v > 0)) throw new EnvError(`ffprobe could not read ${wav} | fix: remove ${wav} and run fable voice`);
+      if (!(v > 0)) throw new EnvError(`ffprobe could not read ${wav} after voice provider "${provider.profile}" | fix: check the provider command output`);
       e.sec = +v.toFixed(3); e.size = sz;
     } else if (known[e.key] && known[e.key].size === sz) {
       e.sec = known[e.key].sec; e.size = sz;
@@ -263,54 +370,110 @@ export async function speak(outDir, info) {
       else {
         try { rmSync(wav, { force: true }); } catch {}
         if (!retry.has(e.key)) {
-          retry.set(e.key, { segments: e.segments, pause: SENTENCE_PAUSE, voice, speed, lang, out: wav });
+          const shotObj = info.shots.find((sh) => sh.beats.some((bt) => bt.key === bKey));
+          const beatObj = shotObj ? shotObj.beats.find((bt) => bt.key === bKey) : null;
+          retry.set(e.key, {
+            id: bKey, key: e.key, scene: shotObj?.scene || null, shot: shotObj?.id || null,
+            shotIndex: shotObj?.i ?? 0, beat: beatObj?.m ?? 0,
+            rawText: e.spokenText, text: e.spokenText, out: wav,
+          });
           cached = Math.max(0, cached - 1);
         }
       }
     }
   }
   if (retry.size) {
-    await runSynth([...retry.values()], voice);
+    await runCommandSynth(provider, {
+      protocol: 1,
+      profile: provider.profile,
+      filmId: info.id,
+      voice: filmVoice,
+      pronounce: pronounce || {},
+      profileConfig: provider.options || {},
+      jobs: [...retry.values()],
+    });
     spoken += retry.size;
     for (const e of Object.values(index)) {
       if (!retry.has(e.key)) continue;
       const wav = join(dir, e.key + '.wav');
       const v = tryProbe(wav);
-      if (!(v > 0)) throw new EnvError(`ffprobe could not read ${wav} | fix: check kokoro and ffmpeg installation`);
+      if (!(v > 0)) throw new EnvError(`ffprobe could not read ${wav} | fix: check voice provider "${provider.profile}" and ffmpeg`);
       e.sec = +v.toFixed(3); e.size = statSync(wav).size;
     }
   }
+
   const used = new Set(Object.values(index).map((e) => e.key + '.wav'));
   let pruned = 0;
   for (const fn of readdirSync(dir)) if (/^[0-9a-f]{16}\.wav$/.test(fn) && !used.has(fn)) { rmSync(join(dir, fn)); pruned++; }
   const durations = {}, audio = {};
   let seconds = 0;
-  for (const [k, e] of Object.entries(index)) { durations[k] = e.sec; audio[k] = { file: e.file, text: e.text, spokenText: e.spokenText, voice: e.voice, speed: e.speed, ver: e.ver }; seconds += e.sec; }
-  writeFileSync(join(dir, 'index.json'), JSON.stringify(index, null, 1));
-  writeFileSync(join(outDir, 'durations.json'), JSON.stringify(durations, null, 1));
-  writeFileSync(join(outDir, 'durations.js'), `/* written by fable voice: audio seconds and file per beat ("<shotId>.<beat>") */\n` +
-    `window.FABLE_DURATIONS = window.FABLE_DURATIONS || {};\nwindow.FABLE_DURATIONS[${JSON.stringify(info.id)}] = ${JSON.stringify(durations)};\n` +
-    `window.FABLE_AUDIO = window.FABLE_AUDIO || {};\nwindow.FABLE_AUDIO[${JSON.stringify(info.id)}] = ${JSON.stringify(audio)};\n` +
-    `window.FABLE_PRONOUNCE = window.FABLE_PRONOUNCE || {};\nwindow.FABLE_PRONOUNCE[${JSON.stringify(info.id)}] = ${JSON.stringify(pronounceStamp(pronounce))};\n`);
-  return { spoken, cached, pruned, seconds, voice, speed, beats: Object.keys(index).length };
+  for (const [k, e] of Object.entries(index)) {
+    durations[k] = e.sec;
+    audio[k] = {
+      file: e.file, text: e.text, spokenText: e.spokenText, voice: e.voice, speed: e.speed, ver: e.ver,
+      provider: e.provider, profile: e.profile, fingerprint: e.fingerprint,
+    };
+    seconds += e.sec;
+  }
+  const cfg = {
+    provider: 'command', profile: provider.profile, fingerprint: provider.fingerprint,
+    voice: effectiveVoice, speed, ver: provider.ver,
+  };
+  writeAudioOutputs(outDir, dir, info.id, index, durations, audio, pronounce, cfg);
+  return { spoken, cached, pruned, seconds, voice: effectiveVoice, speed, beats: Object.keys(index).length, provider: 'command', profile: provider.profile, meta };
 }
 
-/* fresh audio only: text, sentence split, pronunciation, voice, speed and VOICE_VER match the film and wav is valid */
-export function freshDurations(outDir, info) {
+function writeAudioOutputs(outDir, dir, id, index, durations, audio, pronounce, cfg) {
+  writeFileSync(join(dir, 'index.json'), JSON.stringify(index, null, 1));
+  writeFileSync(join(outDir, 'durations.json'), JSON.stringify(durations, null, 1));
+  writeFileSync(
+    join(outDir, 'durations.js'),
+    `/* written by fable voice: audio seconds and file per beat ("<shotId>.<beat>") */\n` +
+    `window.FABLE_DURATIONS = window.FABLE_DURATIONS || {};\nwindow.FABLE_DURATIONS[${JSON.stringify(id)}] = ${JSON.stringify(durations)};\n` +
+    `window.FABLE_AUDIO = window.FABLE_AUDIO || {};\nwindow.FABLE_AUDIO[${JSON.stringify(id)}] = ${JSON.stringify(audio)};\n` +
+    `window.FABLE_PRONOUNCE = window.FABLE_PRONOUNCE || {};\nwindow.FABLE_PRONOUNCE[${JSON.stringify(id)}] = ${JSON.stringify(pronounceStamp(pronounce))};\n` +
+    `window.FABLE_AUDIO_CFG = window.FABLE_AUDIO_CFG || {};\nwindow.FABLE_AUDIO_CFG[${JSON.stringify(id)}] = ${JSON.stringify(cfg)};\n`
+  );
+}
+
+/* fresh audio only: provider, text, normalization, voice, speed/fingerprint and version match the film and wav is valid */
+export function freshDurations(outDir, info, providerSpec = null) {
+  const provider = providerSpec || { kind: 'kokoro', profile: 'kokoro' };
   const shots = Array.isArray(info) ? info : info.shots;
-  const wantVoice = (!Array.isArray(info) && info.voice) || DEFAULT_VOICE;
-  const wantSpeed = +(!Array.isArray(info) && info.speed != null ? info.speed : DEFAULT_SPEED);
   const pronounce = !Array.isArray(info) ? (info.pronounce || null) : null;
   const ixf = join(outDir, 'audio', 'index.json'), durations = {}, files = {}, stale = [], missing = [];
   let ix = {};
   try { ix = JSON.parse(readFileSync(ixf, 'utf8')); } catch {}
+
+  if (provider.kind === 'kokoro') {
+    const wantVoice = (!Array.isArray(info) && info.voice) || DEFAULT_VOICE;
+    const wantSpeed = +(!Array.isArray(info) && info.speed != null ? info.speed : DEFAULT_SPEED);
+    for (const s of shots) for (const b of s.beats) {
+      if (!b.say) continue;
+      const e = ix[b.key];
+      const wav = e && e.file ? join(outDir, e.file) : null;
+      const eProvider = (e && e.provider) || 'kokoro';
+      const wantSpoken = speechSegments(b.say, pronounce).spokenText;
+      const spokenOk = e && e.ver === VOICE_VER && e.spokenText === wantSpoken;
+      if (e && e.file && eProvider === 'kokoro' && e.text === b.say && spokenOk && e.voice === wantVoice && Number(e.speed) === wantSpeed && e.sec > 0 && validWav(wav)) {
+        durations[b.key] = e.sec; files[b.key] = wav;
+      } else if (e && e.file) stale.push(b.key);
+      else missing.push(b.key);
+    }
+    return { durations, files, stale, missing };
+  }
+
+  /* command provider freshness */
+  const rawFilmVoice = !Array.isArray(info) && typeof info.voice === 'string' && info.voice.trim() ? info.voice.trim() : null;
+  const filmVoice = rawFilmVoice && !isKokoroVoiceId(rawFilmVoice) ? rawFilmVoice : null;
+  const wantVoice = filmVoice || provider.voice || provider.profile;
   for (const s of shots) for (const b of s.beats) {
     if (!b.say) continue;
     const e = ix[b.key];
     const wav = e && e.file ? join(outDir, e.file) : null;
-    const wantSpoken = speechSegments(b.say, pronounce).spokenText;
-    const spokenOk = e && e.ver === VOICE_VER && e.spokenText === wantSpoken;
-    if (e && e.file && e.text === b.say && spokenOk && e.voice === wantVoice && Number(e.speed) === wantSpeed && e.sec > 0 && validWav(wav)) {
+    const wantSpoken = normalizeRawForSpeech(b.say, pronounce);
+    const provOk = e && e.provider === 'command' && e.profile === provider.profile && e.fingerprint === provider.fingerprint && Number(e.ver) === Number(provider.ver);
+    if (e && e.file && provOk && e.text === b.say && e.spokenText === wantSpoken && e.voice === wantVoice && e.sec > 0 && validWav(wav)) {
       durations[b.key] = e.sec; files[b.key] = wav;
     } else if (e && e.file) stale.push(b.key);
     else missing.push(b.key);

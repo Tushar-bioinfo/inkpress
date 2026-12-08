@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Regression test suite covering FIXLIST items (under 2 min). Uses a temp project dir under $FABLE_TMP or /tmp.
 set -u
+export FABLE_VOICE_PROVIDER=kokoro
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN="$(dirname "$HERE")"
 FABLE="$PLUGIN/bin/fable"

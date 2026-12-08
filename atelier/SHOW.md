@@ -3,6 +3,37 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## `fable/voice-providers` — Vendor-Neutral Opt-In Voice Provider Seam & Local Gemini Adapter
+
+Stacked on `fable/v4-teaching` (`cc5c52e`). Implements Owner Gate G1-F & D5: **Kokoro (`af_heart`, `0.84`) remains the default voice everywhere** (public repo and local machine); external TTS providers activate strictly per command via `--voice-provider <profile>` or `--voice-cmd <cmd>`.
+
+### 1. What changed
+- **Public plugin (`plugin-fable/`, 100% vendor-neutral, zero npm deps, zero credentials):**
+  - `kit/tools/providers/kokoro.mjs`: isolates Kokoro ONNX synth, R2 `"eh"` / clause-acronym / espeak-ng respellings, and byte-identical Kokoro cache keys (zero re-voicing of existing Kokoro films).
+  - `kit/tools/providers/command.mjs`: generic stdin-JSON external command adapter receiving clean raw English (film `pronounce` + Greek expansion only, never Kokoro hacks), with distinct cache keys, secret redaction, and offline `fable doctor` `opt` reporting.
+  - `kit/tools/voice.mjs`, `kit/tools/film.mjs`, `kit/film.html`, `bin/fable`: strict G1-F resolver (`FABLE_VOICE_PROVIDER` accepts only `kokoro` as a hard lock; `$FABLE_HOME/config.json` defines named profiles only and ignores standing defaults; per-provider freshness isolation in `audio/index.json` + `durations.js` + `film.html`).
+  - `README.md`, `kit/tools/providers/README.md`, `test/stale.test.mjs`, `test/voice-providers.test.mjs`, `test/{smoke,regress,refs}.sh`: docs updated within all caps, `FABLE_VOICE_PROVIDER=kokoro` pinned in test scripts, 54 offline unit + CLI checks wired into `smoke.sh`.
+- **Owner's local opt-in adapter (outside `plugin-fable/`, in `~/.fable/`):**
+  - `~/.fable/bin/fable-gemini-voice.mjs` + `~/.fable/config.json` (`voiceProfiles.gemini`, no standing default, no API key stored): Track B2 winning preset (`flash` only for G-Scene `<long pause>` valley slicing with fail-closed `[90, 290] WPM` + `>= 0.45 s` guard and automatic G-Beat fallback, pure-Node `trimInhaleOnset`, active-speech RMS normalization).
+
+### 2. What to listen to (`atelier/v4/b3-proof/PROOF.md` in research repo)
+Two-beat scratch film (`"Look at how a cell turns DNA into protein."` / `"Here A always pairs with T."`) run through `fable voice` (default Kokoro) and `fable voice --voice-provider gemini` (`$0.0018` spend, 1 G-Scene call, logged in `atelier/v4/SPEND.md`):
+
+| Voice | Final mixed file | Beat 2 spoken text | `mixAudio` gain | Final mix active RMS | Final mix LUFS | True peak |
+|---|---|---|---:|---:|---:|---:|
+| Default Kokoro (`af_heart`, `0.84`) | `atelier/v4/b3-proof/kokoro-mix.wav` | `Here eh always pairs with T.` | `+4.5 dB` | `-18.72 dBFS` | `-20.9 LUFS` | `-2.0 dBFS` |
+| Opt-in Gemini (`Callirrhoe`, `tutor`, `targetRmsDb: -23.0`) | `atelier/v4/b3-proof/gemini-mix.wav` | `Here A always pairs with T.` | `+4.5 dB` | `-18.37 dBFS` (`+0.35 dB`) | `-19.5 LUFS` | `-3.8 dBFS` |
+
+- **Listen for:** natural `"DNA"` and `"A"` pronunciation in Gemini without Kokoro `"eh"` hacks, zero opening breath / clipped consonants, and loudness parity (`+0.35 dB` active RMS vs Kokoro) after `mixAudio`.
+
+### 3. Receipts
+- `node plugin-fable/test/voice-providers.test.mjs`: `54/54 ok` (offline `$0`, covers default Kokoro lock, `FABLE_VOICE_PROVIDER` rejection, mock command E2E + CLI, cache isolation, and local adapter inhale trim / WPM fail-closed fallback / `-20 dBFS` norm / `lite` safety gate / `gem-audio doctor --offline`).
+- `node plugin-fable/test/stale.test.mjs`: `PASS (0 hits, S1-S6 ok)`.
+- `node ~/.claude/skills/studio/bin/studio.mjs guard check-docs`: `PASS`.
+- Post-commit `node ~/.claude/skills/studio/bin/studio.mjs verify unit`: recorded on final commit of `fable/voice-providers`.
+
+---
+
 ## `fable/v4-teaching` — Smart Adaptive Pauses, V4 Teaching Lints, Lean Docs, `eigenvectors` Example & Zero-Stale Gate
 
 Built on `fable/kokoro-say` (`d1b3336`), reviewed by Primary Thinker (Fable 5.2 High) + 4-film Sonnet 5.5 golden critic calibration, with all 5 must-fixes, 7 minor fixes, and 4 critic rubric calibrations applied.

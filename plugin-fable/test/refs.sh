@@ -6,6 +6,7 @@
 # Env: FABLE_REFS (output project dir), FABLE_REFS_CLOUD=1, FABLE_REFS_TASKS, FABLE_REFS_TASK_TIMEOUT.
 # The project is kept so the videos can be watched: $FABLE_REFS, else <tmp>/fable-refs. Needs Chrome, ffmpeg, voice.
 set -u
+export FABLE_VOICE_PROVIDER=kokoro
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN="$(dirname "$HERE")"
 FABLE="$PLUGIN/bin/fable"

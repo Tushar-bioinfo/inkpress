@@ -32,8 +32,8 @@ Run from your project folder (or add `--dir <project>`); films live in `films/<i
 | `fable still <id> <shot>[.<beat>] [--p 0.5]` | one full-size PNG of one beat, or mid-motion |
 | `fable strip <id> <shot>[.<beat>] [--n 5]` | 2 to 9 mid-motion frames of a shot or a beat in one PNG |
 | `fable strip <id> a,b.2,c \| --moving` | many strips on one warm Chrome + one contact sheet (`strip-multi.png` or `strip-moving.png` for every moving shot: a `set`, a `c.carry` glide, or a change on `c.now`) |
-| `fable voice <id>` | speaks each beat with the local voice; cached by text |
-| `fable build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N]` | check, voice, MP4, proof image; `--only` makes `<id>-clip.mp4`. No size limit unless `--max-mb` asks for one |
+| `fable voice <id> [--voice-provider <profile>\|--voice-cmd <cmd>]` | speaks each beat with local Kokoro by default (cached); opt-in external command provider via per-command flag only (see `kit/tools/providers/README.md`) |
+| `fable build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N] [--voice-provider <profile>\|--voice-cmd <cmd>]` | check, voice, MP4, proof image; `--only` makes `<id>-clip.mp4`. Kokoro is always the default unless `--voice-provider` or `--voice-cmd` is passed on that command. No size limit unless `--max-mb` asks for one |
 | `fable build <id> --cloud [--tasks N] [--task-timeout 45m]` | renders frames in Google Cloud Run while keeping voice and encode local (needs `cloud-render` or `FABLE_CLOUD_RENDER`). Paid compute: ask the owner first |
 | `--theme day\|night` on `check`, `still`, `build` | `night` = dark paper with cyan in place of violet; `theme: 'night'` in the film file does the same |
 | `fable example [name]` | lists the example films, or prints one's path |
@@ -60,4 +60,4 @@ without `--force`. `bin/fable-install --check` reports each link and runs `fable
   kit, motion basics). `ADV.md`: the opt-in page for `adv` (close detail and real motion, down to the cause); plots stay plain.
 - `agents/`: `fable-author` (makes one film from a topic) and `fable-critic` (fresh-eyes review of the sheets and strips).
 - `bin/fable`, `kit/`: the tool and the drawing kit. `examples/`: finished reference film (`eigenvectors`).
-- `test/smoke.sh` (runs `words`, `voice-teaching`, `motion`, `real`, `look`, `kit`, `table`, `v3-cli`, `install`, `stale` unit tests + template smoke), `test/regress.sh`, `test/refs.sh` (full example builds).
+- `test/smoke.sh` (runs `words`, `voice-teaching`, `voice-providers`, `motion`, `real`, `look`, `kit`, `table`, `v3-cli`, `install`, `stale` unit tests + template smoke), `test/regress.sh`, `test/refs.sh` (full example builds).

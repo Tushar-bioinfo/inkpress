@@ -5,6 +5,7 @@
 # on the template film in a throw-away project. Exits 0 when all pass. Needs Chrome; does not need ffmpeg or the voice.
 # About 2 minutes.
 set -u
+export FABLE_VOICE_PROVIDER=kokoro
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN="$(dirname "$HERE")"
 FABLE="$PLUGIN/bin/fable"
@@ -18,6 +19,8 @@ step() { local name="$1"; shift; local t0=$SECONDS out code; out="$("$@" 2>&1)";
 
 step "words test" node "$PLUGIN/test/words.test.mjs" || { echo "$LAST"; fail=1; }
 step "voice-teaching test" node "$PLUGIN/test/voice-teaching.test.mjs" || { echo "$LAST"; fail=1; }
+echo "$LAST" | tail -n 1
+step "voice-providers test" node "$PLUGIN/test/voice-providers.test.mjs" || { echo "$LAST"; fail=1; }
 echo "$LAST" | tail -n 1
 step "motion test" node "$PLUGIN/test/motion.test.mjs" || { echo "$LAST"; fail=1; }
 step "real test" node "$PLUGIN/test/real.test.mjs" || { echo "$LAST"; fail=1; }

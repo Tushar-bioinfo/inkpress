@@ -15,8 +15,8 @@ const USAGE = `usage: fable <command> [--dir <project>]   (project = cwd; films/
   still <id> <shot>[.<beat>] [--p 0.5]    one full-size PNG
   strip <id> <shot>[.<beat>] [--n 5]      N (2..9) mid-motion frames of a shot or a beat in one PNG: look at a motion once
   strip <id> a,b.2,c | --moving           many strips on one warm Chrome + one contact sheet (--moving: every shot that moves)
-  voice <id>                          local Kokoro voice, cached by text/voice/speed
-  build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
+  voice <id> [--voice-provider <profile>|--voice-cmd <cmd>]   local Kokoro voice by default (cached); optional per-command provider
+  build <id> [--only a,b] [--workers N] [--crf 18] [--max-mb N] [--voice-provider <profile>|--voice-cmd <cmd>]   lint -> voice -> mp4 (<id>-clip.mp4) -> proof
         [--cloud [--tasks N] [--task-timeout 30m]]                  frames render in Cloud Run (needs the cloud render tool)
   example [name]                      list the example films, or print one's path
   series init <slug> --topic "..." --parts "Q1|Q2|Q3" [--toy "..."] [--hero "..."]   a series of 1..6 episodes (2..4 advised): series/<slug>.json
@@ -29,6 +29,7 @@ const USAGE = `usage: fable <command> [--dir <project>]   (project = cwd; films/
 flags: --verbose (all lines), --dir <project>, --theme day|night (night = dark paper; or theme: 'night' in the film). Docs: ${join(ROOT, 'AUTHOR.md')}`;
 
 const VALUE = new Set(['dir', 'only', 'workers', 'p', 'n', 'title', 'crf', 'max-mb', 'theme', 'tasks', 'task-timeout',
+  'voice-provider', 'voice-cmd',
   'topic', 'parts', 'toy', 'hero', 'part', 'id', 'terms', 'loop', 'close-loop', 'secs', 'profile', 'note', 'from', 'kind', 'ref', 'at', 'text', 'notes']);
 const BOOL = new Set(['verbose', 'brief', 'table', 'help', 'cloud', 'moving', 'global']);
 function parse(argv) {
@@ -96,15 +97,13 @@ async function doctor() {
     const r = spawnSync(tool, ['-version'], { encoding: 'utf8' });
     line(r.status === 0, tool, r.status === 0 ? r.stdout.split('\n')[0].split(' ').slice(0, 3).join(' ') : 'not on PATH | fix: install ffmpeg (needs libx264 + aac)');
   }
-  const { VOICE } = await import(join(KIT, 'tools', 'voice.mjs'));
-  let pyOk = existsSync(VOICE.python), pyMsg = VOICE.python;
-  if (pyOk) {
-    const r = spawnSync(VOICE.python, ['-c', 'import kokoro_onnx, numpy'], { encoding: 'utf8', timeout: 60000 });
-    if (r.status !== 0) { pyOk = false; pyMsg += ' cannot import kokoro_onnx'; }
+  const { kokoroDoctorChecks, listVoiceProfiles, checkCommandDoctor } = await import(join(KIT, 'tools', 'voice.mjs'));
+  for (const c of kokoroDoctorChecks()) line(c.ok, c.name, c.msg);
+  const profiles = listVoiceProfiles();
+  for (const [name, entry] of Object.entries(profiles)) {
+    const r = checkCommandDoctor(name, entry);
+    console.log(`opt     ${r.name.padEnd(8)} ${r.detail}`);
   }
-  line(pyOk, 'voice-py', pyOk ? pyMsg : `${pyMsg} | fix: set KOKORO_PYTHON (a python with kokoro_onnx, numpy)`);
-  line(existsSync(VOICE.model), 'model', existsSync(VOICE.model) ? VOICE.model : `${VOICE.model} | fix: set KOKORO_MODEL (kokoro-v1.0.onnx)`);
-  line(existsSync(VOICE.voices), 'voices', existsSync(VOICE.voices) ? VOICE.voices : `${VOICE.voices} | fix: set KOKORO_VOICES (voices-v1.0.bin)`);
   console.log(bad ? `${bad} missing (no voice = silent mp4 with estimated timing)` : 'all ok');
   return bad ? 2 : 0;
 }

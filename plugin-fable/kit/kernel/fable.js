@@ -227,6 +227,38 @@
   }
   var cv = null, capCache = {};
   function ctx2d() { return cv || (cv = document.createElement('canvas').getContext('2d')); }
+  /* F.fontsReady(): forget cap heights measured before the faces loaded (film.html calls it once fonts are in) */
+  F.fontsReady = function () { capCache = {}; };
+  /* F.fontMissing(theme) -> the families the theme names that the page has not loaded ([] = all in) */
+  F.fontMissing = function (T) {
+    var miss = [];
+    Object.keys((T && T.fonts) || {}).forEach(function (k) {
+      var f = T.fonts[k];
+      if (!f || !f.family || miss.indexOf(f.family) >= 0) return;
+      if (!document.fonts.check((f.style || 'normal') + ' ' + (f.weight || 400) + ' 44px ' + f.family)) miss.push(f.family);
+    });
+    return miss;
+  };
+  /* F.spill(t, p): how far a word's box t passes the edge of the plate p under it, in px (0 = it fits, or p is not
+     its plate). Both boxes { x, y, w, h } in the same space. A plate is the word's when it covers the word's height
+     (15 % grace each way) and more than half of its width (or the same with the axes swapped), and is word-scale
+     (p.h <= 4 t.h or p.w <= 3 t.w): a panel or a tall bar under a word is not its plate. Grace: max(2, 0.04 t.h). */
+  F.spill = function (t, p) {
+    if (!t || !p || !(t.w > 0 && t.h > 0 && p.w > 0 && p.h > 0)) return 0;
+    if (!(p.h <= 4 * t.h || p.w <= 3 * t.w)) return 0;
+    var tr = t.x + t.w, tb = t.y + t.h, pr = p.x + p.w, pb = p.y + p.h, tol = Math.max(2, 0.04 * t.h), out = 0, ov, d;
+    if (p.y <= t.y + 0.15 * t.h && pb >= tb - 0.15 * t.h) {
+      ov = Math.min(tr, pr) - Math.max(t.x, p.x);
+      d = Math.max(p.x - t.x, tr - pr);
+      if (ov > 0.5 * t.w && d > tol) out = Math.max(out, d);
+    }
+    if (p.x <= t.x + 0.15 * t.w && pr >= tr - 0.15 * t.w) {
+      ov = Math.min(tb, pb) - Math.max(t.y, p.y);
+      d = Math.max(p.y - t.y, tb - pb);
+      if (ov > 0.5 * t.h && d > tol) out = Math.max(out, d);
+    }
+    return Math.round(out * 10) / 10;
+  };
 
   F.stage = function (opts) {
     var T = opts.theme, S = { theme: T, seed: opts.seed || 1, W: F.W, H: F.H, texts: [], strokes: [], solids: [], fills: [], geo: G, meta: opts.meta || {}, draft: !!opts.draft };
@@ -448,7 +480,7 @@
       if (Array.isArray(spec)) { spec.forEach(function (s) { S.fill(shape, s, o); }); return; }
       if (spec.kind === 'none') return;
       var color = col(spec.color), bb = shape.bb, seed = nextSeed(o.seed), clipId = null;
-      if (bb && bb.w > 0 && bb.h > 0 && (spec.alpha == null || spec.alpha >= 0.05)) S.fills.push({ color: String(color).toLowerCase(), area: bb.w * bb.h, w: bb.w, h: bb.h });
+      if (bb && bb.w > 0 && bb.h > 0 && (spec.alpha == null || spec.alpha >= 0.05)) S.fills.push({ color: String(color).toLowerCase(), area: bb.w * bb.h, w: bb.w, h: bb.h, x: bb.x, y: bb.y, rect: !!o.rect });
       var blend = spec.blend !== undefined ? spec.blend : (T.blend || null);
       var plain = spec.kind === 'flat' || spec.kind === 'tint', alpha = spec.alpha;
       if (spec.kind === 'tint') alpha = Math.round(clamp(spec.tone == null ? 0.3 : +spec.tone, 0.02, 1) * (alpha == null ? 1 : alpha) * 1000) / 1000;
@@ -483,7 +515,7 @@
         S.fill({ d: d, bb: bb }, sh.fill, { seed: o.seed != null ? o.seed + 'sh' : null });
         S.pop();
       }
-      if (o.fill) S.fill({ d: d, bb: bb }, o.fill, { color: o.fillColor, seed: o.seed != null ? o.seed + 'f' : null });
+      if (o.fill) S.fill({ d: d, bb: bb }, o.fill, { color: o.fillColor, seed: o.seed != null ? o.seed + 'f' : null, rect: o.rect });
       if (o.stroke !== false) S.stroke(pts, { pen: o.pen || 'outline', color: o.color, w: o.w, close: closed, seed: o.seed, dash: o.dash, wobble: o.wobble, lint: o.lint, alpha: o.alpha, minPts: o.minPts });
       return G.box(bb.x, bb.y, bb.w, bb.h);
     };
@@ -556,7 +588,10 @@
       return { w: w, h: h };
     };
     /* S.text('str' | [{t, color, role, scale, dy}], x, y, {role, size, color, anchor:'start'|'middle'|'end',
-         baseline:'alphabetic'|'middle'|'top', rotate, under:{color,dx,dy}, underline:true|{...}, tex, alpha, on, lint:false}) */
+         baseline:'alphabetic'|'middle'|'top', rotate, under:{color,dx,dy}, underline:true|{...}, outline: px, tex, alpha, on,
+         lint:false, measure:true})
+       measure: true = the box this call would return, nothing drawn, nothing recorded. outline: px = the letters as a
+       stroke of that width (no fill); the box grows by half of it. Every returned box carries kind 'text' and size. */
     S.text = function (str, x, y, o) {
       o = o || {};
       var rs = runsOf(str, o), w = 0, cap = 0, size = 1e9, i;
@@ -564,14 +599,24 @@
       var x0 = o.anchor === 'middle' ? x - w / 2 : o.anchor === 'end' ? x - w : x;
       var yb = o.baseline === 'middle' ? y + cap / 2 : o.baseline === 'top' ? y + cap : y;
       var hasDesc = rs.some(function (r) { return /[gjpqy,;()\[\]{}Q@]/.test(r.t); });
-      var bb = { x: x0, y: yb - cap * 1.06, w: w, h: cap * (hasDesc ? 1.34 : 1.1) };
+      var bb = { x: x0, y: yb - cap * 1.06, w: w, h: cap * (hasDesc ? 1.34 : 1.1) }, ow = o.outline > 0 ? +o.outline : 0;
+      if (ow) bb = { x: bb.x - ow / 2, y: bb.y - ow / 2, w: bb.w + ow, h: bb.h + ow };
+      if (o.rotate) {
+        var a = o.rotate * Math.PI / 180, cs = Math.cos(a), sn = Math.sin(a);
+        bb = G.bbox([[bb.x, bb.y], [bb.x + bb.w, bb.y], [bb.x + bb.w, bb.y + bb.h], [bb.x, bb.y + bb.h]].map(function (p) { return [x + (p[0] - x) * cs - (p[1] - y) * sn, y + (p[0] - x) * sn + (p[1] - y) * cs]; }));
+      }
+      var out = G.box(bb.x, bb.y, bb.w, bb.h); out.baseline = yb; out.kind = 'text'; out.size = size;
+      var ul = o.underline && !o.rotate ? Math.max(8, cap * 0.32) : 0;
+      if (ul) { out.h += ul; out.b = out.y + out.h; }
+      if (o.measure) return out;
       var tex = o.tex !== undefined ? o.tex : (size >= 60 ? (T.texDisplay || null) : (T.texText || null));
       var r = into({ tex: tex, alpha: o.alpha, blend: o.blend || null });
       function put(dx, dy, colour) {
         var t = el('text', { x: f1(x0 + dx), y: f1(yb + dy), 'xml:space': 'preserve' }, r.g);
         t.style.whiteSpace = 'pre';
         rs.forEach(function (rn) {
-          var ts = el('tspan', { 'font-family': rn.f.family, 'font-size': f1(rn.size), 'font-weight': rn.f.weight || 400, 'font-style': rn.f.style || null, fill: colour || rn.color, dy: rn.dy || null }, t);
+          var ts = el('tspan', { 'font-family': rn.f.family, 'font-size': f1(rn.size), 'font-weight': rn.f.weight || 400, 'font-style': rn.f.style || null, fill: ow ? 'none' : colour || rn.color, dy: rn.dy || null }, t);
+          if (ow) { ts.setAttribute('stroke', colour || rn.color); ts.setAttribute('stroke-width', f1(ow)); ts.setAttribute('stroke-linejoin', 'round'); }
           if (rn.f.tracking) ts.style.letterSpacing = f1(rn.f.tracking * rn.size) + 'px';
           ts.textContent = rn.t;
         });
@@ -580,16 +625,10 @@
       }
       if (o.under) put(o.under.dx != null ? o.under.dx : 4, o.under.dy != null ? o.under.dy : 4, col(o.under.color));
       put(0, 0, null);
-      if (o.rotate) {
-        var a = o.rotate * Math.PI / 180, cs = Math.cos(a), sn = Math.sin(a);
-        bb = G.bbox([[bb.x, bb.y], [bb.x + bb.w, bb.y], [bb.x + bb.w, bb.y + bb.h], [bb.x, bb.y + bb.h]].map(function (p) { return [x + (p[0] - x) * cs - (p[1] - y) * sn, y + (p[0] - x) * sn + (p[1] - y) * cs]; }));
-      }
       grow(r, bb, 14);
-      var out = G.box(bb.x, bb.y, bb.w, bb.h); out.baseline = yb;
-      if (o.underline && !o.rotate) {
-        var u = o.underline === true ? {} : o.underline, frac = u.frac || 0.62, ux = x0 + (u.align === 'center' ? w * (1 - frac) / 2 : 0), uy = yb + Math.max(8, cap * 0.32);
+      if (ul) {
+        var u = o.underline === true ? {} : o.underline, frac = u.frac || 0.62, ux = x0 + (u.align === 'center' ? w * (1 - frac) / 2 : 0), uy = yb + ul;
         S.stroke([[ux, uy], [ux + w * frac, uy + (u.rise || -2)]], { pen: u.pen || 'hand', color: u.color || rs[0].color, w: u.w, lint: false });
-        out.h += Math.max(8, cap * 0.32); out.b = out.y + out.h;
       }
       if (o.lint !== false) S.texts.push({ str: rs.map(function (q) { return q.t; }).join(''), bb: out, size: size, color: rs[0].color, on: o.on ? col(o.on) : null, big: size >= 60 });
       return out;
@@ -616,7 +655,8 @@
       });
       return bb;
     };
-    /* S.math('\\frac{a}{b}', x, y, {size, color, anchor, baseline:'middle'|'alphabetic'|'top'}) — KaTeX */
+    /* S.math('\\frac{a}{b}', x, y, {size, color, anchor, baseline:'middle'|'alphabetic'|'top', measure:true}) — KaTeX
+       measure: true = the box only (kind 'text', math: true), nothing drawn */
     S.math = function (tex, x, y, o) {
       o = o || {};
       var size = o.size || (T.fonts.math && T.fonts.math.size) || 56, color = col(o.color || T.ink.math || 'ink');
@@ -630,13 +670,14 @@
       var w = box.width, h = box.height, asc = base.bottom - box.top;
       var x0 = o.anchor === 'middle' ? x - w / 2 : o.anchor === 'end' ? x - w : x;
       var y0 = o.baseline === 'alphabetic' ? y - asc : o.baseline === 'top' ? y : y - h / 2;
+      var out = G.box(x0, y0, w, h); out.kind = 'text'; out.size = size; out.math = true;
+      if (o.measure) return out;
       var r = into({ tex: null, alpha: o.alpha, fo: uid++ });
       var fo = el('foreignObject', { x: f1(x0 - 4), y: f1(y0 - 4), width: Math.ceil(w + 8), height: Math.ceil(h + 8) }, r.g);
       var div = document.createElementNS(XH, 'div');
       div.setAttribute('style', 'font-size:' + size + 'px;color:' + color + ';white-space:nowrap;line-height:1.2;padding:4px;margin:0');
       div.innerHTML = html;
       fo.appendChild(div);
-      var out = G.box(x0, y0, w, h);
       if (tracks.length && !muted) note(out);
       if (o.lint !== false) S.texts.push({ str: tex, bb: out, size: size, color: color, on: o.on ? col(o.on) : null, big: size >= 60, math: true });
       return out;
@@ -711,6 +752,11 @@
           for (var q = 0; q < st.length; q++) if (st[q][0] > inner.x && st[q][0] < inner.x + inner.w && st[q][1] > inner.y && st[q][1] < inner.y + inner.h) { found = true; break; }
         }
         if (found) out.push({ rule: 'textOnLine', text: a.str, box: [Math.round(bb.x), Math.round(bb.y), Math.round(bb.w), Math.round(bb.h)] });
+      }
+      for (i = 0; i < tx.length; i++) {
+        var worst = 0;
+        S.fills.forEach(function (f) { if (f.rect) worst = Math.max(worst, F.spill(tx[i].bb, f)); });
+        if (worst) out.push({ rule: 'textSpill', text: tx[i].str, over: worst + ' px', box: [Math.round(tx[i].bb.x), Math.round(tx[i].bb.y), Math.round(tx[i].bb.w), Math.round(tx[i].bb.h)] });
       }
       return out;
     };

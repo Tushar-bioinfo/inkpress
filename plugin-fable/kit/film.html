@@ -143,9 +143,15 @@
       if (!F.themes[theme]) throw new Error('Fable: no theme "' + theme + '" | fix: theme is "day" or "night"');
     });
   }
+  /* every face loads before the first draw; a face the theme names that did not load fails the page (a film in a
+     system face would pass every check and look wrong). Cap heights measured before this are dropped. */
   function fonts() {
     var faces = []; document.fonts.forEach(function (f) { faces.push(f.load().catch(function () {})); });
-    return Promise.all(faces).then(function () { return document.fonts.ready; });
+    return Promise.all(faces).then(function () { return document.fonts.ready; }).then(function () {
+      var miss = F.fontMissing(F.themes[theme]);
+      if (miss.length) throw new Error('Fable: font did not load: ' + miss.join(', ').replace(/'/g, '') + ' | fix: kit/vendor/fonts');
+      F.fontsReady();
+    });
   }
   function frames(k) { return new Promise(function (res) { (function f() { if (k-- <= 0) res(); else requestAnimationFrame(f); })(); }); }
 

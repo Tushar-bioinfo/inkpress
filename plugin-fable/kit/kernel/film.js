@@ -866,11 +866,11 @@
       return pop0.apply(this, arguments);
     };
     var c = makeC(S, L, sh, s, st, o, rec, Th, tl);
-    rec.c0 = S.texts.length; rec.cs0 = S.strokes.length; rec.cg0 = S.solids.length;
+    rec.c0 = S.texts.length; rec.cs0 = S.strokes.length; rec.cg0 = S.solids.length; rec.fc0 = S.fills.length;
     var stop = S.track(), rd = S.seedScope(st.run.scope);
     S.push({ cls: 'shot', transform: tf });
     try { sh.draw(S, c); } finally { rd(); rec.box = stop(); S.pop(); S.push = push0; S.pop = pop0; }
-    rec.c1 = S.texts.length; rec.cs1 = S.strokes.length; rec.cg1 = S.solids.length;
+    rec.c1 = S.texts.length; rec.cs1 = S.strokes.length; rec.cg1 = S.solids.length; rec.fc1 = S.fills.length;
     if (!o.measure) S.finish();
     return { L: L, S: S, st: st, c: c, rec: rec, warnings: warnings, s: s, sh: sh };
   }
@@ -920,6 +920,15 @@
       if ((owg && !owg.vis) || ghost(k, 4)) continue;
       solids.push({ P: sd.pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), fig: sd.fig, by: owg ? owg.name : null, top: owg ? owg.top : null });
     }
+    /* the plates words sit on (L.block and every kit call built on it), in screen px: textSpill */
+    var plates = [];
+    for (k = rec.fc0 || 0; k < (rec.fc1 || 0); k++) {
+      var pf = S.fills[k], owf = null;
+      if (!pf || !pf.rect) continue;
+      for (var fj = 0; fj < rec.parts.length; fj++) if (k >= rec.parts[fj].fl0 && k < rec.parts[fj].fl1) owf = rec.parts[fj];
+      if ((owf && !owf.vis) || ghost(k, 6)) continue;
+      plates.push(scr(pf));
+    }
     function inPoly(P, x, y) {
       var c = false;
       for (var i = 0, j = P.length - 1; i < P.length; j = i++)
@@ -956,6 +965,13 @@
       if (want('cutText') && !offFail && !t.furn && !(a.axis && !t.lit && z > 1.001)) {
         var fr = inFrame(bb);
         if (fr > 0.01 && fr < 0.99) out.push(a.axis ? { rule: 'cutText', text: a.str, inside: Math.round(fr * 100) + '%', box: rb, axis: true } : { rule: 'cutText', text: a.str, inside: Math.round(fr * 100) + '%', box: rb });
+      }
+      /* textSpill: a word passes the edge of the plate it sits on (F.spill). Not inside a motion (a number flying
+         into a box is the design) */
+      if (want('textSpill') && !opts.cross && !t.furn && plates.length) {
+        var worst = 0;
+        for (var pk = 0; pk < plates.length; pk++) worst = Math.max(worst, F.spill(bb, plates[pk]));
+        if (worst) out.push({ rule: 'textSpill', text: a.str, over: worst + ' px', box: rb });
       }
       var bg = a.on || Th.paper.color, cr = F.color.contrast(a.color, bg), need = a.big ? 3 : 4.5;
       if (want('lowContrast') && a.color.charAt(0) === '#' && cr < need) out.push({ rule: 'lowContrast', text: a.str, ratio: Math.round(cr * 100) / 100, need: need });

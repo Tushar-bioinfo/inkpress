@@ -1,5 +1,6 @@
 // Riso look fixes: L.axes x.at ('end' | 'under') and the axis flag on its texts, L.card line height for a Q's tail,
-// L.num in the paper knock-out, and L.lens sealing what it draws.   node test/look.test.mjs
+// L.num in the paper knock-out, L.lens sealing what it draws, exact text measure and measure: true, plates that fit
+// their word (L.chip, table cells), the textSpill check, the font guard and the pink hero number.   node test/look.test.mjs
 // Needs Chrome (as smoke.sh does); skips with exit 0 when there is none. The throw-away project is made under
 // $FABLE_TMP or the system temp folder and removed at the end; nothing is written inside the plugin.
 import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -124,7 +125,93 @@ try {
       return { calls: calls, drew: drew, w: Math.round(w.w) };`);
     ok(r.calls.length === 1 && r.calls[0].n === 3 && r.calls[0].seal === true && r.calls[0].bb, 'L.lens: S.quiet(fn, box of the window, true)', r);
     ok(r.drew === 10 && r.w === 308, 'L.lens: Z.len scales by R / r; the window box is unchanged', r);
+
+    /* ---------------- (5) text measure is exact; measure: true draws nothing */
+    r = await ev(`var strs = ['rounded 2.81', 'Eigenvalue \u03bb', '11.2 min', 'p \u2192 q', 'Caf\u00e9 cr\u00e8me', 'WAVE'], faces = [
+        { role: 'label', size: 44 }, { role: 'label', size: 46, caps: false, tracking: 0 }, { role: 'num', size: 110 }], worst = 0, rows = [];
+      strs.forEach(function (t) { faces.forEach(function (f) {
+        var s = K.stage(); document.body.appendChild(s.S.svg);
+        s.S.text(t, 100, 400, Object.assign({}, f));
+        var bw = s.S.svg.querySelector('text').getBBox().width, mw = s.S.measure(t, f).w;
+        s.S.svg.remove(); worst = Math.max(worst, Math.abs(bw - mw)); rows.push(Math.round((bw - mw) * 10) / 10);
+      }); });
+      return { worst: worst, n: rows.length, rows: rows };`);
+    ok(r.n === 18 && r.worst <= 1.5, 'S.measure: width equals the drawn <text> width within 1.5 px (6 strings x 3 faces)', r);
+    r = await ev(`var calls = {
+        label: function (L, S, o) { return L.label(S, 'rate', 700, 400, o); },
+        tag: function (L, S, o) { return L.tag(S, 'the peak', 700, 400, o); },
+        term: function (L, S, o) { return L.term(S, 'variance', 700, 400, o); },
+        num: function (L, S, o) { return L.num(S, '11.2', 700, 400, Object.assign({ size: 140, color: 'a1' }, o)); },
+        eq: function (L, S, o) { return L.eq(S, 'A v = \\lambda v', 700, 400, o); } }, out = {};
+      Object.keys(calls).forEach(function (k) {
+        var a = K.stage(), m = calls[k](a.L, a.S, { measure: true }), d = K.stage(), b = calls[k](d.L, d.S, {});
+        var nodes = a.S.svg.querySelectorAll('text, foreignObject, path').length;
+        out[k] = { same: ['x', 'y', 'w', 'h'].every(function (q) { return Math.abs(m[q] - b[q]) < 0.01; }), nodes: nodes, texts: a.S.texts.length, kind: m.kind };
+      });
+      return out;`);
+    for (const k of ['label', 'tag', 'term', 'num', 'eq']) ok(r[k].same && r[k].nodes === 0 && r[k].texts === 0 && (k === 'term' || r[k].kind === 'text'), `L.${k}(..., { measure: true }): the drawing call's box, no node, no S.texts entry`, r[k]);
+
+    /* ---------------- (6) L.chip: a plate never narrower or lower than its word */
+    r = await ev(`var s = K.stage(), S = s.S, m = S.measure('rounded 2.81', { role: 'label', size: 40, caps: false });
+      var b = s.L.chip(S, 'rounded 2.81', 960, 540, { size: 40, w: 260, h: 76, tone: 0.3, caps: false }), t = S.texts[0].bb;
+      var lo = K.stage(), bl = lo.L.chip(lo.S, 'WORD', 960, 540, { size: 68, h: 20 }), ml = lo.S.measure('WORD', { role: 'label', size: 68 });
+      return { w: b.w, need: m.w + 24, spill: Fable.spill(t, b), lint: K.rules(S, 'textSpill').length, h: bl.h, needH: ml.h + 34 };`);
+    ok(r.w >= r.need - 0.01 && r.spill === 0 && r.lint === 0, "L.chip('rounded 2.81', { w: 260 }): the plate grows to its word (>= m.w + 24), no spill", r);
+    ok(r.h >= r.needH - 0.01, 'L.chip({ h: 20 }): the plate is never lower than its word (>= m.h + 0.5 size)', r);
+    r = await ev(`var a = K.stage(), m = a.S.measure('stage one', { role: 'label', size: 68 }), b0 = a.L.chip(a.S, 'stage one', 960, 540, {});
+      var d = K.stage(), b1 = d.L.chip(d.S, 'stage one', 960, 540, { w: Math.max(m.w + 68 * 1.6, 68 * 5.5), h: 68 * 2.5 });
+      return { w: b0.w, wantW: Math.max(m.w + 68 * 1.6, 68 * 5.5), h: b0.h, same: a.S.svg.outerHTML === d.S.svg.outerHTML };`);
+    ok(Math.abs(r.w - r.wantW) < 0.01 && Math.abs(r.h - 170) < 0.01 && r.same, 'L.chip without w / h: the default plate (m.w + 1.6 size or 5.5 size, x 2.5 size), drawn as before', r);
+
+    /* ---------------- (7) textSpill */
+    r = await ev(`function lint(fn) { var s = K.stage(); fn(s.L, s.S); return K.rules(s.S, 'textSpill'); }
+      var out = {};
+      out.hand = lint(function (L, S) { var t = L.tag(S, 'sample mean', 960, 540, { measure: true }); L.block(S, 960 - 100, t.y - 16, 200, t.h + 32, { color: 'a1', tone: 0.3 }); L.tag(S, 'sample mean', 960, 540); });
+      out.handW = (function () { var s = K.stage(); return s.L.tag(s.S, 'sample mean', 960, 540, { measure: true }).w; })();
+      out.under = lint(function (L, S) { var b = L.num(S, '42', 960, 540, { size: 160, measure: true }); L.under(S, b); L.num(S, '42', 960, 540, { size: 160 }); });
+      out.term = lint(function (L, S) { L.term(S, 'eigenvalue', 960, 540); });
+      out.beside = lint(function (L, S) { L.block(S, 900, 300, 80, 400, { color: 'a2' }); L.label(S, '0.42', 1000, 500, { anchor: 'start' }); });
+      out.panel = lint(function (L, S) { var t = L.tag(S, 'a word on a panel', 960, 540, { measure: true }); L.block(S, t.x - 20, t.cy - 2.5 * t.h, t.w + 40, 5 * t.h, { color: 'a2', tone: 0.12 }); L.tag(S, 'a word on a panel', 960, 540); });
+      out.row = lint(function (L, S) { L.row(S, ['read', 'the', 'whole', 'sentence'], 960, 540).forEach(function (it) { it.draw(); }); });
+      out.chip = lint(function (L, S) { L.chip(S, 'a long chip name', 960, 540, { size: 56, w: 120 }); });
+      return out;`);
+    ok(r.hand.length === 1 && /^\d+(\.\d)? px$/.test(r.hand[0].over) && r.handW > 280 && r.handW < 300, 'textSpill: a 200 px L.block under a wider L.tag fails (over: n px)', r.hand);
+    for (const k of ['under', 'term', 'beside', 'panel', 'row', 'chip']) ok(r[k].length === 0, `textSpill: ${k} passes`, r[k]);
+    r = await ev(`function shot(id, allow) {
+        Fable.film({ id: id, name: id, allow: allow, shots: [{ id: 'a', scene: 's', draw: function (S, c) {
+          var L = Fable.look;
+          c.part('w', function () { var t = L.tag(S, 'sample mean', 960, 540, { measure: true }); L.block(S, 860, t.y - 16, 200, t.h + 32, { color: 'a1', tone: 0.3 }); L.tag(S, 'sample mean', 960, 540); });
+        }, beats: [{ say: 'One two three four five.', show: 'w', focus: 'w' }] }] });
+        var f = Fable.filmShot(id, 0, 'riso', null, { beat: 0 }), m = Fable.filmShot(id, 0, 'riso', null, { t: 0.5, only: ['textSpill'], cross: true });
+        return { fail: f.issues.filter(function (x) { return x.rule === 'textSpill'; }).length, allowed: f.allowed.filter(function (x) { return x.rule === 'textSpill'; }).length, cross: m.issues.length };
+      }
+      return { plain: shot('spillA'), allow: shot('spillB', ['textSpill']) };`);
+    ok(r.plain.fail === 1 && r.plain.cross === 0 && r.allow.fail === 0 && r.allow.allowed === 1, "frameLint textSpill: fails in a film frame, not inside a motion (cross), allow: ['textSpill'] moves it to allowed", r);
+
+    /* ---------------- (8) table: a longer text in a cell scales down to fit, or textSpill names it */
+    r = await ev(`function one(name) {
+        var s = K.stage(), tb = s.L.table(s.S, { cols: [name, 'sd'], rows: [[2.80, 0.5], [3.10, 0.7]] });
+        tb.draw(); tb.cell(0, 0).draw({ kind: 'wash', text: 'rounded 2.81' });
+        var t = s.S.texts.filter(function (x) { return x.str === 'rounded 2.81'; })[0];
+        return { spill: K.rules(s.S, 'textSpill').length, size: t.size, sz: tb.size, small: K.rules(s.S, 'smallText').length };
+      }
+      return { wide: one('mean score'), narrow: one('mean') };`);
+    ok(r.wide.spill === 0 && r.wide.size < r.wide.sz && r.wide.size >= 0.7 * r.wide.sz && r.wide.small === 0, "L.table: cell.draw({ kind: 'wash', text: 'rounded 2.81' }) on a column measured for 2.80 scales its type to fit: no spill", r.wide);
+    ok(r.narrow.spill === 1 && r.narrow.size >= 40, 'L.table: a text that cannot fit at 0.7 x size (nor 40 px) is left, and textSpill names it', r.narrow);
   } finally { await b.close(); }
+
+  /* ---------------- (9) a theme face that did not load fails the page */
+  writeFileSync(join(PROJ, 'films', 'nofont.js'), `(function () {
+  Fable.film({ id: 'nofont', name: 'No font', use: ['series/nofont-shared.js'], shots: [{ id: 'a', card: true, say: 'One two three.', draw: function (S) { Fable.look.card(S, ['Hi']); } }] });
+})();`);
+  mkdirSync(join(PROJ, 'series'), { recursive: true });
+  writeFileSync(join(PROJ, 'series', 'nofont-shared.js'), `(function () { var c = document.fonts.check.bind(document.fonts); document.fonts.check = function (f) { return /Space Grotesk/.test(f) ? false : c(f); }; })();`);
+  const b2 = await launch();
+  try {
+    let msg = 'no error';
+    try { await T.loadFilm(b2, T.filmPaths(PROJ, 'nofont'), { silent: true }); } catch (e) { msg = String(e && e.message || e); }
+    ok(/font did not load: Space Grotesk \| fix: kit\/vendor\/fonts/.test(msg), 'film.html: a theme face that did not load fails the page (font did not load)', msg);
+  } finally { await b2.close(); }
 } catch (e) {
   if (e && e.constructor && e.constructor.name === 'EnvError') { chrome = false; console.log(`look test: skipped, no Chrome (${String(e.message).split('|')[0].trim()})`); }
   else { bad++; console.log('FAIL look in Chrome: ' + (e && e.stack || e)); }

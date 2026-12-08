@@ -115,6 +115,7 @@ export const FIX = {
   textOverlap: 'move one text, or hide the older part in this beat',
   textOnLine: 'a line runs through this text: move the text (or the line) clear, or hide that part in this beat. lint: false on the stroke only when the crossing is meant (a strike-through, a figure outline)',
   textNearLine: 'a line sits too close to this text: leave a clear gap of a quarter of the text height (10 to 30 px) around every name, number and formula, or move it to an empty region. A pointer that ends at the text and aims at it is fine',
+  textSpill: 'the word is wider than its plate: drop w (the plate fits itself), or size the plate from the same call with { measure: true }',
   textOnFigure: "a name or a formula sits on a drawn thing: move it to clear paper beside the thing and tie it with L.link. A mark that belongs on the thing (a maker's stamp, a number on a shirt) is drawn inside its L.figure function",
   saidNotShown: 'the voice names an action and the picture does not change during this beat: show it happen here (set the number that moves it, reveal the part that does it, or run the medium on c.now), or say what the still picture does show',
   lowContrast: "use a text role (ink, a1t) or pass on: '<role behind it>'",
@@ -148,10 +149,10 @@ export const FIX = {
   error: 'the draw threw: fix the line named in the message',
 };
 const AXIS_FIX = "axis text past the edge: narrow the box, pass x.at: 'under', or put the axes in their own c.part and focus elsewhere";
-const fixOf = (x) => (x.axis && (x.rule === 'cutText' || x.rule === 'offStage') ? AXIS_FIX : undefined);
+const fixOf = (x) => (typeof x.fix === 'string' ? x.fix : x.axis && (x.rule === 'cutText' || x.rule === 'offStage') ? AXIS_FIX : undefined);
 const short = (s, n = 34) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 function detail(x) {
-  return Object.keys(x).filter((k) => !['rule', 'b', 'mid', 'note', 'axis'].includes(k)).map((k) => {
+  return Object.keys(x).filter((k) => !['rule', 'b', 'mid', 'note', 'axis', 'fix'].includes(k)).map((k) => {
     const v = x[k];
     if (k === 'text' || k === 'other') return `"${short(v)}"`;
     if (Array.isArray(v)) return `${k}=${v.map((e) => (typeof e === 'string' ? short(e, 20) : e)).join(',')}`;

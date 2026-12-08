@@ -226,21 +226,22 @@
     var r = rngOf(seed), j = Math.min(1.4, Math.min(w, h) * 0.04);
     return [[x + (r() - 0.5) * j, y + (r() - 0.5) * j], [x + w + (r() - 0.5) * j, y + (r() - 0.5) * j], [x + w + (r() - 0.5) * j, y + h + (r() - 0.5) * j], [x + (r() - 0.5) * j, y + h + (r() - 0.5) * j]];
   }
-  /* paint a polygon in a colour state: flat plate, halftone (tone < 1), a3 = violet halftone, mix = both plates */
-  function paint(S, pts, c, tone, seed, smooth, how) {
-    var o = { stroke: false, smooth: !!smooth, seed: seed };
+  /* paint a polygon in a colour state: flat plate, halftone (tone < 1), a3 = violet halftone, mix = both plates.
+     rect: the plate is a block a word may sit on (the textSpill check compares the two) */
+  function paint(S, pts, c, tone, seed, smooth, how, rect) {
+    var o = { stroke: false, smooth: !!smooth, seed: seed, rect: !!rect };
     c = c || 'a2';
     solid(S, pts);
     if (isKo(c)) { S.shape(pts, Object.assign({}, o, { fill: flat(S, c) })); return; }
     if (c === 'a3' && tone == null) tone = 0.32;
     if (c === 'mix' || c === 'plum') {
-      S.shape(pts.map(function (p) { return [p[0] + MIS[0], p[1] + MIS[1]]; }), Object.assign({}, o, { fill: flat(S, 'a1'), seed: seed + 'p' }));
+      S.shape(pts.map(function (p) { return [p[0] + MIS[0], p[1] + MIS[1]]; }), Object.assign({}, o, { fill: flat(S, 'a1'), seed: seed + 'p', rect: false }));
       S.shape(pts, Object.assign({}, o, { fill: flat(S, 'a2') }));
       return;
     }
     if (tone != null && tone < 1) {
       var sp = screen(S, c, tone, how), d = smooth ? G.smooth(pts, true) : G.poly(pts, true);
-      S.fill({ d: d, bb: sp.pitch ? onLattice(G.bbox(pts), sp) : G.bbox(pts) }, sp, { seed: seed });
+      S.fill({ d: d, bb: sp.pitch ? onLattice(G.bbox(pts), sp) : G.bbox(pts) }, sp, { seed: seed, rect: !!rect && !sp.pitch });
       return;
     }
     S.shape(pts, Object.assign({}, o, { fill: flat(S, c) }));
@@ -271,6 +272,7 @@
     if (o.maxW) { var mw = S.measure(String(text), { role: o.role || 'num', size: size, caps: o.caps, tracking: o.tracking }).w; if (mw > o.maxW) size = size * o.maxW / mw; }
     var base = { role: o.role || 'num', size: size, anchor: o.anchor || 'middle', baseline: o.baseline || 'middle', blend: pal(S).mul, caps: o.caps, tracking: o.tracking };
     var b;
+    if (o.measure) return S.text(text, x, y, Object.assign({}, base, { measure: true }));
     if (c === 'paper') {   /* knock-out: the paper as printed, one plate, no pink under it; pass on: the ink behind it */
       b = S.text(text, x, y, Object.assign({}, base, { color: koOf(S), tex: null, blend: null, on: o.on }));
       b.plates = 1;
@@ -324,7 +326,7 @@
     var c = o.color || 'ink', knock = c === 'paper';
     if (!knock) c = 'a2';
     return S.text(text, x, y, { role: o.role || 'label', size: o.size || 44, color: c, anchor: o.anchor || 'middle', baseline: o.baseline || 'middle',
-      caps: o.caps, tracking: o.tracking, tex: null, blend: knock ? null : pal(S).mul, on: o.on, lint: o.lint, alpha: o.alpha });
+      caps: o.caps, tracking: o.tracking, tex: null, blend: knock ? null : pal(S).mul, on: o.on, lint: o.lint, alpha: o.alpha, measure: o.measure });
   };
 
   /* a short pointer word (same call as the lab look's handwritten tag): label face, lower case, 46 px */
@@ -336,6 +338,7 @@
     o = o || {};
     var size = o.size || 56, m = S.measure(String(text), { role: 'label', size: size, caps: true });
     var pad = size * 0.22, bh = Math.max(10, size * 0.2);                       /* the bar sits under the letters, not through them */
+    if (o.measure) return union(L.label(S, text, x, y, { size: size, caps: true, measure: true }), G.box(x - m.w / 2 - pad, y + m.h / 2 + size * 0.1, m.w + 2 * pad, bh));
     var bar = L.block(S, x - m.w / 2 - pad, y + m.h / 2 + size * 0.1, m.w + 2 * pad, bh, { color: 'a1', seed: o.seed || seedOf('tm', x, y) });
     return union(L.label(S, text, x, y, { size: size, caps: true }), bar);
   };
@@ -346,7 +349,8 @@
     o = o || {};
     /* the default is bold: a chip is an actor, not a caption (about 370 x 170 px or wider) */
     var size = o.size || 68, c = o.color || 'a1', m = S.measure(String(text), { role: 'label', size: size, caps: o.caps });
-    var w = o.w || Math.max(m.w + size * 1.6, size * 5.5), h = o.h || size * 2.5;
+    /* a plate is never narrower or lower than its word (as a column of L.table is never narrower than its words) */
+    var w = o.w ? Math.max(o.w, m.w + size * 0.6) : Math.max(m.w + size * 1.6, size * 5.5), h = o.h ? Math.max(o.h, m.h + size * 0.5) : size * 2.5;
     var pale = o.tone < 0.6, dots = pale && o.screen && (o.screen.kind || o.screen) !== 'wash', tone = o.tone;
     /* a pale chip is a wash: never so dark that its violet word goes muddy (the tone is eased down if it would) */
     if (pale && !dots && String(text).length) tone = legible(S, c, tone, size);
@@ -511,7 +515,14 @@
       var sd = sd0 + ':' + q.r + ',' + q.c + (o.seed ? ':' + o.seed : ''), tsz = kind === 'missing' ? Math.min(sz, small(sz)) : hd || stub ? hs : sz;
       var t = o.text !== undefined ? show(o.text, -1, q.c) : kind === 'ghost' ? '' : kind === 'missing' && q.text === '' ? 'NaN' : q.text;
       var num = !hd && !stub && kind !== 'missing' && isNum(o.text !== undefined ? o.text : q.value), caps = hd || stub;
-      var al = o.align || q.align, tm = textM(t, tsz, caps, num), dec = num && al === 'right' && !isTex(t) ? decOf(q.c, sz) : null;
+      var al = o.align || q.align, tm = textM(t, tsz, caps, num);
+      /* a text wider than its cell (another text drawn in it): its type scales down to fit, never under 0.7 x the
+         table's size (nor under the 40 px floor); past that it is left as it is and the textSpill check names it */
+      if (!isTex(t) && t !== '' && tm.w > b.w - 2 * pad) {
+        var fl = Math.max(sz * 0.7, Math.min(tsz, 40)), k = Math.max(fl / tsz, (b.w - 2 * pad) / tm.w);
+        if (k < 1) { tsz = tsz * k; tm = textM(t, tsz, caps, num); }
+      }
+      var dec = num && al === 'right' && !isTex(t) ? decOf(q.c, sz) : null;
       var shift = dec ? Math.max(0, dec.frac - (split(t)[1] ? textM(split(t)[1], tsz, false, true).w : 0)) : 0;
       var tx = al === 'right' ? b.r - pad - shift : al === 'center' ? b.cx : b.x + pad;
       /* the slot of a tag (a key, a missing value): as wide as the widest word of its column, so the tags of a column
@@ -687,7 +698,8 @@
   L.eq = function (S, tex, x, y, o) {
     o = o || {};
     var bold = o.bold == null ? true : o.bold;
-    var b = S.math(prepTex(tex, bold), x, y, { size: o.size || 72, color: isPink(S, o.color) ? 'a2' : (o.color || 'a2'), anchor: o.anchor || 'middle', baseline: o.baseline || 'middle', bold: bold, on: o.on, lint: o.lint });
+    var b = S.math(prepTex(tex, bold), x, y, { size: o.size || 72, color: isPink(S, o.color) ? 'a2' : (o.color || 'a2'), anchor: o.anchor || 'middle', baseline: o.baseline || 'middle', bold: bold, on: o.on, lint: o.lint, measure: o.measure });
+    if (o.measure) return b;
     /* violet ink overprints: the math group multiplies, so math on a pink mark prints plum */
     var fos = S.svg.querySelectorAll('foreignObject'), fo = fos[fos.length - 1];
     if (fo && fo.parentNode) fo.parentNode.style.mixBlendMode = pal(S).mul;
@@ -729,7 +741,7 @@
     if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }   /* a negative size grows the other way (as in lab) */
     if (w < 0.5 || h < 0.5) return G.box(x, y, Math.max(0, w), Math.max(0, h));
     var sd = o.seed || seedOf('bk', x, y);
-    paint(S, cut(x, y, w, h, sd), o.color || 'a2', o.tone, sd, false, o.screen);
+    paint(S, cut(x, y, w, h, sd), o.color || 'a2', o.tone, sd, false, o.screen, true);
     return G.box(x, y, w, h);
   };
   L.unit = function (S, x, y, s, o) { o = o || {}; return L.block(S, x, y, s, s, { color: o.color || 'a2', tone: o.tone, screen: o.screen, seed: o.seed || seedOf('un', x, y) }); };

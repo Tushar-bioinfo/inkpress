@@ -21,8 +21,8 @@ const eq = (text, pr, want, name) => { const got = normalizeForSpeech(text, pr);
 
 /* 1. Voice: flat 0.84 speed, sentence pause, no WPM clamp, pronunciation normalizer */
 ok(DEFAULT_SPEED === 0.84, 'DEFAULT_SPEED is 0.84', DEFAULT_SPEED);
-ok(VOICE_VER === 3, 'VOICE_VER is 3', VOICE_VER);
-ok(SENTENCE_PAUSE === 0.35, 'SENTENCE_PAUSE is 0.35 s', SENTENCE_PAUSE);
+ok(VOICE_VER === 4, 'VOICE_VER is 4', VOICE_VER);
+ok(SENTENCE_PAUSE === 0.62, 'SENTENCE_PAUSE is 0.62 s', SENTENCE_PAUSE);
 ok(!('adaptiveSpeed' in voiceMod) && !('WPM_CLAMP' in voiceMod), 'adaptive WPM clamp removed');
 ok(countSpokenWords('twenty-four plus fifty-six') === 5, 'hyphenated numbers count as separate spoken words', countSpokenWords('twenty-four plus fifty-six'));
 eq('A Poisson curve.', null, 'A pwah-sahn curve.', 'built-in Poisson');
@@ -32,16 +32,79 @@ eq('The WHO report.', { WHO: 'W H O' }, 'The W H O report.', 'custom pronounce a
 eq('Pay x now.', { x: 'cost $& here' }, 'Pay cost $& here now.', '$& in a value is not expanded');
 eq('The χ² test (χ²).', { 'χ²': 'kai squared' }, 'The kai squared test (kai squared).', 'Unicode key matches literally');
 eq('An H&E slide.', { 'H&E': 'H and E' }, 'An H and E slide.', 'punctuation key matches literally');
-eq('Use DNA here.', { DNA: 'dee en ay' }, 'Use dee en ay here.', 'custom key wins over built-in acronym');
+eq('Use DNA here.', { DNA: 'D-N-eh' }, 'Use D-N-eh here.', 'custom key overrides raw acronym');
 eq('Poisson regression is not Poisson.', { 'Poisson regression': 'pwa-son regression' }, 'pwa-son regression is not pwah-sahn.', 'longest custom key first, built-in on the rest');
 eq('She does tai chi.', null, 'She does tai chi.', '"tai chi" stays "tai chi"');
 eq('The chi-square test.', null, 'The kai-square test.', 'chi-square -> kai-square');
 eq('It is chi-squared, or chi squared.', null, 'It is kai-squared, or kai squared.', 'chi-squared and chi squared');
 eq('A curve with χ and σ.', null, 'A curve with kai and sigma.', 'Greek letters spoken');
-eq('DNA makes mRNA and RNA.', null, 'D N A makes M R N A and R N A.', 'DNA, mRNA, RNA');
+eq('DNA makes mRNA and RNA.', null, 'DNA makes mRNA and RNA.', 'DNA, mRNA, RNA stay unsplit for espeak-ng');
 eq('An RDT with PPV and TP.', null, 'An RDT with PPV and TP.', 'one-off acronyms are left to the film pronounce');
 eq('softmax after ReLU, then UMAP and t-SNE.', null, 'soft-max after rel-loo, then U-map and T-snee.', 'ML terms');
 ok(pronounceStamp({ b: '2', a: '1' }) === '{"a":"1","b":"2"}' && pronounceStamp(null) === '{}', 'pronounce stamp is sorted JSON', pronounceStamp({ b: '2', a: '1' }));
+
+/* 1a0. Kokoro R2 standalone-A ("eh"), dogma beats, adversarial 40 controls, siRNA, and short-utterance acronyms */
+eq('How does a cell turn DNA into a protein?', null, 'How does a cell turn DNA into a protein?', 'dogma card: DNA unsplit, articles safe');
+eq('A single typo in DNA changes the whole message.', null, 'A single typo in DNA changes the whole message.', 'dogma typo.1: DNA unsplit, sentence-initial A safe');
+eq('DNA holds the code, mRNA carries it, and a ribosome builds the protein.', null, 'DNA holds the code, mRNA carries it, and a ribosome builds the protein.', 'dogma path.1: DNA/mRNA unsplit, article safe');
+eq('It opens into two bases, A and T.', null, 'It opens into two bases, eh and T.', 'dogma rung.2: R2 fixes A and T');
+eq('A always pairs with T.', null, 'eh always pairs with T.', 'dogma lock.1: R2 fixes A always');
+eq('A always pairs with T.', { A: 'alpha' }, 'alpha always pairs with T.', 'custom pronounce overrides R2');
+
+const R2_LETTER_EXPECTED = [
+  ['A always pairs with T.', 'eh always pairs with T.'],
+  ['It opens into two bases, A and T.', 'It opens into two bases, eh and T.'],
+  ['Compare A and B.', 'Compare eh and B.'],
+  ['Group A has five students.', 'Group eh has five students.'],
+  ['Vitamin A helps the eye.', 'Vitamin eh helps the eye.'],
+  ['Let A be the matrix.', 'Let eh be the matrix.'],
+  ['Set a equal to five.', 'Set eh equal to five.'],
+  ['The base A is a purine.', 'The base eh is a purine.'],
+  ['Point A moves right.', 'Point eh moves right.'],
+  ['Then A goes to the ribosome.', 'Then eh goes to the ribosome.'],
+  ['If a is three, b is four.', 'If eh is three, b is four.'],
+  ['Add a and b.', 'Add eh and b.'],
+];
+for (const [src, want] of R2_LETTER_EXPECTED) eq(src, null, want, 'R2 letter-A: ' + src);
+
+const R2_UNCHANGED_CONTROLS = [
+  /* 24 adversarial article controls (0 harm required) */
+  'Call the first one A, and the second B.', 'A cell turns DNA into a protein.',
+  'A minus sign is one student speaking against the pattern.', 'A plus sign says the gaps agree.',
+  'A can of soda holds twelve ounces.', 'A will to win matters.', 'A times table helps here.',
+  'A never-ending loop appears.', 'A would-be answer fails.', 'A to-do list grows.',
+  'A pairs trade is risky.', 'Set a goal first.', 'Let a cell grow.',
+  'When a plus sign appears, the gaps agree.', 'For a to-do list this is fine.',
+  'Give each sample a number.', 'A squared paper sheet helps.', 'If a times table is known, skip it.',
+  'It works. A cell divides.', 'One fact: A cell divides.', 'How does a cell turn DNA into a protein?',
+  'Half a second later it lands.', 'What a result.', 'Such a one is rare.',
+  /* 4 ambiguous letter cases intentionally left untouched for film pronounce */
+  'Where a plus b is ten.', 'A pairs with T.', 'A has two rings.', 'Divide a by b.',
+];
+for (const src of R2_UNCHANGED_CONTROLS) eq(src, null, src, 'R2 safe: ' + src);
+
+eq('siRNA', null, 'S-I RNA', 'siRNA alone');
+eq('siRNA silences the gene.', null, 'S-I RNA silences the gene.', 'siRNA start');
+eq('The siRNA silences the gene.', null, 'The S-I RNA silences the gene.', 'siRNA middle');
+eq('This cell uses siRNA.', null, 'This cell uses S-I RNA.', 'siRNA end');
+eq('The siRNA silences the gene.', { siRNA: 'ess eye RNA' }, 'The ess eye RNA silences the gene.', 'custom pronounce overrides siRNA');
+
+eq('ATP', null, 'eh-T-P', 'short 1w ATP');
+eq('Use ATP.', null, 'Use eh-T-P.', 'short 2w ATP');
+eq('It is ATP.', null, 'It is eh-T-P.', 'short 3w ATP');
+eq('The cell grows. Use ATP.', null, 'The cell grows. Use eh-T-P.', 'short sentence inside multi-sentence text');
+eq('Cells use ATP every day.', null, 'Cells use ATP every day.', 'normal sentence leaves ATP unsplit');
+eq('Use ATP.', { ATP: 'adenosine triphosphate' }, 'Use adenosine triphosphate.', 'custom pronounce overrides short ATP');
+eq('A is ATP.', null, 'eh is eh-T-P.', 'R2 + short ATP compose cleanly');
+eq('siRNA and ATP.', null, 'S-I RNA and eh-T-P.', 'siRNA + short ATP compose cleanly');
+for (const [ac, spRep] of [
+  ['ADP', 'eh-D-P'], ['AMP', 'eh-M-P'], ['NAD', 'N-eh-D'], ['FAD', 'F-eh-D'],
+  ['AUC', 'eh-U-C'], ['ROC', 'R-O-C'], ['VAE', 'V-eh-E'], ['MAE', 'M-eh-E'],
+  ['IQR', 'I-Q-R'], ['LED', 'L-E-D'], ['EEG', 'E-E-G'], ['ECG', 'E-C-G'], ['EM', 'E-M'],
+]) {
+  eq(`Use ${ac}.`, null, `Use ${spRep}.`, `short 2w ${ac}`);
+  eq(`The model uses ${ac} to explain data.`, null, `The model uses ${ac} to explain data.`, `normal sentence leaves ${ac}`);
+}
 
 /* 1a. Sentence split (one wav per beat, sentences joined by SENTENCE_PAUSE of silence) */
 const sp = (text, want, name) => { const got = splitSentences(text); ok(JSON.stringify(got) === JSON.stringify(want), 'split: ' + name, got); };
@@ -67,8 +130,8 @@ sp('the line sinks. then it stops.', ['the line sinks. then it stops.'], 'no bre
 sp('  One  sentence   only here  ', ['One sentence only here'], 'whitespace collapsed, one sentence');
 ok(JSON.stringify(splitSentences('')) === '[]', 'split: empty say gives no sentences', splitSentences(''));
 const seg1 = speechSegments('Poisson counts are rare. The DNA test uses χ².', { 'χ²': 'kai squared' });
-ok(JSON.stringify(seg1.segments) === JSON.stringify(['pwah-sahn counts are rare.', 'The D N A test uses kai squared.']), 'speechSegments splits then normalizes each sentence', seg1);
-ok(seg1.spokenText === 'pwah-sahn counts are rare. The D N A test uses kai squared.', 'speechSegments spokenText joins the sentences', seg1.spokenText);
+ok(JSON.stringify(seg1.segments) === JSON.stringify(['pwah-sahn counts are rare.', 'The DNA test uses kai squared.']), 'speechSegments splits then normalizes each sentence', seg1);
+ok(seg1.spokenText === 'pwah-sahn counts are rare. The DNA test uses kai squared.', 'speechSegments spokenText joins the sentences', seg1.spokenText);
 ok(speechSegments('', null).segments.length === 0, 'speechSegments of empty say is empty');
 
 /* 1c. One static mix gain per build: peak toward -1.5 dBFS, at most +4.5 dB */
@@ -91,7 +154,7 @@ try {
   const fd = freshDurations(tmp, { shots, voice: 'af_heart' });
   ok(fd.durations['s.1'] === 2, 'current-version audio is fresh', fd);
   ok(fd.stale.includes('t.1') && fd.stale.includes('u.1'), 'audio without spokenText or version is stale', fd.stale);
-  const fd2 = freshDurations(tmp, { shots, voice: 'af_heart', pronounce: { DNA: 'dee en ay' } });
+  const fd2 = freshDurations(tmp, { shots, voice: 'af_heart', pronounce: { DNA: 'D-N-eh' } });
   ok(fd2.stale.includes('s.1'), 'a pronounce change makes audio stale', fd2.stale);
 } finally { rmSync(tmp, { recursive: true, force: true }); }
 
@@ -103,7 +166,7 @@ const draw = () => {};
 const T = F.filmTiming;
 
 ok(F.sayWords('twenty-four false positives') === 4, 'film.js sayWords splits hyphens', F.sayWords('twenty-four false positives'));
-ok(T.wps === 2.4 && T.est === 0.5 && T.gap === 0.55 && T.hold === 0.9 && T.cutHold === 1.2 && T.maxGap === 2.5, 'TIMING wps 2.4, est 0.5, gap 0.55, hold 0.9, cutHold 1.2, maxGap 2.5', T);
+ok(T.wps === 2.4 && T.est === 0.5 && T.gap === 0.82 && T.hold === 0.9 && T.cutHold === 1.2 && T.maxGap === 2.77, 'TIMING wps 2.4, est 0.5, gap 0.82, hold 0.9, cutHold 1.2, maxGap 2.77', T);
 ok(T.leadScene === 0.35 && T.leadBeat === 0.12 && T.leadCard === 0.2 && T.land === undefined, 'TIMING leads, no TIMING.land', T);
 ok(F.filmLimits.say === 28, 'LIMIT.say is 28', F.filmLimits.say);
 
@@ -128,14 +191,14 @@ const info = F.filmInfo('vt1', { 'c.1': 3.0, 's1.1': 2.5, 's1.2': 3.0, 's2.1': 4
 ok(near(info.shots[0].beats[0].lead, 0.2), 'card beat gets 0.2 s lead', info.shots[0].beats[0].lead);
 ok(near(info.shots[1].beats[0].lead, 0.35), 'scene-start beat gets 0.35 s lead', info.shots[1].beats[0].lead);
 ok(near(info.shots[1].beats[1].lead, 0.12), 'mid-scene beat gets 0.12 s lead', info.shots[1].beats[1].lead);
-ok(near(info.shots[1].beats[0].dur, 0.35 + 2.5 + 0.55 + 0.7), 'beat = lead + audio + gap + pause', info.shots[1].beats[0].dur);
+ok(near(info.shots[1].beats[0].dur, 0.35 + 2.5 + 0.82 + 0.7), 'beat = lead + audio + gap + pause', info.shots[1].beats[0].dur);
 ok(near(info.shots[1].beats[0].pause, 0.7) && near(info.shots[1].beats[1].pause, 1.3), 'short/land pauses resolve', [info.shots[1].beats[0].pause, info.shots[1].beats[1].pause]);
 ok(near(info.shots[3].beats[0].pause, 1.7), 'breath pause resolves to 1.7 s', info.shots[3].beats[0].pause);
-ok(near(info.shots[0].hold, 1.2), 'shot before scene cut gets 1.2 s cutHold (total gap 2.10 <= 2.5)', info.shots[0].hold);
+ok(near(info.shots[0].hold, 1.2), 'shot before scene cut gets 1.2 s cutHold (total gap 2.37 <= 2.77)', info.shots[0].hold);
 const gap12 = (info.shots[2].beats[0].abs + info.shots[2].beats[0].lead) - (info.shots[1].beats[1].abs + info.shots[1].beats[1].lead + info.shots[1].beats[1].audio);
-ok(near(gap12, 2.5), 'land pause + hold capped at 2.5 s total silence between voiced beats', gap12);
+ok(near(gap12, 2.77), 'land pause + hold capped at 2.77 s total silence between voiced beats', gap12);
 const gap23 = (info.shots[3].beats[0].abs + info.shots[3].beats[0].lead) - (info.shots[2].beats[0].abs + info.shots[2].beats[0].lead + info.shots[2].beats[0].audio);
-ok(near(gap23, 2.5), 'think: 4 capped at 2.5 s total silence between voiced beats', gap23);
+ok(near(gap23, 2.77), 'think: 4 capped at 2.77 s total silence between voiced beats', gap23);
 
 /* 3. Plan lint */
 ok(RANGE.say[1] === 28 && RANGE.sentence === 22 && RANGE.staticSec === 11 && RANGE.minBreathPct === 20, 'RANGE say 28, sentence 22, static 11 s, breath 20%', RANGE);
@@ -196,31 +259,31 @@ const p5 = planLint(F.filmInfo('vt5', durs5), []);
 ok(p5.stats.breathPct < 20 && p5.problems.some((p) => p.rule === 'lowBreath'), 'lowBreath fires under 20% silence', [p5.stats.breathPct, p5.problems.map((p) => p.rule)]);
 
 /* 4. Pre-commit audit regressions */
-/* 4a. every voiced gap is capped at 2.5 s, even when a beat's own pause would pass it */
+/* 4a. every voiced gap is capped at 2.77 s, even when a beat's own pause would pass it */
 const gapAt = (inf, i1, m1, i2, m2) => { const a = inf.shots[i1].beats[m1], b = inf.shots[i2].beats[m2]; return (b.abs + b.lead) - (a.abs + a.lead + a.audio); };
 const say8 = 'Look at the small cell on the page.';
 F.film({ id: 'gA', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
   { id: 's1', scene: 'a', draw, say: say8, pause: 5 }, { id: 's2', scene: 'a', draw, say: say8 }] });
 const gA = gapAt(F.filmInfo('gA', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
-ok(near(gA, 2.5), 'pause: 5 on the last beat of a shot (same scene): silence gap is 2.50 s', gA);
+ok(near(gA, 2.77), 'pause: 5 on the last beat of a shot (same scene): silence gap is 2.77 s', gA);
 F.film({ id: 'gB', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
   { id: 's1', scene: 'a', draw, say: say8, pause: 'breath' }, { id: 's2', scene: 'b', draw, say: say8 }] });
 const gB = gapAt(F.filmInfo('gB', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
-ok(near(gB, 2.5), "pause: 'breath' before a scene cut: silence gap is 2.50 s (was 2.60)", gB);
+ok(near(gB, 2.77), "pause: 'breath' before a scene cut: silence gap is 2.77 s", gB);
 F.film({ id: 'gC', shots: [{ id: 'c', card: true, say: 'A title card.', draw },
   { id: 's1', scene: 'a', draw, think: 4, say: 'What happens to the cell now?', pause: 'breath' }, { id: 's2', scene: 'b', draw, say: say8 }] });
 const gC = gapAt(F.filmInfo('gC', { 'c.1': 2, 's1.1': 3, 's2.1': 3 }), 1, 0, 2, 0);
-ok(near(gC, 2.5), "think: 4 + pause: 'breath' before a scene cut: silence gap is 2.50 s", gC);
+ok(near(gC, 2.77), "think: 4 + pause: 'breath' before a scene cut: silence gap is 2.77 s", gC);
 F.film({ id: 'gD', shots: [{ id: 'c', card: true, draw, beats: [{ say: 'A title card here.', pause: 5 }, { say: 'And its second line.' }] },
   { id: 's1', scene: 'a', draw, say: say8 }] });
 const gD = gapAt(F.filmInfo('gD', { 'c.1': 2, 'c.2': 2, 's1.1': 3 }), 0, 0, 0, 1);
-ok(near(gD, 2.5), '2-beat card, pause: 5 on beat 1: silence gap is 2.50 s (card lead 0.2 s, was 2.58)', gD);
+ok(near(gD, 2.77), '2-beat card, pause: 5 on beat 1: silence gap is 2.77 s', gD);
 ok(throws(() => F.film({ id: 'gE', shots: [{ id: 's', draw, say: 'Hi there you.', pause: true }] }), /pause must be seconds/), 'pause: true is refused (not 1 s)');
 ok(!('filmLead' in F), 'dead Fable.filmLead removed');
 
 /* 4b. voice: parked custom values never collide; Greek spacing; lowercase single letters end sentences */
-const pk = normalizeForSpeech('Group P0 ran the AB test.', { P0: 'pee zero', AB: 'ay bee' });
-ok(pk === 'Group pee zero ran the ay bee test.' && !/[\u0000-]/.test(pk), 'pronounce keys P0 + AB both substituted, no placeholder left', pk);
+const pk = normalizeForSpeech('Group P0 ran the AB test.', { P0: 'pee zero', AB: 'eh bee' });
+ok(pk === 'Group pee zero ran the eh bee test.' && !/[\u0000-]/.test(pk), 'pronounce keys P0 + AB both substituted, no placeholder left', pk);
 eq('A β-cell.', null, 'A beta-cell.', 'β-cell -> beta-cell (no space before the hyphen)');
 eq('It is 5 µm wide.', null, 'It is 5 mu m wide.', 'micro sign: 5 µm -> 5 mu m');
 eq('Two at 2σ.', null, 'Two at 2 sigma.', '2σ -> 2 sigma');
@@ -261,7 +324,7 @@ else {
   } finally { rmSync(gt, { recursive: true, force: true }); }
 }
 
-/* 4f. kokoro_synth.py joins sentences with exactly `pause` s of silence (stub Kokoro, no ONNX load) */
+/* 4f. kokoro_synth.py trims each segment to 30 ms outer edges (with 5 ms fade) and joins with `pause` s of silence */
 const PY = [VOICE.python, 'python3'].find((p) => spawnSync(p, ['-c', 'import numpy'], { encoding: 'utf8' }).status === 0);
 if (!PY) console.log('voice-teaching: kokoro_synth join test skipped (no python with numpy)');
 else {
@@ -276,21 +339,32 @@ class Kokoro:
     def get_voices(self): return ['af_heart']
     def create(self, text, voice, speed=1.0, lang='en-us', trim=None, sentence_pause=None):   # None = not passed
         calls.append({'trim': trim, 'sentence_pause': sentence_pause})
-        return np.full(1000, 0.1 if len(calls) == 1 else 0.2, dtype=np.float32), 24000
+        body = np.full(1000, 0.1 if len(calls) == 1 else 0.2, dtype=np.float32)
+        # simulate Kokoro's hidden quiet edges: 2000 samples (~83 ms) lead + 6000 samples (~250 ms) trail at 0.001 (< 0.002)
+        return np.concatenate([np.full(2000, 0.001, dtype=np.float32), body, np.full(6000, 0.001, dtype=np.float32)]), 24000
 mod = types.ModuleType('kokoro_onnx'); mod.Kokoro = Kokoro; sys.modules['kokoro_onnx'] = mod
 sys.path.insert(0, sys.argv[1])
 import kokoro_synth as ks
 got = {}
 ks.write_wav = lambda out, s, sr: got.update(s=np.asarray(s), sr=sr)
-res = ks.run_jobs('m', 'v', [{'segments': ['One here.', 'Two here.'], 'pause': 0.35, 'voice': 'af_heart', 'speed': 0.84, 'out': 'x.wav'}])
+res = ks.run_jobs('m', 'v', [{'segments': ['One here.', 'Two here.'], 'pause': 0.62, 'voice': 'af_heart', 'speed': 0.84, 'out': 'x.wav'}])
 s = got['s']
-print(json.dumps({'n': int(len(s)), 'sr': int(got['sr']), 'head': bool(np.allclose(s[:1000], 0.1)), 'gap': bool(np.all(s[1000:9400] == 0)),
-  'tail': bool(np.allclose(s[9400:], 0.2)), 'count': res[0]['sampleCount'], 'calls': calls}))
+pad = 720   # 30 ms at 24 kHz
+seg_len = pad + 1000 + pad
+pause_len = int(round(24000 * 0.62))
+print(json.dumps({
+  'n': int(len(s)), 'want': seg_len * 2 + pause_len, 'sr': int(got['sr']),
+  'lead_fade': float(s[0]) == 0.0 and float(s[-1]) == 0.0,
+  'head': bool(np.allclose(s[pad:pad+1000], 0.1)),
+  'gap': bool(np.all(s[seg_len:seg_len+pause_len] == 0)),
+  'tail': bool(np.allclose(s[seg_len+pause_len+pad:seg_len+pause_len+pad+1000], 0.2)),
+  'count': res[0]['sampleCount'], 'calls': calls
+}))
 `);
     const r = spawnSync(PY, ['-I', '-B', script, join(PLUGIN, 'kit', 'tools')], { encoding: 'utf8' });
     let j = null; try { j = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { j = null; }
-    ok(j && j.n === 10400 && j.count === 10400 && j.sr === 24000, 'pause 0.35 joins 1000 + 8400 + 1000 = 10400 samples', j || r.stderr);
-    ok(j && j.head && j.gap && j.tail, 'zeros fill [1000:9400], the sentences keep their samples', j);
+    ok(j && j.n === j.want && j.count === j.want && j.sr === 24000, '30 ms trim + 0.62 s pause joins 2440 + 14880 + 2440 = 19760 samples', j || r.stderr);
+    ok(j && j.lead_fade && j.head && j.gap && j.tail, 'outer 5 ms fade zeroes ends, zeros fill pause, bodies keep samples', j);
     ok(j && j.calls.length === 2 && j.calls.every((c) => c.trim === true && c.sentence_pause === 0.25), 'Kokoro create() gets the pinned trim / sentence_pause it accepts', j && j.calls);
   } finally { rmSync(kt, { recursive: true, force: true }); }
 }

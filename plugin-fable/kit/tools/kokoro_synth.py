@@ -3,8 +3,8 @@
 
 Reads either stdin JSON:
   {"model": "...", "voices": "...", "jobs": [{"text": "...", "voice": "af_heart", "speed": 1.0, "lang": "en-us", "out": "..."}]}
-  (a job may pass "segments": ["...", "..."] and "pause": 0.35 instead of "text": each sentence is spoken on its
-  own, with Kokoro's own edge padding left as it is, and the sentences are joined by "pause" seconds of silence)
+  (a job may pass "segments": ["...", "..."] and "pause": 0.62 instead of "text": each sentence is trimmed to
+  30 ms quiet outer edges with a 5 ms fade-in/out and joined by "pause" seconds of silence)
 or CLI flags (--model --voices --text --voice --speed --lang --out).
 Loads Kokoro once per process and writes 24 kHz mono WAV files.
 """
@@ -56,6 +56,41 @@ def write_wav(out_path: str, samples, sample_rate: int):
         raise
 
 
+# Deterministic outer quiet-edge trim: Kokoro's built-in trim=True still leaves ~75 ms leading and ~245 ms trailing
+# near-silence; trimming to exact 30 ms lead/trail with a 5 ms linear fade makes heard pauses match nominal timing.
+EDGE_THRESHOLD = 0.002
+EDGE_PAD_SEC = 0.03
+EDGE_FADE_SEC = 0.005
+
+
+def trim_edges(samples, sample_rate: int, threshold: float = EDGE_THRESHOLD,
+               pad_sec: float = EDGE_PAD_SEC, fade_sec: float = EDGE_FADE_SEC):
+    arr = np.asarray(samples, dtype=np.float32)
+    nz = np.flatnonzero(np.abs(arr) > threshold)
+    if len(nz) == 0:
+        return arr
+    pad = int(round(sample_rate * pad_sec))
+    first = int(nz[0])
+    last = int(nz[-1])
+    start = first - pad
+    end = last + 1 + pad
+    front_pad = max(0, -start)
+    back_pad = max(0, end - len(arr))
+    sliced = arr[max(0, start):min(len(arr), end)].copy()
+    if front_pad or back_pad:
+        sliced = np.concatenate([
+            np.zeros(front_pad, dtype=np.float32),
+            sliced,
+            np.zeros(back_pad, dtype=np.float32),
+        ])
+    fade = min(int(round(sample_rate * fade_sec)), len(sliced) // 2)
+    if fade > 0:
+        ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+        sliced[:fade] *= ramp
+        sliced[-fade:] *= ramp[::-1]
+    return sliced
+
+
 # the kokoro_onnx defaults the approved voice was made with (kokoro_onnx create(): trim=True, sentence_pause=0.25,
 # clause_pause=0.1, continuous=False); passed explicitly so a kokoro_onnx upgrade cannot change the sound silently.
 # Only the names the installed create() accepts are passed.
@@ -95,9 +130,10 @@ def run_jobs(model_path: str, voices_path: str, jobs: list):
         parts, sample_rate = [], 24000
         for k, seg in enumerate(segments):
             samples, sample_rate = kokoro.create(seg, voice=voice, speed=speed, lang=lang, **pinned)
+            samples = trim_edges(samples, int(sample_rate))
             if k > 0 and pause > 0:
                 parts.append(np.zeros(int(round(sample_rate * pause)), dtype=np.float32))
-            parts.append(np.asarray(samples, dtype=np.float32))
+            parts.append(samples)
         samples = parts[0] if len(parts) == 1 else np.concatenate(parts)
         write_wav(out, samples, sample_rate)
         results.append({

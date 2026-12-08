@@ -31,7 +31,7 @@
   'use strict';
   var F = window.Fable;
   F.films = F.films || {};
-  var TIMING = { wps: 2.4, est: 0.5, gap: 0.55, hold: 0.9, cutHold: 1.2, leadScene: 0.35, leadBeat: 0.12, leadCard: 0.2, min: 2.5, thinkMin: 2.0, maxGap: 2.5 };
+  var TIMING = { wps: 2.4, est: 0.5, gap: 0.82, hold: 0.9, cutHold: 1.2, leadScene: 0.35, leadBeat: 0.12, leadCard: 0.2, min: 2.5, thinkMin: 2.0, maxGap: 2.77 };
   var PAUSE_NAMES = { short: 0.7, land: 1.3, breath: 1.7 };
   var EASE = { fade: 0.4, dur: 0.6, focus: 0.6, cam: 1.2, set: 1.4 };
   F.filmTiming = TIMING;

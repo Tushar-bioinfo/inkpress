@@ -116,7 +116,7 @@
     }).then(function () {
       /* keep only fresh audio: text, voice, speed, the pronounce table and the voice version (VOICE_VER in voice.mjs) */
       var d = (window.FABLE_DURATIONS && window.FABLE_DURATIONS[fid]) || {}, a = (window.FABLE_AUDIO && window.FABLE_AUDIO[fid]) || {};
-      var wantVoice = L.voice || 'af_heart', wantSpeed = +(L.speed != null ? L.speed : 0.84), wantVer = 3;
+      var wantVoice = L.voice || 'af_heart', wantSpeed = +(L.speed != null ? L.speed : 0.84), wantVer = 4;
       var pr = L.pronounce || {}, prSorted = {};
       Object.keys(pr).sort().forEach(function (k) { prSorted[k] = pr[k]; });
       var prOk = !!window.FABLE_PRONOUNCE && window.FABLE_PRONOUNCE[fid] === JSON.stringify(prSorted);

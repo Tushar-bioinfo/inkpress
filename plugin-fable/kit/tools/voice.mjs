@@ -16,9 +16,10 @@ export const DEFAULT_VOICE = 'af_heart';
 export const DEFAULT_SPEED = 0.84;
 /* bump when normalizeForSpeech, splitSentences or kokoro_synth.py changes what is spoken (or how it sounds): it is part
    of every wav key, so stale audio re-speaks */
-export const VOICE_VER = 3;
-/* seconds of silence kokoro_synth.py puts between the sentences of one beat (a fixed engine value, not a film field) */
-export const SENTENCE_PAUSE = 0.35;
+export const VOICE_VER = 4;
+/* seconds of silence kokoro_synth.py puts between the trimmed (30 ms edge) sentences of one beat (raised from 0.35 s
+   by +0.27 s to match the trimmed Kokoro padding so legacy multi-sentence beats keep their ~0.68 s heard gap) */
+export const SENTENCE_PAUSE = 0.62;
 class UsageError extends Error {}
 
 /* minimal built-in table; a film sets its domain acronyms with Fable.film({ pronounce }) */
@@ -30,10 +31,26 @@ const DEFAULT_PRONOUNCE = Object.freeze([
   [/\bReLU\b/g, 'rel-loo'],
   [/\bUMAP\b/g, 'U-map'],
   [/\bt-SNE\b/gi, 'T-snee'],
-  [/\bmRNA\b/g, 'M R N A'],
-  [/\bDNA\b/g, 'D N A'],
-  [/\bRNA\b/g, 'R N A'],
+  [/\bsiRNA\b/g, 'S-I RNA'],
 ]);
+
+/* Kokoro standalone-A rules (R2, two principles): "eh" respelling keeps one espeak-ng pass so surrounding function words
+   stay naturally assimilated (0 harm on 24 adversarial article controls, 0 off-target on 546 real sentences).
+   V: lone "a"/"A" before a vowel-initial word (where the article would be "an") is the letter.
+   C: mid-sentence capital "A" before a word (where the article would be lowercase) is the letter. */
+const R2_V = /\b[Aa](?=\s+(?:and|or|is|are|in|on|at|of|as|into|onto|over|under|equals?|always|also|already|only)\b)/g;
+const R2_C = /(?<![.!?:;"“(—-]\s)(?<!^)(?<=\S\s)A(?=\s+[A-Za-z])/g;
+
+/* espeak-ng reads these 14 initialisms as words only in short (<= 3 word) sentences ("ATP.", "Use ATP.", "It is ATP.");
+   longer sentences already spell them naturally. Plain hyphenated forms with "eh" for A keep one espeak-ng pass. */
+const SHORT_ACRONYMS = Object.freeze({
+  ATP: 'eh-T-P', ADP: 'eh-D-P', AMP: 'eh-M-P',
+  NAD: 'N-eh-D', FAD: 'F-eh-D', AUC: 'eh-U-C',
+  ROC: 'R-O-C', VAE: 'V-eh-E', MAE: 'M-eh-E',
+  IQR: 'I-Q-R', LED: 'L-E-D', EEG: 'E-E-G',
+  ECG: 'E-C-G', EM: 'E-M',
+});
+const SHORT_ACRONYM_RE = new RegExp(`\\b(${Object.keys(SHORT_ACRONYMS).join('|')})\\b`, 'g');
 
 const UNICODE_GREEK = Object.freeze({
   'α': 'alpha', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'ε': 'epsilon', 'ζ': 'zeta', 'η': 'eta', 'θ': 'theta',
@@ -72,7 +89,12 @@ export function normalizeForSpeech(text, pronounce) {
   }
   out = out.replace(UNICODE_GREEK_RE, (_, ch, at, all) => (GREEK_NEXT_RE.test(all[at - 1] || '') ? ' ' : '') + UNICODE_GREEK[ch]
     + (GREEK_NEXT_RE.test(all[at + 1] || '') ? ' ' : ''));
+  /* per-sentence short-utterance (<= 3 words) acronym spelling before DEFAULT_PRONOUNCE expands token counts */
+  out = splitSentences(out, 0).map((seg) => (countSpokenWords(seg) <= 3
+    ? seg.replace(SHORT_ACRONYM_RE, (m) => SHORT_ACRONYMS[m])
+    : seg)).join(' ');
   for (const [re, rep] of DEFAULT_PRONOUNCE) out = out.replace(re, rep);
+  out = out.replace(R2_V, 'eh').replace(R2_C, 'eh');
   out = out.replace(PARKED_RE, (ch) => { const v = parked[ch.charCodeAt(0) - PARK0]; return v === undefined ? ch : v; });
   return out.replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim();
 }

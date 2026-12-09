@@ -830,7 +830,7 @@
       });
       if (x.label && x.at === 'under') under(x.label);
       else if (x.label) { if (x.label.tex) L.eq(S, x.label.tex, box.r + ov + 18, box.b, { size: x.label.size || 64, anchor: 'start' }); else L.label(S, x.label, box.r + ov + 18, box.b, { size: 44, anchor: 'start', caps: false }); }
-      own(); S.cueRegion();
+      own(); S.cueRegion();   /* the part is a figure to the cue: no mark of its own */
       return { sx: sx, sy: sy, box: box };
     }
     if (o.xAxis !== false) L.line(S, box.x - aw / 2, box.b, box.r + ov, box.b, { w: aw, seed: 'axx', lint: o.lint, cue: false });
@@ -852,7 +852,7 @@
     if (x.label && x.at === 'under') under(x.label);
     else if (x.label) name(x.label, box.r + ov + 18, box.b, 'start');
     if (y.label) name(y.label, box.x - 12, box.y - ov - 40, 'start');
-    own(); S.cueRegion();   /* the axes are a place to the cue (a box wash), not a bundle of lines and numbers */
+    own(); S.cueRegion();   /* the part is a figure to the cue: no mark of its own (not a bundle of lines and numbers) */
     return { sx: sx, sy: sy, box: box };
   };
 
@@ -1590,11 +1590,14 @@
      Th.film.cue(S, state): the kernel says where and when (state.mode appear | glide | fade | out; state.to / state.from
      = footprints { cls, shapes: [{ type: 'box', box } | { type: 'line', pts, w, lw }], box, single, size }; state.box =
      the travelling box; state.t = s since this cue event, state.u = travel 0..1, state.land = s since landing); this
-     look says how it prints. The class of the target picks the mark:
-       text    an underline: a thin flat bar of the pink plate on the text's own box, 6 to 10 px (4.5 % of its height)
-       region  a wash of the hi ink through the pink plate's grain on the box: lands at 0.22, rests at 0.14
-       stroke  the same wash along the line (w + 28, round caps)
-     Underline and wash never morph into each other: the old mark fades in place while the new one enters its own way.
+     look says how it prints. Each shape picks its own mark (a part with words on a line prints both):
+       rule    a box with rule: true (words, math): an underline, a thin flat bar of the pink plate on the text's own
+               box, 6 to 10 px (4.5 % of its height)
+       box     a box without rule (a spot only): a wash of the hi ink through the pink plate's grain on the box: lands
+               at 0.22, rests at 0.14
+       line    the same wash along the line (w + 28, round caps)
+     A glide moves one box of one class (cls text = an underline, region = a wash). Underline and wash never morph
+     into each other: the old mark fades in place while the new one enters its own way.
      Every wash tone is capped so the words on it keep contrast 4.5 (3 for words of 60 px and over). It draws no text
      and no linted line. */
   var CUET = { slideRest: 0.14, slideMid: 0.10, slideLand: 0.22, slideSettle: 0.8, fadeOut: 0.25, fadeIn: 0.30,
@@ -1656,17 +1659,19 @@
     var mk = markup(shapes, PINK, seed);
     if (mk) S.raw(mk, { tex: 'inkP', blend: pal(S).dk, alpha: alpha < 0.999 ? Math.round(alpha * 1000) / 1000 : undefined, bb: bbOf(shapes) });
   }
-  function shapesOf(f, box) { return f.single && box ? [{ type: 'box', box: box }] : f.shapes; }
+  function isRule(sh) { return !!sh.rule; }
+  function notRule(sh) { return !sh.rule; }
+  function shapesOf(f, box) { return f.single && box ? [{ type: 'box', box: box, rule: f.cls === 'text' }] : f.shapes; }
   function slideRestAt(land) { return land < 0 ? CUET.slideLand : lerp(CUET.slideLand, CUET.slideRest, sm(land / CUET.slideSettle)); }
-  /* a mark leaving (fades in place) and a mark arriving (draws in, or fades in), each in its own class */
+  /* a mark leaving (fades in place) and a mark arriving (rules draw in, washes fade in), each shape its own way */
   function leave(S, f, shapes, age, t, size) {
     var k = 1 - ez(t / CUET.fadeOut);
-    if (f.cls === 'text') rule(S, ruleShapes(shapes), k, 'cr0');
-    else wash(S, shapes, slideRestAt(age - CUET.fadeIn) * k, size, 'cw0');
+    rule(S, ruleShapes(shapes.filter(isRule)), k, 'cr0');
+    wash(S, shapes.filter(notRule), slideRestAt(age - CUET.fadeIn) * k, size, 'cw0');
   }
   function arrive(S, f, shapes, t, size) {
-    if (f.cls === 'text') rule(S, drawIn(ruleShapes(shapes), ez(t / CUET.ruleIn)), 1, 'cr1');
-    else wash(S, shapes, t < CUET.fadeIn ? CUET.slideLand * ez(t / CUET.fadeIn) : slideRestAt(t - CUET.fadeIn), size, 'cw1');
+    rule(S, drawIn(ruleShapes(shapes.filter(isRule)), ez(t / CUET.ruleIn)), 1, 'cr1');
+    wash(S, shapes.filter(notRule), t < CUET.fadeIn ? CUET.slideLand * ez(t / CUET.fadeIn) : slideRestAt(t - CUET.fadeIn), size, 'cw1');
   }
   function cueDraw(S, st) {
     var f1 = st.to, fr = st.from;

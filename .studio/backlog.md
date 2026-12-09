@@ -86,4 +86,5 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - Phrase-timed cues (`▸`): the cue moves once per beat, not at the word.
 - Violet `L.num` keeps its 6 / 5 px offset at small sizes.
 - Chips that grow to fit may overlap; no check sees it.
+- `L.under` on tall KaTeX (a `bmatrix`) sits on the bracket feet: it uses the CSS box, not the ink the cue now measures (`examples/eigenvectors` 15.2).
 - Proof to show: a before / after frame per case.

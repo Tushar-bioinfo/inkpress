@@ -87,7 +87,7 @@ Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional: `scene`, `card: true`
 
 **Parts.** `c.part(name, function (q, S, c) {...}, { wipe: 'right'|'left'|'up'|'down', dur: 0.6, tie })`. Hidden until named in `show` or `focus`; `q` eases 0..1 over `dur` s and stays 1. Visible unlit parts print at 0.3 alpha. `tie` names a subject part (`tie: 'hero'`): the callout lights whenever `focus` lights that subject and is left out of the *lit* count only (max 2 lit); it still counts as one of the 5 visible top-level parts. Call every `c.part` every frame in fixed order (no `if`, no nesting). Unparted ink is fixed ground, always lit. Draw order is print order.
 
-**The cue.** A pink mark leads the eye on its own: it underlines words, washes a line, boxes a region, and moves on each `focus` change. It follows a target that a `set` moves or grows, and enters with a part revealed in its beat. No box wash over 25 % of the frame: cue a column, row, term or `c.spot` inside. A `cue` name is looked up in spots, then parts; `c.spot` throws on a bad place.
+**The cue.** A pink mark leads the eye on its own: it underlines words and math, washes a line or arrow, and moves on each `focus` change. A filled figure, plot, chip or `L.term` gets no mark: lit is enough, and a term has its own bar. A box wash is only for a spot (a table place, or your own `c.spot` box), up to 25 % of the frame. It follows a target that a `set` moves or grows, and enters with a part revealed in its beat. A `cue` name is looked up in spots, then parts; `c.spot` throws on a bad place.
 ```js
 { say: 'This is the matrix.', focus: 'eq:A' }                  // 1. nothing to write
 { say: 'One column is hours studied.', cue: 'tb:col:0' }       // 2. aim inside a lit thing
@@ -264,7 +264,7 @@ Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and
 | `cutText`, `offStage` | cut by frame, or lit text outside safe margin |
 | `textOverlap`, `textOnLine`, `textNearLine`, `lowContrast` | text collision; line/curve/stream through text or within 1/4 height (aimed pointer ok); unreadable on fill |
 | `textSpill` | word sticks out of its plate (`L.block`, `L.chip`, table cell) |
-| `cueMissing` | beat `cue` names nothing drawn at that beat (warn `cueSkipped`: box wash > 25 % of the frame) |
+| `cueMissing` | beat `cue` names nothing drawn at that beat (warn `cueSkipped`: a figure part, or a spot wash > 25 % of the frame) |
 | `textOnFigure` | label/formula on `L.figure`/`L.within`/`L.lens` (place beside + `L.link`) |
 | `tooManyWords` | > 6 words lit (card 5); numbers, math, and `L.table` cells <= 3 words are free (fails past 30 lit word cells; >= 4 words = prose) |
 | `crowded` | > 5 top-level visible or > 2 lit (a `tie` part counts as visible, not lit; unparted ink counts as neither) |

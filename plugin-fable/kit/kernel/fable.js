@@ -280,7 +280,7 @@
     S.svg = svg; S.defs = defs;
     /* S.spot(name, box | [[x, y], ...] | { pts, w }, { as: 'text' | 'stroke' | 'region', size, math }): a named place
        the film cue can aim at; kit calls register theirs under the part they are drawn in (S.partName) */
-    /* S.cueRegion(): the part being drawn is a place to the film cue (a box wash), whatever its lines and words */
+    /* S.cueRegion(): the part being drawn is a figure to the film cue: no mark of its own, whatever its lines and words */
     S.cueRegion = function () { S.cuePaths.push({ region: true, pts: [], w: 0 }); };
     S.spot = function (name, v, o) { o = o || {}; S.spots[String(name)] = { v: v, as: o.as, size: o.size, math: !!o.math, part: S.partName }; return v; };
 
@@ -436,7 +436,7 @@
       }
       grow(r, G.bbox(P), w + amp * 2 + 6);
       if (o.lint !== false && w >= 1.5) S.strokes.push({ pts: P, w: w, dash: !!o.dash });
-      if (w >= 1.5 && o.cue !== false) S.cuePaths.push({ pts: P, w: w });   /* the shape a film cue follows (any line, linted or not) */
+      if (w >= 1.5 && o.cue !== false) S.cuePaths.push({ pts: P, w: w, closed: !!o.close });   /* the shape a film cue follows (any line, linted or not) */
       return P;
     };
     S.line = function (x1, y1, x2, y2, o) { return S.stroke([[x1, y1], [x2, y2]], o); };
@@ -691,6 +691,9 @@
       var x0 = o.anchor === 'middle' ? x - w / 2 : o.anchor === 'end' ? x - w : x;
       var y0 = o.baseline === 'alphabetic' ? y - asc : o.baseline === 'top' ? y : y - h / 2;
       var out = G.box(x0, y0, w, h); out.kind = 'text'; out.size = size; out.math = true;
+      var it = Infinity, ib = -Infinity;   /* the ink: KaTeX struts (a bmatrix's hug its brackets), so a cue never cuts into it */
+      Array.prototype.forEach.call(probe.querySelectorAll('.strut'), function (n) { var q = n.getBoundingClientRect(); if (q.height > 0) { it = Math.min(it, q.top); ib = Math.max(ib, q.bottom); } });
+      if (ib > it) { out.inkY = y0 + it - box.top; out.inkB = y0 + ib - box.top; }
       if (o.measure) return out;
       var r = into({ tex: null, alpha: o.alpha, fo: uid++ });
       var fo = el('foreignObject', { x: f1(x0 - 4), y: f1(y0 - 4), width: Math.ceil(w + 8), height: Math.ceil(h + 8) }, r.g);

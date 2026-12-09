@@ -53,11 +53,13 @@
   var CAM_KEYS = ['on', 'fit', 'z'];
   var CX = 960, CY = 540;
   /* the cue: a second, lighter mark that says "the voice is here now". The kernel says where and when (footprints,
-     travel, timing); the look says how it prints (Th.film.cue(S, state)). The target picks the mark: text and math an
-     underline, lines a wash along the stroke, anything else a wash on its box. lead = seconds before the voice;
+     travel, timing); the look says how it prints (Th.film.cue(S, state)). The target picks the mark: words and math an
+     underline, lines and arrows a wash along the stroke, a spot (S.spot / c.spot) a wash on its box, and a filled
+     figure (a fill, a closed outline, L.axes, L.term, L.chip) no mark at all. lead = seconds before the voice;
      revealLag = seconds after a part's reveal starts before a cue on it may start (never on blank paper);
-     area = the largest box wash, lineArea = the largest underline or stroke wash (box, as a share of the frame). */
-  var CUE = { travel: 0.42, lead: 0.20, revealLag: 0.15, far: 900, flip: 3, area: 0.25, lineArea: 0.45, maxParts: 2, maxLines: 3, maxStrokes: 6, pad: 0.12, strokePad: 28, boxPad: 14, mathInset: 0.13 };
+     area = the largest box wash, lineArea = the largest underline or stroke wash (box, as a share of the frame);
+     mathAir = the least gap (x size) between KaTeX ink and its underline. */
+  var CUE = { travel: 0.42, lead: 0.20, revealLag: 0.15, far: 900, flip: 3, area: 0.25, lineArea: 0.45, maxParts: 2, maxLines: 3, maxStrokes: 6, pad: 0.12, strokePad: 28, boxPad: 14, mathInset: 0.13, mathAir: 0.03 };
   F.filmCue = CUE;
   function cueFlag(v, where) {
     if (v === undefined || typeof v === 'boolean') return v;
@@ -731,14 +733,15 @@
 
   /* ------------------------------------------------------------------ the cue */
   /* what each part and spot looks like to the cue at the settled end of beat m (cached per page). A footprint is
-     { cls, shapes, box, single, size, name }:
-       text    a part that drew only text (no line, no fill), on 1 to 3 lines: one box per line, KaTeX inset by
-               0.13 x size top and bottom, no padding (the underline sits on the text's own box)
-       stroke  1 to 6 lines and no fill (a shaft inside its arrow's full path dropped): each line as a fat round-capped
-               stroke (w + 28), and a name drawn in the same part as a tight padded box
-       region  anything else: the part box + 14 px; also any part with a kit call that says it is one (L.axes)
-     Spots: a box from a text call (kind 'text') is text, another box a region, points or { pts, w } a stroke;
-     S.spot(name, v, { as }) can say which. */
+     { cls, shapes, box, single, size, name }; a box shape with rule: true prints as an underline:
+       text    a part that drew only text (no line, no fill), on 1 to 3 lines: one rule box per line, KaTeX inset by
+               0.13 x size top and bottom but never into its ink (+ 0.03 x size air below), no padding
+       stroke  1 to 6 open lines and no fill (a shaft inside its arrow's full path dropped): each line as a fat
+               round-capped stroke (w + 28), and a name drawn in the same part as an underline
+       null    a figure: any fill, any closed outline, a kit call that says so (S.cueRegion, L.axes), over 3 text lines
+               or over 6 lines. It gets no mark of its own (lit is enough; L.term has its own bar)
+     Spots: a box from a text call (kind 'text') is text (an underline), another box a region (a box wash), points or
+     { pts, w } a stroke; S.spot(name, v, { as }) can say which. Only a spot gets a box wash. */
   var CUEM = {};
   function padB(b, p) { return F.geo.box(b.x - p, b.y - p, b.w + 2 * p, b.h + 2 * p); }
   function lineBoxes(list) {
@@ -746,21 +749,28 @@
     list.forEach(function (b) {
       for (var j = 0; j < lines.length; j++) {
         var l = lines[j], ov = Math.min(l.y + l.h, b.y + b.h) - Math.max(l.y, b.y);
-        if (ov > 0.5 * Math.min(l.h, b.h)) { lines[j] = union(l, b); return; }
+        if (ov > 0.5 * Math.min(l.h, b.h) && Math.max(l.x, b.x) - Math.min(l.x + l.w, b.x + b.w) <= Math.min(l.h, b.h)) { lines[j] = union(l, b); return; }
       }
       lines.push(F.geo.box(b.x, b.y, b.w, b.h));
     });
     return lines.sort(function (a, b) { return a.y - b.y; });
   }
+  /* a text box to underline: KaTeX inset by CUE.mathInset x size, but never into its measured ink (inkY, inkB) */
+  function mathBox(bb, math, size) {
+    if (!math || !size) return F.geo.box(bb.x, bb.y, bb.w, bb.h);
+    var ins = CUE.mathInset * size, top = bb.y + ins, bot = bb.y + bb.h - ins;
+    if (bb.inkB != null) { top = Math.min(top, bb.inkY); bot = Math.max(bot, bb.inkB + CUE.mathAir * size); }
+    return F.geo.box(bb.x, top, bb.w, Math.max(2, bot - top));
+  }
   function partFoot(S, p) {
     var tbs = [], size = null, k;
     for (k = p.t0; k < p.t1; k++) {
-      var tx = S.texts[k], bb = tx.bb, ins = tx.math ? CUE.mathInset * tx.size : 0;
-      tbs.push(F.geo.box(bb.x, bb.y + ins, bb.w, Math.max(2, bb.h - 2 * ins)));
+      var tx = S.texts[k];
+      tbs.push(mathBox(tx.bb, tx.math, tx.size));
       size = size == null ? tx.size : Math.min(size, tx.size);
     }
     var raw = (S.cuePaths || []).slice(p.cp0 || 0, p.cp1 || 0), forced = raw.some(function (q) { return q.region; });
-    if (forced) return p.box ? { cls: 'region', shapes: [{ type: 'box', box: padB(p.box, CUE.boxPad) }], size: null } : null;
+    if (forced || raw.some(function (q) { return q.closed; })) return null;
     var paths = raw.map(function (q) { return { pts: q.pts, w: q.w, bb: F.geo.bbox(q.pts), len: F.geo.len(q.pts) }; });
     paths = paths.filter(function (q, j) {          /* a path that lies inside a longer one (an arrow's shaft inside its full path) */
       return !paths.some(function (o2, j2) {
@@ -769,15 +779,15 @@
     });
     var fills = 0;
     for (k = p.fl0; k < p.fl1; k++) if (S.fills[k] && S.fills[k].cue !== false) fills++;
-    var lines = tbs.length ? lineBoxes(tbs) : [];
-    if (tbs.length && !paths.length && !fills && lines.length <= CUE.maxLines)
-      return { cls: 'text', shapes: lines.map(function (b) { return { type: 'box', box: b }; }), size: size };
-    if (paths.length && paths.length <= CUE.maxStrokes && !fills) {
+    if (fills) return null;
+    var lines = (tbs.length ? lineBoxes(tbs) : []).map(function (b) { return { type: 'box', box: b, rule: true }; });
+    if (lines.length > CUE.maxLines) return null;
+    if (lines.length && !paths.length) return { cls: 'text', shapes: lines, size: size };
+    if (paths.length && paths.length <= CUE.maxStrokes) {
       var shapes = paths.map(function (q) { return { type: 'line', pts: q.pts, w: q.w + CUE.strokePad, lw: q.w }; });
-      if (tbs.length) { var tb = tbs.reduce(function (a, b) { return union(a, b); }, null), tp = 0.5 * CUE.pad * tb.h; shapes.push({ type: 'box', box: padB(tb, tp) }); }
-      return { cls: 'stroke', shapes: shapes, size: size };
+      return { cls: 'stroke', shapes: shapes.concat(lines), size: size };
     }
-    return p.box ? { cls: 'region', shapes: [{ type: 'box', box: padB(p.box, CUE.boxPad) }], size: size } : null;
+    return null;
   }
   function spotFoot(sp) {
     var v = sp.v, as = sp.as;
@@ -786,8 +796,9 @@
     if (Array.isArray(v)) v = { x: v[0], y: v[1], w: v[2], h: v[3] };
     if (!v || v.w == null || !isFinite(+v.x + +v.y + +v.w + +v.h)) return null;
     var cls = as || (v.kind === 'text' ? 'text' : 'region'), size = sp.size != null ? sp.size : v.size, b = F.geo.box(+v.x, +v.y, +v.w, +v.h);
-    if (cls === 'text' && (sp.math || v.math) && size) { var ins = CUE.mathInset * size; b = F.geo.box(b.x, b.y + ins, b.w, Math.max(2, b.h - 2 * ins)); }
-    return { cls: cls === 'stroke' ? 'region' : cls, shapes: [{ type: 'box', box: b }], size: size != null ? size : null };
+    if (cls === 'text') b = mathBox(v.inkB != null ? v : b, sp.math || v.math, size);
+    cls = cls === 'stroke' ? 'region' : cls;
+    return { cls: cls, shapes: [{ type: 'box', box: b, rule: cls === 'text' }], size: size != null ? size : null };
   }
   function measureCue(L, Th, tl, i, m) {
     var key = L.id + '|' + Th.id + '|' + tl.sig + '|' + i + '|' + m;
@@ -797,11 +808,9 @@
     function shown(name) { return !name || r.st.vis(name).vis; }
     function since(name) { var v = name ? r.st.vis(name) : null; return v && v.vis && v.revealT != null ? v.revealT : -1e9; }   /* run time the part's reveal began */
     r.rec.parts.forEach(function (p) {
-      var f = partFoot(S, p);
-      if (!f) return;
-      var e = out.parts[p.name];
-      if (e) { e.list.push(f); }
-      else out.parts[p.name] = { list: [f], tie: p.tie, vis: shown(p.name), revealT: since(p.name) };
+      var f = partFoot(S, p);   /* a figure part (null) stays known, with no footprint, so it never reads as 'missing' */
+      var e = out.parts[p.name] || (out.parts[p.name] = { list: [], tie: p.tie, vis: shown(p.name), revealT: since(p.name) });
+      if (f) e.list.push(f);
     });
     Object.keys(S.spots || {}).forEach(function (nm) { var sp = S.spots[nm], f = spotFoot(sp); if (f) { f.vis = shown(sp.part); f.revealT = since(sp.part); out.spots[nm] = f; } });
     CUEM[key] = out;
@@ -815,9 +824,10 @@
     });
     return bb;
   }
-  /* the footprint of a cue event (its target at the settled end of beat e.m of shot e.i), or null (no cue). why:
-     'missing' (no such name drawn), 'area' (a box wash over CUE.area, or an underline / stroke wash over
-     CUE.lineArea of the frame), 'many' (more than 2 parts). Cached per (beat, target, caps). revealT = the latest
+  /* the footprint of a cue event (its target at the settled end of beat e.m of shot e.i), or null (no cue). Each lit
+     part prints its own mark (rules merged per line); a figure part adds none. why: 'missing' (no such name drawn),
+     'figure' (only figure parts), 'area' (a spot's box wash over CUE.area, or an underline / stroke wash over
+     CUE.lineArea of the frame), 'many' (more than 2 parts, 3 rule lines or 6 strokes). Cached per (beat, target, caps). revealT = the latest
      run time a part under it began to appear (a cue never starts before CUE.revealLag after that) */
   var CUEF = {};
   function cueFoot(L, Th, tl, e, why) {
@@ -838,12 +848,14 @@
       if (names.length > CUE.maxParts) { why.many = true; return res; }
       names.forEach(function (nm) { list = list.concat(M.parts[nm].list); revealT = Math.max(revealT, M.parts[nm].revealT); });
     }
-    var cls = list.every(function (f) { return f.cls === list[0].cls; }) ? list[0].cls : 'region', shapes = [], size = null;
+    if (!list.length) { why.figure = true; return res; }
+    var shapes = [], size = null;
     list.forEach(function (f) { shapes = shapes.concat(f.shapes); if (f.size != null) size = size == null ? f.size : Math.min(size, f.size); });
-    if (cls === 'text') { shapes = lineBoxes(shapes.map(function (q) { return q.box; })).map(function (b) { return { type: 'box', box: b }; }); if (shapes.length > CUE.maxLines) cls = 'region'; }
-    if (cls === 'stroke' && shapes.filter(function (q) { return q.type === 'line'; }).length > CUE.maxStrokes) cls = 'region';
-    if (cls === 'region') shapes = list.map(function (f) { return { type: 'box', box: f.cls === 'region' ? f.shapes[0].box : padB(shapesBox(f.shapes), CUE.boxPad) }; });
-    if (!shapes.length) { why.missing = true; return res; }
+    var rules = shapes.filter(function (q) { return q.rule; }), rest = shapes.filter(function (q) { return !q.rule; });
+    rules = lineBoxes(rules.map(function (q) { return q.box; })).map(function (b) { return { type: 'box', box: b, rule: true }; });
+    if (rules.length > CUE.maxLines || rest.filter(function (q) { return q.type === 'line'; }).length > CUE.maxStrokes) { why.many = true; return res; }
+    shapes = rest.concat(rules);
+    var cls = rest.some(function (q) { return q.type === 'line'; }) ? 'stroke' : rest.length ? 'region' : 'text';
     var bb = shapesBox(shapes);
     if (!bb || bb.w * bb.h > (cls === 'region' ? CUE.area : CUE.lineArea) * F.W * F.H) { why.area = true; return res; }
     var single = shapes.length === 1 && shapes[0].type === 'box';
@@ -1420,15 +1432,15 @@
         if (newEqSteps >= 2) warn.push({ rule: 'eqDump', steps: newEqSteps });
       }
     }
-    /* cueMissing (fail): the beat names a cue that is not drawn here; cueSkipped (warn): it is, but its wash covers
-       over 25 % of the frame (an underline or stroke wash over 45 %), or more than 2 parts, so no cue is drawn.
-       Settled frames only. */
+    /* cueMissing (fail): the beat names a cue that is not drawn here; cueSkipped (warn): it is, but it is a figure
+       (a fill, closed outline, plot, term or chip: no mark of its own), a spot wash over 25 % of the frame (an
+       underline or stroke wash over 45 %), or more than 2 parts, so no cue is drawn. Settled frames only. */
     if (!opts.only && r.c.still && typeof bt.b.cue === 'string' && !sh.card) {
       var cnames = cueNames(S, rec), why = {}, ci = r.s.i;
       if (cnames.indexOf(bt.b.cue) < 0 && !cnames.some(function (nm) { return matches(nm, bt.b.cue); }))
         out.push({ rule: 'cueMissing', cue: bt.b.cue, fix: 'nothing by that name here; names in this shot: ' + (cnames.slice(0, 12).join(', ') || 'none (draw a c.part, or c.spot a place)') });
-      else if (!cueFoot(r.L, Th, r.tl, { i: ci, m: r.c.beat, target: { name: bt.b.cue } }, why) && (why.area || why.many))
-        warn.push({ rule: 'cueSkipped', cue: bt.b.cue, note: why.area ? 'its wash would cover over ' + Math.round(CUE.area * 100) + ' % of the frame (cue a column, row, term or c.spot inside it)' : 'names more than 2 parts' });
+      else if (!cueFoot(r.L, Th, r.tl, { i: ci, m: r.c.beat, target: { name: bt.b.cue } }, why) && (why.area || why.many || why.figure))
+        warn.push({ rule: 'cueSkipped', cue: bt.b.cue, note: why.figure ? 'a filled figure, a term or a chip gets no mark of its own (cue a word or a line in it, or c.spot a place)' : why.area ? 'its wash would cover over ' + Math.round(CUE.area * 100) + ' % of the frame (cue a column, row, term or c.spot inside it)' : 'names more than 2 parts' });
     }
     var issues = [], allowed = [], warns = [];
     out.forEach(function (x) { (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(x); });

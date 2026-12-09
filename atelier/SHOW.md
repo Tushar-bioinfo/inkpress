@@ -36,6 +36,27 @@ worktree (`t3-4b8cd8fb-…`). The MP4s are not in git; rebuild them from `atelie
   `move` (59.5 s): the same moments in motion. `cue-mixed-contact.png` = frames cut from the MP4 at the
   `cue-stills.png` moments. `cue-mixed-night.mp4` was not rebuilt (its one shot is unchanged).
 
+### 1c. Watch after the cue polish (`atelier/v4/vis-highlight/POLISH-SPEC.md`)
+The rule now: words and math get an underline, lines and arrows a wash along the stroke, a box wash is printed only
+on a spot (a table place or a `c.spot` box), and a filled figure (a fill, a closed outline, `L.axes`, `L.term`,
+`L.chip`, `L.cells`) gets no mark at all. Proofs are in `atelier/v4/vis-highlight/polish/` on the v4 worktree
+(settled `fable check` stills, local, no cloud render; the cold-run films were copied, `cmp` identical, never edited).
+- `opus-before-after-crops.png` (Opus SVD 02.2, 04.3, 02.1, 06.1). **02.2: does the bar sit below the bracket feet
+  now?** It sat 8 px inside them. **04.3:** no box on `Σ` and no shade on `SINGULAR VALUES`; the term's own pink
+  bar is the only bar. **02.1, 06.1:** the pink boxes on the filled circle and the cell image are gone.
+- `neon-before-after-crops.png` (Neon SVD 02.3, 03.3, 04.3, 07.1). **Is any term still shaded?** `MATRIX`,
+  `SINGULAR VECTORS` and `SINGULAR VALUES` lose their boxes; 07.1 (6 x 6 heatmap) had no box and has none.
+  `fable check` now warns `cueSkipped` on the 7 beats whose `cue:` names a figure (0 fails).
+- **Taste question (a):** Opus 04.1 and 04.4, where a bar now sits under lit math next to a figure (04.1: two short
+  bars under `U` and `V^T` plus a wash on the two arcs; 04.4: a bar under `A =`, the term keeps its own bar).
+- **Taste question (b):** `eigenvectors-after-sheet.png`, beats 2.2, 3.1, 3.3 and 17.3: new arrow washes where
+  there was no mark. Also 3.2 and 5.2 change from boxes to arrow wash + underline, 15.2 from a box to an underline,
+  and the matrix bars at 6.1, 8.1 and 11.1 sit clear of the brackets.
+- Not rebuilt: `cue-mixed.mp4`. Its 6.2 (`L.chip`) and 7.3, 7.4 (`L.block` bar) now get no cue; 4.2's label gets a bar.
+- Receipts: `smoke.sh` PASS (voice-teaching 245/245, voice-providers 63/63, real 87/87, look 81/81, kit 473/473,
+  cue 44/44, table 85/85, v3 cli 113/113, install 45/45, stale 0 hits); `regress.sh` 41 pass, 0 fail;
+  `studio guard check-docs` PASS; `AUTHOR.md` 32,305 B, `SKILL.md` 4,540 B. `studio verify unit` runs on the commit.
+
 ### 2. Receipts (on `e6062b1`; the proof commit changes no plugin file)
 - `smoke.sh`: PASS (look 76/76, cue 24/24, real 87/87, kit 473/473, table 85/85, voice-providers 63/63, stale 0 hits).
 - `regress.sh`: 41 pass, 0 fail. `studio verify unit`: PASS. `studio guard check-docs`: PASS.

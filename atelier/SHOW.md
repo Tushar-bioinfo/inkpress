@@ -3,6 +3,34 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## `fable/vis-cue`: words stay in their plates, the pink hero number, the target-adaptive cue
+
+Stacked on `fable/voice-providers` (`5b9fe85`). Three commits: A `118f8d6`, B `e4dcb65`, C `e6062b1`.
+Spec: `atelier/v4/vis-highlight/SHIP-SPEC.md`. Proofs are in `atelier/v4/vis-cue/` on the v4 orchestration
+worktree (`t3-4b8cd8fb-…`). The MP4s are not in git; rebuild them from `atelier/v4/vis-cue/films/`.
+
+### 1. Watch
+- `spill-before-after.png` (base left, branch right, same film code). **Is any word outside its box on the right?**
+  The chip grows to fit its word. A mark sized from the wrong face now fails `textSpill` (13.3 px), and the
+  `measure: true` fix fits it. A table cell scales its type from 48 to 40.2 px to fit. A cell that still overhangs
+  at the 40 px floor fails `textSpill` (102.4 px).
+- `num-a1-before-after.png` (day and night, 72 / 110 / 200 px, a scene like your frame, plus a 2x zoom).
+  **Does the pink number read at a glance, and is it clearly not the violet one?** It is a pink face with a dark
+  outline (cyan by night), and its offset shrinks with size. The violet, paper and mix numbers are pixel-identical
+  to the base (hash test).
+- `cue-mixed.mp4` (51.3 s, day) and `cue-mixed-night.mp4` (12.9 s, night). **Does your eye reach the target
+  before the word is said? Does any underline ↔ wash change look like a morph?** Words get an underline, a
+  line or arrow gets a stroke wash, and a table column, row or cell gets a box wash. The same kind glides; a change of
+  kind cross-fades (old out 0.25 s, new in 0.30 s). Mixed moments in the day film: 43.2 s (underline → column
+  wash) and 46.9 s (column wash → underline). `cue-stills.png` shows these moments at 0 / 0.12 / 0.25 / 0.42 s.
+
+### 2. Receipts (on `e6062b1`; the proof commit changes no plugin file)
+- `smoke.sh`: PASS (look 76/76, cue 24/24, real 87/87, kit 473/473, table 85/85, voice-providers 63/63, stale 0 hits).
+- `regress.sh`: 41 pass, 0 fail. `studio verify unit`: PASS. `studio guard check-docs`: PASS.
+- `fable check` on `examples/eigenvectors`: 57 ok, 0 fail, 5 warn, the same as on the base.
+
+---
+
 ## `fable/voice-providers` — Vendor-Neutral Opt-In Voice Provider Seam & Local Gemini Adapter
 
 Stacked on `fable/v4-teaching` (`cc5c52e`). Implements Owner Gate G1-F & D5: **Kokoro (`af_heart`, `0.84`) remains the default voice everywhere** (public repo and local machine); external TTS providers activate strictly per command via `--voice-provider <profile>` (defined in `$FABLE_HOME/config.json`).

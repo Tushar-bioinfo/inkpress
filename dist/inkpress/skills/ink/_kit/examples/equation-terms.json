@@ -1,2 +1,0 @@
-{"id":"equation-terms","pattern":"build-up","form":"equation","variant":"terms","seed":3,
- "data":{"terms":[{"sym":"I","value":0.5,"name":"current"},{"sym":"R","value":220,"name":"resistance"}],"op":"product","result":{"sym":"V"}}}

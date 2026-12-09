@@ -1,0 +1,2 @@
+# Built videos stay out of git: they are large, and `fable build <id>` rebuilds any film from its film file.
+*.mp4

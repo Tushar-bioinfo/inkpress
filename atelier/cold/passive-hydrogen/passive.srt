@@ -1,0 +1,159 @@
+1
+00:00:00,000 --> 00:00:03,533
+Why can a sentence hide who broke the vase?
+
+2
+00:00:03,533 --> 00:00:08,100
+Start with a clear sentence of three parts: first, the doer, Maya.
+
+3
+00:00:08,100 --> 00:00:11,133
+Next comes the action itself: broke.
+
+4
+00:00:11,133 --> 00:00:15,333
+Last sits the receiver that took the hit: the vase.
+
+5
+00:00:15,333 --> 00:00:17,967
+The books call that front seat the subject.
+
+6
+00:00:17,967 --> 00:00:22,000
+And they call the doer who acted the agent.
+
+7
+00:00:22,000 --> 00:00:24,533
+Now trade who sits in that front seat.
+
+8
+00:00:24,533 --> 00:00:28,067
+Pull the vase to the front, and push Maya to the back.
+
+9
+00:00:28,067 --> 00:00:31,300
+Now the vase sits in the subject seat.
+
+10
+00:00:31,300 --> 00:00:35,433
+To make that flip work, the one-word verb stretches to two.
+
+11
+00:00:35,433 --> 00:00:39,467
+First a helper word, was, then the done form, broken.
+
+12
+00:00:39,467 --> 00:00:43,733
+The books call that done form a past participle.
+
+13
+00:00:43,733 --> 00:00:47,833
+Meanwhile the doer, the agent, hangs on the end with by.
+
+14
+00:00:47,833 --> 00:00:52,533
+Drop that tail completely, and the sentence still holds together.
+
+15
+00:00:52,533 --> 00:00:57,500
+The vase was broken, and Maya vanished without a trace.
+
+16
+00:00:57,500 --> 00:01:00,667
+You might guess any sentence with was is passive.
+
+17
+00:01:00,667 --> 00:01:04,400
+Try Maya was quick: here was just describes Maya.
+
+18
+00:01:04,400 --> 00:01:09,500
+Nobody acted on her, so adding by someone breaks it.
+
+19
+00:01:09,500 --> 00:01:14,167
+Here is the passive pattern in order: first the receiver as subject.
+
+20
+00:01:14,167 --> 00:01:18,100
+Second, a form of be, such as is, was, or were.
+
+21
+00:01:18,100 --> 00:01:22,933
+Third, the done form, the past participle, like broken.
+
+22
+00:01:22,933 --> 00:01:26,733
+Fourth, the agent stays optional behind the word by.
+
+23
+00:01:26,733 --> 00:01:31,067
+The subject sits in front, while the agent actually did the action.
+
+24
+00:01:31,067 --> 00:01:36,733
+Put be plus a past participle together, and you have the passive voice.
+
+25
+00:01:36,733 --> 00:01:41,533
+Now test a famous headline with a two-step check: mistakes were made.
+
+26
+00:01:41,533 --> 00:01:45,033
+Step one: spot the two-part verb, were plus made.
+
+27
+00:01:45,033 --> 00:01:48,900
+Step two: try adding by someone right at the end.
+
+28
+00:01:48,900 --> 00:01:52,900
+It fits smoothly, so this headline uses the passive voice.
+
+29
+00:01:52,900 --> 00:01:57,467
+And notice what it hides: who made the mistakes.
+
+30
+00:01:57,467 --> 00:02:00,067
+Where does the passive flip stop working?
+
+31
+00:02:00,067 --> 00:02:02,767
+Take the same vase: the vase fell.
+
+32
+00:02:02,767 --> 00:02:07,133
+There is no second thing taking the hit, only empty air.
+
+33
+00:02:07,133 --> 00:02:10,433
+Try flipping it anyway, and you get was fallen.
+
+34
+00:02:10,433 --> 00:02:15,533
+With no receiver to move forward, the passive flip breaks.
+
+35
+00:02:15,533 --> 00:02:18,700
+First, put the active sentence along the top.
+
+36
+00:02:18,700 --> 00:02:21,767
+Now stack the passive version right below it.
+
+37
+00:02:21,767 --> 00:02:25,533
+Active puts the agent first and names who acted.
+
+38
+00:02:25,533 --> 00:02:30,133
+Passive puts the receiver first, using be plus a past participle.
+
+39
+00:02:30,133 --> 00:02:35,333
+Drop the by-tail, and the agent disappears completely.
+
+40
+00:02:35,333 --> 00:02:39,533
+Spot be plus the done form, and ask who is missing.

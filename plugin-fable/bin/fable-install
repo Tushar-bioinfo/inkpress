@@ -1,0 +1,177 @@
+#!/usr/bin/env node
+// fable-install: link this plugin folder into the skill folders of Claude Code, Codex, Gemini / Antigravity and Grok.
+// Linux and macOS, node 22+, no npm packages. Only symbolic links are made, changed or removed; a real folder or file
+// in the way is left alone unless --force, and then it is moved to <home>/.fable/install-backup/<time>/, never deleted
+// (outside the skill folders, so a harness never sees two fable-video skills).
+//
+//   fable-install                     link (or relink) every harness; running it twice changes nothing
+//   fable-install --check             report each link and run `fable doctor` (--no-doctor skips it)
+//   fable-install --uninstall         remove the links that point to this plugin folder
+// Options: --source <plugin dir> (default: the folder above bin/), --home <dir> (default: $HOME; tests use a temp dir),
+//   --harnesses claude,codex,gemini,grok, --dry-run (print the plan, change nothing), --force, --no-doctor, --json.
+// Exit: 0 ok, 1 something blocked, missing or unhealthy, 2 usage.
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, symlinkSync, unlinkSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+
+const USAGE = `usage: fable-install [--check | --uninstall] [--source <plugin dir>] [--home <dir>]
+                     [--harnesses claude,codex,gemini,grok] [--dry-run] [--force] [--no-doctor] [--json]`;
+const SKILL = 'fable-video';
+/* one entry = one link: <home>/<rel> -> <source>/<from> */
+const HARNESSES = {
+  claude: { label: 'Claude Code', links: [
+    { rel: `.claude/skills/${SKILL}`, from: '.' },
+    { rel: '.claude/agents/fable-author.md', from: 'agents/fable-author.md' },
+    { rel: '.claude/agents/fable-critic.md', from: 'agents/fable-critic.md' },
+  ] },
+  codex: { label: 'Codex', links: [{ rel: `.codex/skills/${SKILL}`, from: '.' }] },
+  /* Antigravity reads ~/.gemini/config/skills too, so this one link serves both */
+  gemini: { label: 'Gemini / Antigravity', links: [{ rel: `.gemini/config/skills/${SKILL}`, from: '.' }] },
+  grok: { label: 'Grok', links: [{ rel: `.grok/skills/${SKILL}`, from: '.' }] },
+};
+
+class Usage extends Error {}
+function parse(argv) {
+  const o = { harnesses: Object.keys(HARNESSES) };
+  const flags = { '--check': 'check', '--uninstall': 'uninstall', '--dry-run': 'dryRun', '--force': 'force', '--no-doctor': 'noDoctor', '--json': 'json', '--help': 'help', '-h': 'help' };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (flags[a]) { o[flags[a]] = true; continue; }
+    const [k, inline] = a.includes('=') ? a.split(/=(.*)/s) : [a, undefined];
+    if (['--source', '--home', '--harnesses'].includes(k)) {
+      const v = inline ?? argv[++i];
+      if (!v || v.startsWith('--')) throw new Usage(`${k} needs a value`);
+      if (k === '--harnesses') {
+        o.harnesses = v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+        const bad = o.harnesses.filter((h) => !HARNESSES[h]);
+        if (bad.length || !o.harnesses.length) throw new Usage(`unknown harness: ${bad.join(', ') || '(none)'} | pick from ${Object.keys(HARNESSES).join(',')}`);
+      } else o[k.slice(2)] = v;
+      continue;
+    }
+    throw new Usage(`unknown option ${a}`);
+  }
+  if (o.check && o.uninstall) throw new Usage('--check and --uninstall do not go together');
+  return o;
+}
+
+const lst = (p) => { try { return lstatSync(p); } catch { return null; } };
+const real = (p) => { try { return realpathSync(p); } catch { return null; } };
+function readName(skillMd) {
+  try { return (readFileSync(skillMd, 'utf8').match(/^name:\s*(.+)$/m) || [])[1]?.trim() || null; } catch { return null; }
+}
+
+/* the state of one link: missing | ok | stale (a link to somewhere else) | broken (a link to nothing) | blocked (a real file or folder) */
+function inspect(path, want) {
+  const st = lst(path);
+  if (!st) return { state: 'missing' };
+  if (!st.isSymbolicLink()) return { state: 'blocked', kind: st.isDirectory() ? 'folder' : 'file' };
+  const raw = readlinkSync(path), target = resolve(dirname(path), raw), r = real(path);
+  if (!r) return { state: 'broken', target };
+  return r === real(want) ? { state: 'ok', target } : { state: 'stale', target: r };
+}
+
+function stamp() { return new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, ''); }
+function link(path, want) {   /* replace atomically: a new link beside it, then rename over the old one */
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.fable-install-${process.pid}`;
+  if (lst(tmp)) unlinkSync(tmp);
+  symlinkSync(want, tmp);
+  renameSync(tmp, path);
+}
+
+function plan(o, source, home) {
+  const rows = [];
+  for (const h of o.harnesses) for (const l of HARNESSES[h].links) {
+    const path = join(home, l.rel), want = l.from === '.' ? source : join(source, l.from);
+    rows.push({ harness: h, label: HARNESSES[h].label, path, want, rel: `~/${l.rel}`, relPath: l.rel, ...inspect(path, want) });
+  }
+  return rows;
+}
+
+function install(rows, o, home) {
+  let bad = 0;
+  const when = stamp();
+  for (const r of rows) {
+    let act;
+    if (r.state === 'ok') act = 'unchanged';
+    else if (r.state === 'missing') act = 'create';
+    else if (r.state === 'stale' || r.state === 'broken') act = 'relink';
+    else if (o.force) act = 'backup+create';
+    else { act = 'blocked'; bad++; }
+    r.action = act;
+    if (o.dryRun || act === 'unchanged' || act === 'blocked') continue;
+    if (act === 'backup+create') {
+      r.backup = join(home, '.fable', 'install-backup', when, r.relPath);
+      mkdirSync(dirname(r.backup), { recursive: true });
+      renameSync(r.path, r.backup);
+    }
+    link(r.path, r.want);
+  }
+  for (const r of rows) {
+    const extra = r.action === 'blocked' ? ` (a real ${r.kind} is there; not touched | fix: move it away, or rerun with --force to move it to ~/.fable/install-backup/)`
+      : r.action === 'relink' ? ` (was ${r.state}: ${r.target})` : r.backup ? ` (old ${r.kind} moved to ${r.backup})` : '';
+    if (!o.json) console.log(`${(o.dryRun && !['unchanged', 'blocked'].includes(r.action) ? 'would ' + r.action : r.action).padEnd(19)} ${r.label.padEnd(21)} ${r.rel} -> ${r.want}${extra}`);
+  }
+  return bad;
+}
+
+function uninstall(rows, o) {
+  for (const r of rows) {
+    if (r.state === 'ok' || ((r.state === 'stale' || r.state === 'broken') && o.force)) r.action = 'remove';
+    else if (r.state === 'missing') r.action = 'absent';
+    else r.action = r.state === 'blocked' ? 'kept (real ' + r.kind + ')' : `kept (${r.state} link to ${r.target}; --force removes it)`;
+    if (r.action === 'remove' && !o.dryRun) unlinkSync(r.path);
+    if (!o.json) console.log(`${(o.dryRun && r.action === 'remove' ? 'would remove' : r.action).padEnd(19)} ${r.label.padEnd(21)} ${r.rel}`);
+  }
+  return 0;
+}
+
+function check(rows, o, source) {
+  let bad = 0;
+  for (const r of rows) {
+    r.healthy = r.state === 'ok' && (r.want === source ? readName(join(r.path, 'SKILL.md')) === SKILL : existsSync(r.path));
+    if (!r.healthy) bad++;
+    const fix = r.state === 'missing' ? ' | fix: fable-install' : r.state === 'stale' || r.state === 'broken' ? ` -> ${r.target} | fix: fable-install` :
+      r.state === 'blocked' ? ` (a real ${r.kind}) | fix: fable-install --force` : r.healthy ? '' : ' | fix: the source has no SKILL.md named fable-video';
+    if (!o.json) console.log(`${(r.healthy ? 'ok' : r.state).padEnd(8)} ${r.label.padEnd(21)} ${r.rel}${fix}`);
+  }
+  const by = {};
+  for (const r of rows) by[r.harness] = (by[r.harness] ?? true) && r.healthy;
+  const n = Object.values(by).filter(Boolean).length;
+  if (!o.json) console.log(`harnesses: ${n}/${Object.keys(by).length} installed and healthy (${Object.entries(by).map(([h, v]) => `${h} ${v ? 'ok' : 'NOT ok'}`).join(', ')})`);
+  let doctor = null;
+  if (!o.noDoctor) {
+    if (!o.json) console.log(`\nfable doctor (${join(source, 'bin', 'fable')}):`);
+    const d = spawnSync(process.execPath, [join(source, 'bin', 'fable'), 'doctor'], { encoding: 'utf8', timeout: 120000 });
+    doctor = { status: d.status, out: (d.stdout || '') + (d.stderr || '') };
+    if (!o.json) process.stdout.write(doctor.out);
+    if (d.status !== 0) bad++;
+  }
+  return { bad, by, doctor };
+}
+
+function main() {
+  let o;
+  try { o = parse(process.argv.slice(2)); } catch (e) { if (e instanceof Usage) { console.error(`${e.message}\n${USAGE}`); return 2; } throw e; }
+  if (o.help) { console.log(USAGE); return 0; }
+  const source = real(resolve(o.source ?? join(dirname(fileURLToPath(import.meta.url)), '..')));
+  if (!source || readName(join(source, 'SKILL.md')) !== SKILL) {
+    console.error(`source ${o.source ?? '(this plugin)'} has no SKILL.md named ${SKILL} | fix: --source <plugin-fable folder>`);
+    return 2;
+  }
+  const home = resolve(o.home ?? process.env.HOME ?? homedir());
+  if (!lst(home)?.isDirectory()) { console.error(`home ${home} is not a folder | fix: --home <dir>`); return 2; }
+  const rows = plan(o, source, home);
+  const mode = o.check ? 'check' : o.uninstall ? 'uninstall' : 'install';
+  if (!o.json) console.log(`fable-install ${mode}${o.dryRun ? ' (dry run: nothing changes)' : ''}: source ${source}, home ${home}`);
+  let code = 0, extra = {};
+  if (o.check) { const c = check(rows, o, source); code = c.bad ? 1 : 0; extra = { harnesses: c.by, doctor: c.doctor }; }
+  else if (o.uninstall) code = uninstall(rows, o);
+  else code = install(rows, o, home) ? 1 : 0;
+  if (o.json) console.log(JSON.stringify({ mode, dryRun: !!o.dryRun, source, home, ok: code === 0, links: rows, ...extra }, null, 2));
+  return code;
+}
+
+try { process.exitCode = main(); } catch (e) { console.error(`fable-install: ${e.message}`); process.exitCode = 1; }

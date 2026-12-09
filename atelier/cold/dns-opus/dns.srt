@@ -1,0 +1,247 @@
+1
+00:00:00,000 --> 00:00:04,300
+How does your browser find a website from just its name?
+
+2
+00:00:04,300 --> 00:00:08,100
+You type a name, like shop dot example dot com.
+
+3
+00:00:08,100 --> 00:00:12,333
+But the internet finds machines by number, like this.
+
+4
+00:00:12,333 --> 00:00:15,100
+The books call it an IP address.
+
+5
+00:00:15,100 --> 00:00:18,667
+So who turns the name into the number?
+
+6
+00:00:18,667 --> 00:00:22,400
+A sensible guess: one giant list of every name.
+
+7
+00:00:22,400 --> 00:00:26,567
+Every computer asks it whenever it needs an address.
+
+8
+00:00:26,567 --> 00:00:30,000
+But that means billions of questions every second.
+
+9
+00:00:30,000 --> 00:00:35,033
+One machine cannot carry the whole world, so it falls over.
+
+10
+00:00:35,033 --> 00:00:39,133
+Really, your computer first checks its own memory: nothing.
+
+11
+00:00:39,133 --> 00:00:43,300
+So it asks a helper, usually run by your internet provider.
+
+12
+00:00:43,300 --> 00:00:45,867
+The books call this helper a resolver.
+
+13
+00:00:45,867 --> 00:00:49,700
+The helper, the resolver, does not know either.
+
+14
+00:00:49,700 --> 00:00:52,233
+It asks a server at the very top.
+
+15
+00:00:52,233 --> 00:00:54,567
+The books call these root servers.
+
+16
+00:00:54,567 --> 00:00:58,867
+The root does not know the shop, only who handles com.
+
+17
+00:00:58,867 --> 00:01:01,867
+So the resolver asks a com server next.
+
+18
+00:01:01,867 --> 00:01:04,967
+It only knows who runs example.
+
+19
+00:01:04,967 --> 00:01:09,200
+Last, it asks the example server, which holds the answer.
+
+20
+00:01:09,200 --> 00:01:12,900
+The books call it the authoritative server.
+
+21
+00:01:12,900 --> 00:01:17,800
+It answers two zero three dot zero dot one one three dot seven.
+
+22
+00:01:17,800 --> 00:01:21,767
+The resolver hands that number back to you.
+
+23
+00:01:21,767 --> 00:01:24,467
+Why that order? It is in the name.
+
+24
+00:01:24,467 --> 00:01:28,500
+Read it from the right, past a hidden dot at the end.
+
+25
+00:01:28,500 --> 00:01:31,800
+That last dot is the top: the root server.
+
+26
+00:01:31,800 --> 00:01:35,400
+Next comes com, handled by the com servers.
+
+27
+00:01:35,400 --> 00:01:38,733
+Then example, whose own server knows the shop.
+
+28
+00:01:38,733 --> 00:01:42,367
+The one that knows: the authoritative server.
+
+29
+00:01:42,367 --> 00:01:45,700
+Each level only knows the level just below it.
+
+30
+00:01:45,700 --> 00:01:48,667
+So no single machine needs the whole list.
+
+31
+00:01:48,667 --> 00:01:54,033
+The books call this system the DNS, the Domain Name System.
+
+32
+00:01:54,033 --> 00:01:56,900
+Now measure how long that first trip took.
+
+33
+00:01:56,900 --> 00:01:59,867
+Ten milliseconds to reach the resolver.
+
+34
+00:01:59,867 --> 00:02:02,500
+Thirty to the root, and thirty to com.
+
+35
+00:02:02,500 --> 00:02:05,300
+Forty more to the authoritative server.
+
+36
+00:02:05,300 --> 00:02:11,000
+One hundred and ten milliseconds, before the page even starts.
+
+37
+00:02:11,000 --> 00:02:18,000
+Now you visit the shop again. How long this time?
+
+38
+00:02:18,000 --> 00:02:21,567
+Only ten, because the resolver still remembers.
+
+39
+00:02:21,567 --> 00:02:25,067
+That is eleven times faster.
+
+40
+00:02:25,067 --> 00:02:27,833
+Here is why: look at that trip again.
+
+41
+00:02:27,833 --> 00:02:31,300
+On the way back, each stop writes the answer down.
+
+42
+00:02:31,300 --> 00:02:34,600
+The books call this memory a cache.
+
+43
+00:02:34,600 --> 00:02:38,600
+Next time, the question stops at the first note that knows.
+
+44
+00:02:38,600 --> 00:02:42,200
+And one resolver serves thousands of people nearby.
+
+45
+00:02:42,200 --> 00:02:46,900
+So most questions never climb to the top, and nothing drowns.
+
+46
+00:02:46,900 --> 00:02:50,433
+But each note comes with a timer, set by the shop.
+
+47
+00:02:50,433 --> 00:02:55,667
+Its book name is time to live: here, three hundred seconds.
+
+48
+00:02:55,667 --> 00:03:00,267
+Test it on a new name: mail dot example dot com.
+
+49
+00:03:00,267 --> 00:03:07,267
+Which servers will the resolver ask this time?
+
+50
+00:03:07,267 --> 00:03:11,367
+Only one: it already noted where the example server is.
+
+51
+00:03:11,367 --> 00:03:14,100
+It skips the root and com entirely.
+
+52
+00:03:14,100 --> 00:03:18,833
+Fifty milliseconds, instead of one hundred and ten.
+
+53
+00:03:18,833 --> 00:03:22,500
+Now the shop moves to a new machine, with a new number.
+
+54
+00:03:22,500 --> 00:03:26,200
+Its own server now gives a number ending in nine.
+
+55
+00:03:26,200 --> 00:03:29,600
+But the resolver still holds the old note.
+
+56
+00:03:29,600 --> 00:03:34,333
+So people are sent to the old door, where nothing answers.
+
+57
+00:03:34,333 --> 00:03:37,067
+Only when the timer runs down to zero
+
+58
+00:03:37,067 --> 00:03:40,533
+Does the resolver ask again and get the new number.
+
+59
+00:03:40,533 --> 00:03:46,800
+Fast answers cost freshness: a long timer keeps a stale note longer.
+
+60
+00:03:46,800 --> 00:03:50,333
+So the rule is: ask the nearest memory first.
+
+61
+00:03:50,333 --> 00:03:56,067
+If no one remembers, read the name from the right and walk down.
+
+62
+00:03:56,067 --> 00:04:00,967
+That is how your browser finds a website: the DNS lookup.

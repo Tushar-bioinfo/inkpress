@@ -1,0 +1,155 @@
+1
+00:00:00,000 --> 00:00:04,200
+How does your browser find a website from just a name?
+
+2
+00:00:04,200 --> 00:00:07,233
+You type cafe dot org into your browser.
+
+3
+00:00:07,233 --> 00:00:10,733
+Words are easy for people to remember.
+
+4
+00:00:10,733 --> 00:00:13,300
+But the network only routes to a number.
+
+5
+00:00:13,300 --> 00:00:17,300
+The books call that number an IP address.
+
+6
+00:00:17,300 --> 00:00:20,900
+You might guess your browser keeps one local phone book.
+
+7
+00:00:20,900 --> 00:00:25,700
+Every website name paired with its number right on your device.
+
+8
+00:00:25,700 --> 00:00:29,267
+But sites multiply and move every single day.
+
+9
+00:00:29,267 --> 00:00:34,067
+One local list swells fast and goes out of date.
+
+10
+00:00:34,067 --> 00:00:37,867
+Instead, your browser relies on one nearby helper.
+
+11
+00:00:37,867 --> 00:00:40,767
+It hands over the name cafe dot org.
+
+12
+00:00:40,767 --> 00:00:44,467
+The books call that helper a resolver.
+
+13
+00:00:44,467 --> 00:00:47,767
+The resolver starts at the very top of the tree.
+
+14
+00:00:47,767 --> 00:00:50,633
+The books call that top dot the root server.
+
+15
+00:00:50,633 --> 00:00:54,667
+Root points the resolver down to the dot org server.
+
+16
+00:00:54,667 --> 00:00:58,633
+Next, it asks dot org where cafe dot org lives.
+
+17
+00:00:58,633 --> 00:01:04,367
+That top-level domain, or TLD server, points to cafe dot org.
+
+18
+00:01:04,367 --> 00:01:08,133
+Third, it asks the server that owns cafe dot org.
+
+19
+00:01:08,133 --> 00:01:11,467
+The books call that the authoritative server.
+
+20
+00:01:11,467 --> 00:01:18,233
+It replies with the IP address, forty-five dot twelve dot eight dot nineteen.
+
+21
+00:01:18,233 --> 00:01:22,067
+Read any domain name right to left, and you see the order.
+
+22
+00:01:22,067 --> 00:01:24,933
+The trailing dot stands for the root server.
+
+23
+00:01:24,933 --> 00:01:28,800
+Dot org names the TLD server for org sites.
+
+24
+00:01:28,800 --> 00:01:33,200
+And cafe names the authoritative server with the number.
+
+25
+00:01:33,200 --> 00:01:38,867
+Together, this ladder is the Domain Name System, or DNS.
+
+26
+00:01:38,867 --> 00:01:43,033
+That first lookup took three trips and eighty milliseconds.
+
+27
+00:01:43,033 --> 00:01:46,467
+So the resolver saves the pair on a short-term note.
+
+28
+00:01:46,467 --> 00:01:49,267
+The books call that saved memory a cache.
+
+29
+00:01:49,267 --> 00:01:53,500
+It sets a sixty second timer, called its TTL.
+
+30
+00:01:53,500 --> 00:01:57,867
+Visit cafe dot org again, and the resolver checks its cache.
+
+31
+00:01:57,867 --> 00:02:03,700
+One quick reply takes just two milliseconds, forty times faster.
+
+32
+00:02:03,700 --> 00:02:09,000
+Now suppose cafe dot org moves to a new address ending in ninety-nine.
+
+33
+00:02:09,000 --> 00:02:12,667
+Forty seconds still remain on your resolver timer.
+
+34
+00:02:12,667 --> 00:02:18,467
+If your browser asks right now, which number will it get?
+
+35
+00:02:18,467 --> 00:02:23,867
+The cache still hands out nineteen, so your page fails to load.
+
+36
+00:02:23,867 --> 00:02:30,300
+Once the timer hits zero, the resolver asks again and gets the new address.
+
+37
+00:02:30,300 --> 00:02:35,233
+Your resolver climbs the domain tree right to left to find the number.
+
+38
+00:02:35,233 --> 00:02:40,133
+Then it caches that answer until its timer runs out.
+
+39
+00:02:40,133 --> 00:02:42,633
+That is DNS.

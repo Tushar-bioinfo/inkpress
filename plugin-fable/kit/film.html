@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fable film</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="kernel/fonts.css">
+<style>
+  /* player chrome: small, quiet, system font, always below the stage (never on top of it) */
+  :root { --s: 0.5; --bg: #2a2630; --fg: #f2eee8; --line: rgba(242, 238, 232, 0.35); }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); }
+  body { font: 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #player { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  #frame { position: relative; flex: none; width: calc(1920px * var(--s)); height: calc(1080px * var(--s)); box-shadow: 0 2px 18px rgba(0, 0, 0, 0.28); }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform: scale(var(--s)); transform-origin: 0 0; background: var(--bg); cursor: pointer; }
+  #stage svg { position: absolute; left: 0; top: 0; display: block; }
+  #cap { flex: none; width: calc(1920px * var(--s)); max-width: 96vw; min-height: 2.7em; font-size: 18px; line-height: 1.35; text-align: center; opacity: 0.92; }
+  #prog { flex: none; width: calc(1920px * var(--s)); max-width: 96vw; height: 14px; position: relative; cursor: pointer; }
+  #prog::before { content: ""; position: absolute; left: 0; right: 0; top: 5px; height: 4px; border-radius: 2px; background: var(--line); }
+  #progFill { position: absolute; left: 0; top: 5px; height: 4px; border-radius: 2px; background: var(--fg); width: 0; }
+  #bar { display: flex; align-items: center; gap: 8px; flex: none; opacity: 0.85; }
+  #bar button { font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--line); border-radius: 6px; height: 32px; min-width: 32px; padding: 0 10px; cursor: pointer; }
+  #bar button:hover { border-color: var(--fg); }
+  #bar button[disabled] { opacity: 0.35; cursor: default; }
+  #dots { display: flex; gap: 10px; flex-wrap: wrap; max-width: 64vw; align-items: center; }
+  #dots .shot { display: flex; gap: 0; padding: 0 3px; border-radius: 9px; border: 1px solid transparent; }
+  #dots .shot.cur { border-color: var(--line); }
+  #dots button { border: 0; min-width: 0; width: 16px; height: 22px; padding: 0; border-radius: 50%; position: relative; }
+  #dots button::after { content: ""; position: absolute; left: 3px; top: 6px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--fg); box-sizing: border-box; opacity: 0.6; }
+  #dots button.done::after { background: var(--fg); opacity: 0.6; }
+  #dots button[aria-current="step"]::after { background: var(--fg); opacity: 1; transform: scale(1.3); }
+  #time { min-width: 7.5em; text-align: center; font-variant-numeric: tabular-nums; }
+  #play { min-width: 4.5em !important; }
+  button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+  /* shot=1: the bare 1920 x 1080 stage, no chrome (renderer and stills) */
+  html.shot #player { position: static; display: block; }
+  html.shot #frame { width: 1920px; height: 1080px; box-shadow: none; }
+  html.shot #stage { transform: none; cursor: default; }
+  html.shot #cap, html.shot #prog, html.shot #bar { display: none !important; }
+</style>
+<script src="vendor/katex/katex.min.js"></script>
+<script src="kernel/fable.js"></script>
+<script src="kernel/kit.js"></script>
+<script src="kernel/bio.js"></script>
+<script src="kernel/film.js"></script>
+</head><body>
+<main id="player" aria-label="Film player">
+  <div id="frame"><div id="stage" role="img" aria-label="Film shot"></div></div>
+  <div id="cap" aria-live="polite"></div>
+  <div id="prog" role="slider" aria-label="Film position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="-1"><div id="progFill"></div></div>
+  <nav id="bar" aria-label="Film shots">
+    <button id="prev" type="button" aria-label="Previous beat">&#8592;</button>
+    <button id="play" type="button" aria-label="Play">Play</button>
+    <button id="next" type="button" aria-label="Next beat">&#8594;</button>
+    <div id="dots" role="group" aria-label="Go to beat (grouped by shot)"></div>
+    <span id="time"></span>
+  </nav>
+</main>
+<script>
+/* Fable film player (plugin kit). The film file lives in the author's project, outside the plugin:
+   film.html?film=<file URL of films/<id>.js>&f=<id>&t=<look>&out=<file URL of out/<id>/>&s=<shot>&b=<beat>   player
+     (out/ holds durations.js and audio/; without it the film plays silent with estimated lengths)
+   film.html?film=...&f=<id>&t=<look>&shot=1&i=<0-based>&p=<0..1>     bare 1920 x 1080 stage + <script id="fable-result">
+     &b=<beat 1..> = that beat's settled still; &at=<seconds in shot> = that moment; &lint=0 skips lint; &info=1 shot list only.
+   &use=<url1>,<url2> (both modes): helper scripts loaded in order BEFORE the film file (a series' shared toy data and hero
+     drawings, series/<slug>-shared.js; tools/film.mjs adds them from the film's `series` and `use`). A comma inside a URL is %2C.
+   In shot mode window.__film = { info(), setDurations(map), frame(i, p, {t, beat, draft}), lint(i), lintBeat(i, m),
+     backKey(i), showBack(i), setBack(key, dataUrl), mark(i, t, shift), carry(i, t) } drives tools/film.mjs. */
+(function () {
+  'use strict';
+  var F = window.Fable, Q = new URLSearchParams(location.search);
+  var SAFE = /^[\w-]+$/;
+  function param(k, d) { var v = Q.get(k); return v && SAFE.test(v) ? v : d; }
+  var shotMode = Q.get('shot') === '1', infoOnly = Q.get('info') === '1';
+  var fid = param('f', null), theme = param('t', null), L = null, D = {}, AU = {};
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $('stage'), cur = null, lastMarkup = null;
+  var out = { ok: false, issues: [], error: null };
+  if (shotMode) document.documentElement.classList.add('shot');
+
+  function load(src) {
+    return new Promise(function (res) {
+      var s = document.createElement('script'); s.src = src;
+      s.onload = function () { res(true); };
+      s.onerror = function () { s.remove(); res(false); };
+      document.head.appendChild(s);
+    });
+  }
+  function loadAll() {
+    var src = Q.get('film'), outDir = Q.get('out');
+    if (!src || !fid) return Promise.reject(new Error('Fable: film.html needs ?film=<file URL>&f=<id>'));
+    var errs = [], uses = (Q.get('use') || '').split(',').map(function (u) { return u.trim(); }).filter(Boolean);
+    window.FABLE_USE = uses.slice();
+    window.addEventListener('error', function (e) {
+      if (!e || !e.message) return;
+      /* the line in the film file: the event's own line if the film threw, else the film's frame in the stack */
+      var st = String(e.error && e.error.stack || ''), k = st.indexOf(src + ':'), line = e.filename === src ? e.lineno : k >= 0 ? +(st.slice(k + src.length + 1).match(/^\d+/) || [0])[0] : 0;
+      errs.push(e.message + (line ? ' (' + fid + '.js line ' + line + ')' : ''));
+    });
+    var chain = Promise.resolve();
+    uses.forEach(function (u) {
+      chain = chain.then(function () { return load(u); }).then(function (ok) {
+        if (!ok) throw new Error('Fable: cannot load the shared script ' + u + ' (use) | fix: check the path in the film\'s use, or series/<slug>-shared.js');
+        if (errs.length) throw new Error('shared script throws: ' + errs[0] + ' (' + u + ')');
+      });
+    });
+    return chain.then(function () { return load(src); }).then(function (ok) {
+      if (!ok) throw new Error('Fable: cannot load ' + src);
+      if (errs.length) throw new Error('film file throws: ' + errs[0]);
+      L = F.films[fid];
+      if (!L) {
+        var ids = Object.keys(F.films);
+        throw new Error(ids.length ? 'the file defines film id "' + ids.join('", "') + '"; the id must equal the file name "' + fid + '"' : 'the file defines no Fable.film({ id: "' + fid + '", ... })');
+      }
+      var cloud = Q.get('cloud');   /* &ll=1&cloud=<url of cloud.js>: durations and shot pick for an outside renderer */
+      return cloud ? load(cloud) : outDir ? load(outDir.replace(/\/?$/, '/') + 'durations.js') : true;
+    }).then(function () {
+      /* keep only fresh audio: text, voice, speed, the pronounce table, provider config and the voice version (VOICE_VER in voice.mjs) */
+      var d = (window.FABLE_DURATIONS && window.FABLE_DURATIONS[fid]) || {}, a = (window.FABLE_AUDIO && window.FABLE_AUDIO[fid]) || {};
+      var cfg = (window.FABLE_AUDIO_CFG && window.FABLE_AUDIO_CFG[fid]) || null;
+      var wantVoice = L.voice || 'af_heart', wantSpeed = +(L.speed != null ? L.speed : 0.84), wantVer = 4;
+      var pr = L.pronounce || {}, prSorted = {};
+      Object.keys(pr).sort().forEach(function (k) { prSorted[k] = pr[k]; });
+      var prOk = !!window.FABLE_PRONOUNCE && window.FABLE_PRONOUNCE[fid] === JSON.stringify(prSorted);
+      if (prOk) L.shots.forEach(function (sh) {
+        sh._beats.forEach(function (b, m) {
+          var k = F.filmBeatKey(sh.id, m), e = a[k];
+          if (!e || e.text !== b.say || !(d[k] > 0)) return;
+          var eProv = e.provider || 'kokoro';
+          if (eProv === 'command') {
+            if (cfg && cfg.provider === 'command' && e.profile === cfg.profile && e.fingerprint === cfg.fingerprint && Number(e.ver) === Number(cfg.ver)) {
+              D[k] = d[k]; AU[k] = e.file;
+            }
+          } else if (e.ver === wantVer && e.voice === wantVoice && Number(e.speed) === wantSpeed) {
+            D[k] = d[k]; AU[k] = e.file;
+          }
+        });
+      });
+      /* one look, two themes: day (riso) and night (riso-night). A --theme flag (t) wins over the film's own `theme` */
+      theme = theme || L.theme || 'riso';
+      theme = ({ day: 'riso', night: 'riso-night' })[theme] || theme;
+      return F.themes[theme] ? true : load('looks/riso/theme.js');
+    }).then(function () {
+      if (!F.themes[theme]) throw new Error('Fable: no theme "' + theme + '" | fix: theme is "day" or "night"');
+    });
+  }
+  /* every face loads before the first draw; a face the theme names that did not load fails the page (a film in a
+     system face would pass every check and look wrong). Cap heights measured before this are dropped. */
+  function fonts() {
+    var faces = []; document.fonts.forEach(function (f) { faces.push(f.load().catch(function () {})); });
+    return Promise.all(faces).then(function () { return document.fonts.ready; }).then(function () {
+      var miss = F.fontMissing(F.themes[theme]);
+      if (miss.length) throw new Error('Fable: font did not load: ' + miss.join(', ').replace(/'/g, '') + ' | fix: kit/vendor/fonts');
+      F.fontsReady();
+    });
+  }
+  function frames(k) { return new Promise(function (res) { (function f() { if (k-- <= 0) res(); else requestAnimationFrame(f); })(); }); }
+
+  /* draw shot i at a moment ({p} shot fraction, {t} seconds, or {beat} settled still) into ONE svg.
+     The live svg is patched in place: equal nodes are kept, so Chrome re-rasters only what changed.
+     Renderer speed-up: the "back" (paper + furniture, everything but defs and the shot group) is the same on most
+     frames; once tools/film.mjs has captured it as a lossless PNG (setBack), the back nodes are skipped (noBack)
+     and swapped for that image inside the same svg. Never used for draft frames or by the player. */
+  var backs = {}, shotBack = {};
+  function backOf(svg) {
+    var kids = Array.prototype.filter.call(svg.childNodes, function (k) { return k.nodeName !== 'defs' && !(k.classList && k.classList.contains('shot')); });
+    return { kids: kids, key: String(F.hash(kids.map(function (k) { return k.outerHTML || ''; }).join(''))) };
+  }
+  function draw(i, when, draft) {
+    var t0 = performance.now();
+    var cachedImg = !draft && backs.n && shotBack[i] ? backs[shotBack[i]] : null;
+    var r = F.filmShot(fid, i, theme, null, Object.assign({ draft: draft, noBack: !!cachedImg, durations: D, lint: false }, when));
+    var svg = r.S.svg, img = cachedImg;
+    if (!img && !draft && backs.n) {
+      var back = backOf(svg);
+      img = backs[back.key];
+      if (img) { shotBack[i] = back.key; back.kids.forEach(function (k) { svg.removeChild(k); }); }
+    }
+    if (img) {
+      var im = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      im.setAttribute('href', img); im.setAttribute('x', 0); im.setAttribute('y', 0); im.setAttribute('width', F.W); im.setAttribute('height', F.H);
+      im.setAttribute('preserveAspectRatio', 'none'); im.setAttribute('class', 'back');
+      svg.insertBefore(im, r.S.defs.nextSibling);
+    }
+    var fm = svg.outerHTML, ms = performance.now() - t0, same = fm === lastMarkup;
+    if (!same) {
+      if (cur && cur.parentNode) morph(cur, svg);
+      else { if (cur) cur.remove(); stage.appendChild(svg); cur = svg; }
+      lastMarkup = fm;
+    }
+    return { r: r, ms: ms, same: same, back: !!img };
+  }
+  function sameAttrs(a, b) {
+    if (a.attributes.length !== b.attributes.length) return false;
+    for (var k = 0; k < a.attributes.length; k++) { var at = a.attributes[k]; if (b.getAttribute(at.name) !== at.value) return false; }
+    return true;
+  }
+  function morph(a, b) {
+    if (a.isEqualNode(b)) return;
+    if (a.nodeType !== 1 || a.nodeName !== b.nodeName || !sameAttrs(a, b) || a.nodeName === 'text' || a.nodeName === 'foreignObject') {
+      a.parentNode.replaceChild(b, a); if (a === cur) cur = b; return;
+    }
+    var ka = Array.prototype.slice.call(a.childNodes), kb = Array.prototype.slice.call(b.childNodes), n = Math.min(ka.length, kb.length), i;
+    for (i = 0; i < n; i++) morph(ka[i], kb[i]);
+    for (i = n; i < ka.length; i++) a.removeChild(ka[i]);
+    for (i = n; i < kb.length; i++) a.appendChild(kb[i]);
+  }
+  function info() { var x = F.filmInfo(fid, D); x.theme = theme; x.filmTheme = L.theme || null; return x; }
+
+  function result(extra) {
+    var s = $('fable-result') || document.createElement('script');
+    s.type = 'application/json'; s.id = 'fable-result';
+    s.textContent = JSON.stringify(Object.assign(out, extra || {}));
+    document.body.appendChild(s); document.title = 'READY';
+  }
+
+  /* ------------------------------------------------------------ shot mode (renderer) */
+  function whenOf(p, o) {
+    o = o || {};
+    if (o.beat != null) return { beat: o.beat };
+    if (o.t != null) return { t: o.t };
+    return { p: p };
+  }
+  function startShot() {
+    window.__film = {
+      info: info,
+      setDurations: function (m) { D = m || {}; return info().total; },
+      frame: function (i, p, o) {
+        var d = draw(i, whenOf(p, o), o && o.draft);
+        var meta = { same: d.same, ms: +d.ms.toFixed(1), beat: d.r.beat, cam: d.r.cam };
+        if (d.same) return Promise.resolve(meta);
+        return document.fonts.ready.then(function () { return frames(1); }).then(function () { return meta; });
+      },
+      lint: function (i) { return F.filmLint(fid, i, theme, { durations: D }); },
+      lintBeat: function (i, m) { return F.filmBeatLint(fid, i, m, theme, { durations: D }); },
+      /* mark(i, t, shift): a hash of what shot i draws at t seconds (opacity, ids, clip URLs and the cue left out, camera on the group
+         itself left out); optional shift advances c.now alone to detect scene-clock motion in short beats (fable strip --moving) */
+      mark: function (i, t, shift) {
+        var o = { t: t, durations: D, lint: false };
+        if (shift != null) o.nowShift = shift;
+        var g = F.filmShot(fid, i, theme, null, o).S.svg.querySelector('g.shot');
+        if (g) { g = g.cloneNode(true); Array.prototype.forEach.call(g.querySelectorAll('g.cue'), function (n) { n.parentNode.removeChild(n); }); }   /* the cue moves; it shows nothing new */
+        return g ? String(F.hash(g.innerHTML.replace(/ opacity="[^"]*"/g, '').replace(/url\(#[^)]*\)/g, '').replace(/ id="[^"]*"/g, ''))) : '';
+      },
+      /* carry(i, t): how many c.carry glides are under way in shot i at t seconds (0 = none, or all have landed) */
+      carry: function (i, t) { return F.filmShot(fid, i, theme, null, { t: t, durations: D, lint: false }).carry || 0; },
+      /* back image cache: backKey(i) -> key of shot i's back; showBack(i) mounts the back alone (for a lossless
+         capture); setBack(key, dataUrl) stores it as a blob URL */
+      backKey: function (i) { var k = backOf(F.filmShot(fid, i, theme, null, { still: true, durations: D, lint: false }).S.svg).key; shotBack[i] = k; return { key: k, have: !!backs[k] }; },
+      showBack: function (i) {
+        var svg = F.filmShot(fid, i, theme, null, { still: true, durations: D, lint: false }).S.svg, b = backOf(svg);
+        Array.prototype.slice.call(svg.childNodes).forEach(function (k) { if (b.kids.indexOf(k) < 0 && k.nodeName !== 'defs') svg.removeChild(k); });
+        if (cur) cur.remove(); stage.appendChild(svg); cur = svg; lastMarkup = null;
+        return document.fonts.ready.then(function () { return frames(1); }).then(function () { return b.key; });
+      },
+      setBack: function (key, dataUrl) {
+        return fetch(dataUrl).then(function (r) { return r.blob(); }).then(function (bl) {
+          backs[key] = URL.createObjectURL(bl); backs.n = (backs.n || 0) + 1;
+          var im = new Image(); im.src = backs[key];
+          return im.decode().then(function () { return true; });
+        });
+      }
+    };
+    if (infoOnly) { out.ok = true; out.theme = theme; out.info = info(); return; }
+    var i = Q.get('i') != null ? F.filmIndex(L, +Q.get('i')) : F.filmIndex(L, sParam());
+    var when = Q.get('b') != null && /^\d+$/.test(Q.get('b')) ? { beat: Math.max(0, +Q.get('b') - 1) }
+      : Q.get('at') != null && Q.get('at') !== '' ? { t: +Q.get('at') }
+      : Q.get('p') != null && Q.get('p') !== '' ? { p: +Q.get('p') } : { p: null };
+    var d = draw(i, when, Q.get('draft') === '1');
+    Object.assign(out, { ok: true, film: fid, theme: theme, i: i, shot: i + 1, id: d.r.shot.id, n: d.r.n, p: d.r.p, t: d.r.t, beat: d.r.beat, nb: d.r.nb, dur: d.r.dur, ms: +d.ms.toFixed(1) });
+    if (Q.get('lint') !== '0') {
+      var l = when.beat != null ? F.filmBeatLint(fid, i, when.beat, theme, { durations: D }) : F.filmLint(fid, i, theme, { durations: D });
+      Object.assign(out, { issues: l.issues, allowed: l.allowed, warnings: l.warnings, box: l.box, words: l.words });
+    }
+  }
+  function sParam() {
+    var s = Q.get('s');
+    if (s == null || s === '') return 0;
+    if (/^\d+$/.test(s)) return Math.max(0, Math.min(L.shots.length - 1, +s - 1));
+    return s;
+  }
+
+  /* ------------------------------------------------------------ player (time = film seconds; one audio file per beat) */
+  var TL = null, B = [], st = { g: 0, playing: false, last: 0, slow: {}, k: -1 }, audio = new Audio(), au = { k: -1, ok: false, started: false };
+  audio.preload = 'auto';
+  audio.addEventListener('loadedmetadata', function () { au.ok = true; });
+  audio.addEventListener('error', function () { au.ok = false; });
+
+  function colours() {
+    var T = F.themes[theme], C = F.color, bg = C.mix(T.paper.color, '#000000', T.kind === 'dark' ? 0.25 : 0.16);
+    var fg = C.lum(bg) > 0.3 ? '#1d1a22' : '#f2eee8', r = document.documentElement.style;
+    r.setProperty('--bg', bg); r.setProperty('--fg', fg);
+    r.setProperty('--line', fg === '#1d1a22' ? 'rgba(29,26,34,0.35)' : 'rgba(242,238,232,0.35)');
+  }
+  function fit() {
+    var chrome = $('bar').offsetHeight + $('cap').offsetHeight + $('prog').offsetHeight + 3 * 10 + 28;
+    var s = Math.min((innerWidth - 24) / 1920, (innerHeight - chrome) / 1080);
+    document.documentElement.style.setProperty('--s', Math.max(0.05, s));
+  }
+  function fmtT(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+  function beatAt(g) { var k = 0; for (var j = 0; j < B.length; j++) if (B[j].abs <= g + 1e-6) k = j; return k; }
+  function setUrl() { try { var b = B[st.k], q = new URLSearchParams(location.search); q.set('t', theme); q.set('s', b.i + 1); q.set('b', b.m + 1); history.replaceState(null, '', '?' + q.toString()); } catch (e) { /* opaque origin */ } }
+
+  function paint() {
+    var k = beatAt(st.g), b = B[k], sh = TL.shots[b.i], t = Math.min(sh.dur, st.g - sh.start), first = st.slow[b.i] == null;
+    var draft = st.playing && !first && st.slow[b.i];
+    var d = draw(b.i, { t: t }, draft);
+    if (!draft) st.slow[b.i] = d.ms > 33;
+    if (k !== st.k) { st.k = k; syncChrome(); }
+    $('progFill').style.width = (100 * st.g / TL.total).toFixed(2) + '%';
+    $('prog').setAttribute('aria-valuenow', Math.round(100 * st.g / TL.total));
+    $('time').textContent = fmtT(st.g) + ' / ' + fmtT(TL.total);
+  }
+  function syncChrome() {
+    var b = B[st.k];
+    $('cap').textContent = b.say;
+    $('prev').disabled = st.k <= 0 && st.g - b.abs < 0.05; $('next').disabled = st.k >= B.length - 1;
+    Array.prototype.forEach.call($('dots').querySelectorAll('.shot'), function (grp, i) { grp.classList.toggle('cur', i === b.i); });
+    Array.prototype.forEach.call($('dots').querySelectorAll('button'), function (el, j) {
+      el.classList.toggle('done', j < st.k);
+      if (j === st.k) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
+    });
+    $('play').textContent = st.playing ? 'Pause' : 'Play';
+    $('play').setAttribute('aria-label', st.playing ? 'Pause' : 'Play');
+    stage.setAttribute('aria-label', 'Shot ' + (b.i + 1) + ' of ' + TL.n + ', beat ' + (b.m + 1) + ' of ' + TL.shots[b.i].nb + '. ' + b.say);
+    setUrl();
+  }
+  function audioFor(k) {
+    if (au.k === k) return;
+    audio.pause(); au = { k: k, ok: false, started: false };
+    var f = AU[B[k].key];
+    if (!f) return;
+    audio.src = (Q.get('out') || '').replace(/\/?$/, '/') + f;
+    audio.load();
+  }
+  function audioTick() {
+    var k = beatAt(st.g); audioFor(k);
+    var want = st.g - B[k].abs - B[k].lead;   /* the voice enters bt.lead after the beat, as in the built MP4 */
+    if (st.playing && au.ok && !au.started && want >= 0 && want < audio.duration) {
+      try { audio.currentTime = want; } catch (e) { /* not seekable yet */ }
+      var pr = audio.play(); if (pr && pr.catch) pr.catch(function () {});
+      au.started = true;
+    }
+  }
+  function seek(g) {
+    st.g = Math.max(0, Math.min(TL.total, g));
+    audio.pause(); au.started = false; au.k = -1; audioFor(beatAt(st.g));
+    paint(); syncChrome();
+  }
+  function goBeat(k) { k = Math.max(0, Math.min(B.length - 1, k)); seek(B[k].abs); }
+  function back() { var k = beatAt(st.g); if (st.g - B[k].abs > 1 || k === 0) goBeat(k); else goBeat(k - 1); }
+  function play(on) {
+    if (on && st.g >= TL.total - 1e-3) seek(0);
+    st.playing = on; st.last = performance.now();
+    if (!on) { audio.pause(); au.started = false; paint(); }   /* paused: full quality */
+    syncChrome();
+    if (on) requestAnimationFrame(tick);
+  }
+  function tick(now) {
+    if (!st.playing) return;
+    var k0 = beatAt(st.g);
+    st.g += Math.min(0.25, (now - st.last) / 1000); st.last = now;
+    if (st.g >= TL.total) { st.g = TL.total; st.playing = false; audio.pause(); paint(); syncChrome(); return; }
+    if (beatAt(st.g) !== k0) { audio.pause(); au.started = false; }
+    audioTick(); paint();
+    requestAnimationFrame(tick);
+  }
+  function startPlayer() {
+    TL = info();
+    TL.shots.forEach(function (s) { s.beats.forEach(function (b) { B.push({ i: s.i, m: b.m, abs: b.abs, lead: b.lead || 0, key: b.key, say: b.say }); }); });
+    colours();
+    var dots = $('dots');
+    TL.shots.forEach(function (s) {
+      var grp = document.createElement('span'); grp.className = 'shot'; grp.title = (s.i + 1) + '. ' + s.id;
+      s.beats.forEach(function (b) {
+        var el = document.createElement('button'); el.type = 'button';
+        el.setAttribute('aria-label', 'Shot ' + (s.i + 1) + ' beat ' + (b.m + 1)); el.title = (s.i + 1) + '.' + (b.m + 1) + '  ' + b.say;
+        el.addEventListener('click', function () { seek(b.abs); });
+        grp.appendChild(el);
+      });
+      dots.appendChild(grp);
+    });
+    $('prev').addEventListener('click', back);
+    $('next').addEventListener('click', function () { goBeat(beatAt(st.g) + 1); });
+    $('play').addEventListener('click', function () { play(!st.playing); });
+    stage.addEventListener('click', function () { play(!st.playing); });
+    $('prog').addEventListener('click', function (e) { var r = $('prog').getBoundingClientRect(); seek((e.clientX - r.left) / r.width * TL.total); });
+    document.addEventListener('keydown', function (e) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      var k = e.key, done = true, i = B[beatAt(st.g)].i;
+      if (k === ' ' || k === 'k') play(!st.playing);
+      else if (k === 'ArrowRight') goBeat(beatAt(st.g) + 1);
+      else if (k === 'ArrowLeft') back();
+      else if (k === 'PageDown' || k === 'ArrowDown') seek(TL.shots[Math.min(TL.n - 1, i + 1)].start);
+      else if (k === 'PageUp' || k === 'ArrowUp') seek(TL.shots[Math.max(0, i - 1)].start);
+      else if (k === 'Home') seek(0);
+      else if (k === 'End') goBeat(B.length - 1);
+      else done = false;
+      if (done) e.preventDefault();
+    });
+    addEventListener('resize', fit);
+    var i0 = F.filmIndex(L, sParam()), sh0 = TL.shots[i0], b0 = Q.get('b') != null ? Math.max(0, Math.min(sh0.nb - 1, (+Q.get('b') || 1) - 1)) : 0;
+    st.g = sh0.beats[b0].abs + (Q.get('p') != null && Q.get('b') == null ? Math.max(0, Math.min(1, +Q.get('p') || 0)) * sh0.dur : 0);
+    st.k = beatAt(st.g);
+    syncChrome(); fit(); audioFor(st.k); paint();
+    window.__fablePlayer = { state: function () { var b = B[beatAt(st.g)]; return { g: +st.g.toFixed(3), i: b.i, m: b.m, key: b.key, playing: st.playing, slow: st.slow, caption: $('cap').textContent, audio: { k: au.k, ok: au.ok, started: au.started, paused: audio.paused, time: +audio.currentTime.toFixed(3), src: audio.src.split('/').slice(-2).join('/') } }; } };   /* read-only, for tests */
+    out.ok = true; Object.assign(out, { film: fid, theme: theme, i: i0, n: TL.n, beats: B.length, total: TL.total, audio: Object.keys(AU).length });
+  }
+
+  /* window.LL: the whole film (or the picked shots) on one clock, for a frame renderer that asks for time t.
+     LL.renderAt(t, { reuse }) draws global frame round(t * fps) with the same shot/time mapping as tools/film.mjs
+     and answers { status: 'reused' } when the markup equals the frame drawn before it. */
+  function startLL() {
+    var C = window.FABLE_CLOUD || {}, FPS = C.fps || 30;
+    D = C.durations || {};
+    var inf = info(), pick = C.pick || inf.shots.map(function (s, i) { return i; });
+    var P = pick.map(function (i) { return inf.shots[i]; }), start = [], NF = 0;
+    var nf = P.map(function (s) { return Math.max(1, Math.round(s.dur * FPS)); });
+    nf.forEach(function (k, j) { start[j] = NF; NF += k; });
+    window.LL = {
+      ready: document.fonts.ready.then(function () { return true; }),
+      duration: NF / FPS, fps: FPS, frames: NF,
+      chapters: P.map(function (s) { return { id: s.id }; }),
+      renderAt: function (t, o) {
+        var g = Math.max(0, Math.min(NF - 1, Math.round(t * FPS))), j = 0;
+        while (j + 1 < P.length && start[j + 1] <= g) j++;
+        return window.__film.frame(P[j].i, null, { t: Math.min(P[j].dur, (g - start[j]) / FPS) })
+          .then(function (m) { return { status: m.same && o && o.reuse ? 'reused' : 'drawn' }; });
+      }
+    };
+  }
+
+  loadAll().then(fonts).then(function () {
+    try { if (shotMode) { startShot(); if (Q.get('ll') === '1') startLL(); } else startPlayer(); }
+    catch (e) {
+      out.error = String(e && e.stack || e);
+      stage.textContent = out.error; stage.style.color = '#fff'; stage.style.font = '28px monospace'; stage.style.whiteSpace = 'pre-wrap';
+    }
+    result();
+  }, function (e) { out.error = String(e && e.stack || e); stage.textContent = out.error; stage.style.color = '#fff'; result(); });
+})();
+</script></body></html>

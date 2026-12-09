@@ -1,0 +1,7 @@
+/* Fonts for the Fable kernel: only the faces the riso look uses (files in ../vendor/fonts). */
+@font-face { font-family: 'Big Shoulders Display'; font-weight: 900; src: url('../vendor/fonts/big-shoulders-display-900.woff2') format('woff2'); }
+@font-face { font-family: 'Space Grotesk'; font-weight: 600; src: url('../vendor/fonts/space-grotesk-600.woff2') format('woff2'); }
+html, body { margin: 0; padding: 0; background: #111; }
+#stage { width: 1920px; height: 1080px; overflow: hidden; position: relative; }
+#stage svg { display: block; }
+.katex { font-size: 1em !important; }

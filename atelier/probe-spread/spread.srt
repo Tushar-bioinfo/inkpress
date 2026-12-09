@@ -1,0 +1,195 @@
+1
+00:00:00,000 --> 00:00:05,200
+Two classes took the same quiz, and both averaged five out of ten.
+
+2
+00:00:05,200 --> 00:00:08,067
+Here are the five scores of the first class.
+
+3
+00:00:08,067 --> 00:00:10,333
+And here is the second class.
+
+4
+00:00:10,333 --> 00:00:15,533
+Each class balances at five, so the average cannot tell them apart.
+
+5
+00:00:15,533 --> 00:00:18,400
+But the first class strays much further from it.
+
+6
+00:00:18,400 --> 00:00:22,400
+So how do you put one number on that spread?
+
+7
+00:00:22,400 --> 00:00:24,767
+Take the first class on its own.
+
+8
+00:00:24,767 --> 00:00:28,167
+For every score, measure its gap from the average.
+
+9
+00:00:28,167 --> 00:00:30,667
+On the left the gaps are three and one.
+
+10
+00:00:30,667 --> 00:00:33,333
+On the right, one and three.
+
+11
+00:00:33,333 --> 00:00:36,300
+The easy idea is to average the gaps.
+
+12
+00:00:36,300 --> 00:00:39,867
+But left gaps count as minus and right gaps as plus,
+
+13
+00:00:39,867 --> 00:00:42,800
+So they cancel, and the total is zero.
+
+14
+00:00:42,800 --> 00:00:47,067
+Zero spread? You can see that is wrong.
+
+15
+00:00:47,067 --> 00:00:54,067
+Before I fix it, think: how could you stop the gaps cancelling?
+
+16
+00:00:54,067 --> 00:00:57,433
+Here is the trick: turn every gap into a square.
+
+17
+00:00:57,433 --> 00:01:00,067
+A gap of three makes a square of nine.
+
+18
+00:01:00,067 --> 00:01:03,200
+A gap of one makes a square of one.
+
+19
+00:01:03,200 --> 00:01:06,633
+The right side does the same: one, and nine.
+
+20
+00:01:06,633 --> 00:01:11,633
+A square is never negative, so now nothing can cancel.
+
+21
+00:01:11,633 --> 00:01:14,267
+Now pool all of that area together.
+
+22
+00:01:14,267 --> 00:01:17,967
+Nine and one and one and nine make twenty.
+
+23
+00:01:17,967 --> 00:01:20,633
+Share it evenly between the five scores.
+
+24
+00:01:20,633 --> 00:01:22,933
+Each one gets a square of four.
+
+25
+00:01:22,933 --> 00:01:27,367
+That average square has a name: the variance.
+
+26
+00:01:27,367 --> 00:01:30,833
+But four is an area, and you asked for a distance.
+
+27
+00:01:30,833 --> 00:01:33,067
+So take the side of that square.
+
+28
+00:01:33,067 --> 00:01:37,300
+Two. That is the standard deviation.
+
+29
+00:01:37,300 --> 00:01:41,600
+Lay it back on the scores: two steps either side of the average.
+
+30
+00:01:41,600 --> 00:01:46,700
+A typical score in this class sits about that far away.
+
+31
+00:01:46,700 --> 00:01:49,167
+Now test it on the second class.
+
+32
+00:01:49,167 --> 00:01:53,433
+Its squares are tiny: one, one, nothing, one, one.
+
+33
+00:01:53,433 --> 00:01:57,800
+They pool to four, and shared by five that is zero point eight.
+
+34
+00:01:57,800 --> 00:02:01,333
+The side of that square is about zero point nine.
+
+35
+00:02:01,333 --> 00:02:05,667
+Same average, but less than half the spread.
+
+36
+00:02:05,667 --> 00:02:10,467
+So the standard deviation is the side of the average square.
+
+37
+00:02:10,467 --> 00:02:12,967
+Here is the same thing in symbols.
+
+38
+00:02:12,967 --> 00:02:15,633
+This piece is the gap from the average.
+
+39
+00:02:15,633 --> 00:02:18,167
+Squaring it makes the square.
+
+40
+00:02:18,167 --> 00:02:20,133
+The sum pools the squares,
+
+41
+00:02:20,133 --> 00:02:22,500
+Dividing by n shares them out,
+
+42
+00:02:22,500 --> 00:02:25,700
+And the root takes the side.
+
+43
+00:02:25,700 --> 00:02:28,033
+One warning before you use it.
+
+44
+00:02:28,033 --> 00:02:30,967
+Move the top score from eight out to eighteen.
+
+45
+00:02:30,967 --> 00:02:34,500
+Its square swells to one hundred and twenty-one,
+
+46
+00:02:34,500 --> 00:02:37,333
+Out of a total of one hundred and sixty.
+
+47
+00:02:37,333 --> 00:02:41,467
+The deviation jumps from two to about five point seven.
+
+48
+00:02:41,467 --> 00:02:46,767
+Squaring lets one far value shout over all the others.
+
+49
+00:02:46,767 --> 00:02:51,700
+That is the standard deviation: the side of the average square.

@@ -1,0 +1,19 @@
+{
+  "knows": {
+    "molecules_in_random_motion": 2,
+    "concentration": 1,
+    "semipermeable_membrane": 0,
+    "solute": 0,
+    "osmotic_pressure": 0
+  },
+  "anchors": [
+    "kitchen salt water and cucumber slices"
+  ],
+  "prefers": [],
+  "confusions": [
+    "thinks salt pulls water across the membrane like a magnet instead of random collisions"
+  ],
+  "history": [],
+  "voice": null,
+  "theme": null
+}

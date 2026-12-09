@@ -1,0 +1,75 @@
+{
+  "series": "mod33",
+  "topic": "Screening Tests (Module 3.3)",
+  "toy": null,
+  "hero": null,
+  "episodes": [
+    {
+      "part": 1,
+      "id": "mod33-ep1",
+      "title": "Screening Tests: Four Counts, Four Measures",
+      "question": "How do four counts turn a screening test into sensitivity, specificity, and predictive values?",
+      "path": "films/mod33-ep1.js",
+      "status": "built",
+      "termsTaught": [
+        "secondary prevention",
+        "sensitivity",
+        "specificity",
+        "positive predictive value (PPV)",
+        "negative predictive value (NPV)",
+        "Type I error (FP)",
+        "Type II error (FN)",
+        "gold standard"
+      ],
+      "durationSec": 495
+    },
+    {
+      "part": 2,
+      "id": "mod33-ep2",
+      "title": "Why Prevalence Flips Predictive Value",
+      "question": "Why does changing disease prevalence flip PPV while sensitivity and specificity stay fixed?",
+      "path": "films/mod33-ep2.js",
+      "status": "built",
+      "termsTaught": [
+        "prevalence",
+        "pre-test probability",
+        "clinical case definition",
+        "confirmatory diagnosis",
+        "two-stage testing"
+      ],
+      "durationSec": 536
+    },
+    {
+      "part": 3,
+      "id": "mod33-3",
+      "title": null,
+      "question": "How does sliding a screening cutpoint trade sensitivity against specificity?",
+      "path": "films/mod33-3.js",
+      "status": "planned",
+      "termsTaught": [],
+      "durationSec": null
+    },
+    {
+      "part": 4,
+      "id": "mod33-4",
+      "title": null,
+      "question": "Why can a screening program look life-saving on paper without saving a single life?",
+      "path": "films/mod33-4.js",
+      "status": "planned",
+      "termsTaught": [],
+      "durationSec": null
+    }
+  ],
+  "openLoops": [
+    {
+      "text": "How does changing disease prevalence flip PPV while sensitivity and specificity stay fixed?",
+      "openedBy": 1,
+      "closedBy": 2
+    },
+    {
+      "text": "How does sliding a screening cutpoint trade sensitivity against specificity?",
+      "openedBy": 2,
+      "closedBy": null
+    }
+  ]
+}

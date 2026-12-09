@@ -25,7 +25,7 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - Proof to show: a before / after frame of one equation with per-term labels.
 
 ## 6. Chips, marks and late parts
-- What is wrong: the camera cuts chips (`L.chip`, a named tile) in the frame corners. `L.mark` draws behind `L.chip`. The `L.under` and `L.mark` boxes do not fit a part that is drawn later.
+- What is wrong: the camera cuts chips (`L.chip`, a named tile) in the frame corners. `L.mark` draws behind `L.chip`. Late-part mark boxes: partly fixed by `measure: true` (`fable/vis-cue`).
 - Proof to show: before / after frames for each of the three cases.
 
 ## 7. Time estimate of `fable plan`
@@ -80,3 +80,9 @@ Each item says what is wrong and what proof to show the owner before the branch 
 ## 20. `fable series publish`
 - What is wrong: a series has no publish step that joins its episodes into one page.
 - Proof to show: a published page of a 2-episode series.
+
+## 22. Left over from `fable/vis-cue`
+- Phrase-timed cues (`▸`): the cue moves once per beat, not at the word.
+- Violet `L.num` keeps its 6 / 5 px offset at small sizes.
+- Chips that grow to fit may overlap; no check sees it.
+- Proof to show: a before / after frame per case.

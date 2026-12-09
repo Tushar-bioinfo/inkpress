@@ -1,0 +1,173 @@
+// The film cue: the target picks the mark (text = underline, lines = stroke wash, else box wash), travel and
+// cross-fades between marks, spots that register themselves (L.table, L.eqRow), cue: false / a beat's name, the
+// cueMissing and cueSkipped checks, and the cue kept out of saidNotShown and fable strip --moving.   node test/cue.test.mjs
+// Needs Chrome (as smoke.sh does); skips with exit 0 when there is none. The throw-away project is made under
+// $FABLE_TMP or the system temp folder and removed at the end; nothing is written inside the plugin.
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync, copyFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
+let bad = 0, n = 0;
+function ok(cond, name, got) { n++; if (!cond) { bad++; console.log(`FAIL ${name}${got !== undefined ? ': got ' + JSON.stringify(got) : ''}`); } }
+
+const BASE = process.env.FABLE_TMP || tmpdir();
+mkdirSync(BASE, { recursive: true });
+const PROJ = mkdtempSync(join(BASE, 'fable-cue-'));
+mkdirSync(join(PROJ, 'films'), { recursive: true });
+/* the host film glides an underline from term to term (for __film.mark); the other films are defined on the page */
+writeFileSync(join(PROJ, 'films', 'cuehost.js'), `(function () {
+  Fable.film({ id: 'cuehost', name: 'Host', shots: [{ id: 'a', scene: 's', draw: function (S, c) {
+    var L = Fable.look, row = L.eqRow(S, ['A', 'v', '=', '\\\\lambda', 'v'], 960, 540, { size: 200 });
+    ['eq:A', 'eq:v1', 'eq:eq', 'eq:lam', 'eq:v2'].forEach(function (nm, k) { c.part(nm, function () { row[k].draw(); }); });
+  }, beats: [{ say: 'This is the matrix A.', show: 'eq', focus: 'eq:A' }, { say: 'It acts on the vector v.', focus: 'eq:v1' }] }] });
+})();`);
+
+/* page side: films for the checks and small readers of the cue layer */
+const LIB = `(function () {
+  var F = window.Fable, L = F.themes.riso.look;
+  function tri(S, c) {   /* an equation, an arrow, a chip and a table: one part each */
+    c.part('eq', function () { L.eq(S, 'A v = \\\\lambda v', 560, 220, { size: 96 }); });
+    c.part('arrow', function () { L.arrow(S, 1100, 380, 1500, 200, { color: 'a2' }); });
+    c.part('chip', function () { L.chip(S, 'stage', 560, 520, { size: 56 }); });
+    c.part('tb', function () { L.table(S, { cols: ['hours', 'score'], rows: [[2, 52], [4, 61], [9, 90]], cx: 1300, cy: 720, size: 48 }).draw(); });
+    c.part('row', function () { L.eqRow(S, ['a', '+', 'b', '=', 'c'], 560, 880, { size: 96 }).draw(); });
+  }
+  var B = function (say, o) { return Object.assign({ say: say }, o || {}); };
+  window.__cue = {
+    tri: tri,
+    def: function (id, extra, beats, shotExtra) {
+      if (F.films[id]) return id;
+      F.film(Object.assign({ id: id, name: id, shots: [Object.assign({ id: 'a', scene: 's', draw: tri, beats: beats }, shotExtra || {})] }, extra || {}));
+      return id;
+    },
+    B: B,
+    at: function (id, o) { return F.filmShot(id, 0, o.theme || 'riso', null, Object.assign({ lint: false }, o)); },
+    layer: function (res) {
+      var g = res.S.svg.querySelector('g.shot > g.cue');
+      if (!g) return null;
+      var runs = Array.prototype.filter.call(g.querySelectorAll('g'), function (x) { return x.querySelector('path'); });
+      return { first: g.parentNode.firstChild === g, runs: runs.map(function (r) {
+        var p = r.querySelector('path');
+        return { op: r.getAttribute('opacity') ? +r.getAttribute('opacity') : 1, fill: p.getAttribute('fill'), stroke: p.getAttribute('stroke'), cap: p.getAttribute('stroke-linecap'),
+          paths: r.querySelectorAll('path').length, d: p.getAttribute('d') };
+      }) };
+    },
+    cueTimes: function (id) { var tl = F.filmTimeline(id); return tl.runs.reduce(function (a, r) { return a.concat(r.ev.filter(function (e) { return e.kind === 'cue'; }).map(function (e) { return e.t; })); }, []); }
+  };
+})()`;
+
+const { launch } = await import(pathToFileURL(join(PLUGIN, 'kit', 'tools', 'chrome.mjs')).href);
+const T = await import(pathToFileURL(join(PLUGIN, 'kit', 'tools', 'film.mjs')).href);
+let chrome = true;
+try {
+  const b = await launch();
+  try {
+    const { pg } = await T.loadFilm(b, T.filmPaths(PROJ, 'cuehost'), { silent: true });
+    await pg.eval(LIB);
+    const ev = (src) => pg.eval(`(function () { var K = window.__cue, F = window.Fable; ${src} })()`);
+
+    /* ---------------- (1) the class picks the mark */
+    let r = await ev(`var id = K.def('cls', {}, [K.B('One two three four five.', { show: ['eq', 'arrow', 'chip', 'tb', 'row'], focus: 'eq' }),
+        K.B('Six seven eight nine ten.', { focus: 'arrow' }), K.B('One two three four five.', { focus: 'chip' }), K.B('Six seven eight nine ten.', { focus: 'tb' })]);
+      var out = {};
+      [0, 1, 2, 3].forEach(function (m) { var res = K.at(id, { beat: m }), l = K.layer(res); out[m] = { cue: res.cue, layer: l }; });
+      return out;`);
+    ok(r[0].cue && r[0].cue.cls === 'text', 'class: an L.eq part is text', r[0].cue);
+    ok(r[1].cue && r[1].cue.cls === 'stroke', 'class: an L.arrow part is stroke (its head fill does not count)', r[1].cue);
+    ok(r[2].cue && r[2].cue.cls === 'region', 'class: an L.chip part is region', r[2].cue);
+    ok(r[3].cue && r[3].cue.cls === 'region', 'class: a drawn L.table is region', r[3].cue);
+    const t0 = r[0].layer, t1 = r[1].layer, t2 = r[2].layer;
+    ok(t0 && t0.first && t0.runs.length === 1 && t0.runs[0].fill.toLowerCase() === '#ff4f8b' && t0.runs[0].op === 1 && !t0.runs[0].stroke, 'mark: text = one flat pink path, first child of the shot group', t0);
+    ok(t2 && t2.runs.length === 1 && t2.runs[0].op > 0.05 && t2.runs[0].op < 0.3 && !t2.runs[0].stroke, 'mark: region = one low-opacity fill', t2);
+    ok(t1 && t1.runs.length === 1 && t1.runs[0].cap === 'round' && t1.runs[0].fill === 'none' && t1.runs[0].op < 0.3, 'mark: a line = one round-capped low-opacity stroke', t1);
+
+    /* ---------------- (2) travel: underline glides to underline; underline to wash cross-fades, never morphs */
+    r = await ev(`var id = K.def('trav', {}, [K.B('One two three four five.', { show: ['eq', 'chip', 'row'], focus: 'row:0' }),
+        K.B('Six seven eight nine ten.', { focus: 'row:2' }), K.B('One two three four five.', { focus: 'chip' }), K.B('Six seven eight nine ten.', { focus: 'row:4' })]);
+      var ts = K.cueTimes(id), out = { ts: ts, glide: [], mix: [], back: [] };
+      function bar(t) { var res = K.at(id, { t: t }), l = K.layer(res); var m = l && l.runs[0].d.match(/^M([\\d.-]+)/); return { mode: res.cue && res.cue.mode, x: m ? +m[1] : null, runs: l ? l.runs.length : 0 }; }
+      [0, 0.06, 0.12, 0.2, 0.3, 0.42, 0.6].forEach(function (d) { out.glide.push(bar(ts[1] + d)); });
+      [0.12, 0.2, 0.35, 0.6].forEach(function (d) { var res = K.at(id, { t: ts[2] + d }), l = K.layer(res); out.mix.push({ mode: res.cue.mode, cls: res.cue.cls, from: res.cue.from, runs: l ? l.runs.map(function (x) { return x.op; }) : [] }); });
+      [0.12, 0.35].forEach(function (d) { var res = K.at(id, { t: ts[3] + d }), l = K.layer(res); out.back.push({ mode: res.cue.mode, runs: l ? l.runs.map(function (x) { return x.op; }) : [] }); });
+      return out;`);
+    const xs = r.glide.map((g) => g.x);
+    ok(r.glide.slice(0, 6).every((g) => g.mode === 'glide' && g.runs === 1) && xs.every((x, k) => k === 0 || x >= xs[k - 1] - 0.01) && xs[5] - xs[0] > 50, 'travel: text to text glides; the bar x moves one way over 0.42 s', r.glide);
+    ok(Math.abs(xs[5] - xs[6]) < 0.01, 'travel: the bar rests after 0.42 s', xs);
+    ok(r.mix[0].mode === 'fade' && r.mix[0].cls === 'region' && r.mix[0].from === 'text' && r.mix[0].runs.length === 2, 'mixed: underline to wash at 0.12 s = two marks (the old fades, the new enters)', r.mix[0]);
+    ok(r.mix[2].runs.length === 1 && r.mix[3].runs.length === 1 && r.mix.every((m) => m.mode !== 'glide'), 'mixed: one mark after 0.30 s; never a glide between a bar and a box', r.mix);
+    ok(r.back[0].mode === 'fade' && r.back[0].runs.length === 2 && r.back[1].runs.length === 1, 'mixed: wash to underline = the wash fades, the underline draws in', r.back);
+
+    /* ---------------- (3) spots */
+    r = await ev(`var id = K.def('spots', {}, [K.B('One two three four five.', { show: ['eq', 'tb', 'row'], focus: 'tb', cue: 'tb:col:0' }),
+        K.B('Six seven eight nine ten.', { cue: 'tb:row:1' }), K.B('One two three four five.', { cue: 'tb:cell:1,0' }), K.B('Six seven eight nine ten.', { focus: 'row', cue: 'row:2' }),
+        K.B('One two three four five.', { cue: 'tb:col:9' })]);
+      var res = K.at(id, { beat: 0 }), names = Object.keys(res.S.spots), out = { names: names, cues: [] };
+      [0, 1, 2, 3].forEach(function (m) { var q = K.at(id, { beat: m }); out.cues.push(q.cue && { name: q.cue.name, cls: q.cue.cls }); });
+      out.lint = F.filmBeatLint(id, 0, 4, 'riso').issues;
+      out.ok = F.filmBeatLint(id, 0, 1, 'riso').issues;
+      return out;`);
+    ok(['tb:col:0', 'tb:row:1', 'tb:cell:1,0', 'tb:head', 'row:2'].every((k) => r.names.includes(k)), 'spots: tb:col:0, tb:row:1, tb:cell:1,0, tb:head and eqRow row:2 register themselves', r.names);
+    ok(r.cues[0].cls === 'region' && r.cues[1].name === 'tb:row:1' && r.cues[2].cls === 'region' && r.cues[3].cls === 'text', 'spots: a beat cue aims at them (table places wash, eqRow terms underline)', r.cues);
+    ok(r.lint.length === 1 && r.lint[0].rule === 'cueMissing' && /names in this shot: .*tb:col:0/.test(r.lint[0].fix) && r.ok.length === 0, "cueMissing: cue 'tb:col:9' fails, with the names in this shot", r.lint);
+
+    /* ---------------- (4) off */
+    r = await ev(`var beats = function (o) { return [K.B('One two three four five.', Object.assign({ show: ['eq', 'chip'], focus: 'eq' }, o || {})), K.B('Six seven eight nine ten.', { focus: 'chip' })]; };
+      function has(id, m) { return !!K.layer(K.at(id, { beat: m == null ? 0 : m })); }
+      var out = {};
+      out.film = has(K.def('offF', { cue: false }, beats()));
+      out.shot = has(K.def('offS', {}, beats(), { cue: false }));
+      out.beat = has(K.def('offB', {}, beats({ cue: false })));
+      out.name = has(K.def('offN', { cue: false }, beats({ cue: 'eq' })));
+      out.on = has(K.def('onA', { cue: false }, beats(), { cue: true }));
+      out.nul = has(K.def('offNull', {}, [K.B('One two three four five.', { show: ['eq', 'chip'], focus: 'eq' }), K.B('Six seven eight nine ten.', { focus: null })]), 1);
+      out.three = has(K.def('off3', {}, [K.B('One two three four five.', { show: ['eq', 'chip', 'arrow'], focus: ['eq', 'chip', 'arrow'] })]));
+      out.big = has(F.films.offBig ? 'offBig' : (F.film({ id: 'offBig', name: 'b', shots: [{ id: 'a', draw: function (S, c) { c.part('p', function () { Fable.look.block(S, 200, 150, 1500, 800, { color: 'a2', tone: 0.2 }); }); }, beats: [K.B('One two three four five.', { show: 'p', focus: 'p' })] }] }), 'offBig'));
+      out.bigWarn = F.filmBeatLint(F.films.offBigN ? 'offBigN' : (F.film({ id: 'offBigN', name: 'b', shots: [{ id: 'a', draw: function (S, c) { c.part('p', function () { Fable.look.block(S, 200, 150, 1500, 800, { color: 'a2', tone: 0.2 }); }); }, beats: [K.B('One two three four five.', { show: 'p', focus: 'p', cue: 'p' })] }] }), 'offBigN'), 0, 0, 'riso').warnings.map(function (w) { return w.rule; });
+      out.card = has(F.films.offCard ? 'offCard' : (F.film({ id: 'offCard', name: 'c', shots: [{ id: 'a', card: true, say: 'A card here.', focus: 'x', draw: function (S, c) { c.part('x', function () { Fable.look.card(S, ['Card']); }); } }] }), 'offCard'));
+      return out;`);
+    ok(!r.film && !r.shot && !r.beat, 'off: cue: false on the film, the shot or the beat draws no g.cue', r);
+    ok(r.name && r.on, "off: a beat's name under a film set to false still draws; a shot's cue: true turns it back on", r);
+    ok(!r.nul && !r.three && !r.big && !r.card, 'no cue: focus null, 3 lit parts, a footprint over 45 % of the frame, a card shot', r);
+    ok(r.bigWarn.includes('cueSkipped'), 'cueSkipped: a named cue over 45 % of the frame warns', r.bigWarn);
+
+    /* ---------------- (5) still safe: saidNotShown and fable strip --moving do not see the cue */
+    r = await ev(`var sb = function () { return [K.B('One two three four five.', { show: ['eq', 'chip'], focus: 'eq' }), K.B('Now we multiply the matrix.', { focus: 'chip' })]; };
+      var on = K.def('sayOn', {}, sb()), off = K.def('sayOff', { cue: false }, sb());
+      function w(id) { return F.filmBeatLint(id, 0, 1, 'riso').warnings.map(function (x) { return x.rule; }).sort().join(','); }
+      var ts = K.cueTimes('cuehost');
+      return { on: w(on), off: w(off), m1: __film.mark(0, ts[1] + 0.1), m2: __film.mark(0, ts[1] + 0.3), glide: K.at('cuehost', { t: ts[1] + 0.1 }).cue };`);
+    ok(r.on === r.off, 'saidNotShown: the same warnings with the cue on and off', r);
+    ok(r.glide && r.glide.mode === 'glide' && r.m1 === r.m2, 'mark(): equal at two moments inside a glide (fable strip --moving)', r);
+
+    /* ---------------- (6) wrong forms fail at load */
+    r = await ev(`function err(def) { try { F.film(def); return 'no throw'; } catch (e) { return e.message; } }
+      var d = function (S, c) { c.part('x', function () { Fable.look.label(S, 'x', 960, 540); }); };
+      return { list: err({ id: 'bad1', shots: [{ id: 'a', draw: d, beats: [{ say: 'x', cue: ['a', 'b'] }] }] }),
+        num: err({ id: 'bad2', shots: [{ id: 'a', draw: d, beats: [{ say: 'x', cue: 3 }] }] }),
+        film: err({ id: 'bad3', cue: 'x', shots: [{ id: 'a', draw: d, say: 'x' }] }),
+        shot: err({ id: 'bad4', shots: [{ id: 'a', draw: d, cue: 'x', beats: [{ say: 'x' }] }] }) };`);
+    ok(/cue must be false or one name/.test(r.list) && /cue must be false or one name/.test(r.num), "load: cue: ['a', 'b'] and cue: 3 on a beat fail with the allowed forms", r);
+    ok(/cue must be true or false here/.test(r.film) && /cue must be true or false here/.test(r.shot), "load: cue: 'x' on a film or a shot with beats fails", r);
+  } finally { await b.close(); }
+} catch (e) {
+  if (e && e.constructor && e.constructor.name === 'EnvError') { chrome = false; console.log(`cue test: skipped, no Chrome (${String(e.message).split('|')[0].trim()})`); }
+  else { bad++; console.log('FAIL cue in Chrome: ' + (e && e.stack || e)); }
+}
+
+/* ---------------- (7) every example film: 0 fails and the same warnings as before the cue */
+if (chrome) {
+  const EXPECT = { eigenvectors: { fail: 0, warn: ['offCentre', 'tooSmall', 'offCentre', 'tooSmall', 'offCentre', 'offCentre'] } };
+  for (const [id, want] of Object.entries(EXPECT)) {
+    copyFileSync(join(PLUGIN, 'examples', id + '.js'), join(PROJ, 'films', id + '.js'));
+    const p = spawnSync(process.execPath, [join(PLUGIN, 'bin', 'fable'), 'check', id, '--dir', PROJ, '--verbose'], { encoding: 'utf8', env: { ...process.env, FABLE_VOICE_PROVIDER: 'kokoro' } });
+    const outp = (p.stdout || '') + (p.stderr || '');
+    const fails = (outp.match(/^\s+\S+ \S+ FAIL /gm) || []).length, warns = [...outp.matchAll(/^\s+\S+ \S+ WARN (\w+)/gm)].map((m) => m[1]);
+    ok(p.status === 0 && fails === want.fail && JSON.stringify(warns) === JSON.stringify(want.warn), `examples/${id}: ${want.fail} fails and the same warnings`, { status: p.status, fails, warns, tail: outp.split('\n').slice(-6) });
+  }
+}
+if (!process.env.FABLE_KEEP) rmSync(PROJ, { recursive: true, force: true }); else console.log(PROJ);
+console.log(chrome ? `cue test: ${n - bad}/${n} pass` : 'cue test: 0 run (no Chrome)');
+process.exit(bad ? 1 : 0);

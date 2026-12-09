@@ -669,7 +669,20 @@
       var cs = [];
       if (head && o.header !== false) cs = cs.concat(rowCells(-1));
       for (var r = 0; r < nr; r++) if (!(o.skip && o.skip.indexOf(r) >= 0)) cs = cs.concat(rowCells(r));
-      return group(cs, out).draw(o);
+      var bb = group(cs, out).draw(o);
+      /* inside c.part('tb', ...) the table's places are cue places (washes): tb:col:<c> (c = -1 the index), tb:row:<r>,
+         tb:cell:<r>,<c>, tb:head */
+      if (S.partName && S.spot) {
+        var nm = S.partName, dx = o.dx || 0, dy = o.dy || 0, sk = o.skip || [], mv = function (b) { return G.box(b.x + dx, b.y + dy, b.w, b.h); }, so = { as: 'region', size: sz };
+        for (var c = idx ? -1 : 0; c < nc; c++) S.spot(nm + ':col:' + c, mv(out.col(c).box), so);
+        for (var r2 = 0; r2 < nr; r2++) {
+          if (sk.indexOf(r2) >= 0) continue;
+          S.spot(nm + ':row:' + r2, mv(out.row(r2).box), so);
+          for (var c2 = idx ? -1 : 0; c2 < nc; c2++) S.spot(nm + ':cell:' + r2 + ',' + c2, mv(cell(r2, c2).box), so);
+        }
+        if (head && o.header !== false) S.spot(nm + ':head', mv(out.headerBox), so);
+      }
+      return bb;
     };
     return out;
   };
@@ -723,12 +736,23 @@
     var asc = Math.max.apply(null, m.map(function (q) { return q.asc; })), desc = Math.max.apply(null, m.map(function (q) { return q.h - q.asc; }));
     var base = cy + (asc - desc) / 2;
     var total = m.reduce(function (a, q, i) { return a + q.w + (i && !hang[i] ? gap : 0); }, 0), x = cx - total / 2;
-    return terms.map(function (t, i) {
+    var list = terms.map(function (t, i) {
       if (i && !hang[i]) x += gap;
       var x0 = x, q = m[i], tx = src[i]; x += q.w;
       return { tex: t, box: G.box(x0, base - q.asc, q.w, q.h),
         draw: function (oo) { oo = oo || {}; return L.eq(S, tx, x0, base, { size: size, anchor: 'start', baseline: 'alphabetic', color: oo.color || o.color, bold: bold, on: oo.on }); } };
     });
+    /* list.draw(o): every term; inside c.part('eq', ...) the terms are cue places eq:0 .. eq:n-1 (underlined) */
+    list.draw = function (oo) {
+      var bb = null;
+      list.forEach(function (it, i) {
+        var b = it.draw(oo);
+        bb = bb ? union(bb, b) : b;
+        if (S.partName && S.spot) S.spot(S.partName + ':' + i, b, { as: 'text', size: size, math: true });
+      });
+      return bb;
+    };
+    return list;
   };
 
   /* a filled area: flat plate, or a halftone of the ink when tone < 1 */
@@ -858,8 +882,9 @@
     var ang = Math.atan2(end[1] - pre[1], end[0] - pre[0]), sp = 0.42, sd = o.seed || seedOf('ar', x1, y1);
     var col = isPink(S, c) ? 'a1' : 'a2';
     if (shaft.length > 1) S.stroke(shaft, { pen: penFor(S, c, w), color: col, seed: sd, lint: o.lint });
+    if (S.cuePaths) S.cuePaths.push({ pts: pts, w: w });   /* the film cue follows the whole arrow, tail to tip */
     S.shape([end, [end[0] - hs * Math.cos(ang - sp), end[1] - hs * Math.sin(ang - sp)], [end[0] - hs * 0.78 * Math.cos(ang), end[1] - hs * 0.78 * Math.sin(ang)], [end[0] - hs * Math.cos(ang + sp), end[1] - hs * Math.sin(ang + sp)]],
-      { fill: flat(S, c), stroke: false, smooth: false, seed: sd + 'h' });
+      { fill: flat(S, c), stroke: false, smooth: false, seed: sd + 'h', cue: false });
     var bb = G.bbox(pts.concat([[end[0] - hs, end[1] - hs], [end[0] + hs * 0.2, end[1] + hs * 0.2]]));
     return G.box(bb.x, bb.y, bb.w, bb.h);
   };
@@ -1559,6 +1584,103 @@
     };
   }
   T.fills = Object.assign({}, T.fills, { body: fillFn('flat'), part: fillFn('flat'), block: fillFn('flat'), tint: fillFn('tint'), tone: fillFn('tint'), shade: fillFn('shade'), absent: fillFn('absent') });
+
+  /* ------------------------------------------------------------------ the cue
+     Th.film.cue(S, state): the kernel says where and when (state.mode appear | glide | fade | out; state.to / state.from
+     = footprints { cls, shapes: [{ type: 'box', box } | { type: 'line', pts, w, lw }], box, single, size }; state.box =
+     the travelling box; state.t = s since this cue event, state.u = travel 0..1, state.land = s since landing); this
+     look says how it prints. The class of the target picks the mark:
+       text    an underline: a thin flat bar of the pink plate on the text's own box, 6 to 10 px (4.5 % of its height)
+       region  a wash of the hi ink through the pink plate's grain on the box: lands at 0.22, rests at 0.14
+       stroke  the same wash along the line (w + 28, round caps)
+     Underline and wash never morph into each other: the old mark fades in place while the new one enters its own way.
+     Every wash tone is capped so the words on it keep contrast 4.5 (3 for words of 60 px and over). It draws no text
+     and no linted line. */
+  var CUET = { slideRest: 0.14, slideMid: 0.10, slideLand: 0.22, slideSettle: 0.8, fadeOut: 0.25, fadeIn: 0.30,
+    ruleK: 0.045, ruleMin: 6, ruleMax: 10, ruleIn: 0.3, ruleGap: 0.5, nightGain: 2.2 };
+  L.cueTune = CUET;
+  function ez(x) { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); }
+  function sm(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
+  function lerp(a, b, k) { return a + (b - a) * k; }
+  function blendC(a, b, mode) {
+    var A = C.parse(a), B = C.parse(b);
+    return C.hex([0, 1, 2].map(function (i) {
+      var x = A[i], y = B[i];
+      return mode === 'darken' ? Math.min(x, y) : mode === 'lighten' ? Math.max(x, y) : mode === 'screen' ? 255 - (255 - x) * (255 - y) / 255 : x * y / 255;
+    }));
+  }
+  function cueCol(S) { return pal(S).night ? N_HI : PINK; }
+  /* the palest-or-equal tone that keeps the look's word ink legible on the wash (as legible() does for the table) */
+  function cueCap(S, t, size) {
+    var P = pal(S), need = (size != null && size >= 60 ? 3 : 4.5) + 0.3, on = blendC(P.paper, cueCol(S), P.dk);
+    while (t > 0.02 && C.contrast(P.ink, C.mix(P.paper, on, Math.min(1, washTone(t)))) < need) t -= 0.01;
+    return t;
+  }
+  function n1c(v) { return (Math.round(v * 10) / 10).toFixed(1); }
+  function bbOf(shapes) {
+    var bb = null;
+    shapes.forEach(function (sh) {
+      var q = sh.type === 'box' ? sh.box : (function () { var r = G.bbox(sh.pts); return G.box(r.x - sh.w / 2, r.y - sh.w / 2, r.w + sh.w, r.h + sh.w); })();
+      bb = bb ? union(bb, G.box(q.x, q.y, q.w, q.h)) : G.box(q.x, q.y, q.w, q.h);
+    });
+    return bb;
+  }
+  function markup(shapes, color, seed) {
+    return shapes.map(function (sh, j) {
+      if (sh.type === 'box') return sh.box.w > 0.5 && sh.box.h > 0.5 ? '<path d="' + G.poly(cut(sh.box.x, sh.box.y, sh.box.w, sh.box.h, seed + j), true) + '" fill="' + color + '"/>' : '';
+      return sh.pts.length > 1 ? '<path d="' + G.smooth(sh.pts) + '" fill="none" stroke="' + color + '" stroke-width="' + n1c(sh.w) + '" stroke-linecap="round" stroke-linejoin="round"/>' : '';
+    }).join('');
+  }
+  /* one wash: every shape in ONE run, so where two shapes meet the ink prints once */
+  function wash(S, shapes, tone, size, seed) {
+    if (!shapes || !shapes.length) return;
+    var t = cueCap(S, tone * (pal(S).night ? CUET.nightGain : 1), size);
+    if (!(t >= 0.008)) return;
+    var mk = markup(shapes, cueCol(S), seed);
+    if (mk) S.raw(mk, { tex: 'washP', blend: pal(S).dk, alpha: Math.round(Math.min(1, washTone(t)) * 1000) / 1000, bb: bbOf(shapes) });
+  }
+  /* the underline of each text box: flat pink plate, on the text's own box, half its height under it */
+  function ruleShapes(shapes) {
+    return shapes.filter(function (sh) { return sh.type === 'box'; }).map(function (sh) {
+      var b = sh.box, h = Math.max(CUET.ruleMin, Math.min(CUET.ruleMax, b.h * CUET.ruleK));
+      return { type: 'box', box: G.box(b.x, b.y + b.h + h * CUET.ruleGap, b.w, h) };
+    });
+  }
+  function drawIn(shapes, k) {
+    if (k >= 0.999) return shapes;
+    return shapes.map(function (sh) { return { type: 'box', box: G.box(sh.box.x, sh.box.y, sh.box.w * k, sh.box.h) }; });
+  }
+  function rule(S, shapes, alpha, seed) {
+    if (!shapes.length || !(alpha >= 0.01)) return;
+    var mk = markup(shapes, PINK, seed);
+    if (mk) S.raw(mk, { tex: 'inkP', blend: pal(S).dk, alpha: alpha < 0.999 ? Math.round(alpha * 1000) / 1000 : undefined, bb: bbOf(shapes) });
+  }
+  function shapesOf(f, box) { return f.single && box ? [{ type: 'box', box: box }] : f.shapes; }
+  function slideRestAt(land) { return land < 0 ? CUET.slideLand : lerp(CUET.slideLand, CUET.slideRest, sm(land / CUET.slideSettle)); }
+  /* a mark leaving (fades in place) and a mark arriving (draws in, or fades in), each in its own class */
+  function leave(S, f, shapes, age, t, size) {
+    var k = 1 - ez(t / CUET.fadeOut);
+    if (f.cls === 'text') rule(S, ruleShapes(shapes), k, 'cr0');
+    else wash(S, shapes, slideRestAt(age - CUET.fadeIn) * k, size, 'cw0');
+  }
+  function arrive(S, f, shapes, t, size) {
+    if (f.cls === 'text') rule(S, drawIn(ruleShapes(shapes), ez(t / CUET.ruleIn)), 1, 'cr1');
+    else wash(S, shapes, t < CUET.fadeIn ? CUET.slideLand * ez(t / CUET.fadeIn) : slideRestAt(t - CUET.fadeIn), size, 'cw1');
+  }
+  function cueDraw(S, st) {
+    var f1 = st.to, fr = st.from;
+    if (st.mode === 'glide') {
+      var sh1 = shapesOf(f1, st.box);
+      if (f1.cls === 'text') { rule(S, ruleShapes(sh1), 1, 'cr'); return; }
+      var d0 = slideRestAt(fr.age - st.travel), tone = st.u < 1 ? (st.u < 0.5 ? lerp(d0, CUET.slideMid, st.u / 0.5) : lerp(CUET.slideMid, CUET.slideLand, (st.u - 0.5) / 0.5)) : slideRestAt(st.land);
+      wash(S, sh1, tone, Math.min(st.size || 1e9, fr.foot.size || 1e9), 'cs');
+      return;
+    }
+    if (fr && fr.foot) leave(S, fr.foot, shapesOf(fr.foot, fr.box), fr.age, st.t, fr.foot.size);
+    if (f1) arrive(S, f1, shapesOf(f1, st.box), st.t, st.size);
+  }
+  T.film = Object.assign({}, T.film, { cue: cueDraw });
+  TN.film = Object.assign({}, TN.film, { cue: cueDraw });
 
   T.look = L;
   TN.look = L;

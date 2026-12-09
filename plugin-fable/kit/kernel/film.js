@@ -45,13 +45,22 @@
   var LIMIT = { words: 6, cardWords: 5, floor: 40, dx: 170, dy: 120, hFrac: 0.45, wFrac: 0.45, say: 24,
     topVisible: 5, topLit: 2, lean: 1.3, zMin: 1, zMax: 3, dim: 0.3, walk: 0.48, cells: 30, cellWords: 3, solid: 0.5 };
   F.filmLimits = LIMIT;
-  var FILM_KEYS = ['id', 'name', 'theme', 'voice', 'speed', 'pace', 'seed', 'furniture', 'allow', 'series', 'part', 'use', 'pronounce', 'shots'];
-  var SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'think', 'card', 'allow', 'furniture', 'beats'];
-  var SHORT_SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'think', 'card', 'allow', 'furniture', 'say', 'show', 'hide', 'focus', 'cam', 'set', 'pause'];
-  var BEAT_KEYS = ['say', 'show', 'hide', 'focus', 'cam', 'set', 'pause', 'allow'];
+  var FILM_KEYS = ['id', 'name', 'theme', 'voice', 'speed', 'pace', 'seed', 'furniture', 'allow', 'series', 'part', 'use', 'pronounce', 'cue', 'shots'];
+  var SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'think', 'card', 'allow', 'furniture', 'cue', 'beats'];
+  var SHORT_SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'think', 'card', 'allow', 'furniture', 'cue', 'say', 'show', 'hide', 'focus', 'cam', 'set', 'pause'];
+  var BEAT_KEYS = ['say', 'show', 'hide', 'focus', 'cam', 'set', 'pause', 'allow', 'cue'];
   var SHORT_KEYS = ['say', 'show', 'hide', 'focus', 'cam', 'set', 'pause'];
   var CAM_KEYS = ['on', 'fit', 'z'];
   var CX = 960, CY = 540;
+  /* the cue: a second, lighter mark that says "the voice is here now". The kernel says where and when (footprints,
+     travel, timing); the look says how it prints (Th.film.cue(S, state)). The target picks the mark: text and math an
+     underline, lines a wash along the stroke, anything else a wash on its box. lead = seconds before the voice. */
+  var CUE = { travel: 0.42, lead: 0.20, far: 900, flip: 3, area: 0.45, maxParts: 2, maxLines: 3, maxStrokes: 6, pad: 0.12, strokePad: 28, boxPad: 14, mathInset: 0.13 };
+  F.filmCue = CUE;
+  function cueFlag(v, where) {
+    if (v === undefined || typeof v === 'boolean') return v;
+    throw new Error(where + ": cue must be true or false here (a beat takes cue: 'name' or cue: false)");
+  }
 
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined; }
@@ -167,7 +176,10 @@
   function normBeat(b, where) {
     checkKeys(b, BEAT_KEYS, where, 'beat');
     var p = normPause(b.pause, where);
+    if (b.cue !== undefined && b.cue !== false && !(typeof b.cue === 'string' && b.cue))
+      throw new Error(where + ": cue must be false or one name ('eq:2', 'tb:col:0', a part or a c.spot name)");
     return {
+      cue: b.cue,
       say: capFirst(String(b.say == null ? '' : b.say).trim()),
       show: keyList(b.show, where, 'show') || [], hide: keyList(b.hide, where, 'hide') || [],
       hasFocus: has(b, 'focus') || b.focus === null, focus: keyList(b.focus, where, 'focus'),
@@ -187,6 +199,7 @@
     checkKeys(def, FILM_KEYS, 'Fable.film "' + def.id + '"', 'film');
     if (!def.shots || !def.shots.length) throw new Error('Fable.film "' + def.id + '": needs shots');
     def.allow = allowList(def.allow, 'Fable.film "' + def.id + '"');
+    def.cue = cueFlag(def.cue, 'Fable.film "' + def.id + '"');
     var fw = 'Fable.film "' + def.id + '"';
     if (def.series != null && (typeof def.series !== 'string' || !/^[\w-]+$/.test(def.series))) throw new Error(fw + ': series must be a slug (letters, digits, - or _), as in series/<slug>.json');
     if (def.part != null && !(Number.isInteger(+def.part) && +def.part >= 1)) throw new Error(fw + ': part must be an episode number 1, 2, 3 ...');
@@ -213,6 +226,8 @@
       seen[sh.id] = true;
       var where = 'Fable.film "' + def.id + '" shot "' + sh.id + '"';
       sh.allow = allowList(sh.allow, where);
+      var shortCue = sh.beats == null && typeof sh.cue === 'string' ? sh.cue : undefined;   /* a one-beat shot: a name is its beat's */
+      sh.cue = cueFlag(shortCue !== undefined ? undefined : sh.cue, where);
       if (sh.think != null && (!(typeof sh.think === 'number' && isFinite(sh.think) && sh.think >= 0))) throw new Error(where + ': think must be seconds >= 0');
       if (sh.beats != null) {
         if (!Array.isArray(sh.beats) || !sh.beats.length) throw new Error(where + ': beats must be a non-empty list');
@@ -225,6 +240,7 @@
         checkKeys(sh, SHORT_SHOT_KEYS, where, 'shot');
         var one = {};
         SHORT_KEYS.forEach(function (k) { if (has(sh, k) || (k === 'focus' && sh.focus === null)) one[k] = sh[k]; });
+        if (shortCue !== undefined) one.cue = shortCue;
         sh._beats = [normBeat(one, where)];
       }
     });
@@ -537,7 +553,7 @@
     /* Pass 3: finalize shot start/off and scene events */
     var at = 0, shots = [];
     rawShots.forEach(function (rs) {
-      var last = rs.runObj, i = rs.i;
+      var last = rs.runObj, i = rs.i, csh = L.shots[i], cueOff = !!csh.card || csh.cue === false || (L.cue === false && csh.cue !== true);
       var s = { i: i, id: rs.id, scene: rs.scene, run: last.k, off: last.len, start: at, dur: rs.dur, hold: rs.hold, beats: rs.beats };
       last.shots.push(i); last.len += rs.dur;
       rs.beats.forEach(function (bt) {
@@ -548,6 +564,18 @@
         if (b.cam) last.ev.push(Object.assign({ kind: 'cam', cam: b.cam }, base));
         b.set.forEach(function (x) { last.ev.push(Object.assign({ kind: 'set', key: x.key, to: x.to, over: x.over, as: x.as, after: x.after }, base)); });
         if (b.hide.length || b.show.length || (b.hasFocus && b.focus)) last.legacy = false;
+        /* cue events: the mark sets off CUE.lead s before the voice (the beat's voice starts bt.lead after the beat).
+           A beat's name always draws; false turns it off; else a focus change moves it, unless the film or shot is off */
+        var aStart = te + (bt.lead || 0) - CUE.lead, ce = null;
+        if (typeof b.cue === 'string' && !csh.card) ce = { t: aStart, target: { name: b.cue } };
+        else if (b.cue === false) ce = { t: aStart, target: null };
+        else if (cueOff) { if (bt.m === 0) ce = { t: te, target: null }; }
+        else if (b.hasFocus) ce = { t: aStart, target: b.focus ? { keys: b.focus } : null };
+        if (ce) {
+          var ct = Math.max(ce.t, last.cueT == null ? 0 : last.cueT + 0.02, 0);
+          last.cueT = ct;
+          last.ev.push({ kind: 'cue', t: ct, i: i, m: bt.m, target: ce.target });
+        }
       });
       shots.push(s);
       at += rs.dur;
@@ -572,7 +600,7 @@
             pauseName: b.b.pauseName || null, pauseTier: b.pauseTier || null, pauseSource: b.pauseSource || null,
             pauseNote: b.pauseNote || null, ignoredPause: b.ignoredPause || null, byMin: !!b.byMin,
             targetHeard: b.targetHeard, heardGap: b.heardGap,
-            show: b.b.show, hide: b.b.hide, focus: b.b.hasFocus ? b.b.focus : undefined, cam: b.b.cam, set: b.b.set, allow: b.b.allow };
+            show: b.b.show, hide: b.b.hide, focus: b.b.hasFocus ? b.b.focus : undefined, cam: b.b.cam, set: b.b.set, allow: b.b.allow, cue: b.b.cue };
         }) };
     });
     return { id: L.id, name: L.name, theme: L.theme || null, voice: L.voice || null, speed: L.speed || null, pace: L.pace || 'adaptive', pronounce: L.pronounce || null, allow: L.allow || [], n: shots.length,
@@ -698,6 +726,155 @@
     return out;
   }
 
+  /* ------------------------------------------------------------------ the cue */
+  /* what each part and spot looks like to the cue at the settled end of beat m (cached per page). A footprint is
+     { cls, shapes, box, single, size, name }:
+       text    a part that drew only text (no line, no fill), on 1 to 3 lines: one box per line, KaTeX inset by
+               0.13 x size top and bottom, no padding (the underline sits on the text's own box)
+       stroke  1 to 6 lines and no fill (a shaft inside its arrow's full path dropped): each line as a fat round-capped
+               stroke (w + 28), and a name drawn in the same part as a tight padded box
+       region  anything else: the part box + 14 px
+     Spots: a box from a text call (kind 'text') is text, another box a region, points or { pts, w } a stroke;
+     S.spot(name, v, { as }) can say which. */
+  var CUEM = {};
+  function padB(b, p) { return F.geo.box(b.x - p, b.y - p, b.w + 2 * p, b.h + 2 * p); }
+  function lineBoxes(list) {
+    var lines = [];
+    list.forEach(function (b) {
+      for (var j = 0; j < lines.length; j++) {
+        var l = lines[j], ov = Math.min(l.y + l.h, b.y + b.h) - Math.max(l.y, b.y);
+        if (ov > 0.5 * Math.min(l.h, b.h)) { lines[j] = union(l, b); return; }
+      }
+      lines.push(F.geo.box(b.x, b.y, b.w, b.h));
+    });
+    return lines.sort(function (a, b) { return a.y - b.y; });
+  }
+  function partFoot(S, p) {
+    var tbs = [], size = null, k;
+    for (k = p.t0; k < p.t1; k++) {
+      var tx = S.texts[k], bb = tx.bb, ins = tx.math ? CUE.mathInset * tx.size : 0;
+      tbs.push(F.geo.box(bb.x, bb.y + ins, bb.w, Math.max(2, bb.h - 2 * ins)));
+      size = size == null ? tx.size : Math.min(size, tx.size);
+    }
+    var paths = (S.cuePaths || []).slice(p.cp0 || 0, p.cp1 || 0).map(function (q) { return { pts: q.pts, w: q.w, bb: F.geo.bbox(q.pts), len: F.geo.len(q.pts) }; });
+    paths = paths.filter(function (q, j) {          /* a path that lies inside a longer one (an arrow's shaft inside its full path) */
+      return !paths.some(function (o2, j2) {
+        return j2 !== j && o2.len > q.len + 1 && q.bb.x >= o2.bb.x - 3 && q.bb.y >= o2.bb.y - 3 && q.bb.x + q.bb.w <= o2.bb.x + o2.bb.w + 3 && q.bb.y + q.bb.h <= o2.bb.y + o2.bb.h + 3;
+      });
+    });
+    var fills = 0;
+    for (k = p.fl0; k < p.fl1; k++) if (S.fills[k] && S.fills[k].cue !== false) fills++;
+    var lines = tbs.length ? lineBoxes(tbs) : [];
+    if (tbs.length && !paths.length && !fills && lines.length <= CUE.maxLines)
+      return { cls: 'text', shapes: lines.map(function (b) { return { type: 'box', box: b }; }), size: size };
+    if (paths.length && paths.length <= CUE.maxStrokes && !fills) {
+      var shapes = paths.map(function (q) { return { type: 'line', pts: q.pts, w: q.w + CUE.strokePad, lw: q.w }; });
+      if (tbs.length) { var tb = tbs.reduce(function (a, b) { return union(a, b); }, null), tp = 0.5 * CUE.pad * tb.h; shapes.push({ type: 'box', box: padB(tb, tp) }); }
+      return { cls: 'stroke', shapes: shapes, size: size };
+    }
+    return p.box ? { cls: 'region', shapes: [{ type: 'box', box: padB(p.box, CUE.boxPad) }], size: size } : null;
+  }
+  function spotFoot(sp) {
+    var v = sp.v, as = sp.as;
+    if (Array.isArray(v) && v.length && Array.isArray(v[0])) v = { pts: v, w: 8 };
+    if (v && v.pts) return { cls: 'stroke', shapes: [{ type: 'line', pts: v.pts, w: (v.w || 8) + CUE.strokePad, lw: v.w || 8 }], size: sp.size };
+    if (Array.isArray(v)) v = { x: v[0], y: v[1], w: v[2], h: v[3] };
+    if (!v || v.w == null || !isFinite(+v.x + +v.y + +v.w + +v.h)) return null;
+    var cls = as || (v.kind === 'text' ? 'text' : 'region'), size = sp.size != null ? sp.size : v.size, b = F.geo.box(+v.x, +v.y, +v.w, +v.h);
+    if (cls === 'text' && (sp.math || v.math) && size) { var ins = CUE.mathInset * size; b = F.geo.box(b.x, b.y + ins, b.w, Math.max(2, b.h - 2 * ins)); }
+    return { cls: cls === 'stroke' ? 'region' : cls, shapes: [{ type: 'box', box: b }], size: size != null ? size : null };
+  }
+  function measureCue(L, Th, tl, i, m) {
+    var key = L.id + '|' + Th.id + '|' + tl.sig + '|' + i + '|' + m;
+    if (CUEM[key]) return CUEM[key];
+    var s = tl.shots[i], b = s.beats[m], T = m === s.beats.length - 1 ? s.dur : b.start + b.dur;
+    var r = render(L, Th, tl, i, { T: T, upto: m, settle: true, measure: true }), S = r.S, out = { parts: {}, spots: {} };
+    function shown(name) { return !name || r.st.vis(name).vis; }
+    r.rec.parts.forEach(function (p) {
+      var f = partFoot(S, p);
+      if (!f) return;
+      var e = out.parts[p.name];
+      if (e) { e.list.push(f); }
+      else out.parts[p.name] = { list: [f], tie: p.tie, vis: shown(p.name) };
+    });
+    Object.keys(S.spots || {}).forEach(function (nm) { var sp = S.spots[nm], f = spotFoot(sp); if (f) { f.vis = shown(sp.part); out.spots[nm] = f; } });
+    CUEM[key] = out;
+    return out;
+  }
+  function shapesBox(shapes) {
+    var bb = null;
+    shapes.forEach(function (sh) {
+      if (sh.type === 'box') bb = union(bb, sh.box);
+      else { var q = F.geo.bbox(sh.pts); bb = union(bb, padB(F.geo.box(q.x, q.y, q.w, q.h), sh.w / 2)); }
+    });
+    return bb;
+  }
+  /* the footprint of a cue event, or null (no cue). why: 'missing' (no such name drawn), 'area' (over 45 % of the frame),
+     'many' (more than 2 parts) */
+  function cueFoot(L, Th, tl, e, why) {
+    why = why || {};
+    if (!e || !e.target) return null;
+    var M = measureCue(L, Th, tl, e.i, e.m), tg = e.target, list = [], one = tg.name || (tg.keys && tg.keys.length === 1 ? tg.keys[0] : null);
+    if (one && M.spots[one] && M.spots[one].vis) list = [M.spots[one]];       /* a spot by its exact name first, then parts */
+    else {
+      var keys = tg.keys || [tg.name], names = Object.keys(M.parts).filter(function (nm) { return matchesAny(nm, keys) && M.parts[nm].vis && !M.parts[nm].tie; });
+      if (!names.length) { why.missing = true; return null; }
+      if (names.length > CUE.maxParts) { why.many = true; return null; }
+      names.forEach(function (nm) { list = list.concat(M.parts[nm].list); });
+    }
+    var cls = list.every(function (f) { return f.cls === list[0].cls; }) ? list[0].cls : 'region', shapes = [], size = null;
+    list.forEach(function (f) { shapes = shapes.concat(f.shapes); if (f.size != null) size = size == null ? f.size : Math.min(size, f.size); });
+    if (cls === 'text') { shapes = lineBoxes(shapes.map(function (q) { return q.box; })).map(function (b) { return { type: 'box', box: b }; }); if (shapes.length > CUE.maxLines) cls = 'region'; }
+    if (cls === 'stroke' && shapes.filter(function (q) { return q.type === 'line'; }).length > CUE.maxStrokes) cls = 'region';
+    if (cls === 'region') shapes = list.map(function (f) { return { type: 'box', box: f.cls === 'region' ? f.shapes[0].box : padB(shapesBox(f.shapes), CUE.boxPad) }; });
+    if (!shapes.length) { why.missing = true; return null; }
+    var bb = shapesBox(shapes);
+    if (!bb || bb.w * bb.h > CUE.area * F.W * F.H) { why.area = true; return null; }
+    var single = shapes.length === 1 && shapes[0].type === 'box';
+    return { cls: cls, shapes: shapes, box: single ? shapes[0].box : bb, single: single, size: size, name: tg.name || (tg.keys || []).join(',') };
+  }
+  function lerpBox(a, b, k) { return F.geo.box(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.w + (b.w - a.w) * k, a.h + (b.h - a.h) * k); }
+  /* glide only between two single boxes of one class (underline to underline, wash to wash), near and of like shape */
+  function glideOK(a, b) {
+    if (!a || !b || !a.single || !b.single || a.cls !== b.cls) return false;
+    var A = a.box, B = b.box, d = Math.hypot(A.cx - B.cx, A.cy - B.cy), ra = A.w / Math.max(1, A.h), rb = B.w / Math.max(1, B.h);
+    return d <= CUE.far && Math.max(ra / rb, rb / ra) <= CUE.flip;
+  }
+  /* the cue of this frame: the look draws it (Th.film.cue(S, state)) in a <g class="cue"> under every part of the shot.
+     state = { mode: appear | glide | fade | out, from: { foot, box, age } | null, to: footprint | null, box (the travelling
+     box), t (s since this cue event), u (travel 0..1), e (eased), land (s since landing), travel, size }; every footprint
+     has cls 'text' | 'stroke' | 'region' */
+  function drawCue(L, Th, tl, S, st, sh) {
+    if (sh.card || !Th.film || typeof Th.film.cue !== 'function') return null;
+    var evs = st.evs.filter(function (e) { return e.kind === 'cue'; }).sort(function (a, b) { return a.t - b.t; });
+    if (!evs.length) return null;
+    var foots = evs.map(function (e) { return cueFoot(L, Th, tl, e); }), glide = foots.map(function (f, j) { return j > 0 && glideOK(foots[j - 1], f); });
+    function boxAt(j, t) {
+      var f = foots[j];
+      if (!f) return null;
+      if (!glide[j]) return f.box;
+      var from = boxAt(j - 1, evs[j].t), u = clamp((t - evs[j].t) / CUE.travel, 0, 1);
+      return from ? lerpBox(from, f.box, 1 - Math.pow(1 - u, 3)) : f.box;
+    }
+    var k = evs.length - 1, cur = evs[k], T = st.Trun, f1 = foots[k], f0 = k > 0 ? foots[k - 1] : null, tt = T - cur.t, u = clamp(tt / CUE.travel, 0, 1);
+    var from = f0 ? { foot: f0, box: boxAt(k - 1, cur.t), age: cur.t - evs[k - 1].t, cls: f0.cls } : null;
+    var mode = !f1 ? (from ? 'out' : 'none') : !from ? 'appear' : glide[k] ? 'glide' : 'fade';
+    if (mode === 'none' || (mode === 'out' && tt >= CUE.travel)) return null;
+    var state = { mode: mode, from: from, to: f1, cls: f1 ? f1.cls : null, t: tt, u: u, e: 1 - Math.pow(1 - u, 3), land: tt - CUE.travel, travel: CUE.travel,
+      box: f1 ? boxAt(k, T) : null, size: f1 ? f1.size : null, settle: st.settle };
+    var g = S.push({ cls: 'cue' }), rs = S.seedScope('cue');
+    try { S.quiet(function () { Th.film.cue(S, state); }); }
+    finally { rs(); S.pop(); }
+    if (!g.firstChild) { g.parentNode.removeChild(g); return null; }
+    return { mode: mode, cls: state.cls, from: from ? from.cls : null, u: +u.toFixed(3), t: +tt.toFixed(3), name: f1 ? f1.name : null };
+  }
+  /* the names a beat's cue can take in this frame (spots first, then parts) */
+  function cueNames(S, rec) {
+    var out = Object.keys(S.spots || {}).filter(function (nm) { var sp = S.spots[nm]; return !sp.part || rec.parts.some(function (p) { return p.name === sp.part && p.vis; }); });
+    rec.parts.forEach(function (p) { if (p.vis && out.indexOf(p.name) < 0) out.push(p.name); });
+    return out;
+  }
+
   /* ------------------------------------------------------------------ c */
   function makeC(S, L, sh, s, st, o, rec, Th, tl) {
     var T = o.T, dur = s.dur, p = clamp(T / dur, 0, 1), settle = !!o.settle, measureMode = !!o.measure;
@@ -738,6 +915,9 @@
       return out;
     };
     c.v = function (key, init) { return st.v(key, init); };
+    /* c.spot(name, box | [[x, y], ...] | { pts, w }, { as, size }): a named place the cue can aim at (not a part:
+       nothing is lit by it). A box from a text call is a text place (underline), another box a region (wash) */
+    c.spot = function (name, b, so) { S.spot(String(name), b, so); return b; };
     c.carry = function (from, to, q) {
       rec.carried = true;
       if (q == null) {
@@ -796,13 +976,13 @@
       }
       var g = S.push({ cls: 'part', alpha: alpha < 0.9995 ? +alpha.toFixed(3) : null });
       g.setAttribute('data-part', name);
-      var restore = S.seedScope(scope + '/part:' + name), saved = [curScope, path, counters];
-      curScope = scope + '/part:' + name; path = []; counters = [0]; inPart = name;
-      var t0 = S.texts.length, s0 = S.strokes.length, g0 = S.solids.length, fl0 = S.fills ? S.fills.length : 0, stop = S.track(), out, bb = null;
+      var restore = S.seedScope(scope + '/part:' + name), saved = [curScope, path, counters, S.partName];
+      curScope = scope + '/part:' + name; path = []; counters = [0]; inPart = name; S.partName = name;   /* kit calls register spots under it */
+      var t0 = S.texts.length, s0 = S.strokes.length, g0 = S.solids.length, fl0 = S.fills ? S.fills.length : 0, cp0 = S.cuePaths ? S.cuePaths.length : 0, stop = S.track(), out, bb = null;
       try { out = fn(q, S, c); }
-      finally { inPart = null; curScope = saved[0]; path = saved[1]; counters = saved[2]; restore(); bb = stop(); S.pop(); }
+      finally { inPart = null; curScope = saved[0]; path = saved[1]; counters = saved[2]; S.partName = saved[3]; restore(); bb = stop(); S.pop(); }
       if (wipeK < 1 && po.wipe) clip(g, bb, wipeK, po.wipe);
-      rec.parts.push({ name: name, top: topOf(name), box: bb, t0: t0, t1: S.texts.length, s0: s0, s1: S.strokes.length, g0: g0, g1: S.solids.length, fl0: fl0, fl1: S.fills ? S.fills.length : 0, alpha: alpha, fade: fade, lit: litT, vis: vis, tie: tie, revealT: revealT });
+      rec.parts.push({ name: name, top: topOf(name), box: bb, t0: t0, t1: S.texts.length, s0: s0, s1: S.strokes.length, g0: g0, g1: S.solids.length, fl0: fl0, fl1: S.fills ? S.fills.length : 0, cp0: cp0, cp1: S.cuePaths ? S.cuePaths.length : 0, alpha: alpha, fade: fade, lit: litT, vis: vis, tie: tie, revealT: revealT });
       return out;
     };
     function clip(g, bb, k, dir) {
@@ -869,10 +1049,12 @@
     rec.c0 = S.texts.length; rec.cs0 = S.strokes.length; rec.cg0 = S.solids.length; rec.fc0 = S.fills.length;
     var stop = S.track(), rd = S.seedScope(st.run.scope);
     S.push({ cls: 'shot', transform: tf });
-    try { sh.draw(S, c); } finally { rd(); rec.box = stop(); S.pop(); S.push = push0; S.pop = pop0; }
+    /* the cue first: its footprints come from measure renders of this shot, which must not run after the real draw
+       (a draw may keep state of its own); its group is the first child of the shot group, under every part */
+    try { if (!o.measure && !o.noCue) rec.cue = drawCue(L, Th, tl, S, st, sh); sh.draw(S, c); } finally { rd(); rec.box = stop(); S.pop(); S.push = push0; S.pop = pop0; }
     rec.c1 = S.texts.length; rec.cs1 = S.strokes.length; rec.cg1 = S.solids.length; rec.fc1 = S.fills.length;
     if (!o.measure) S.finish();
-    return { L: L, S: S, st: st, c: c, rec: rec, warnings: warnings, s: s, sh: sh };
+    return { L: L, S: S, st: st, c: c, rec: rec, warnings: warnings, s: s, sh: sh, tl: tl };
   }
 
   /* ------------------------------------------------------------------ lint of one drawn frame */
@@ -1159,6 +1341,15 @@
         if (newEqSteps >= 2) warn.push({ rule: 'eqDump', steps: newEqSteps });
       }
     }
+    /* cueMissing (fail): the beat names a cue that is not drawn here; cueSkipped (warn): it is, but covers > 45 % of
+       the frame (or more than 2 parts), so no cue is drawn. Settled frames only. */
+    if (!opts.only && r.c.still && typeof bt.b.cue === 'string' && !sh.card) {
+      var cnames = cueNames(S, rec), why = {}, ci = r.s.i;
+      if (cnames.indexOf(bt.b.cue) < 0 && !cnames.some(function (nm) { return matches(nm, bt.b.cue); }))
+        out.push({ rule: 'cueMissing', cue: bt.b.cue, fix: 'nothing by that name here; names in this shot: ' + (cnames.slice(0, 12).join(', ') || 'none (draw a c.part, or c.spot a place)') });
+      else if (!cueFoot(r.L, Th, r.tl, { i: ci, m: r.c.beat, target: { name: bt.b.cue } }, why) && (why.area || why.many))
+        warn.push({ rule: 'cueSkipped', cue: bt.b.cue, note: why.area ? 'covers over 45 % of the frame' : 'names more than 2 parts' });
+    }
     var issues = [], allowed = [], warns = [];
     out.forEach(function (x) { (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(x); });
     warn.forEach(function (x) { (allow.indexOf(x.rule) >= 0 ? allowed : warns).push(x); });   /* plugin: allow also quiets a warning */
@@ -1187,7 +1378,7 @@
     else if (mount === undefined) document.body.appendChild(r.S.svg);
     var res = { S: r.S, dur: s.dur, i: i, n: L.shots.length, p: clamp(o.T / s.dur, 0, 1), t: o.T, beat: r.c.beat, nb: s.beats.length, shot: r.sh,
       run: s.run, scene: s.scene, camZ: +r.st.cam.z.toFixed(3), cam: [+r.st.cam.x.toFixed(1), +r.st.cam.y.toFixed(1), +r.st.cam.z.toFixed(3)],
-      focus: r.st.focus, carry: r.c.gliding || 0, parts: r.rec.parts.map(function (p) { return { name: p.name, alpha: +p.alpha.toFixed(3), lit: p.lit, vis: p.vis }; }) };
+      focus: r.st.focus, carry: r.c.gliding || 0, cue: r.rec.cue || null, parts: r.rec.parts.map(function (p) { return { name: p.name, alpha: +p.alpha.toFixed(3), lit: p.lit, vis: p.vis }; }) };
     if (opts.lint === false) { res.issues = []; res.allowed = []; res.warnings = r.warnings; res.words = []; res.screen = []; return res; }
     var l = frameLint(r, Th, { only: opts.only || null, cross: !!opts.cross });
     return Object.assign(res, { issues: l.issues, allowed: l.allowed, warnings: l.warnings, words: l.words, screen: l.screen, box: l.box, top: l.top, topLit: l.topLit, present: l.present, newEqSteps: l.newEqSteps });
@@ -1287,6 +1478,7 @@
     if (acts.length && !(bt.b.show || []).length && !(bt.b.hide || []).length && !bt.b.set.length && !moving) {
       var mark = function (f) {
         var g = F.filmShot(filmId, i, themeId, null, { t: t0 + f * td, durations: opts.durations, lint: false }).S.svg.querySelector('g.shot');
+        if (g) { g = g.cloneNode(true); Array.prototype.forEach.call(g.querySelectorAll('g.cue'), function (n) { n.parentNode.removeChild(n); }); }   /* the cue moves; it shows nothing new */
         return g ? g.innerHTML.replace(/ opacity="[^"]*"/g, '').replace(/url\(#[^)]*\)/g, '').replace(/ id="[^"]*"/g, '') : '';
       };
       var m0 = mark(0.31);              /* three uneven moments: a medium that loops cannot look the same at all of them */

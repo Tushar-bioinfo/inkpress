@@ -261,11 +261,14 @@
   };
 
   F.stage = function (opts) {
-    var T = opts.theme, S = { theme: T, seed: opts.seed || 1, W: F.W, H: F.H, texts: [], strokes: [], solids: [], fills: [], geo: G, meta: opts.meta || {}, draft: !!opts.draft };
+    var T = opts.theme, S = { theme: T, seed: opts.seed || 1, W: F.W, H: F.H, texts: [], strokes: [], solids: [], fills: [], cuePaths: [], spots: {}, partName: null, geo: G, meta: opts.meta || {}, draft: !!opts.draft };
     var svg = el('svg', { xmlns: NS, viewBox: '0 0 ' + F.W + ' ' + F.H, width: F.W, height: F.H });
     var defs = el('defs', {}, svg);
     var parent = svg, run = null, runs = [], uid = 0, autoSeed = 0, stack = [];
     S.svg = svg; S.defs = defs;
+    /* S.spot(name, box | [[x, y], ...] | { pts, w }, { as: 'text' | 'stroke' | 'region', size, math }): a named place
+       the film cue can aim at; kit calls register theirs under the part they are drawn in (S.partName) */
+    S.spot = function (name, v, o) { o = o || {}; S.spots[String(name)] = { v: v, as: o.as, size: o.size, math: !!o.math, part: S.partName }; return v; };
 
     function col(c) { if (!c) return T.ink.ink; return c.charAt(0) === '#' || c.indexOf('rgb') === 0 || c === 'none' ? c : (T.ink[c] || c); }
     S.col = col;
@@ -419,6 +422,7 @@
       }
       grow(r, G.bbox(P), w + amp * 2 + 6);
       if (o.lint !== false && w >= 1.5) S.strokes.push({ pts: P, w: w, dash: !!o.dash });
+      if (w >= 1.5 && o.cue !== false) S.cuePaths.push({ pts: P, w: w });   /* the shape a film cue follows (any line, linted or not) */
       return P;
     };
     S.line = function (x1, y1, x2, y2, o) { return S.stroke([[x1, y1], [x2, y2]], o); };
@@ -480,7 +484,7 @@
       if (Array.isArray(spec)) { spec.forEach(function (s) { S.fill(shape, s, o); }); return; }
       if (spec.kind === 'none') return;
       var color = col(spec.color), bb = shape.bb, seed = nextSeed(o.seed), clipId = null;
-      if (bb && bb.w > 0 && bb.h > 0 && (spec.alpha == null || spec.alpha >= 0.05)) S.fills.push({ color: String(color).toLowerCase(), area: bb.w * bb.h, w: bb.w, h: bb.h, x: bb.x, y: bb.y, rect: !!o.rect });
+      if (bb && bb.w > 0 && bb.h > 0 && (spec.alpha == null || spec.alpha >= 0.05)) S.fills.push({ color: String(color).toLowerCase(), area: bb.w * bb.h, w: bb.w, h: bb.h, x: bb.x, y: bb.y, rect: !!o.rect, cue: o.cue === false ? false : undefined });
       var blend = spec.blend !== undefined ? spec.blend : (T.blend || null);
       var plain = spec.kind === 'flat' || spec.kind === 'tint', alpha = spec.alpha;
       if (spec.kind === 'tint') alpha = Math.round(clamp(spec.tone == null ? 0.3 : +spec.tone, 0.02, 1) * (alpha == null ? 1 : alpha) * 1000) / 1000;
@@ -515,7 +519,7 @@
         S.fill({ d: d, bb: bb }, sh.fill, { seed: o.seed != null ? o.seed + 'sh' : null });
         S.pop();
       }
-      if (o.fill) S.fill({ d: d, bb: bb }, o.fill, { color: o.fillColor, seed: o.seed != null ? o.seed + 'f' : null, rect: o.rect });
+      if (o.fill) S.fill({ d: d, bb: bb }, o.fill, { color: o.fillColor, seed: o.seed != null ? o.seed + 'f' : null, rect: o.rect, cue: o.cue });
       if (o.stroke !== false) S.stroke(pts, { pen: o.pen || 'outline', color: o.color, w: o.w, close: closed, seed: o.seed, dash: o.dash, wobble: o.wobble, lint: o.lint, alpha: o.alpha, minPts: o.minPts });
       return G.box(bb.x, bb.y, bb.w, bb.h);
     };

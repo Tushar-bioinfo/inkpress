@@ -232,12 +232,13 @@
       },
       lint: function (i) { return F.filmLint(fid, i, theme, { durations: D }); },
       lintBeat: function (i, m) { return F.filmBeatLint(fid, i, m, theme, { durations: D }); },
-      /* mark(i, t, shift): a hash of what shot i draws at t seconds (opacity, ids and clip URLs left out, camera on the group
+      /* mark(i, t, shift): a hash of what shot i draws at t seconds (opacity, ids, clip URLs and the cue left out, camera on the group
          itself left out); optional shift advances c.now alone to detect scene-clock motion in short beats (fable strip --moving) */
       mark: function (i, t, shift) {
         var o = { t: t, durations: D, lint: false };
         if (shift != null) o.nowShift = shift;
         var g = F.filmShot(fid, i, theme, null, o).S.svg.querySelector('g.shot');
+        if (g) { g = g.cloneNode(true); Array.prototype.forEach.call(g.querySelectorAll('g.cue'), function (n) { n.parentNode.removeChild(n); }); }   /* the cue moves; it shows nothing new */
         return g ? String(F.hash(g.innerHTML.replace(/ opacity="[^"]*"/g, '').replace(/url\(#[^)]*\)/g, '').replace(/ id="[^"]*"/g, ''))) : '';
       },
       /* carry(i, t): how many c.carry glides are under way in shot i at t seconds (0 = none, or all have landed) */

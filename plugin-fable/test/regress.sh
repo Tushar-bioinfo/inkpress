@@ -410,6 +410,9 @@ fi
 [ -s "$PROJ/out/reg-c15/strip-moving.png" ] && [ -s "$PROJ/out/reg-c15/strip-shortnow.png" ] && [ -s "$PROJ/out/reg-c15/strip-shortper.png" ] || { echo "FAIL C15 missing strip output"; fail=$((fail + 1)); }
 [ ! -e "$PROJ/out/reg-c15/strip-shortfade.png" ] || { echo "FAIL C15 created strip-shortfade.png"; fail=$((fail + 1)); }
 
+# Cue: the target picks the mark (underline / stroke wash / box wash), mixed changes cross-fade, cueMissing fails
+run "cue test" 0 node "$PLUGIN/test/cue.test.mjs"
+
 # Cleanliness check: nothing written inside plugin-fable
 new="$(find "$PLUGIN" -newer "$MARK" -type f 2>/dev/null | head -5)"
 [ -z "$new" ] || { echo "FAIL written inside plugin: $new"; fail=$((fail + 1)); }

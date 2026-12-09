@@ -87,6 +87,14 @@ Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional: `scene`, `card: true`
 
 **Parts.** `c.part(name, function (q, S, c) {...}, { wipe: 'right'|'left'|'up'|'down', dur: 0.6, tie })`. Hidden until named in `show` or `focus`; `q` eases 0..1 over `dur` s and stays 1. Visible unlit parts print at 0.3 alpha. `tie` names a subject part (`tie: 'hero'`): the callout lights whenever `focus` lights that subject and is left out of the *lit* count only (max 2 lit); it still counts as one of the 5 visible top-level parts. Call every `c.part` every frame in fixed order (no `if`, no nesting). Unparted ink is fixed ground, always lit. Draw order is print order.
 
+**The cue.** A pink mark leads the eye on its own: it underlines words, washes a line, boxes a region, and moves on each `focus` change. A `cue` name is looked up in spots, then parts.
+```js
+{ say: 'This is the matrix.', focus: 'eq:A' }                  // 1. nothing to write
+{ say: 'One column is hours studied.', cue: 'tb:col:0' }       // 2. aim inside a lit thing
+{ say: 'Look at the whole picture.', cue: false }              // 3. off: film, shot or beat
+c.spot('peak', L.tag(S, 'peak', 900, 300, { measure: true })); // 4. own place: box, points, { pts, w }
+```
+
 **Camera.** `cam: { on: 'bar', fit: 0.6 }` centres those parts to fill 0.6 of the stage. `{ on: [...], z: 2 }` fixes zoom; `{ on: [x, y], z: 1.4 }` centres a point. Zoom 1..3; moves ease over 1.2 s.
 
 **Numbers that move.** `var m = c.v('m', 0.30)` starts at 0.30; `set` drives it over `over` s (default 1.4) with law `as`: `'ease'` (default), `'linear'`, `'in'`, `'out'`, `'spring'` (overshoots once), `'step'`. `after` delays start in seconds. Shared `over`/`as` beside keys apply to all of them. Always animate via `set`, never `c.t`.
@@ -155,12 +163,12 @@ Every call takes `S` first and returns `{ x, y, w, h, cx, cy, r, b }`: lay out f
 | `L.label(S, text, x, y, { size: 44, anchor, caps })` | name; CAPITALS unless `caps: false` (symbols, units, lower-case) |
 | `L.term(S, text, x, y, { size: 56 })` | textbook term: caps word on pink bar; terms only (§2) |
 | `L.tag(S, text, x, y)` | short lower-case pointer word |
-| `L.chip(S, text, cx, cy, { color: 'a1', tone, screen, size: 68, w, h, caps })` | named plate (~370 x 170 px default); low `tone` = clean steady ink wash on its true box (`screen: 'dot'` for dots). 4–5 fit a frame |
+| `L.chip(S, text, cx, cy, { color: 'a1', tone, screen, size: 68, w, h, caps })` | named plate (~370 x 170 px default; never narrower than its word); low `tone` = clean steady ink wash on its true box (`screen: 'dot'` for dots). 4–5 fit a frame |
 | `L.row(S, items, cx, cy, { size: 110, maxW: 1680, color })` | headless chip row; returns `[{ text, box, draw({ color, tone, dx, dy }) }]` |
-| `L.table(S, { cols, rows, x, y \| cx, cy, colW, rowH, index, header, size: 48, align, pad, maxW: 1680, fmt, seed })` | headless data table (draws nothing); returns `{ box, cols, rows, headerBox, indexBox, row(r), col(c), cell(r, c), drawHeader(o), draw(o) }` (`r = -1` header, `c = -1` index). `draw(o)` takes `kind: 'plain'\|'key'\|'wash'\|'ghost'\|'missing'\|'band'`, `dx, dy, color, tone, text, rule` (`true\|false\|'top'\|'both'`), `align, seed`. Prints as a book page: open small-caps header between rules, hairlines between rows, numbers aligned on decimal point (`decimal: false` = flush right). `key` = pale wash + sharp bar; `wash` = soft row band; `missing` = muted `NaN` in crop marks; `ghost` = dashed slot; `band` = solid header only when asked. Row/col/table `draw` take `each(r, c) -> false \| { opts }`; `table.draw` takes `header: false, skip: [r, ...]`. Cells <= 3 words are free from `tooManyWords` (max 30 lit word cells) |
+| `L.table(S, { cols, rows, x, y \| cx, cy, colW, rowH, index, header, size: 48, align, pad, maxW: 1680, fmt, seed })` | headless data table (draws nothing); returns `{ box, cols, rows, headerBox, indexBox, row(r), col(c), cell(r, c), drawHeader(o), draw(o) }` (`r = -1` header, `c = -1` index). `draw(o)` takes `kind: 'plain'\|'key'\|'wash'\|'ghost'\|'missing'\|'band'`, `dx, dy, color, tone, text, rule` (`true\|false\|'top'\|'both'`), `align, seed`. Prints as a book page: open small-caps header between rules, hairlines between rows, numbers aligned on decimal point (`decimal: false` = flush right). `key` = pale wash + sharp bar; `wash` = soft row band; `missing` = muted `NaN` in crop marks; `ghost` = dashed slot; `band` = solid header only when asked. Row/col/table `draw` take `each(r, c) -> false \| { opts }`; `table.draw` takes `header: false, skip: [r, ...]`. Cells <= 3 words are free from `tooManyWords` (max 30 lit word cells). Inside `c.part('tb', ...)`, `draw` names cue spots `tb:col:<c>`, `tb:row:<r>`, `tb:cell:<r>,<c>`, `tb:head` |
 | `L.link(S, boxA, boxB, { color, bend })` | arrow edge to edge between two boxes |
 | `L.eq(S, tex, x, y, { size: 72 })` | bold KaTeX centred on `(x, y)` |
-| `L.eqRow(S, [tex, ...], cx, cy, { size, gap })` | headless `[{ tex, box, draw() }]`; leading `^`/`_` attaches to prior term |
+| `L.eqRow(S, [tex, ...], cx, cy, { size, gap })` | headless `[{ tex, box, draw() }]` plus `list.draw()` (every term; inside `c.part('eq', ...)` names cue spots `eq:0`, `eq:1`, ...); leading `^`/`_` attaches to prior term |
 | `L.block(S, x, y, w, h, { color: 'a2', tone, screen, seed })` | filled rect from top-left; `tone < 1` = clean steady ink wash (zero H.264 shimmer). Halftones opt-in via `screen: 'dot'\|'line'` or `{ kind, pitch }` on `block`/`poly`/`chip`/`cells`/`letter`/`shade` |
 | `L.unit(S, x, y, s, { color })` | unit square for counting |
 | `L.cells(S, x, y, cols, rows, s, { gap, color, tone, fill(c, r) })` | grid of squares (`fill` -> `null`, `{ color, tone }` or `false`); returns box + `cell(c, r)`, `pitch` |
@@ -176,7 +184,7 @@ Every call takes `S` first and returns `{ x, y, w, h, cx, cy, r, b }`: lay out f
 | `L.gap(S, x, y1, y2, { color: 'a1', label, side })` | vertical measured span with ticks |
 | `L.dim(S, x1, y1, x2, y2, text, { side: 1, off: 46, size: 56 })` | measured span (`side: 1` = left of 1→2, above L→R; `-1` opposite) |
 | `L.brace(S, x1, y1, x2, y2, { side: 1, depth: 28, label, size })` | brace over span with optional label |
-| `L.mark(S, boxOrCircle, { pad })`, `L.under(S, box)` | pink highlight plate / bar; draw before subject |
+| `L.mark(S, boxOrCircle, { pad })`, `L.under(S, box)` | pink highlight plate / bar; draw before subject; size it from the word's own call with `measure: true` (box only, no ink) |
 | `L.axes(S, box, { x: { dom, ticks, label, fmt, at }, y: {...} })` | quiet axes (<= 4 ticks/axis; number line <= 11; `measure: true` draws nothing); use `sx, sy`. x name prints right of `box.r` (`at: 'end'`); when tight, `at: 'under'` or a narrower box |
 | `L.snap(v)`, `L.union(a, b, ...)` | snap to 40 px grid; union of boxes |
 
@@ -255,6 +263,8 @@ Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and
 | `smallText` | text < 40 px effective |
 | `cutText`, `offStage` | cut by frame, or lit text outside safe margin |
 | `textOverlap`, `textOnLine`, `textNearLine`, `lowContrast` | text collision; line/curve/stream through text or within 1/4 height (aimed pointer ok); unreadable on fill |
+| `textSpill` | word sticks out of its plate (`L.block`, `L.chip`, table cell) |
+| `cueMissing` | beat `cue` names nothing drawn at that beat (warn `cueSkipped`: it covers > 45 % of the frame) |
 | `textOnFigure` | label/formula on `L.figure`/`L.within`/`L.lens` (place beside + `L.link`) |
 | `tooManyWords` | > 6 words lit (card 5); numbers, math, and `L.table` cells <= 3 words are free (fails past 30 lit word cells; >= 4 words = prose) |
 | `crowded` | > 5 top-level visible or > 2 lit (a `tie` part is left out of the lit count only, it still counts as visible; unparted ink is left out of both) |

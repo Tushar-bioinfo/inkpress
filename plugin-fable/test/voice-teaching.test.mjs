@@ -216,7 +216,7 @@ const gap23 = (info.shots[3].beats[0].abs + info.shots[3].beats[0].lead) - (info
 ok(near(gap23, 2.77), 'think: 4 capped at 2.77 s total silence between voiced beats', gap23);
 
 /* 3. Plan lint (V4) */
-ok(RANGE.say === 24 && RANGE.staticSec === 13 && RANGE.secs.join() === '75,600' && RANGE.sentence === undefined && RANGE.minBreathPct === undefined, 'V4 RANGE say 24, staticSec 13, secs 75..600', RANGE);
+ok(RANGE.say === 24 && RANGE.staticSec === 13 && RANGE.secs.join() === '75,600' && RANGE.quick.join() === '45,120' && RANGE.sentence === undefined && RANGE.minBreathPct === undefined, 'V4 RANGE say 24, staticSec 13, secs 75..600', RANGE);
 const pl = planLint(info, []);
 ok(!pl.problems.some((p) => p.rule === 'camWords'), '"look at the" does not trigger camWords', pl.problems.filter((p) => p.rule === 'camWords'));
 ok(pl.problems.some((p) => p.rule === 'legacyPace'), 'legacyPace hint fires on pace: legacy', pl.problems);
@@ -313,6 +313,24 @@ ok(byRule('staleLingo').some((p) => p.at === '02.7 s1' && /gap/.test(p.msg)), 's
 ok(byRule('staleLingo').some((p) => p.at === '02.12 s1'), 'staleLingo catches stock phrase / label-colon opener', byRule('staleLingo'));
 ok(byRule('staleLingo').some((p) => p.at === '02.13 s1'), 'staleLingo catches curly-apostrophe contraction ("Let’s dive in")', byRule('staleLingo'));
 ok(byRule('filmSize').some((p) => /expand|calm steps/i.test(p.msg) && !/make a series/i.test(p.msg)), 'short film filmSize warns to expand/add calm steps, not make a series', byRule('filmSize'));
+/* mode: 'quick' moves the filmSize window to RANGE.quick; a film without the key keeps RANGE.secs */
+const sizeFilm = (id, nBeats, mode) => {
+  F.film({ id, name: 'Size ' + id, ...(mode ? { mode } : {}), shots: [
+    { id: 'c', card: true, say: 'Title card here.', draw },
+    { id: 's', scene: 'a', draw, beats: Array.from({ length: nBeats }, (_, k) => ({ say: 'Now we take the next small step and watch one more block settle into its place.', show: 'p' + k, focus: 'p' + k })) },
+  ] });
+  const i = F.filmInfo(id, {});
+  return { info: i, size: planLint(i, []).problems.filter((p) => p.rule === 'filmSize') };
+};
+const qMid = sizeFilm('qMid', 7, 'quick'), dMid = sizeFilm('dMid', 7), qTiny = sizeFilm('qTiny', 3, 'quick'), qLong = sizeFilm('qLong', 16, 'quick'), dLong = sizeFilm('dLong', 16);
+ok(qMid.info.mode === 'quick' && dMid.info.mode === null, 'filmInfo carries mode quick, null when omitted', [qMid.info.mode, dMid.info.mode]);
+ok(qMid.info.total >= 45 && qMid.info.total < 75 && near(qMid.info.total, dMid.info.total), 'mode quick changes no timing (same beats, same seconds)', [qMid.info.total, dMid.info.total]);
+ok(qMid.size.length === 0, 'quick film inside 45..120 s: no filmSize', qMid.size);
+ok(dMid.size.length === 1 && /under 75 s/.test(dMid.size[0].msg) && /mode: 'quick'/.test(dMid.size[0].msg), 'same film without the key: filmSize under 75 s, and the hint names mode quick', dMid.size);
+ok(qTiny.info.total < 45 && qTiny.size.length === 1 && /under 45 s, mode quick/.test(qTiny.size[0].msg) && !/make a series/.test(qTiny.size[0].msg), 'quick film under 45 s warns with the quick floor', [qTiny.info.total, qTiny.size]);
+ok(qLong.info.total > 120 && qLong.size.length === 1 && /45\.\.120 s, mode quick/.test(qLong.size[0].msg) && /narrow the question/.test(qLong.size[0].msg) && !/make a series/.test(qLong.size[0].msg), 'quick film over 120 s: narrow the question or drop the key, never a series', [qLong.info.total, qLong.size]);
+ok(dLong.size.length === 0, 'the over-120 s film without the key is a normal full film: no filmSize', dLong.size);
+ok(throws(() => F.film({ id: 'qBad', name: 'Bad', mode: 'adv', shots: [{ id: 'c', card: true, say: 'Title card here.', draw }] }), /mode must be "quick"/), 'an unknown mode throws');
 ok(byRule('sayRecital').length === 3 && !byRule('sayRecital').some((p) => p.at === '02.11 s1'), 'sayRecital catches "Two times two is four", "Twelve divided by six is two", "four, one, three, and six", quiet on "one right and one up / two by two matrix"', byRule('sayRecital'));
 ok(pl4.rows[0].includes('gap 1.85s(see)') && pl4.rows[pl4.rows.length - 1].includes('end hold'), 'plan rows show gap tier and end hold on last beat', [pl4.rows[0], pl4.rows[pl4.rows.length - 1]]);
 ok(typeof pl4.stats.medianWords === 'number' && typeof pl4.stats.flowPct === 'number' && pl4.stats.pauseMin >= 1.50, 'plan stats include medianWords, flowPct, pauseMin/Max', pl4.stats);

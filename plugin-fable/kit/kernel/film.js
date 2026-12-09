@@ -1,6 +1,7 @@
 /* Fable films — film > scene > shot > beat > part. Plugin copy of atelier/fable/kernel/film.js, plus the cutText, edgeSliver and stackedParts lint (see AUTHOR.md).
  *
- *   Fable.film({ id, name, theme?, voice?, speed?, seed?, furniture?, series?, part?, use?, shots: [shot] })
+ *   Fable.film({ id, name, theme?, voice?, speed?, mode?, seed?, furniture?, series?, part?, use?, shots: [shot] })
+ *     mode = 'quick' marks a short film asked for as such: it only moves the filmSize window (tools/plan.mjs RANGE.quick)
  *     series = '<slug>' of <project>/series/<slug>.json, part = episode number, use = ['series/x-shared.js', ...]
  *     (project paths of helper scripts that tools/film.mjs loads before the film; series/<slug>-shared.js is added when it exists)
  *   shot = { id, scene?, draw(S, c), min?, card?, allow?, furniture?,
@@ -45,7 +46,7 @@
   var LIMIT = { words: 6, cardWords: 5, floor: 40, dx: 170, dy: 120, hFrac: 0.45, wFrac: 0.45, say: 24,
     topVisible: 5, topLit: 2, lean: 1.3, zMin: 1, zMax: 3, dim: 0.3, walk: 0.48, cells: 30, cellWords: 3, solid: 0.5 };
   F.filmLimits = LIMIT;
-  var FILM_KEYS = ['id', 'name', 'theme', 'voice', 'speed', 'pace', 'seed', 'furniture', 'allow', 'series', 'part', 'use', 'pronounce', 'cue', 'shots'];
+  var FILM_KEYS = ['id', 'name', 'theme', 'voice', 'speed', 'pace', 'mode', 'seed', 'furniture', 'allow', 'series', 'part', 'use', 'pronounce', 'cue', 'shots'];
   var SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'think', 'card', 'allow', 'furniture', 'cue', 'beats'];
   var SHORT_SHOT_KEYS = ['id', 'scene', 'draw', 'min', 'think', 'card', 'allow', 'furniture', 'cue', 'say', 'show', 'hide', 'focus', 'cam', 'set', 'pause'];
   var BEAT_KEYS = ['say', 'show', 'hide', 'focus', 'cam', 'set', 'pause', 'allow', 'cue'];
@@ -213,6 +214,9 @@
     }
     if (def.pace != null && def.pace !== 'adaptive' && def.pace !== 'legacy') {
       throw new Error(fw + ': pace must be "adaptive" or "legacy"');
+    }
+    if (def.mode != null && def.mode !== 'quick') {
+      throw new Error(fw + ': mode must be "quick"; omit it for a full film (adv is not a film key)');
     }
     if (def.pronounce != null) {
       if (typeof def.pronounce !== 'object' || Array.isArray(def.pronounce)) throw new Error(fw + ': pronounce must be an object { term: "spoken words" }');
@@ -607,7 +611,7 @@
             show: b.b.show, hide: b.b.hide, focus: b.b.hasFocus ? b.b.focus : undefined, cam: b.b.cam, set: b.b.set, allow: b.b.allow, cue: b.b.cue };
         }) };
     });
-    return { id: L.id, name: L.name, theme: L.theme || null, voice: L.voice || null, speed: L.speed || null, pace: L.pace || 'adaptive', pronounce: L.pronounce || null, allow: L.allow || [], n: shots.length,
+    return { id: L.id, name: L.name, theme: L.theme || null, voice: L.voice || null, speed: L.speed || null, pace: L.pace || 'adaptive', mode: L.mode || null, pronounce: L.pronounce || null, allow: L.allow || [], n: shots.length,
       series: L.series || null, part: L.part != null ? +L.part : null, use: L.use || [],
       nbeats: shots.reduce(function (a, s) { return a + s.nb; }, 0), total: tl.total, timing: TIMING, shots: shots };
   };

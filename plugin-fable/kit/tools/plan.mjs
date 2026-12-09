@@ -8,8 +8,9 @@
 import { BRIDGE_CUES, STALE_PHRASES, LABEL_COLON, CONDITIONAL_NICKNAMES, RECITAL_LIST, RECITAL_ARITH } from './lingo.mjs';
 
 export const LEAN = 1.3;
-/* secs: one episode length range; say: max spoken words per beat; staticSec: longest stretch with no picture change */
-export const RANGE = { secs: [75, 600], say: 24, staticSec: 13 };
+/* secs: one episode length range; quick: the same for a film that sets mode: 'quick'; say: max spoken words per beat;
+   staticSec: longest stretch with no picture change */
+export const RANGE = { secs: [75, 600], quick: [45, 120], say: 24, staticSec: 13 };
 const CAM_WORDS = /\b(here we see|as shown|on screen|zoom in|pan to|cut to)\b/i;
 const pad2 = (n) => String(n).padStart(2, '0');
 const topOf = (k) => (k.indexOf(':') < 0 ? k : k.slice(0, k.indexOf(':')));
@@ -190,10 +191,15 @@ export function planLint(info, filmAllow) {
   const wps = info.timing?.wps || 2.4;
   const speechSecs = info.shots.reduce((a, s) => a + s.beats.reduce((x, b) => x + (b.audio != null ? b.audio : (b.words ? b.words / wps : 0)), 0), 0);
   const breathPct = secs > 0 ? Math.max(0, Math.round((secs - speechSecs) / secs * 100)) : 0;
-  if (secs < RANGE.secs[0]) {
-    add('film', 'warn', 'filmSize', `${secs.toFixed(0)} s (under ${RANGE.secs[0]} s); expand or add calm steps so nothing feels rushed`, fAllow);
-  } else if (secs > RANGE.secs[1]) {
-    add('film', 'warn', 'filmSize', `${secs.toFixed(0)} s (${RANGE.secs.join('..')} s); make a series; never cut steps`, fAllow);
+  const quick = info.mode === 'quick', span = quick ? RANGE.quick : RANGE.secs;
+  if (secs < span[0]) {
+    add('film', 'warn', 'filmSize', quick
+      ? `${secs.toFixed(0)} s (under ${span[0]} s, mode quick); give the toy, its term and the break a calm beat each`
+      : `${secs.toFixed(0)} s (under ${span[0]} s); expand or add calm steps so nothing feels rushed (asked for a short film: mode: 'quick')`, fAllow);
+  } else if (secs > span[1]) {
+    add('film', 'warn', 'filmSize', quick
+      ? `${secs.toFixed(0)} s (${span.join('..')} s, mode quick); narrow the question, or drop mode: 'quick' for a full film; never cut steps`
+      : `${secs.toFixed(0)} s (${span.join('..')} s); make a series; never cut steps`, fAllow);
   }
   if (info.pace === 'legacy') add('film', 'warn', 'legacyPace', 'film uses legacy pace; omit pace for adaptive pauses', fAllow);
   if (allowBeats > 3) add('film', 'warn', 'allowMany', `${allowBeats} beats use allow (max 3)`, fAllow);
@@ -207,6 +213,6 @@ export function planLint(info, filmAllow) {
   return {
     rows, problems,
     stats: { shots: nShots, beats: nBeats, secs, speechSecs, breathPct, voiced, said, shown, still,
-      series: info.series || null, part: info.part ?? null, medianWords, flowPct, pauseMin, pauseMax, thinkCount }
+      series: info.series || null, part: info.part ?? null, mode: info.mode || null, medianWords, flowPct, pauseMin, pauseMax, thinkCount }
   };
 }

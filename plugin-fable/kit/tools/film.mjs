@@ -143,7 +143,7 @@ export const FIX = {
   sayDigit: 'write numbers as spoken words: build it with Fable.kit.words(fmt(v, d))',
   camWords: 'avoid camera and presenter words ("here we see", "as shown", "on screen", "zoom in", "pan to", "cut to"); guide the eye to the thing instead ("look at the ...")',
   manyNew: 'bring at most 2 new top-level parts per beat: split the beat',
-  filmSize: `keep each episode within ${RANGE.secs[0]}..${RANGE.secs[1]} s; over that, make a series (fable series); never cut steps`,
+  filmSize: `a full film runs ${RANGE.secs[0]}..${RANGE.secs[1]} s (over that, make a series: fable series), a mode: 'quick' film ${RANGE.quick[0]}..${RANGE.quick[1]} s; never cut steps`,
   allowMany: 'allow is for one deliberate exception: fix the layout instead',
   firstCard: "open with a card: { id: 'card', card: true, say, draw: (S) => Fable.look.card(S, ['Title']) }",
   error: 'the draw threw: fix the line named in the message',
@@ -801,7 +801,7 @@ function writeScript(fp, info, lints, rows, total, by) {
   const camTxt = (c) => !c ? '' : c.wide ? 'wide' : c.point ? `[${c.point.join(', ')}]${c.z != null ? ' z ' + c.z : ''}` : `on ${c.keys.join('+')}${c.fit != null ? ' fit ' + c.fit : ''}${c.z != null ? ' z ' + c.z : ''}`;
   const lintOf = (i, m) => lints.find((l) => l && l.i === i && l.m === m) || {};
   const lookName = `Overprint (${info.theme === 'night' || info.theme === 'riso-night' ? 'night' : 'day'})`;
-  const md = [`# ${info.name} — script`, '', `Look ${lookName}, ${info.shots.length} shots, ${rows.length} beats, ${total.toFixed(1)} s. Written by ${by}.`, '',
+  const md = [`# ${info.name} — script`, '', `Look ${lookName}, ${info.mode === 'quick' ? 'mode quick, ' : ''}${info.shots.length} shots, ${rows.length} beats, ${total.toFixed(1)} s. Written by ${by}.`, '',
     '| shot | beat | at s | say | show | focus | cam | on screen |', '|---|---|---|---|---|---|---|---|',
     ...rows.map((c) => `| ${c.bt.m === 0 ? `${c.s.i + 1} ${esc(c.s.id)}${c.s.scene ? ' (' + esc(c.s.scene) + ')' : ''}` : ''} | ${c.bt.m + 1} | ${c.at.toFixed(1)} | ${esc(c.bt.say)} | ${esc((c.bt.show || []).join(', '))}${c.bt.hide && c.bt.hide.length ? ' −' + esc(c.bt.hide.join(', ')) : ''} | ${c.bt.focus === undefined ? '' : c.bt.focus === null ? 'all' : esc(c.bt.focus.join(', '))} | ${esc(camTxt(c.bt.cam))} | ${esc((lintOf(c.s.i, c.bt.m).screen || []).join(' · ')) || '—'} |`)].join('\n') + '\n';
   writeFileSync(join(fp.out, 'script.md'), md);

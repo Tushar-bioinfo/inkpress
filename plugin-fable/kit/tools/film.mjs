@@ -115,7 +115,7 @@ export const FIX = {
   textOverlap: 'move one text, or hide the older part in this beat',
   textOnLine: 'a line runs through this text: move the text (or the line) clear, or hide that part in this beat. lint: false on the stroke only when the crossing is meant (a strike-through, a figure outline)',
   textNearLine: 'a line sits too close to this text: leave a clear gap of a quarter of the text height (10 to 30 px) around every name, number and formula, or move it to an empty region. A pointer that ends at the text and aims at it is fine',
-  textSpill: 'the word is wider than its plate: drop w (the plate fits itself), or size the plate from the same call with { measure: true }',
+  textSpill: 'the word is wider than its plate (a chip, a block or a table cell) | fix: drop w (a chip fits itself), widen the box or colW, cut the text, or size the plate from the same call with { measure: true }',
   textOnFigure: "a name or a formula sits on a drawn thing: move it to clear paper beside the thing and tie it with L.link. A mark that belongs on the thing (a maker's stamp, a number on a shirt) is drawn inside its L.figure function",
   saidNotShown: 'the voice names an action and the picture does not change during this beat: show it happen here (set the number that moves it, reveal the part that does it, or run the medium on c.now), or say what the still picture does show',
   lowContrast: "use a text role (ink, a1t) or pass on: '<role behind it>'",

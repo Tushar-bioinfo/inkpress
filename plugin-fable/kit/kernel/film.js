@@ -54,8 +54,10 @@
   var CX = 960, CY = 540;
   /* the cue: a second, lighter mark that says "the voice is here now". The kernel says where and when (footprints,
      travel, timing); the look says how it prints (Th.film.cue(S, state)). The target picks the mark: text and math an
-     underline, lines a wash along the stroke, anything else a wash on its box. lead = seconds before the voice. */
-  var CUE = { travel: 0.42, lead: 0.20, far: 900, flip: 3, area: 0.45, maxParts: 2, maxLines: 3, maxStrokes: 6, pad: 0.12, strokePad: 28, boxPad: 14, mathInset: 0.13 };
+     underline, lines a wash along the stroke, anything else a wash on its box. lead = seconds before the voice;
+     revealLag = seconds after a part's reveal starts before a cue on it may start (never on blank paper);
+     area = the largest box wash, lineArea = the largest underline or stroke wash (box, as a share of the frame). */
+  var CUE = { travel: 0.42, lead: 0.20, revealLag: 0.15, far: 900, flip: 3, area: 0.25, lineArea: 0.45, maxParts: 2, maxLines: 3, maxStrokes: 6, pad: 0.12, strokePad: 28, boxPad: 14, mathInset: 0.13 };
   F.filmCue = CUE;
   function cueFlag(v, where) {
     if (v === undefined || typeof v === 'boolean') return v;
@@ -572,7 +574,7 @@
         else if (cueOff) { if (bt.m === 0) ce = { t: te, target: null }; }
         else if (b.hasFocus) ce = { t: aStart, target: b.focus ? { keys: b.focus } : null };
         if (ce) {
-          var ct = Math.max(ce.t, last.cueT == null ? 0 : last.cueT + 0.02, 0);
+          var ct = Math.max(ce.t, last.cueT == null ? 0 : last.cueT + 0.02, s.off);   /* never in the shot before */
           last.cueT = ct;
           last.ev.push({ kind: 'cue', t: ct, i: i, m: bt.m, target: ce.target });
         }
@@ -657,6 +659,7 @@
     };
     var curM = upto != null ? upto : 0;
     if (upto == null) for (var k = 0; k < s.beats.length; k++) if (s.beats[k].start <= T + 1e-9) curM = k;
+    st.curM = curM;
     /* camera: targets resolved from part boxes measured at each cam beat's settled state */
     var ch = [], prev = [CX, CY, 1];
     evs.forEach(function (e) {
@@ -733,7 +736,7 @@
                0.13 x size top and bottom, no padding (the underline sits on the text's own box)
        stroke  1 to 6 lines and no fill (a shaft inside its arrow's full path dropped): each line as a fat round-capped
                stroke (w + 28), and a name drawn in the same part as a tight padded box
-       region  anything else: the part box + 14 px
+       region  anything else: the part box + 14 px; also any part with a kit call that says it is one (L.axes)
      Spots: a box from a text call (kind 'text') is text, another box a region, points or { pts, w } a stroke;
      S.spot(name, v, { as }) can say which. */
   var CUEM = {};
@@ -756,7 +759,9 @@
       tbs.push(F.geo.box(bb.x, bb.y + ins, bb.w, Math.max(2, bb.h - 2 * ins)));
       size = size == null ? tx.size : Math.min(size, tx.size);
     }
-    var paths = (S.cuePaths || []).slice(p.cp0 || 0, p.cp1 || 0).map(function (q) { return { pts: q.pts, w: q.w, bb: F.geo.bbox(q.pts), len: F.geo.len(q.pts) }; });
+    var raw = (S.cuePaths || []).slice(p.cp0 || 0, p.cp1 || 0), forced = raw.some(function (q) { return q.region; });
+    if (forced) return p.box ? { cls: 'region', shapes: [{ type: 'box', box: padB(p.box, CUE.boxPad) }], size: null } : null;
+    var paths = raw.map(function (q) { return { pts: q.pts, w: q.w, bb: F.geo.bbox(q.pts), len: F.geo.len(q.pts) }; });
     paths = paths.filter(function (q, j) {          /* a path that lies inside a longer one (an arrow's shaft inside its full path) */
       return !paths.some(function (o2, j2) {
         return j2 !== j && o2.len > q.len + 1 && q.bb.x >= o2.bb.x - 3 && q.bb.y >= o2.bb.y - 3 && q.bb.x + q.bb.w <= o2.bb.x + o2.bb.w + 3 && q.bb.y + q.bb.h <= o2.bb.y + o2.bb.h + 3;
@@ -790,14 +795,15 @@
     var s = tl.shots[i], b = s.beats[m], T = m === s.beats.length - 1 ? s.dur : b.start + b.dur;
     var r = render(L, Th, tl, i, { T: T, upto: m, settle: true, measure: true }), S = r.S, out = { parts: {}, spots: {} };
     function shown(name) { return !name || r.st.vis(name).vis; }
+    function since(name) { var v = name ? r.st.vis(name) : null; return v && v.vis && v.revealT != null ? v.revealT : -1e9; }   /* run time the part's reveal began */
     r.rec.parts.forEach(function (p) {
       var f = partFoot(S, p);
       if (!f) return;
       var e = out.parts[p.name];
       if (e) { e.list.push(f); }
-      else out.parts[p.name] = { list: [f], tie: p.tie, vis: shown(p.name) };
+      else out.parts[p.name] = { list: [f], tie: p.tie, vis: shown(p.name), revealT: since(p.name) };
     });
-    Object.keys(S.spots || {}).forEach(function (nm) { var sp = S.spots[nm], f = spotFoot(sp); if (f) { f.vis = shown(sp.part); out.spots[nm] = f; } });
+    Object.keys(S.spots || {}).forEach(function (nm) { var sp = S.spots[nm], f = spotFoot(sp); if (f) { f.vis = shown(sp.part); f.revealT = since(sp.part); out.spots[nm] = f; } });
     CUEM[key] = out;
     return out;
   }
@@ -809,64 +815,129 @@
     });
     return bb;
   }
-  /* the footprint of a cue event, or null (no cue). why: 'missing' (no such name drawn), 'area' (over 45 % of the frame),
-     'many' (more than 2 parts) */
+  /* the footprint of a cue event (its target at the settled end of beat e.m of shot e.i), or null (no cue). why:
+     'missing' (no such name drawn), 'area' (a box wash over CUE.area, or an underline / stroke wash over
+     CUE.lineArea of the frame), 'many' (more than 2 parts). Cached per (beat, target, caps). revealT = the latest
+     run time a part under it began to appear (a cue never starts before CUE.revealLag after that) */
+  var CUEF = {};
   function cueFoot(L, Th, tl, e, why) {
-    why = why || {};
     if (!e || !e.target) return null;
-    var M = measureCue(L, Th, tl, e.i, e.m), tg = e.target, list = [], one = tg.name || (tg.keys && tg.keys.length === 1 ? tg.keys[0] : null);
-    if (one && M.spots[one] && M.spots[one].vis) list = [M.spots[one]];       /* a spot by its exact name first, then parts */
+    var key = L.id + '|' + Th.id + '|' + tl.sig + '|' + e.i + '|' + e.m + '|' + JSON.stringify(e.target) + '|' + CUE.area + '|' + CUE.lineArea + '|' + CUE.maxParts;
+    var hit = CUEF[key];
+    if (!hit) hit = CUEF[key] = cueFoot1(L, Th, tl, e);
+    if (why) Object.assign(why, hit.why);
+    return hit.f;
+  }
+  function cueFoot1(L, Th, tl, e) {
+    var why = {}, res = { why: why, f: null };
+    var M = measureCue(L, Th, tl, e.i, e.m), tg = e.target, list = [], one = tg.name || (tg.keys && tg.keys.length === 1 ? tg.keys[0] : null), revealT = -1e9;
+    if (one && M.spots[one] && M.spots[one].vis) { list = [M.spots[one]]; revealT = M.spots[one].revealT; }      /* a spot by its exact name first, then parts */
     else {
       var keys = tg.keys || [tg.name], names = Object.keys(M.parts).filter(function (nm) { return matchesAny(nm, keys) && M.parts[nm].vis && !M.parts[nm].tie; });
-      if (!names.length) { why.missing = true; return null; }
-      if (names.length > CUE.maxParts) { why.many = true; return null; }
-      names.forEach(function (nm) { list = list.concat(M.parts[nm].list); });
+      if (!names.length) { why.missing = true; return res; }
+      if (names.length > CUE.maxParts) { why.many = true; return res; }
+      names.forEach(function (nm) { list = list.concat(M.parts[nm].list); revealT = Math.max(revealT, M.parts[nm].revealT); });
     }
     var cls = list.every(function (f) { return f.cls === list[0].cls; }) ? list[0].cls : 'region', shapes = [], size = null;
     list.forEach(function (f) { shapes = shapes.concat(f.shapes); if (f.size != null) size = size == null ? f.size : Math.min(size, f.size); });
     if (cls === 'text') { shapes = lineBoxes(shapes.map(function (q) { return q.box; })).map(function (b) { return { type: 'box', box: b }; }); if (shapes.length > CUE.maxLines) cls = 'region'; }
     if (cls === 'stroke' && shapes.filter(function (q) { return q.type === 'line'; }).length > CUE.maxStrokes) cls = 'region';
     if (cls === 'region') shapes = list.map(function (f) { return { type: 'box', box: f.cls === 'region' ? f.shapes[0].box : padB(shapesBox(f.shapes), CUE.boxPad) }; });
-    if (!shapes.length) { why.missing = true; return null; }
+    if (!shapes.length) { why.missing = true; return res; }
     var bb = shapesBox(shapes);
-    if (!bb || bb.w * bb.h > CUE.area * F.W * F.H) { why.area = true; return null; }
+    if (!bb || bb.w * bb.h > (cls === 'region' ? CUE.area : CUE.lineArea) * F.W * F.H) { why.area = true; return res; }
     var single = shapes.length === 1 && shapes[0].type === 'box';
-    return { cls: cls, shapes: shapes, box: single ? shapes[0].box : bb, single: single, size: size, name: tg.name || (tg.keys || []).join(',') };
+    res.f = { cls: cls, shapes: shapes, box: single ? shapes[0].box : bb, single: single, size: size, name: tg.name || (tg.keys || []).join(','), revealT: revealT };
+    return res;
+  }
+  /* two footprints print the same mark (within 1 px) */
+  function sameFoot(a, b) {
+    if (!a || !b) return !a && !b;
+    if (a.cls !== b.cls || a.shapes.length !== b.shapes.length) return false;
+    function near(p, q) { return Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1 && Math.abs(p.w - q.w) <= 1 && Math.abs(p.h - q.h) <= 1; }
+    return a.shapes.every(function (sa, j) {
+      var sb = b.shapes[j];
+      if (sa.type !== sb.type) return false;
+      return sa.type === 'box' ? near(sa.box, sb.box) : near(F.geo.bbox(sa.pts), F.geo.bbox(sb.pts)) && Math.abs(sa.w - sb.w) <= 1;
+    });
   }
   function lerpBox(a, b, k) { return F.geo.box(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.w + (b.w - a.w) * k, a.h + (b.h - a.h) * k); }
-  /* glide only between two single boxes of one class (underline to underline, wash to wash), near and of like shape */
-  function glideOK(a, b) {
+  /* glide only between two single boxes of one class (underline to underline, wash to wash), near and of like shape;
+     the same target moving or growing (same: true) glides whatever the distance or shape, as the thing itself does */
+  function glideOK(a, b, same) {
     if (!a || !b || !a.single || !b.single || a.cls !== b.cls) return false;
+    if (same) return true;
     var A = a.box, B = b.box, d = Math.hypot(A.cx - B.cx, A.cy - B.cy), ra = A.w / Math.max(1, A.h), rb = B.w / Math.max(1, B.h);
     return d <= CUE.far && Math.max(ra / rb, rb / ra) <= CUE.flip;
   }
+  /* the cue's moves up to this frame: one per cue event, then one per later beat (up to now, before the next event)
+     where the same target's footprint moved or changed size (a set slid or grew it); a beat that leaves it where it
+     was adds none, so a resting mark stays at rest. A move never starts before CUE.revealLag after a part under it
+     began to appear (a cue on a part revealed in its own beat enters with the part, never on blank paper). A move by
+     a set travels as long as that set runs (at least CUE.travel). */
+  function cueMoves(L, Th, tl, st) {
+    var evs = st.evs.filter(function (e) { return e.kind === 'cue'; }).sort(function (a, b) { return a.t - b.t; });
+    var out = [], curI = st.shot.i, curM = st.curM == null ? 0 : st.curM, run = st.run;
+    function add(t, f, mv) {
+      if (f && f.revealT > -1e8) t = Math.max(t, f.revealT + CUE.revealLag);
+      if (out.length) t = Math.max(t, out[out.length - 1].t + 0.02);
+      mv.t = t; mv.foot = f; out.push(mv);
+    }
+    /* the set of beat (si, mm) that ends last: the move starts with it, lasts as long and keeps its time law */
+    function setOf(si, mm) {
+      var best = null;
+      run.ev.forEach(function (e) { if (e.kind === 'set' && e.i === si && e.m === mm && (!best || (e.after || 0) + (e.over || 0) > (best.after || 0) + (best.over || 0))) best = e; });
+      return best;
+    }
+    evs.forEach(function (e, j) {
+      var f = cueFoot(L, Th, tl, e), nx = evs[j + 1];
+      add(e.t, f, { travel: CUE.travel, same: false });
+      if (!f) return;
+      var si = e.i, mm = e.m, prev = f;
+      for (;;) {
+        mm++;
+        if (mm >= tl.shots[si].beats.length) { si++; mm = 0; if (si > curI || !tl.shots[si] || tl.shots[si].run !== tl.shots[curI].run) break; }
+        if (si > curI || (si === curI && mm > curM)) break;
+        if (nx && (si > nx.i || (si === nx.i && mm >= nx.m))) break;
+        var g = cueFoot(L, Th, tl, { i: si, m: mm, target: e.target });
+        if (sameFoot(prev, g)) continue;
+        var s2 = tl.shots[si], se = setOf(si, mm);
+        add(s2.off + s2.beats[mm].start + (se ? se.after || 0 : 0), g, se ? { travel: Math.max(CUE.travel, se.over || 0), law: LAWS[se.as] || ease, same: !!g } : { travel: CUE.travel, same: !!g });
+        prev = g;
+        if (!g) break;
+      }
+    });
+    return out;
+  }
   /* the cue of this frame: the look draws it (Th.film.cue(S, state)) in a <g class="cue"> under every part of the shot.
      state = { mode: appear | glide | fade | out, from: { foot, box, age } | null, to: footprint | null, box (the travelling
-     box), t (s since this cue event), u (travel 0..1), e (eased), land (s since landing), travel, size }; every footprint
+     box), t (s since this cue move), u (travel 0..1), e (eased), land (s since landing), travel, size }; every footprint
      has cls 'text' | 'stroke' | 'region' */
   function drawCue(L, Th, tl, S, st, sh) {
     if (sh.card || !Th.film || typeof Th.film.cue !== 'function') return null;
-    var evs = st.evs.filter(function (e) { return e.kind === 'cue'; }).sort(function (a, b) { return a.t - b.t; });
-    if (!evs.length) return null;
-    var foots = evs.map(function (e) { return cueFoot(L, Th, tl, e); }), glide = foots.map(function (f, j) { return j > 0 && glideOK(foots[j - 1], f); });
+    var T = st.Trun, mv = cueMoves(L, Th, tl, st).filter(function (x) { return x.t <= T + 1e-9; });
+    if (!mv.length) return null;
+    var foots = mv.map(function (x) { return x.foot; }), glide = mv.map(function (x, j) { return j > 0 && glideOK(foots[j - 1], x.foot, x.same); });
     function boxAt(j, t) {
       var f = foots[j];
       if (!f) return null;
       if (!glide[j]) return f.box;
-      var from = boxAt(j - 1, evs[j].t), u = clamp((t - evs[j].t) / CUE.travel, 0, 1);
-      return from ? lerpBox(from, f.box, 1 - Math.pow(1 - u, 3)) : f.box;
+      var from = boxAt(j - 1, mv[j].t), u = clamp((t - mv[j].t) / mv[j].travel, 0, 1);
+      return from ? lerpBox(from, f.box, mv[j].law ? mv[j].law(u) : 1 - Math.pow(1 - u, 3)) : f.box;   /* a set's move keeps the set's law */
     }
-    var k = evs.length - 1, cur = evs[k], T = st.Trun, f1 = foots[k], f0 = k > 0 ? foots[k - 1] : null, tt = T - cur.t, u = clamp(tt / CUE.travel, 0, 1);
-    var from = f0 ? { foot: f0, box: boxAt(k - 1, cur.t), age: cur.t - evs[k - 1].t, cls: f0.cls } : null;
+    var k = mv.length - 1, cur = mv[k], f1 = foots[k], f0 = k > 0 ? foots[k - 1] : null, tt = T - cur.t, u = clamp(tt / cur.travel, 0, 1);
+    var from = f0 ? { foot: f0, box: boxAt(k - 1, cur.t), age: cur.t - mv[k - 1].t, cls: f0.cls } : null;
     var mode = !f1 ? (from ? 'out' : 'none') : !from ? 'appear' : glide[k] ? 'glide' : 'fade';
-    if (mode === 'none' || (mode === 'out' && tt >= CUE.travel)) return null;
-    var state = { mode: mode, from: from, to: f1, cls: f1 ? f1.cls : null, t: tt, u: u, e: 1 - Math.pow(1 - u, 3), land: tt - CUE.travel, travel: CUE.travel,
+    if (mode === 'none' || (mode === 'out' && tt >= cur.travel)) return null;
+    var state = { mode: mode, from: from, to: f1, cls: f1 ? f1.cls : null, t: tt, u: u, e: 1 - Math.pow(1 - u, 3), land: tt - cur.travel, travel: cur.travel,
       box: f1 ? boxAt(k, T) : null, size: f1 ? f1.size : null, settle: st.settle };
     var g = S.push({ cls: 'cue' }), rs = S.seedScope('cue');
     try { S.quiet(function () { Th.film.cue(S, state); }); }
     finally { rs(); S.pop(); }
     if (!g.firstChild) { g.parentNode.removeChild(g); return null; }
-    return { mode: mode, cls: state.cls, from: from ? from.cls : null, u: +u.toFixed(3), t: +tt.toFixed(3), name: f1 ? f1.name : null };
+    var bx = state.box || null;
+    return { mode: mode, cls: state.cls, from: from ? from.cls : null, u: +u.toFixed(3), t: +tt.toFixed(3), name: f1 ? f1.name : null, move: cur.same,
+      at: +cur.t.toFixed(3), box: bx ? [+bx.x.toFixed(1), +bx.y.toFixed(1), +bx.w.toFixed(1), +bx.h.toFixed(1)] : null };
   }
   /* the names a beat's cue can take in this frame (spots first, then parts) */
   function cueNames(S, rec) {
@@ -917,7 +988,16 @@
     c.v = function (key, init) { return st.v(key, init); };
     /* c.spot(name, box | [[x, y], ...] | { pts, w }, { as, size }): a named place the cue can aim at (not a part:
        nothing is lit by it). A box from a text call is a text place (underline), another box a region (wash) */
-    c.spot = function (name, b, so) { S.spot(String(name), b, so); return b; };
+    c.spot = function (name, b, so) {
+      so = so || {};
+      if (so.as != null && ['text', 'stroke', 'region'].indexOf(so.as) < 0) throw new Error('c.spot("' + name + '"): as is \'text\', \'stroke\' or \'region\'');
+      var pts = Array.isArray(b) && Array.isArray(b[0]) ? b : b && b.pts !== undefined ? b.pts : null;
+      var good = pts ? Array.isArray(pts) && pts.length >= 2 && pts.every(function (q) { return Array.isArray(q) && isFinite(+q[0] + +q[1]); }) : !!spotFoot({ v: b, as: so.as, size: so.size });
+      if (!good)
+        throw new Error('c.spot("' + name + '"): needs a box { x, y, w, h } (or [x, y, w, h]), points [[x, y], ...] or { pts, w }; got ' + JSON.stringify(b));
+      S.spot(String(name), b, so);
+      return b;
+    };
     c.carry = function (from, to, q) {
       rec.carried = true;
       if (q == null) {
@@ -1151,8 +1231,7 @@
       /* textSpill: a word passes the edge of the plate it sits on (F.spill). Not inside a motion (a number flying
          into a box is the design) */
       if (want('textSpill') && !opts.cross && !t.furn && plates.length) {
-        var worst = 0;
-        for (var pk = 0; pk < plates.length; pk++) worst = Math.max(worst, F.spill(bb, plates[pk]));
+        var worst = F.spillAll(bb, plates);
         if (worst) out.push({ rule: 'textSpill', text: a.str, over: worst + ' px', box: rb });
       }
       var bg = a.on || Th.paper.color, cr = F.color.contrast(a.color, bg), need = a.big ? 3 : 4.5;
@@ -1341,14 +1420,15 @@
         if (newEqSteps >= 2) warn.push({ rule: 'eqDump', steps: newEqSteps });
       }
     }
-    /* cueMissing (fail): the beat names a cue that is not drawn here; cueSkipped (warn): it is, but covers > 45 % of
-       the frame (or more than 2 parts), so no cue is drawn. Settled frames only. */
+    /* cueMissing (fail): the beat names a cue that is not drawn here; cueSkipped (warn): it is, but its wash covers
+       over 25 % of the frame (an underline or stroke wash over 45 %), or more than 2 parts, so no cue is drawn.
+       Settled frames only. */
     if (!opts.only && r.c.still && typeof bt.b.cue === 'string' && !sh.card) {
       var cnames = cueNames(S, rec), why = {}, ci = r.s.i;
       if (cnames.indexOf(bt.b.cue) < 0 && !cnames.some(function (nm) { return matches(nm, bt.b.cue); }))
         out.push({ rule: 'cueMissing', cue: bt.b.cue, fix: 'nothing by that name here; names in this shot: ' + (cnames.slice(0, 12).join(', ') || 'none (draw a c.part, or c.spot a place)') });
       else if (!cueFoot(r.L, Th, r.tl, { i: ci, m: r.c.beat, target: { name: bt.b.cue } }, why) && (why.area || why.many))
-        warn.push({ rule: 'cueSkipped', cue: bt.b.cue, note: why.area ? 'covers over 45 % of the frame' : 'names more than 2 parts' });
+        warn.push({ rule: 'cueSkipped', cue: bt.b.cue, note: why.area ? 'its wash would cover over ' + Math.round(CUE.area * 100) + ' % of the frame (cue a column, row, term or c.spot inside it)' : 'names more than 2 parts' });
     }
     var issues = [], allowed = [], warns = [];
     out.forEach(function (x) { (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(x); });

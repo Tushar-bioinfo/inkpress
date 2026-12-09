@@ -39,7 +39,7 @@ matters:   the one real job this idea does, and what it lets you do there, as a 
 remember:  the one sentence they keep
 ```
 
-**The order** ("build it by hand"): open on a topic-matched hook (a real-world moment, relatable everyday question, side-by-side contrast, or concrete object) → orient to the object or data first (rows, columns, axes, geometry, or physical parts) → walk straight forward cause → mechanism → effect on the tiny toy step by step → isolate contrasting visual cases before combining → reinforce pivotal turns from a second angle → state the rule plainly → build the formula piece by piece from what was done → test a second case → show where it breaks on the same toy → show the idea at work once (`matters`: 2–4 beats, everyday words and taught terms only, no new formula) → close on what it is and what it is for. Never drift the toy: same objects, places and values throughout.
+**The order** ("build it by hand"): open on the `hook` → orient to the object or data first (rows, columns, axes, geometry, or physical parts) → walk straight forward cause → mechanism → effect on the tiny toy step by step → isolate contrasting visual cases before combining → reinforce pivotal turns from a second angle → state the rule plainly → build the formula piece by piece from what was done → test a second case → show where it breaks on the same toy → show the idea at work once (`matters`: 2–4 beats, everyday words and taught terms only, no new formula) → close on what it is and what it is for. Never drift the toy: same objects, places and values throughout.
 
 For a process, mechanism, system or grammar rule, the "formula" step is the field's formal picture (labelled diagram, rule notation, named stages in order).
 
@@ -47,8 +47,8 @@ For a process, mechanism, system or grammar rule, the "formula" step is the fiel
 - `knows = 0` or missing: assume zero prior domain jargon — visually show every small building block, physical feature, data column, term, and formula ingredient (including denominators and weights) before first use.
 - `knows = 1` (heard of it): spend 2–3 calm visual beats rebuilding it on the toy before using it.
 - `knows >= 2` (or taught in an earlier episode): collapse to a 1-beat visual recall.
-- `confusions` / `anchors`: answer matching `confusions` directly on the picture, and prefer the learner's `anchors` when picking the toy.
-- **Never compress:** if building every missing `knows = 0/1` piece pushes an episode past about 8 minutes (`75..600 s`), split into a 2–4 part series (`fable series init|show|record`, `series init` accepts 1–6 questions, shared toy/hero in `series/<slug>-shared.js` via `Fable.film({ series, part, use })`) where Episode 1 builds the foundation cleanly. In a forced single-film cold run, narrow scope so every level-0 rung used gets its own visual scene. `study` depth adds calmer reinforcement beats and more episodes rather than compression.
+- `confusions` / `anchors`: answer `confusions` on the picture; pick the toy from `anchors`.
+- **Never compress:** if building every missing `knows = 0/1` piece pushes an episode past about 8 minutes (`75..600 s`), split into a 2–4 part series (`fable series init|show|record`; shared toy/hero in `series/<slug>-shared.js` via `Fable.film({ series, part, use })`) where Episode 1 builds the foundation cleanly. In a forced single-film cold run, narrow scope so every level-0 rung used gets its own visual scene. `study` depth adds calmer reinforcement beats and more episodes rather than compression.
 
 **Four angles, own scene each:** visual (see it), geometric (measure length/area/angle), logical (why it must be so), mathematical (write it).
 
@@ -60,17 +60,17 @@ For a process, mechanism, system or grammar rule, the "formula" step is the fiel
 
 **Show what you say.** Every building block and action the voice names must move, bend, part, fill, grow, or arrive on screen in that beat so picture and voice reinforce each other. Core mechanisms move the real way — never a decorative pulse or static label standing in for a change. **Doubt pass** on plan and sheets: ask the viewer's question and ensure a frame answers it or cut the word. `fable plan` prints `shown:`, `fable check` tests `saidNotShown`.
 
-**Voice (`say`) & conversational bridges.** Write warm, plain global English for a serious international learner, talking directly to "you". Walk forward cause → mechanism → effect with natural connective links out of the beat before (*"Now that..."*, *"Then we..."*, *"Because of that..."*), landing cleanly on the main point without tacked-on afterthoughts, slang, idioms, hype, label-colon openers, or camera words (*"here we see"*, *"as shown"*, *"on screen"*, *"zoom in"*). Guiding the eye (*"look at the..."*, *"watch the..."*) is good. Open every new scene by linking back to what we just saw and stating the next question, carrying familiar elements onto the stage. Build spoken numbers from shown ones via `words(fmt(v, d))`, never digits.
+**Voice (`say`) & conversational bridges.** Write warm, plain global English for a serious international learner, talking directly to "you". Walk forward cause → mechanism → effect with natural connective links out of the beat before (*"Now that..."*, *"Then we..."*, *"Because of that..."*), landing cleanly on the main point without tacked-on afterthoughts, slang, idioms, hype, label-colon openers, or camera words (*"here we see"*, *"as shown"*, *"zoom in"*). Guiding the eye (*"look at the..."*, *"watch the..."*) is good. Open every new scene by linking back to what we just saw and stating the next question. Build spoken numbers from shown ones via `words(fmt(v, d))`, never digits.
 
 - Avoid (telegraphic): *"Find the average. Compare the values. Divide by five."*
 - Aim (connected atomic): *"To find the center, we first combine all five values together. Then we divide that total by five, because there are five students in the class. That equal share is called the mean."*
 
-**Voice settings & automatic pauses.** `speed` (default `0.84`) keeps one even pace; `pronounce` sets how domain names and acronyms are spoken (captions keep the written form). Pauses are automatic from each beat's visual load (`1.50 s` bridge, `1.65 s` known focus, `1.85 s` visual reveal, `2.00 s` motion/camera, `2.15 s` term part named `term:<x>`, `2.55 s` scene cut). Mark only `pause: 'land'` (`2.45 s`, or `2.65 s` at a scene cut) on a key meaning or comparison, and `think: 3.5` (`3.50 s` to `4.50 s`) on a prediction stop.
+**Voice settings & automatic pauses.** `speed` (default `0.84`) keeps one even pace; `pronounce` sets how domain names and acronyms are spoken (`.srt` captions keep the written form). Pauses are automatic from each beat's visual load (`1.50 s` bridge, `1.65 s` known focus, `1.85 s` visual reveal, `2.00 s` motion/camera, `2.15 s` term part named `term:<x>`, `2.55 s` scene cut). Mark only `pause: 'land'` (`2.45 s`, or `2.65 s` at a scene cut) on a key meaning or comparison, and `think: 3.5` (`3.50 s` to `4.50 s`) on a prediction stop.
 
 ## 3. Film API
 
-`Fable.film({ id, name, voice: 'af_heart', shots: [...] })`; optional: `speed` (default `0.84`), `pronounce` (`{ term: 'spoken words' }`: case-sensitive, applied before the small built-in table; set every domain acronym here; `.srt` captions keep the written form), `seed`, `allow`, `theme: 'night'` (dark paper + cyan; use only when asked), `series`, `part`, `use` (auto-loads `series/<slug>-shared.js` if present plus any listed `use` project scripts before the film).
-Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional: `scene`, `card: true` (<= 5 words), `min` (min seconds), `think` (post-speech thinking silence in seconds, clamped `3.50 s` to `4.50 s`), `allow`. A single-beat shot may put beat fields on the shot itself. Unknown fields error.
+`Fable.film({ id, name, voice: 'af_heart', shots: [...] })`; optional: `speed`, `pronounce` (`{ term: 'spoken words' }`, case-sensitive, before the built-in table; set every domain acronym here), `seed`, `allow`, `theme: 'night'` (dark paper + cyan; use only when asked), `series`, `part`, `use` (auto-loads `series/<slug>-shared.js` if present plus any listed `use` project scripts before the film).
+Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional: `scene`, `card: true` (<= 5 words), `min` (min seconds), `think` (silence after speech, `3.50`–`4.50 s`), `allow`. A single-beat shot may put beat fields on the shot itself. Unknown fields error.
 
 | beat field | meaning |
 |---|---|
@@ -87,7 +87,7 @@ Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional: `scene`, `card: true`
 
 **Parts.** `c.part(name, function (q, S, c) {...}, { wipe: 'right'|'left'|'up'|'down', dur: 0.6, tie })`. Hidden until named in `show` or `focus`; `q` eases 0..1 over `dur` s and stays 1. Visible unlit parts print at 0.3 alpha. `tie` names a subject part (`tie: 'hero'`): the callout lights whenever `focus` lights that subject and is left out of the *lit* count only (max 2 lit); it still counts as one of the 5 visible top-level parts. Call every `c.part` every frame in fixed order (no `if`, no nesting). Unparted ink is fixed ground, always lit. Draw order is print order.
 
-**The cue.** A pink mark leads the eye on its own: it underlines words, washes a line, boxes a region, and moves on each `focus` change. A `cue` name is looked up in spots, then parts.
+**The cue.** A pink mark leads the eye on its own: it underlines words, washes a line, boxes a region, and moves on each `focus` change. It follows a target that a `set` moves or grows, and enters with a part revealed in its beat. No box wash over 25 % of the frame: cue a column, row, term or `c.spot` inside. A `cue` name is looked up in spots, then parts; `c.spot` throws on a bad place.
 ```js
 { say: 'This is the matrix.', focus: 'eq:A' }                  // 1. nothing to write
 { say: 'One column is hours studied.', cue: 'tb:col:0' }       // 2. aim inside a lit thing
@@ -114,7 +114,7 @@ c.spot('peak', L.tag(S, 'peak', 900, 300, { measure: true })); // 4. own place: 
 | `Fable.kit.words(text)` | shown number as spoken words (`'−1.22'` -> "minus one point two two", `'1,000,000'` -> "one million"; split dotted codes with `.split('.').map(words).join(' dot ')`) |
 | `S.measure(text, { role: 'num'\|'label', size })` | `{ w, h }` before drawing |
 
-**Timing.** Pre-voice estimate is **2.4 words/s** plus beat lead (`0.35 s` scene start, `0.12 s` mid-scene, `0.2 s` card) and Smart Adaptive heard silence (floor `1.50 s`, capped at `3.0 s`; `think` `3.50 s` to `4.50 s`). An explicit `pause` can only raise the beat's heard silence, never lower it. Shots last at least `min` (default `2.5 s`).
+**Timing.** Pre-voice estimate is **2.4 words/s** plus beat lead (`0.35 s` scene start, `0.12 s` mid-scene, `0.2 s` card) and adaptive heard silence (floor `1.50 s`, cap `3.0 s`). Shots last at least `min` (default `2.5 s`).
 
 **Example**: card and one scene of three shots.
 
@@ -165,7 +165,7 @@ Every call takes `S` first and returns `{ x, y, w, h, cx, cy, r, b }`: lay out f
 | `L.tag(S, text, x, y)` | short lower-case pointer word |
 | `L.chip(S, text, cx, cy, { color: 'a1', tone, screen, size: 68, w, h, caps })` | named plate (~370 x 170 px default; never narrower than its word); low `tone` = clean steady ink wash on its true box (`screen: 'dot'` for dots). 4–5 fit a frame |
 | `L.row(S, items, cx, cy, { size: 110, maxW: 1680, color })` | headless chip row; returns `[{ text, box, draw({ color, tone, dx, dy }) }]` |
-| `L.table(S, { cols, rows, x, y \| cx, cy, colW, rowH, index, header, size: 48, align, pad, maxW: 1680, fmt, seed })` | headless data table (draws nothing); returns `{ box, cols, rows, headerBox, indexBox, row(r), col(c), cell(r, c), drawHeader(o), draw(o) }` (`r = -1` header, `c = -1` index). `draw(o)` takes `kind: 'plain'\|'key'\|'wash'\|'ghost'\|'missing'\|'band'`, `dx, dy, color, tone, text, rule` (`true\|false\|'top'\|'both'`), `align, seed`. Prints as a book page: open small-caps header between rules, hairlines between rows, numbers aligned on decimal point (`decimal: false` = flush right). `key` = pale wash + sharp bar; `wash` = soft row band; `missing` = muted `NaN` in crop marks; `ghost` = dashed slot; `band` = solid header only when asked. Row/col/table `draw` take `each(r, c) -> false \| { opts }`; `table.draw` takes `header: false, skip: [r, ...]`. Cells <= 3 words are free from `tooManyWords` (max 30 lit word cells). Inside `c.part('tb', ...)`, `draw` names cue spots `tb:col:<c>`, `tb:row:<r>`, `tb:cell:<r>,<c>`, `tb:head` |
+| `L.table(S, { cols, rows, x, y \| cx, cy, colW, rowH, index, header, size: 48, align, pad, maxW: 1680, fmt, seed })` | headless data table (draws nothing); returns `{ box, cols, rows, headerBox, indexBox, row(r), col(c), cell(r, c), drawHeader(o), draw(o) }` (`r = -1` header, `c = -1` index). `draw(o)` takes `kind: 'plain'\|'key'\|'wash'\|'ghost'\|'missing'\|'band'`, `dx, dy, color, tone, text, rule` (`true\|false\|'top'\|'both'`), `align, seed`. Book page: small-caps header between rules, hairlines between rows, decimal-aligned numbers (`decimal: false` = flush right). `key` = pale wash + sharp bar; `wash` = soft row band; `missing` = muted `NaN` in crop marks; `ghost` = dashed slot; `band` = solid header only when asked. Row/col/table `draw` take `each(r, c) -> false \| { opts }`; `table.draw` takes `header: false, skip: [r, ...]`. Inside `c.part('tb', ...)`, `draw` names cue spots `tb:col:<c>`, `tb:row:<r>`, `tb:cell:<r>,<c>`, `tb:head` |
 | `L.link(S, boxA, boxB, { color, bend })` | arrow edge to edge between two boxes |
 | `L.eq(S, tex, x, y, { size: 72 })` | bold KaTeX centred on `(x, y)` |
 | `L.eqRow(S, [tex, ...], cx, cy, { size, gap })` | headless `[{ tex, box, draw() }]` plus `list.draw()` (every term; inside `c.part('eq', ...)` names cue spots `eq:0`, `eq:1`, ...); leading `^`/`_` attaches to prior term |
@@ -240,7 +240,7 @@ Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and
 ## 6. Scene ideas
 
 - **Card**: `{ id: 'title', card: true, say, draw: function (S) { F.look.card(S, ['Same', 'average']); } }` (open & close).
-- **Number line / plot / square growth / pool & share / riding dot / side by side**; **Formula twins** (`L.eqRow` 110–140 px, camera still, symbol = picture above + `L.term` below).
+- **Number line / plot / square growth / pool & share / riding dot / side by side**; **Formula twins** (`L.eqRow` 110–140 px, camera still; §2).
 - **Stages / sequence**: `L.chip` + `L.link`, or `L.row` across the frame (`w:0`, `w:1`; do not lean on a single wide-row tile).
 - **Data table**: lay out `L.table` once outside parts; make rows parts; highlight with `wash`/`key`, fly rows with `K.tweenBox` leaving a `ghost` slot; choreograph every move (no canned animations).
 - **Rearranging proof** (`L.poly` + `tween`), **The break** (same toy pushed past its limit), and **Matters** (2–4 beats showing the idea doing one real job, no new term or formula).
@@ -250,7 +250,7 @@ Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and
 - Hiding the focused part leaves nothing lit: set new `focus` (or `null`) on that beat.
 - Hidden parts never run: compute layout (`L.eqRow`, `L.table`, `S.measure`, `L.axes(..., { measure: true })`) outside parts.
 - `L.axes` text stays lit if unparted: put axes in their own part and hide when zooming in (counts toward 5 visible).
-- Zooming past faded neighbours or edge text cuts them: hide them or broaden `on: ['dot:4', 'line']`. Dimmed axis text may run off frame on a lean (`z > 1.001`) without `cutText`; lit or wide axis text still fails. (Pale `L.chip` boxes report their true smaller bounds, so zooms sit closer.)
+- Zooming past faded neighbours or edge text cuts them: hide them or broaden `on: ['dot:4', 'line']`. Dimmed axis text may run off frame on a lean (`z > 1.001`) without `cutText`; lit or wide axis text still fails.
 - `c.since` replays on hide/show: drive staggers from `c.v`. Pick toy numbers without rounding drift (e.g. 1.22^2 -> 1.48).
 
 ## 8. Tool output
@@ -264,13 +264,13 @@ Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and
 | `cutText`, `offStage` | cut by frame, or lit text outside safe margin |
 | `textOverlap`, `textOnLine`, `textNearLine`, `lowContrast` | text collision; line/curve/stream through text or within 1/4 height (aimed pointer ok); unreadable on fill |
 | `textSpill` | word sticks out of its plate (`L.block`, `L.chip`, table cell) |
-| `cueMissing` | beat `cue` names nothing drawn at that beat (warn `cueSkipped`: it covers > 45 % of the frame) |
+| `cueMissing` | beat `cue` names nothing drawn at that beat (warn `cueSkipped`: box wash > 25 % of the frame) |
 | `textOnFigure` | label/formula on `L.figure`/`L.within`/`L.lens` (place beside + `L.link`) |
 | `tooManyWords` | > 6 words lit (card 5); numbers, math, and `L.table` cells <= 3 words are free (fails past 30 lit word cells; >= 4 words = prose) |
-| `crowded` | > 5 top-level visible or > 2 lit (a `tie` part is left out of the lit count only, it still counts as visible; unparted ink is left out of both) |
+| `crowded` | > 5 top-level visible or > 2 lit (a `tie` part counts as visible, not lit; unparted ink counts as neither) |
 | `sayDigit` | digit inside `say` |
 
-Ink under `0.05` alpha is not linted. When `set` moves a number, voice-independent 5-point mid-beat checks sample `1/6..5/6` of that number's motion (`(mid-beat, set <key> NN%)`): `textOverlap` fails for two different parts' solid texts (`>= 50%` alpha; exempt: same part, clone on source, cross-fade, or both gone at settle); `textOnLine`/`textOnFigure` fail mid-beat only if the text stays at settle and hits at `>= 2` different samples of the 5 (counted per text, not per word: 1 sample = passing through; these samples do not test `cutText`, `offStage` or `textNearLine`); `offStage`/`textOnFigure` also check 25/50/75% of the beat.
+Ink under `0.05` alpha is not linted. When `set` moves a number, voice-independent 5-point mid-beat checks sample `1/6..5/6` of that number's motion (`(mid-beat, set <key> NN%)`): `textOverlap` fails for two different parts' solid texts (`>= 50%` alpha; exempt: same part, clone on source, cross-fade, or both gone at settle); `textOnLine`/`textOnFigure` fail mid-beat only if the text stays at settle and hits at `>= 2` different samples of the 5 (per text; 1 sample = passing through; no `cutText`, `offStage` or `textNearLine` here); `offStage`/`textOnFigure` also check 25/50/75% of the beat.
 
 | WARN (judge against sheet) | means |
 |---|---|
@@ -278,6 +278,6 @@ Ink under `0.05` alpha is not linted. When `set` moves a number, voice-independe
 | `edgeSliver`, `stackedParts`, `saidNotShown` | clipped faded shape; stacked text parts; action word with unchanged picture |
 | `noFocus`, `noLean`, `focusMissing`, `camMissing` | 3+ lit; busy scene with no zoom >= 1.3; missing part key |
 | `telegraphicRun`, `unbridgedScene`, `staleLingo`, `sayRecital`, `termWithNew`, `sayLength`, `heavyReveal`, `opposingReveal`, `eqDump` | 4+ short beats <= 7 words; scene cut without spoken bridge; stock hype/label/nickname; raw number/arithmetic recital; term shown with another new part; > 24 words/beat; > 5 new labels/numbers; pink + violet groups revealed together; >= 2 new `=` steps in one beat (> 3 teaching hints fold into `teach:`) |
-| `staticBeat`, `manyNew`, `manyDrivers`, `filmSize`, `allowMany` | > 13 s unchanged picture; 3+ new top-level parts; > 3 `set` keys; outside `75..600 s` (`fable series` past ~8 min; never cut steps); > 3 allowed beats |
+| `staticBeat`, `manyNew`, `manyDrivers`, `filmSize`, `allowMany` | > 13 s unchanged picture; 3+ new top-level parts; > 3 `set` keys; outside `75..600 s` (series past ~8 min); > 3 allowed beats |
 
-**Sheets & strips**: judge on `sheet-N.png`; use `fable still <id> <shot>.<beat> [--p 0.5]` for one frame; inspect motion once via `fable strip <id> --moving` (`strip-moving.png`, one warm Chrome), `fable strip <id> a,b.2,c` (`strip-multi.png`), or `fable strip <id> <shot>[.<beat>] [--n 5]`.
+**Sheets & strips**: judge on `sheet-N.png`; use `fable still <id> <shot>.<beat> [--p 0.5]` for one frame; inspect motion once via `fable strip <id> --moving` (`strip-moving.png`), `fable strip <id> a,b.2,c` (`strip-multi.png`), or `fable strip <id> <shot>[.<beat>] [--n 5]`.

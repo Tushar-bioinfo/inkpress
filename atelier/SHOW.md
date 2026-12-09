@@ -24,6 +24,16 @@ worktree (`t3-4b8cd8fb-…`). The MP4s are not in git; rebuild them from `atelie
   kind cross-fades (old out 0.25 s, new in 0.30 s). Mixed moments in the day film: 43.2 s (underline → column
   wash) and 46.9 s (column wash → underline). `cue-stills.png` shows these moments at 0 / 0.12 / 0.25 / 0.42 s.
 
+### 1b. Watch after the review fixes (Fable 5.2 review, 7 must-fix items)
+- `eigenvectors-cue-cap.png` (`examples/eigenvectors` 02.1, 02.2, 03.1, 04.1; the cap at 45 % left, 25 % right).
+  **Is the pink panel behind the whole grid gone on the right, and does nothing else change?** A box wash is now
+  capped at 25 % of the frame; underlines and stroke washes keep their 45 % cap.
+- `cue-stills.png`, rows marked NEW. **Reveal + focus:** at beat +0 s and +0.15 s there is no pink mark on blank
+  paper; the mark starts 0.15 s after its part starts to fade in. **Moving target:** the underline rides under the
+  word as `set` slides it (x 500 -> 1400). **Growing target:** the wash grows with the bar (w 300 -> 1200), never ahead.
+  A later beat that leaves the target where it is keeps the mark at rest (no second landing pulse).
+- `cue-mixed.mp4` now ends with the shots `reveal` and `move` (the same moments in motion).
+
 ### 2. Receipts (on `e6062b1`; the proof commit changes no plugin file)
 - `smoke.sh`: PASS (look 76/76, cue 24/24, real 87/87, kit 473/473, table 85/85, voice-providers 63/63, stale 0 hits).
 - `regress.sh`: 41 pass, 0 fail. `studio verify unit`: PASS. `studio guard check-docs`: PASS.

@@ -242,7 +242,8 @@
     }
     if (tone != null && tone < 1) {
       var sp = screen(S, c, tone, how), d = smooth ? G.smooth(pts, true) : G.poly(pts, true);
-      S.fill({ d: d, bb: sp.pitch ? onLattice(G.bbox(pts), sp) : G.bbox(pts) }, sp, { seed: seed, rect: !!rect && !sp.pitch });
+      /* the dots sit on the screen's lattice (a grown box); the plate a word sits on is still the polygon's own box */
+      S.fill({ d: d, bb: sp.pitch ? onLattice(G.bbox(pts), sp) : G.bbox(pts) }, sp, { seed: seed, rect: !!rect, rectBox: rect ? G.bbox(pts) : null });
       return;
     }
     S.shape(pts, Object.assign({}, o, { fill: flat(S, c) }));
@@ -782,7 +783,7 @@
   L.line = function (S, x1, y1, x2, y2, o) {
     o = o || {};
     var c = o.color || 'a2', w = W(o.w), dash = o.dash || (o.w === 'guide' ? [14, 11] : null);
-    var P = S.line(x1, y1, x2, y2, { pen: penFor(S, c, w, o.cap ? { cap: o.cap } : null), color: penCol(S, c), dash: dash, seed: o.seed, lint: o.lint });
+    var P = S.line(x1, y1, x2, y2, { pen: penFor(S, c, w, o.cap ? { cap: o.cap } : null), color: penCol(S, c), dash: dash, seed: o.seed, lint: o.lint, cue: o.cue });
     var bb = G.bbox(P);
     return G.box(bb.x - w / 2, bb.y - w / 2, bb.w + w, bb.h + w);
   };
@@ -821,27 +822,27 @@
     }
     function fmt(ax, v) { return ax.fmt ? ax.fmt(v) : Math.abs(v - Math.round(v)) < 1e-9 ? K.fmt(v, 0) : K.fmt(v, 1); }
     if (line1) {   /* number line: the x axis at box.b, overshooting both ends; ticks cross it; up to 11 ticks */
-      if (o.xAxis !== false) L.line(S, box.x - ov, box.b, box.r + ov, box.b, { w: aw, seed: 'axx', lint: o.lint });
+      if (o.xAxis !== false) L.line(S, box.x - ov, box.b, box.r + ov, box.b, { w: aw, seed: 'axx', lint: o.lint, cue: false });
       (x.ticks || []).slice(0, 11).forEach(function (v, i) {
         var px = sx(v);
-        L.line(S, px, box.b - tl, px, box.b + tl, { w: 4, seed: 'tx' + i, lint: false });
+        L.line(S, px, box.b - tl, px, box.b + tl, { w: 4, seed: 'tx' + i, lint: false, cue: false });
         lowest(S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul }));
       });
       if (x.label && x.at === 'under') under(x.label);
       else if (x.label) { if (x.label.tex) L.eq(S, x.label.tex, box.r + ov + 18, box.b, { size: x.label.size || 64, anchor: 'start' }); else L.label(S, x.label, box.r + ov + 18, box.b, { size: 44, anchor: 'start', caps: false }); }
-      own();
+      own(); S.cueRegion();
       return { sx: sx, sy: sy, box: box };
     }
-    if (o.xAxis !== false) L.line(S, box.x - aw / 2, box.b, box.r + ov, box.b, { w: aw, seed: 'axx', lint: o.lint });
-    if (o.yAxis !== false) L.line(S, box.x, box.b + aw / 2, box.x, box.y - ov, { w: aw, seed: 'axy', lint: o.lint });
+    if (o.xAxis !== false) L.line(S, box.x - aw / 2, box.b, box.r + ov, box.b, { w: aw, seed: 'axx', lint: o.lint, cue: false });
+    if (o.yAxis !== false) L.line(S, box.x, box.b + aw / 2, box.x, box.y - ov, { w: aw, seed: 'axy', lint: o.lint, cue: false });
     (x.ticks || []).slice(0, 4).forEach(function (v, i) {
       var px = sx(v);
-      L.line(S, px, box.b, px, box.b + tl, { w: 3, seed: 'tx' + i, lint: false });
+      L.line(S, px, box.b, px, box.b + tl, { w: 3, seed: 'tx' + i, lint: false, cue: false });
       lowest(S.text(fmt(x, v), px, box.b + tl + 14, { role: 'mono', size: ts, anchor: 'middle', baseline: 'top', color: 'a2', tex: null, blend: pal(S).mul }));
     });
     (y.ticks || []).slice(0, 4).forEach(function (v, i) {
       var py = sy(v);
-      L.line(S, box.x - tl, py, box.x, py, { w: 3, seed: 'ty' + i, lint: false });
+      L.line(S, box.x - tl, py, box.x, py, { w: 3, seed: 'ty' + i, lint: false, cue: false });
       S.text(fmt(y, v), box.x - tl - 14, py, { role: 'mono', size: ts, anchor: 'end', baseline: 'middle', color: 'a2', tex: null, blend: pal(S).mul });
     });
     function name(l, px, py, anchor) {
@@ -851,7 +852,7 @@
     if (x.label && x.at === 'under') under(x.label);
     else if (x.label) name(x.label, box.r + ov + 18, box.b, 'start');
     if (y.label) name(y.label, box.x - 12, box.y - ov - 40, 'start');
-    own();
+    own(); S.cueRegion();   /* the axes are a place to the cue (a box wash), not a bundle of lines and numbers */
     return { sx: sx, sy: sy, box: box };
   };
 

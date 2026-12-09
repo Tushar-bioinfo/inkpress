@@ -9,11 +9,11 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - Proof to show: set by the owner for each item they add.
 
 ## 2. Open owner verdicts
-- What is wrong: two owner verdicts are still open: the v1 cold-run films watched with sound (pace, cuts, voice); and the night theme, yes or no. (Resolved on 2026-11-30: the soft blurred fade behind words on pale dotted tiles in `atelier/cold-motion/pale-chip-before-after.png` was approved.)
+- What is wrong: two owner verdicts are still open: the v1 cold-run films watched with sound (pace, cuts, voice); and the night theme, yes or no.
 - Proof to show: the cold-run films listed in `atelier/cold/README.md` and `atelier/probe-spread/night-before-after.png`.
 
 ## 3. Cold runs on the current kit
-- What is wrong: no cold run (a fresh agent that gets only the plugin and a one-line topic) has run since `L.row`, the pale-tile fix and the `words` fix went in. Nobody knows yet whether agents use `L.row` or whether the two fixes hold.
+- What is wrong: no cold run has run since `L.row`, the pale-tile fix and the `words` fix went in. Nobody knows yet whether agents use `L.row` or whether the two fixes hold.
 - Proof to show: one film from a fresh Opus 5.5 medium agent and one from a fresh Gemini Hydrogen high agent, on a new topic, with the frames where `L.row`, a pale tile and a spoken large number appear.
 
 ## 4. GPT Sol draws timid boxes
@@ -45,7 +45,7 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - Proof to show: the time and size of the same short clip before and after, and a frame from each to show the picture did not get worse.
 
 ## 11. The example set leans to formulas
-- What is wrong: three of the four example films are formula topics (spread of data, least squares, softmax) and one is a process (DNA to protein). `plugin-fable/AUTHOR.md` points authors to `fable example spread`. The owner doubts that examples help the plugin stay generic. Seven cold runs on a system, a lab method, a grammar rule and an algorithm had 0 failed checks, so no harm is measured yet. Whether the agents opened the examples is unknown.
+- What is wrong: three of the four example films are formula topics (spread of data, least squares, softmax) and one is a process (DNA to protein). `plugin-fable/AUTHOR.md` points authors to `fable example spread`. The owner doubts that examples help the plugin stay generic. Seven cold runs on other kinds of topic had 0 failed checks; whether agents opened the examples is unknown.
 - Proof to show: an A/B test on one new topic: a cold-run film made with the pointer to the example removed, beside one made with it. If the examples stay, a set with one film per kind (formula, process, system, language rule, algorithm), made by promoting cold-run films that the owner approves.
 
 ## 12. A worked `adv` example and a blind test of the overhaul
@@ -57,12 +57,12 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - Proof to show: a frame of each case before and after.
 
 ## 14. Mid-beat overlap only caught after real voice timings arrive
-- What is wrong: `fable check` before `fable voice` passed `0 fail` on `atelier/cold-overhaul/T1/films/groupby.js`, but `fable build` stopped after voice synthesis with 4 mid-beat `textOverlap` fails in `20.1 home1` because real voice duration shifted the mid-beat sample point during a row-merge animation.
+- What is wrong: `fable check` before `fable voice` passed `0 fail` on `atelier/cold-overhaul/T1/films/groupby.js`, but `fable build` stopped after voice synthesis with 4 mid-beat `textOverlap` fails in `20.1 home1` because real voice timing moved the mid-beat sample in a row-merge.
 - Proof to show: a unit test where a mid-beat crossing fails `fable check` before voice as well as during `fable build`.
 
 
 ## 16. Kokoro edge padding makes the audible gaps longer than the timing numbers
-- What is wrong: found in the pre-commit audit of the teaching-craft change. `kokoro_onnx` pads each spoken sentence with a little silence at both ends (its default `trim=True` still leaves some), so the heard breath between sentences is more than `0.35 s` and the heard beat-to-beat silence can pass `2.50 s`. The owner approved this sound, so it stays. Changing it needs a `VOICE_VER` bump (every film re-speaks) and an ear test. Also optional, from the Fable 5.2 review: a `termDrift` plan hint when a named real term is later replaced by the everyday word.
+- What is wrong: `kokoro_onnx` pads each spoken sentence with a little silence at both ends, so the heard breath between sentences is more than `0.35 s` and the heard beat-to-beat silence can pass `2.50 s`. The owner approved this sound, so it stays. Changing it needs a `VOICE_VER` bump (every film re-speaks) and an ear test. Also optional, from the Fable 5.2 review: a `termDrift` plan hint when a named real term is later replaced by the everyday word.
 - Proof to show: the waveform of one two-sentence beat with the measured padding, and a 5 s before / after clip of a calibrated gap.
 
 ## 17. Texture inside `L.within` inside `L.lens`
@@ -82,6 +82,7 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - Proof to show: a published page of a 2-episode series.
 
 ## 22. Left over from `fable/vis-cue`
+- Item 21 (blend pop at the end of a part fade) lives uncommitted on `fable/v4`.
 - Phrase-timed cues (`▸`): the cue moves once per beat, not at the word.
 - Violet `L.num` keeps its 6 / 5 px offset at small sizes.
 - Chips that grow to fit may overlap; no check sees it.

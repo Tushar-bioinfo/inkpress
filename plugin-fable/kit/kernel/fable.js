@@ -241,23 +241,35 @@
   };
   /* F.spill(t, p): how far a word's box t passes the edge of the plate p under it, in px (0 = it fits, or p is not
      its plate). Both boxes { x, y, w, h } in the same space. A plate is the word's when it covers the word's height
-     (15 % grace each way) and more than half of its width (or the same with the axes swapped), and is word-scale
-     (p.h <= 4 t.h or p.w <= 3 t.w): a panel or a tall bar under a word is not its plate. Grace: max(2, 0.04 t.h). */
+     (15 % grace each way) and more than half of the narrower of the two widths (or the same with the axes swapped),
+     and is word-scale (p.h <= 4 t.h or p.w <= 3 t.w): a panel or a tall bar under a word is not its plate, nor is a
+     thin bar (sideways: p.w < t.h; up and down: p.h < t.h / 2, a term's rule). Grace: max(2, 0.04 t.h). */
   F.spill = function (t, p) {
     if (!t || !p || !(t.w > 0 && t.h > 0 && p.w > 0 && p.h > 0)) return 0;
     if (!(p.h <= 4 * t.h || p.w <= 3 * t.w)) return 0;
     var tr = t.x + t.w, tb = t.y + t.h, pr = p.x + p.w, pb = p.y + p.h, tol = Math.max(2, 0.04 * t.h), out = 0, ov, d;
-    if (p.y <= t.y + 0.15 * t.h && pb >= tb - 0.15 * t.h) {
+    if (p.w >= t.h && p.y <= t.y + 0.15 * t.h && pb >= tb - 0.15 * t.h) {
       ov = Math.min(tr, pr) - Math.max(t.x, p.x);
       d = Math.max(p.x - t.x, tr - pr);
-      if (ov > 0.5 * t.w && d > tol) out = Math.max(out, d);
+      if (ov > 0.5 * Math.min(t.w, p.w) && d > tol) out = Math.max(out, d);
     }
-    if (p.x <= t.x + 0.15 * t.w && pr >= tr - 0.15 * t.w) {
+    if (p.h >= 0.5 * t.h && p.x <= t.x + 0.15 * t.w && pr >= tr - 0.15 * t.w) {
       ov = Math.min(tb, pb) - Math.max(t.y, p.y);
       d = Math.max(p.y - t.y, tb - pb);
-      if (ov > 0.5 * t.h && d > tol) out = Math.max(out, d);
+      if (ov > 0.5 * Math.min(t.h, p.h) && d > tol) out = Math.max(out, d);
     }
     return Math.round(out * 10) / 10;
+  };
+  /* F.spillAll(t, plates): the worst F.spill of a word over every plate, or 0 when one plate holds the whole word
+     (2 px grace): a label inside a long track is fine though a shorter fill sits under part of it */
+  F.spillAll = function (t, plates) {
+    var worst = 0, k, p;
+    for (k = 0; k < plates.length; k++) {
+      p = plates[k];
+      if (p && t.x >= p.x - 2 && t.y >= p.y - 2 && t.x + t.w <= p.x + p.w + 2 && t.y + t.h <= p.y + p.h + 2) return 0;
+    }
+    for (k = 0; k < plates.length; k++) worst = Math.max(worst, F.spill(t, plates[k]));
+    return worst;
   };
 
   F.stage = function (opts) {
@@ -268,6 +280,8 @@
     S.svg = svg; S.defs = defs;
     /* S.spot(name, box | [[x, y], ...] | { pts, w }, { as: 'text' | 'stroke' | 'region', size, math }): a named place
        the film cue can aim at; kit calls register theirs under the part they are drawn in (S.partName) */
+    /* S.cueRegion(): the part being drawn is a place to the film cue (a box wash), whatever its lines and words */
+    S.cueRegion = function () { S.cuePaths.push({ region: true, pts: [], w: 0 }); };
     S.spot = function (name, v, o) { o = o || {}; S.spots[String(name)] = { v: v, as: o.as, size: o.size, math: !!o.math, part: S.partName }; return v; };
 
     function col(c) { if (!c) return T.ink.ink; return c.charAt(0) === '#' || c.indexOf('rgb') === 0 || c === 'none' ? c : (T.ink[c] || c); }
@@ -484,7 +498,9 @@
       if (Array.isArray(spec)) { spec.forEach(function (s) { S.fill(shape, s, o); }); return; }
       if (spec.kind === 'none') return;
       var color = col(spec.color), bb = shape.bb, seed = nextSeed(o.seed), clipId = null;
-      if (bb && bb.w > 0 && bb.h > 0 && (spec.alpha == null || spec.alpha >= 0.05)) S.fills.push({ color: String(color).toLowerCase(), area: bb.w * bb.h, w: bb.w, h: bb.h, x: bb.x, y: bb.y, rect: !!o.rect, cue: o.cue === false ? false : undefined });
+      /* o.rectBox: the plate's own box when bb is grown (a screen laid on its lattice): the one textSpill compares */
+      var fb = o.rect && o.rectBox ? o.rectBox : bb;
+      if (bb && bb.w > 0 && bb.h > 0 && (spec.alpha == null || spec.alpha >= 0.05)) S.fills.push({ color: String(color).toLowerCase(), area: fb.w * fb.h, w: fb.w, h: fb.h, x: fb.x, y: fb.y, rect: !!o.rect, cue: o.cue === false ? false : undefined });
       var blend = spec.blend !== undefined ? spec.blend : (T.blend || null);
       var plain = spec.kind === 'flat' || spec.kind === 'tint', alpha = spec.alpha;
       if (spec.kind === 'tint') alpha = Math.round(clamp(spec.tone == null ? 0.3 : +spec.tone, 0.02, 1) * (alpha == null ? 1 : alpha) * 1000) / 1000;
@@ -632,7 +648,7 @@
       grow(r, bb, 14);
       if (ul) {
         var u = o.underline === true ? {} : o.underline, frac = u.frac || 0.62, ux = x0 + (u.align === 'center' ? w * (1 - frac) / 2 : 0), uy = yb + ul;
-        S.stroke([[ux, uy], [ux + w * frac, uy + (u.rise || -2)]], { pen: u.pen || 'hand', color: u.color || rs[0].color, w: u.w, lint: false });
+        S.stroke([[ux, uy], [ux + w * frac, uy + (u.rise || -2)]], { pen: u.pen || 'hand', color: u.color || rs[0].color, w: u.w, lint: false, cue: false });   /* still a word to the cue */
       }
       if (o.lint !== false) S.texts.push({ str: rs.map(function (q) { return q.t; }).join(''), bb: out, size: size, color: rs[0].color, on: o.on ? col(o.on) : null, big: size >= 60 });
       return out;
@@ -758,8 +774,7 @@
         if (found) out.push({ rule: 'textOnLine', text: a.str, box: [Math.round(bb.x), Math.round(bb.y), Math.round(bb.w), Math.round(bb.h)] });
       }
       for (i = 0; i < tx.length; i++) {
-        var worst = 0;
-        S.fills.forEach(function (f) { if (f.rect) worst = Math.max(worst, F.spill(tx[i].bb, f)); });
+        var worst = F.spillAll(tx[i].bb, S.fills.filter(function (f) { return f.rect; }));
         if (worst) out.push({ rule: 'textSpill', text: tx[i].str, over: worst + ' px', box: [Math.round(tx[i].bb.x), Math.round(tx[i].bb.y), Math.round(tx[i].bb.w), Math.round(tx[i].bb.h)] });
       }
       return out;

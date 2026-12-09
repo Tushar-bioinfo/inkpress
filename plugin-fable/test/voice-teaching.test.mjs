@@ -252,6 +252,20 @@ ok(st4.length === 1 && st4[0].at === '02.3 w', 'staticBeat fires once, on the be
 /* one long show beat > 13 s is caught too */
 const p4b = rules('vt4', { 'c.1': 2, 'w.1': 14, 'w.2': 1, 'w.3': 1, 'w.4': 1 });
 ok(p4b.some((p) => p.rule === 'staticBeat'), 'staticBeat fires on one overly long show beat (> 13 s)', p4b);
+/* a beat that names a cue moves the pink mark: a change of picture for staticBeat (the stills stats ignore it) */
+F.film({ id: 'vt4c', name: 'Cue walk', shots: [
+  { id: 'c', card: true, say: 'A title card here.', draw },
+  { id: 'w', scene: 'x', draw, beats: [
+    { say: 'Here is one small cell on the page.', show: 'a' },
+    { say: 'It keeps its water in a tight wall.', cue: 'a:wall' },
+    { say: 'The wall holds when the water pushes out.', cue: 'a:water' },
+    { say: 'So the cell stays firm and full of water.', cue: 'a:cell' },
+  ] },
+] });
+const p4c = planLint(F.filmInfo('vt4c', { 'c.1': 2, 'w.1': 4, 'w.2': 4, 'w.3': 4, 'w.4': 4 }), []);
+ok(!p4c.problems.some((p) => p.rule === 'staticBeat'), 'staticBeat: a beat with a named cue counts as a change of picture', p4c.problems.filter((p) => p.rule === 'staticBeat'));
+const p4s = planLint(F.filmInfo('vt4', { 'c.1': 2, 'w.1': 4, 'w.2': 4, 'w.3': 4, 'w.4': 4 }), []);
+ok(p4c.stats.still.join() === p4s.stats.still.join() && p4c.stats.still.length === 1 && p4c.stats.shown === p4s.stats.shown, 'staticBeat: a named cue does not count as shown in the said / shown / still stats', { cue: p4c.stats, plain: p4s.stats });
 
 F.film({ id: 'vt2', name: 'Warn checks', shots: [
   { id: 'c', card: true, say: 'Title card.', draw },

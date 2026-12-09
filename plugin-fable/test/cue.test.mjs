@@ -130,8 +130,16 @@ try {
       return out;`);
     ok(!r.film && !r.shot && !r.beat, 'off: cue: false on the film, the shot or the beat draws no g.cue', r);
     ok(r.name && r.on, "off: a beat's name under a film set to false still draws; a shot's cue: true turns it back on", r);
-    ok(!r.nul && !r.three && !r.big && !r.card, 'no cue: focus null, 3 lit parts, a footprint over 45 % of the frame, a card shot', r);
-    ok(r.bigWarn.includes('cueSkipped'), 'cueSkipped: a named cue over 45 % of the frame warns', r.bigWarn);
+    ok(!r.nul && !r.three && !r.big && !r.card, 'no cue: focus null, 3 lit parts, a box wash over 25 % of the frame, a card shot', r);
+    ok(r.bigWarn.includes('cueSkipped'), 'cueSkipped: a named cue over 25 % of the frame warns', r.bigWarn);
+
+    /* ---------------- (4b) the caps: a box wash over 25 % (a whole grid) is skipped; a stroke wash on a long
+       diagonal arrow (box 35 % of the frame) still draws, as before */
+    r = await ev(`function one(id, fn) { if (!F.films[id]) F.film({ id: id, name: id, shots: [{ id: 'a', draw: function (S, c) { c.part('p', function () { fn(Fable.look, S); }); }, beats: [K.B('One two three four five.', { show: 'p', focus: 'p' })] }] }); return K.at(id, { beat: 0 }).cue; }
+      return { grid: one('capGrid', function (L, S) { L.block(S, 400, 200, 1000, 700, { color: 'a2', tone: 0.12 }); }),
+        small: one('capSmall', function (L, S) { L.block(S, 400, 200, 900, 500, { color: 'a2', tone: 0.12 }); }),
+        arrow: one('capArrow', function (L, S) { L.arrow(S, 300, 850, 1500, 250, { color: 'a2' }); }) };`);
+    ok(!r.grid && r.small && r.small.cls === 'region' && r.arrow && r.arrow.cls === 'stroke', 'caps: a 1000 x 700 box (34 %) gets no wash, a 900 x 500 box (23 %) does; a long arrow keeps its stroke wash', r);
 
     /* ---------------- (5) still safe: saidNotShown and fable strip --moving do not see the cue */
     r = await ev(`var sb = function () { return [K.B('One two three four five.', { show: ['eq', 'chip'], focus: 'eq' }), K.B('Now we multiply the matrix.', { focus: 'chip' })]; };
@@ -141,6 +149,70 @@ try {
       return { on: w(on), off: w(off), m1: __film.mark(0, ts[1] + 0.1), m2: __film.mark(0, ts[1] + 0.3), glide: K.at('cuehost', { t: ts[1] + 0.1 }).cue };`);
     ok(r.on === r.off, 'saidNotShown: the same warnings with the cue on and off', r);
     ok(r.glide && r.glide.mode === 'glide' && r.m1 === r.m2, 'mark(): equal at two moments inside a glide (fable strip --moving)', r);
+
+    /* ---------------- (5b) the target moves or grows in a later beat (same focus): the cue follows it, once */
+    r = await ev(`if (!F.films.mov) F.film({ id: 'mov', name: 'mov', shots: [{ id: 'a', scene: 's', draw: function (S, c) {
+          var L = Fable.look;
+          c.part('lab', function () { L.label(S, 'here', c.v('x', 500), 300, { size: 64 }); });
+          c.part('bar', function () { L.block(S, 300, 700, c.v('w', 300), 80, { color: 'a2', tone: 0.3 }); });
+        }, beats: [K.B('One two three four five.', { show: ['lab', 'bar'], focus: 'lab' }), K.B('Six seven eight nine ten.', { set: { x: 1400 } }),
+          K.B('One two three four five.'), K.B('Six seven eight nine ten.', { focus: 'bar' }), K.B('One two three four five.', { set: { w: 1200 } }),
+          K.B('Six seven eight nine ten.')] }] });
+      var info = F.filmInfo('mov'), b = info.shots[0].beats, out = { lab: [], bar: [] };
+      [0.05, 0.2, 0.6, 1.5].forEach(function (d) { out.lab.push(K.at('mov', { t: b[1].start + d }).cue); });
+      out.labRest = K.at('mov', { t: b[2].start + 0.3 }).cue; out.labBefore = K.at('mov', { t: b[1].start - 0.05 }).cue;
+      [0.05, 0.4, 0.7, 1.0, 1.6].forEach(function (d) { var res = K.at('mov', { t: b[4].start + d }), f = res.S.fills.filter(function (x) { return Math.abs(x.x - 300) < 3 && Math.abs(x.y - 700) < 3; })[0];
+        out.bar.push(Object.assign({ barW: f ? f.w : null }, res.cue)); });
+      out.barRest = K.at('mov', { t: b[5].start + 0.3 }).cue; out.b1 = b[1].start; out.b4 = b[4].start;
+      out.labX = (function () { var s = K.at('mov', { beat: 2 }), t = null; s.S.texts.forEach(function (x) { if (x.str === 'HERE' || x.str === 'here') t = x.bb; }); return t && t.x; })();
+      return out;`);
+    const lx = r.lab.map((c) => c && c.box && c.box[0]);
+    ok(r.labBefore && r.labBefore.cls === 'text' && r.labBefore.box[0] < 520 && r.lab.every((c) => c && c.mode === 'glide' && c.move && c.cls === 'text') && lx.every((x, k) => k === 0 || x >= lx[k - 1] - 0.01) && Math.abs(lx[3] - r.labX) < 2,
+      'moving label (x 500 -> 1400): the underline glides from the old place to the new one', { lx, labX: r.labX, before: r.labBefore, lab: r.lab });
+    ok(r.labRest && Math.abs(r.labRest.at - r.lab[3].at) < 1e-6 && Math.abs(r.labRest.box[0] - lx[3]) < 0.01, 'moving label: a later beat with no change keeps the mark at rest (no new move, no landing pulse)', { rest: r.labRest, last: r.lab[3] });
+    const bw = r.bar.map((c) => c && c.box && c.box[2]);
+    ok(r.bar.every((c) => c && c.cls === 'region' && c.mode === 'glide' && c.move && Math.abs(c.box[2] - (c.barW + 28)) < 4) && bw[2] > bw[0] + 300 && Math.abs(bw[4] - (1200 + 28)) < 3,
+      'growing bar (w 300 -> 1200): the wash grows with the bar over the set (1.4 s), its width = the bar + 2 x 14 px at every moment', r.bar.map((c) => [c.box && c.box[2], c.barW]));
+    ok(r.barRest && Math.abs(r.barRest.at - r.bar[4].at) < 1e-6, 'growing bar: the next still beat keeps the wash at rest', r.barRest);
+
+    /* ---------------- (5c) a cue on a part revealed in its own beat enters with the part, never on blank paper */
+    r = await ev(`var id = K.def('rev', {}, [K.B('One two three four five.', { show: 'eq', focus: 'eq' }), K.B('Six seven eight nine ten.', { show: 'chip', focus: 'chip' }),
+        K.B('One two three four five.', { show: 'row', cue: 'row:2' })]);
+      var info = F.filmInfo(id), b = info.shots[0].beats, out = { frames: [] };
+      [[1, 'chip', 'chip'], [2, 'row', 'row:2'], [0, 'eq', 'eq']].forEach(function (q) {
+        for (var d = -0.25; d <= 0.6001; d += 0.025) {
+          var t = Math.max(0, b[q[0]].start + d), res = K.at(id, { t: t }), p = res.parts.filter(function (x) { return x.name === q[1]; })[0];
+          if (res.cue && res.cue.name === q[2]) out.frames.push({ beat: q[0], d: +d.toFixed(3), alpha: p ? p.alpha : 0, mode: res.cue.mode, at: res.cue.at - b[q[0]].start });
+        }
+      });
+      return out;`);
+    const bare = r.frames.filter((f) => !(f.alpha >= 0.05));
+    ok(r.frames.length > 30 && !bare.length && [0, 1, 2].every((m) => r.frames.some((f) => f.beat === m)), 'reveal + focus: every frame with the new mark has its part already showing (alpha >= 0.05)', { bare, n: r.frames.length });
+    ok(r.frames.filter((f) => f.beat > 0).every((f) => f.at >= 0.15 - 2e-3 && f.d >= 0.15 - 2e-3), 'reveal + focus: the new mark starts 0.15 s after the reveal starts, not 0.20 s before the voice', r.frames.slice(0, 4));
+
+    /* ---------------- (5d) the cue in a 2-shot scene never shows the next shot's target on the shot before */
+    r = await ev(`if (!F.films.two) F.film({ id: 'two', name: 'two', shots: [{ id: 'a', scene: 's', draw: K.tri, beats: [K.B('One two three four five.', { show: ['eq', 'chip'], focus: 'eq' })] },
+        { id: 'b', scene: 's', draw: K.tri, beats: [K.B('Six seven eight nine ten.', { focus: 'chip' })] }] });
+      var tl = F.filmTimeline('two'), s1 = tl.shots[1], ev = tl.runs[s1.run].ev.filter(function (e) { return e.kind === 'cue' && e.i === 1; });
+      var a = tl.shots[0], last = F.filmShot('two', 0, 'riso', null, { t: a.dur - 0.02, lint: false }).cue;
+      return { off: s1.off, t: ev.map(function (e) { return e.t; }), last: last && last.name };`);
+    ok(r.t.length === 1 && r.t[0] >= r.off - 1e-9 && r.last === 'eq', "2-shot scene: shot b's cue starts at its own start; shot a's last frame still shows shot a's mark", r);
+
+    /* ---------------- (5e) kit hints: an underlined label stays text; L.axes stays one region */
+    r = await ev(`if (!F.films.hint) F.film({ id: 'hint', name: 'hint', shots: [{ id: 'a', scene: 's', draw: function (S, c) {
+          var L = Fable.look;
+          c.part('ul', function () { S.text('mean', 560, 300, { role: 'label', size: 64, underline: true }); });
+          c.part('ax', function () { L.axes(S, { x: 900, y: 420, w: 700, h: 360 }, { x: { dom: [0, 4], ticks: [0, 2, 4] }, y: { dom: [0, 4], ticks: [0, 2, 4] } }); });
+        }, beats: [K.B('One two three four five.', { show: ['ul', 'ax'], focus: 'ul' }), K.B('Six seven eight nine ten.', { focus: 'ax' })] }] });
+      return { ul: K.at('hint', { beat: 0 }).cue, ax: K.at('hint', { beat: 1 }).cue };`);
+    ok(r.ul && r.ul.cls === 'text' && r.ax && r.ax.cls === 'region', 'hints: S.text underline: true is still text; L.axes is one region', r);
+
+    /* ---------------- (5f) c.spot with a wrong place throws (never a silent missing cue) */
+    r = await ev(`function err(v, so) { var id = 'spotBad' + Math.random().toString(36).slice(2, 7);
+        F.film({ id: id, name: id, shots: [{ id: 'a', draw: function (S, c) { c.part('x', function () { Fable.look.label(S, 'x', 960, 540); c.spot('s', v, so); }); }, beats: [K.B('One two three four five.', { show: 'x', cue: 's' })] }] });
+        try { K.at(id, { beat: 0 }); return 'no throw'; } catch (e) { return e.message; } }
+      return { nul: err(null), nan: err({ x: 'a', y: 1, w: 2, h: 3 }), pts: err([[1, 2], [NaN, 4]]), as: err([0, 0, 10, 10], { as: 'blob' }), good: err([100, 100, 200, 80]), line: err([[100, 100], [300, 200]]) };`);
+    ok(/c\.spot\("s"\): needs a box/.test(r.nul) && /needs a box/.test(r.nan) && /needs a box/.test(r.pts) && /as is 'text'/.test(r.as) && r.good === 'no throw' && r.line === 'no throw', 'c.spot: null, a NaN box, a NaN point or a wrong as throws; a box and a polyline pass', r);
 
     /* ---------------- (6) wrong forms fail at load */
     r = await ev(`function err(def) { try { F.film(def); return 'no throw'; } catch (e) { return e.message; } }

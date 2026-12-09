@@ -177,6 +177,34 @@ try {
       return out;`);
     ok(r.hand.length === 1 && /^\d+(\.\d)? px$/.test(r.hand[0].over) && r.handW > 280 && r.handW < 300, 'textSpill: a 200 px L.block under a wider L.tag fails (over: n px)', r.hand);
     for (const k of ['under', 'term', 'beside', 'panel', 'row', 'chip']) ok(r[k].length === 0, `textSpill: ${k} passes`, r[k]);
+    /* worse spills: the overlap is tested against the narrower of word and plate; thin bars are not plates */
+    r = await ev(`function lint(fn) { var s = K.stage(); fn(s.L, s.S); return K.rules(s.S, 'textSpill'); }
+      var out = {}, s0 = K.stage();
+      out.w = s0.L.label(s0.S, 'average', 960, 540, { size: 48, measure: true }).w;
+      out.narrow = lint(function (L, S) { var t = L.label(S, 'average', 960, 540, { size: 48, measure: true }); L.block(S, 910, t.y - 16, 100, t.h + 32, { color: 'a1', tone: 0.3 }); L.label(S, 'average', 960, 540, { size: 48 }); });
+      out.cell = (function () { var s = K.stage(), tb = s.L.table(s.S, { cols: ['mean', 'sd'], rows: [[2.80, 0.5], [3.10, 0.7]] }); tb.draw(); tb.cell(0, 0).draw({ kind: 'wash', text: 'rounded to 2.8134 here' }); return K.rules(s.S, 'textSpill'); })();
+      out.thinV = lint(function (L, S) { var t = L.label(S, 'mean score', 960, 540, { measure: true }); L.block(S, 955, t.y - 10, 14, t.h + 20, { color: 'a1' }); L.label(S, 'mean score', 960, 540); });
+      out.thinH = lint(function (L, S) { var t = L.label(S, 'mean score', 960, 540, { measure: true }); L.block(S, t.x - 10, t.b - 8, t.w + 20, 12, { color: 'a1' }); L.label(S, 'mean score', 960, 540); });
+      /* a label centred on a 600 px track with a partial fill under part of it: the track holds the whole word */
+      var s1 = K.stage(), t1 = s1.L.label(s1.S, 'mean score', 960, 540, { measure: true }), bar = { x: 660, y: t1.y - 16, w: t1.x + 0.7 * t1.w - 660, h: t1.h + 32 };
+      s1.L.block(s1.S, 660, t1.y - 16, 600, t1.h + 32, { color: 'a2', tone: 0.12 });
+      s1.L.block(s1.S, bar.x, bar.y, bar.w, bar.h, { color: 'a1', tone: 0.3 });
+      s1.L.label(s1.S, 'mean score', 960, 540);
+      out.track = K.rules(s1.S, 'textSpill'); out.barAlone = Fable.spill(t1, bar);
+      /* dot and line screens keep their plate's own box (not the grown lattice box) */
+      ['dot', 'line'].forEach(function (sc) {
+        var s = K.stage(), t = s.L.label(s.S, 'mean score', 960, 540, { measure: true });
+        s.L.block(s.S, 910, t.y - 16, 100, t.h + 32, { color: 'a1', tone: 0.3, screen: sc });
+        var f = s.S.fills[s.S.fills.length - 1];
+        s.L.label(s.S, 'mean score', 960, 540);
+        out[sc] = { spill: K.rules(s.S, 'textSpill').length, rect: f.rect, x: f.x, w: f.w };
+      });
+      return out;`);
+    ok(r.w > 210 && r.w < 230 && r.narrow.length === 1, `textSpill: a 100 px block under a ${r.w && r.w.toFixed(0)} px word fails (overlap tested against the narrower box)`, r);
+    ok(r.cell.length === 1 && r.cell[0].text === 'rounded to 2.8134 here', "textSpill: 'rounded to 2.8134 here' in a narrow table cell fails", r.cell);
+    ok(r.thinV.length === 0 && r.thinH.length === 0, 'textSpill: a thin bar (14 px upright, 12 px rule under the letters) is not a plate', { v: r.thinV, h: r.thinH });
+    ok(r.track.length === 0 && r.barAlone > 0, 'textSpill: a label inside a 600 px track passes, though the partial bar under it alone would spill', r);
+    ok(['dot', 'line'].every((k) => r[k].rect === true && r[k].spill === 1 && Math.abs(r[k].x - 910) <= 2 && Math.abs(r[k].w - 100) <= 3), "textSpill: screen 'dot' and 'line' blocks are plates with their own box", { dot: r.dot, line: r.line });
     r = await ev(`function shot(id, allow) {
         Fable.film({ id: id, name: id, allow: allow, shots: [{ id: 'a', scene: 's', draw: function (S, c) {
           var L = Fable.look;

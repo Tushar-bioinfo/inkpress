@@ -157,7 +157,8 @@ export function planLint(info, filmAllow) {
         /* sayLength: upper bound only */
         if (b.say && w > RANGE.say) add(at, 'warn', 'sayLength', `${w} words, want <= ${RANGE.say}`, allow);
         const moving = movingUntil > b.abs + 0.2;
-        if (showKeys.length || (b.hide || []).length || (b.set || []).length || b.focus !== undefined || b.cam || moving) {
+        /* a named cue moves the pink mark: the picture changes (saidNotShown still ignores the cue) */
+        if (showKeys.length || (b.hide || []).length || (b.set || []).length || b.focus !== undefined || b.cam || moving || typeof b.cue === 'string') {
           lastVisualAt = Math.max(lastVisualAt, b.abs, moving ? Math.min(movingUntil, b.abs + b.dur) : b.abs);
           staticWarned = false;
         }

@@ -3,6 +3,35 @@
 Each topic branch rewrites this file for its own change. The owner approves it with
 `studio approve atelier/SHOW.md --scope merge-stable` after watching what it lists.
 
+## `fable/modes-docs`: real-thing craft by default (`ADV.md`) + `mode: 'quick'` (~1 min films)
+
+Stacked on `fable/vis-cue` (`265bf4b5`). Commits: A `e4301fc` (code + `voice-teaching` tests), B `4fc6206` (docs + `stale` S7 + backlog), C (this `SHOW.md`).
+Spec: `atelier/v4/modes-docs/SPEC.md` (reviewed & **APPROVED** by Primary Thinker Fable 5.2 High).
+All proofs are unmodified cold runs by Opus 5.5 Medium (`FABLE_VOICE_PROVIDER=kokoro`, MP4s via `$cloud-render`) under `atelier/v4/modes-docs/cold/` on the `fable/v4` worktree (`t3-4b8cd8fb-…`).
+
+### 1. Gate G2-5 Pair — Same Topic, Default Craft vs. Quick Mode (Watch Side by Side)
+- **Proof 1 — Default real-thing craft (NO `"adv"` keyword in prompt):**
+  - Prompt: *"Make a video explaining how a heart valve keeps blood flowing one way."*
+  - Result: automatically read `SKILL.md` + `AUTHOR.md` + `ADV.md` on the first batch, **13 tool calls**, `14 shots / 43 beats`, **`328.9 s` / `105.31 MB`**, `check: 25 ok, 0 allow, 0 fail, 18 warn`, `time: lint 14 s, voice 0 s (43 cached), frames 546 s (9868 in the cloud), encode 27 s, total 9 m 58 s`.
+  - Files: `atelier/v4/modes-docs/cold/valve-default/opus/out/heart-valve/{heart-valve.mp4,sheet-1.png,sheet-2.png,strip-moving.png,proof.png}`
+  - **What to watch (`ADV.md` finish line):** Can a stranger name the valve and point to the leaflets and cords? Does every verb of the cause chain happen on the valve itself? Do blood streaks and leaflets move truthfully?
+- **Proof 2 — Quick mode (`mode: 'quick'`):**
+  - Prompt: *"Make a quick, about one-minute video explaining how a heart valve keeps blood flowing one way."*
+  - Result: automatically set `mode: 'quick'`, skipped `ADV.md`, **15 tool calls**, `7 shots / 12 beats`, **`84.1 s` / `54.22 MB`**, `plan: 0 fail, 0 warn` (**0 `filmSize` warns**), `check: 8 ok, 0 allow, 0 fail, 4 warn`, `time: lint 19 s, voice 0 s (12 cached), frames 353 s (2524 in the cloud), encode 8 s, total 6 m 36 s`.
+  - Files: `atelier/v4/modes-docs/cold/valve-quick/opus/out/heart-valve/{heart-valve.mp4,sheet-1.png,strip-moving.png,proof.png}`
+  - **What to watch:** Is every step still one clear picture and one sentence? Does it feel calm (not compressed)? Is the takeaway one sentence you could repeat?
+
+### 2. Supporting Cold Proofs (Zero Render)
+- **Proof 0 (12-topic blind read-rule check, `SKILL.md` only):** **`12/12` exact match** — heart valve, wing lift, capillary action, neuron firing, CT scanner, and `adv covariance` all added `ADV.md`; covariance, SVD, Bayes' rule, quicksort, TCP handshake, and `quick heart valve` all skipped `ADV.md`.
+- **Proof 2b (`svd-quick` voice-only, prompt: *"Make a quick ~1-minute video explaining singular value decomposition."*):** set `mode: 'quick'`, skipped `ADV.md`, **12 tool calls**, `4 shots / 12 beats`, **`77.0 s` voiced** (down from `110.2 s` before `mode: 'quick'`), `plan: 0 fail, 0 warn` (**0 `filmSize` warns**), `check: 10 ok, 0 allow, 0 fail, 2 warn`. Sheet: `atelier/v4/modes-docs/cold/svd-quick/opus/out/svd/sheet-1.png`.
+
+### 3. Receipts
+- `studio guard check-docs`: `PASS` (`SKILL.md` 42L / 4,639 B; `AUTHOR.md` 283L / 32,547 B; `ADV.md` 124L / 9,128 B; `.studio/backlog.md` 88L / 7,803 B — fixes pre-existing 91-line guard off-by-one and logs owner-deferred equation-underline padding polish).
+- `stale`: `PASS (0 hits, S1-S7 ok)` including `advOptIn` + `S7`; `voice-teaching`: `253/253 ok`; `voice-providers`: `63/63 ok`; `cue`: `44/44 pass`; `look`: `81/81 pass`.
+- `studio verify unit`: PASS bound to final HEAD in `.studio/receipts.jsonl`.
+
+---
+
 ## `fable/vis-cue`: words stay in their plates, the pink hero number, the target-adaptive cue
 
 Stacked on `fable/voice-providers` (`5b9fe85`). Three commits: A `118f8d6`, B `e4dcb65`, C `e6062b1`.

@@ -32,7 +32,9 @@ worktree (`t3-4b8cd8fb-…`). The MP4s are not in git; rebuild them from `atelie
   paper; the mark starts 0.15 s after its part starts to fade in. **Moving target:** the underline rides under the
   word as `set` slides it (x 500 -> 1400). **Growing target:** the wash grows with the bar (w 300 -> 1200), never ahead.
   A later beat that leaves the target where it is keeps the mark at rest (no second landing pulse).
-- `cue-mixed.mp4` now ends with the shots `reveal` and `move` (the same moments in motion).
+- `cue-mixed.mp4` (rebuilt on `07d9f36`, Cloud Run, 75.0 s, 30.5 MB) now ends with the shots `reveal` (51.1 s) and
+  `move` (59.5 s): the same moments in motion. `cue-mixed-contact.png` = frames cut from the MP4 at the
+  `cue-stills.png` moments. `cue-mixed-night.mp4` was not rebuilt (its one shot is unchanged).
 
 ### 2. Receipts (on `e6062b1`; the proof commit changes no plugin file)
 - `smoke.sh`: PASS (look 76/76, cue 24/24, real 87/87, kit 473/473, table 85/85, voice-providers 63/63, stale 0 hits).

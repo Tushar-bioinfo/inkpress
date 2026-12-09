@@ -2,7 +2,7 @@
 // Zero-stale regression gate (V4-FINAL-BLUEPRINT.md section 4).
 // Pure Node, text + VM planLint only, under 1 s. Registered in test/smoke.sh.
 //   node test/stale.test.mjs [<plugin dir>]      default: plugin-fable
-// Exit 0 = no stale wording & all structural checks S1-S6 pass; exit 1 = failures.
+// Exit 0 = no stale wording & all structural checks S1-S7 pass; exit 1 = failures.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -21,7 +21,7 @@ const B = ['bin/fable', 'kit/tools/film.mjs', 'kit/tools/plan.mjs', 'kit/kernel/
 const V = ['kit/tools/voice.mjs', ...list('kit/tools/providers', /\.(mjs|md)$/), 'kit/film.html'];
 const C = ['../reference/README.md', ...list('../reference/teaching', /\.md$/)];
 
-/* 19 phrase rules (no ban-line exemptions). */
+/* 20 phrase rules (no ban-line exemptions). */
 const RULES = [
   ['booksCall', /the books call/i, 'ABC', 'v1 term bridge'],
   ['middleStep', /middle (arithmetic )?(or logic )?step|spoken aloud|every middle step/i, 'ABC', 'v1 arithmetic recital rule'],
@@ -42,6 +42,7 @@ const RULES = [
   ['vendorVoice', /\b(gemini|gem-audio)\b/i, 'GBCV', 'vendor TTS name inside agent guide, tool, provider, player, or film'],
   ['vendorVoiceDoc', /\bgem-audio\b|\bgemini[\w.-]*tts\b/i, 'A', 'vendor TTS name in plugin README'],
   ['providerFlag', /\b(voice-provider|voice-cmd)\b/i, 'A', 'opt-in voice flag in agent guide, README, or film'],
+  ['advOptIn', /opt-in (page for )?`adv`|`ADV\.md` only (when|if)|only (when|if) asked for `adv`|only if `adv`|if `adv` was asked|\badv mode\b|standard mode/i, 'A', 'ADV.md as an opt-in page or mode: it is the default craft for real things'],
 ];
 
 let hits = 0;
@@ -66,7 +67,7 @@ for (const [set, files] of [['A', A], ['G', G], ['B', B], ['C', C], ['V', V]]) {
   }
 }
 
-/* ------------------------------------------------------------------ Structural checks S1-S6 */
+/* ------------------------------------------------------------------ Structural checks S1-S7 */
 function loadKernel() {
   const ctx = { window: { Fable: { geo: { box: (x, y, w, h) => ({ x, y, w, h }) }, hash: (s) => s.length } } };
   ctx.Fable = ctx.window.Fable;
@@ -156,6 +157,7 @@ const templateSrc = readFileSync(join(PLUGIN, 'kit', 'template', 'film.js'), 'ut
   };
   checkCap('SKILL.md', 69, 4700);
   checkCap('AUTHOR.md', 340, 32768);
+  checkCap('ADV.md', 150, 9500);
   checkCap('agents/fable-critic.md', 60, null);
 }
 
@@ -169,7 +171,22 @@ const templateSrc = readFileSync(join(PLUGIN, 'kit', 'template', 'film.js'), 'ut
   }
 }
 
+/* S7: modes. Film lengths in the guides equal RANGE.secs or RANGE.quick; SKILL.md carries the default ADV.md read rule and the quick key */
+{
+  const full = `${RANGE.secs.join('..')} s`, quick = `${(RANGE.quick || []).join('..')} s`;
+  for (const rel of ['SKILL.md', 'AUTHOR.md', 'README.md']) {
+    const src = readFileSync(join(PLUGIN, rel), 'utf8');
+    for (const m of src.match(/\b\d{2,3}\.\.\d{2,4} s\b/g) || []) if (m !== full && m !== quick) fail(rel, 'S7', `film length "${m}" is neither ${full} nor ${quick}`);
+  }
+  if (!authorSrc.includes(quick) || !authorSrc.includes("mode: 'quick'")) fail('AUTHOR.md', 'S7', `missing the Quick contract (mode: 'quick', ${quick})`);
+  const skill = readFileSync(join(PLUGIN, 'SKILL.md'), 'utf8');
+  const readLine = skill.split('\n').find((l) => l.startsWith('**Read once')) || '';
+  if (!/`ADV\.md`/.test(readLine) || !/real thing/.test(readLine) || !/`adv`/.test(readLine)) fail('SKILL.md', 'S7', 'the Read once line must give the default ADV.md rule (a real thing) and the `adv` alias');
+  if (!skill.includes("mode: 'quick'")) fail('SKILL.md', 'S7', "missing mode: 'quick'");
+  if (/^Read this only/m.test(readFileSync(join(PLUGIN, 'ADV.md'), 'utf8'))) fail('ADV.md', 'S7', 'ADV.md opens as an opt-in page');
+}
+
 console.log('---');
 for (const [f, n] of perFile) console.log(`${String(n).padStart(4)}  ${f}`);
-console.log(hits === 0 ? 'stale: PASS (0 hits, S1-S6 ok)' : `stale: FAIL (${hits} hits in ${perFile.size} files)`);
+console.log(hits === 0 ? 'stale: PASS (0 hits, S1-S7 ok)' : `stale: FAIL (${hits} hits in ${perFile.size} files)`);
 process.exit(hits === 0 ? 0 : 1);

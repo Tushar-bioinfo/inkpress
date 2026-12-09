@@ -1,8 +1,6 @@
 # Fable backlog
 
-One item per session. Owner picks. New finding = new line here, not a fix now.
-
-Each item says what is wrong and what proof to show the owner before the branch merges.
+One item per session. Owner picks. New finding = new line here, not a fix now. Each item says what is wrong and what proof to show the owner before the branch merges.
 
 ## 1. The owner's own improvement list
 - What is wrong: this slot is empty. The owner fills it in at the start of the next session.
@@ -48,9 +46,9 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - What is wrong: three of the four example films are formula topics (spread of data, least squares, softmax) and one is a process (DNA to protein). `plugin-fable/AUTHOR.md` points authors to `fable example spread`. The owner doubts that examples help the plugin stay generic. Seven cold runs on other kinds of topic had 0 failed checks; whether agents opened the examples is unknown.
 - Proof to show: an A/B test on one new topic: a cold-run film made with the pointer to the example removed, beside one made with it. If the examples stay, a set with one film per kind (formula, process, system, language rule, algorithm), made by promoting cold-run films that the owner approves.
 
-## 12. A worked `adv` example and a blind test of the overhaul
-- What is wrong: the new figure and medium tools (`L.figure`, `L.flow`, `L.lens` and the rest) are proved only by the probe film `atelier/probe-overhaul/films/real.js`, written by the same agent that built them. `ADV.md` has two short code samples and no full example film.
-- Proof to show: a blind cold run in `adv` on a topic that is not a cricket ball (for example how a wing lifts, or how a heart valve closes), rated by the owner. If the probe is liked: promote it to a fifth example.
+## 12. A worked real-thing example
+- What is wrong: `ADV.md` (the default craft for real things since `fable/modes-docs`) has two short code samples and no full example film; `examples/` holds one maths film.
+- Proof to show: the heart-valve cold run of `fable/modes-docs`, rated by the owner. If liked: promote it to a second example.
 
 ## 13. Loose ends of the figure tools
 - What is wrong: text drawn inside `L.within` or `L.lens` is not cut at the outline (only shapes and lines are). The night theme was not looked at with `L.shade`, `L.shine` and the paper knock-out. `K.field` knows round bodies only (no wing, no plate). The words `K.says` treats as actions are a fixed English list.
@@ -59,7 +57,6 @@ Each item says what is wrong and what proof to show the owner before the branch 
 ## 14. Mid-beat overlap only caught after real voice timings arrive
 - What is wrong: `fable check` before `fable voice` passed `0 fail` on `atelier/cold-overhaul/T1/films/groupby.js`, but `fable build` stopped after voice synthesis with 4 mid-beat `textOverlap` fails in `20.1 home1` because real voice timing moved the mid-beat sample in a row-merge.
 - Proof to show: a unit test where a mid-beat crossing fails `fable check` before voice as well as during `fable build`.
-
 
 ## 16. Kokoro edge padding makes the audible gaps longer than the timing numbers
 - What is wrong: `kokoro_onnx` pads each spoken sentence with a little silence at both ends, so the heard breath between sentences is more than `0.35 s` and the heard beat-to-beat silence can pass `2.50 s`. The owner approved this sound, so it stays. Changing it needs a `VOICE_VER` bump (every film re-speaks) and an ear test. Also optional, from the Fable 5.2 review: a `termDrift` plan hint when a named real term is later replaced by the everyday word.
@@ -87,4 +84,5 @@ Each item says what is wrong and what proof to show the owner before the branch 
 - Violet `L.num` keeps its 6 / 5 px offset at small sizes.
 - Chips that grow to fit may overlap; no check sees it.
 - `L.under` on tall KaTeX (a `bmatrix`) sits on the bracket feet: it uses the CSS box, not the ink the cue now measures (`examples/eigenvectors` 15.2).
+- Owner-deferred equation polish: more vertical padding below every equation (single-line and tall matrix alike), and a shorter, centred underline bar on wide matrix equations (`Σ = [2 -2; -2 4]`).
 - Proof to show: a before / after frame per case.

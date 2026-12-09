@@ -48,7 +48,7 @@ For a process, mechanism, system or grammar rule, the "formula" step is the fiel
 - `knows = 1` (heard of it): spend 2–3 calm visual beats rebuilding it on the toy before using it.
 - `knows >= 2` (or taught in an earlier episode): collapse to a 1-beat visual recall.
 - `confusions` / `anchors`: answer `confusions` on the picture; pick the toy from `anchors`.
-- **Never compress:** if building every missing `knows = 0/1` piece pushes an episode past about 8 minutes (`75..600 s`), split into a 2–4 part series (`fable series init|show|record`; shared toy/hero in `series/<slug>-shared.js` via `Fable.film({ series, part, use })`) where Episode 1 builds the foundation cleanly. In a forced single-film cold run, narrow scope so every level-0 rung used gets its own visual scene. `study` depth adds calmer reinforcement beats and more episodes rather than compression.
+- **Never compress:** if building every missing `knows = 0/1` piece pushes an episode past about 8 minutes (`75..600 s`), split into a 2–4 part series (`SKILL.md`) where Episode 1 builds the foundation cleanly. In a forced single-film cold run, narrow scope so every level-0 rung used gets its own visual scene. `study` depth adds calmer reinforcement beats and more episodes rather than compression.
 
 **Four angles, own scene each:** visual (see it), geometric (measure length/area/angle), logical (why it must be so), mathematical (write it).
 
@@ -67,9 +67,11 @@ For a process, mechanism, system or grammar rule, the "formula" step is the fiel
 
 **Voice settings & automatic pauses.** `speed` (default `0.84`) keeps one even pace; `pronounce` sets how domain names and acronyms are spoken (`.srt` captions keep the written form). Pauses are automatic from each beat's visual load (`1.50 s` bridge, `1.65 s` known focus, `1.85 s` visual reveal, `2.00 s` motion/camera, `2.15 s` term part named `term:<x>`, `2.55 s` scene cut). Mark only `pause: 'land'` (`2.45 s`, or `2.65 s` at a scene cut) on a key meaning or comparison, and `think: 3.5` (`3.50 s` to `4.50 s`) on a prediction stop.
 
+**Quick** (`mode: 'quick'`, `45..120 s`; only when asked). Every rule holds on a smaller question: one idea, one toy, 1–2 terms, 2–3 scenes, 8–12 beats. Card → orient and work the toy → rule, then its term → one beat where it breaks on the same toy → one beat of `matters` → close card. One or two angles, no second case, a formula only if it is the answer; a real thing is a plain shape with the part the answer hangs on. If the level-0 rungs do not fit, narrow the question: never skip a rung, merge steps or speed the voice.
+
 ## 3. Film API
 
-`Fable.film({ id, name, voice: 'af_heart', shots: [...] })`; optional: `speed`, `pronounce` (`{ term: 'spoken words' }`, case-sensitive, before the built-in table; set every domain acronym here), `seed`, `allow`, `theme: 'night'` (dark paper + cyan; use only when asked), `series`, `part`, `use` (auto-loads `series/<slug>-shared.js` if present plus any listed `use` project scripts before the film).
+`Fable.film({ id, name, voice: 'af_heart', shots: [...] })`; optional: `speed`, `pronounce` (`{ term: 'spoken words' }`, case-sensitive, before the built-in table; set every domain acronym here), `seed`, `allow`, `mode: 'quick'` (§2), `theme: 'night'` (dark paper + cyan; use only when asked), `series`, `part`, `use` (auto-loads `series/<slug>-shared.js` if present plus any listed `use` project scripts before the film).
 Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional: `scene`, `card: true` (<= 5 words), `min` (min seconds), `think` (silence after speech, `3.50`–`4.50 s`), `allow`. A single-beat shot may put beat fields on the shot itself. Unknown fields error.
 
 | beat field | meaning |
@@ -192,7 +194,7 @@ Pure `Fable.geo` helpers: `move(pts, dx, dy)`, `turn(pts, cx, cy, deg)`, `scale(
 Curve: `Fable.geo.fn(f, x0, x1, n)` -> `[[x, y], ...]` in data units; map via `ax.sx`, `ax.sy` before `L.path`.
 3D camera: `Fable.geo.cam3d({ yaw, pitch, roll, cx: 960, cy: 540, k: 1, persp: 0 })` -> `{ rot(p, axis, deg), turn(p), project(p) -> [sx, sy, depth], splitDepth(pts, { at: 0, closed }) -> { front, back } }`. Signs: world `+x` right, `+y` up, `+z` toward viewer; `+yaw` swings the right side away; `+pitch` looks down from above; larger `depth` = nearer. **Depth occlusion recipe** (inks overprint; only paper hides): draw the ring whole, knock the body out with `fill: 'paper'` then its ink, then draw `front` runs inside `L.within(S, bodyOutline, fn)` with `wobble: 0, cap: 'butt'`.
 
-**Real things.** Draw the hero once in its own function (`P` units) and reuse it everywhere at every scale:
+**Real things** (how one works: full craft in `ADV.md`). Draw the hero once in its own function (`P` units) and reuse it everywhere at every scale:
 
 | call | use |
 |---|---|
@@ -235,15 +237,13 @@ Motion maps (`var K = Fable.kit`, pure):
 - `K.field({ wind, body: { x, y, r, skin, leave: [a, b] }, swirl, source })`, `K.streams(field, K.rake(x1, y1, x2, y2, n), { n: 240, box })`, `L.flow(..., { t: c.now, w: 6, dash: 0.22, every: 0.9, dots, speed })`, `L.eddies(..., { t: c.now, n: 4, r: [10, 44], life: 2.4, spin })`, `K.wave(pts, { amp, len, t: c.now, speed, from, rough })`.
 - Data: `K.rng(seed)` -> seeded `[0, 1)` draws (number or string seed); `K.stat`: `erf`, `normPdf/Cdf/Inv`, `tPdf/Cdf/Inv`, `chi2Pdf/Cdf/Inv`, `binomPmf`.
 
-Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and cause scale; plots stay plain.
-
 ## 6. Scene ideas
 
 - **Card**: `{ id: 'title', card: true, say, draw: function (S) { F.look.card(S, ['Same', 'average']); } }` (open & close).
 - **Number line / plot / square growth / pool & share / riding dot / side by side**; **Formula twins** (`L.eqRow` 110–140 px, camera still; §2).
 - **Stages / sequence**: `L.chip` + `L.link`, or `L.row` across the frame (`w:0`, `w:1`; do not lean on a single wide-row tile).
 - **Data table**: lay out `L.table` once outside parts; make rows parts; highlight with `wash`/`key`, fly rows with `K.tweenBox` leaving a `ghost` slot; choreograph every move (no canned animations).
-- **Rearranging proof** (`L.poly` + `tween`), **The break** (same toy pushed past its limit), and **Matters** (2–4 beats showing the idea doing one real job, no new term or formula).
+- **Rearranging proof** (`L.poly` + `tween`), **The break** (same toy pushed past its limit), and **Matters** (§2).
 
 ## 7. Engine facts
 
@@ -255,7 +255,7 @@ Opt-in `adv` (`ADV.md`): puts effort into hero anatomy, real medium physics, and
 
 ## 8. Tool output
 
-**`fable plan <id> [--table|--brief] [--profile <learner.json>]`**: text lint at **2.4 words/s** estimate + `teach:` summary (`words/beat median`, `flow %`, `pauses`) and `shown:`. `--profile` prints recall hints (never read unless passed).
+**`fable plan <id> [--table|--brief] [--profile <learner.json>]`**: text lint + `teach:` summary (`words/beat median`, `flow %`, `pauses`) and `shown:`. `--profile` prints recall hints (never read unless passed).
 **`fable check <id>`**: prints only failing/warning beats + `check: N ok, N allow, N fail, N warn` + `teach:` (with `eq steps max`) + sheet paths.
 
 | FAIL (must fix) | means |
@@ -278,6 +278,6 @@ Ink under `0.05` alpha is not linted. When `set` moves a number, voice-independe
 | `edgeSliver`, `stackedParts`, `saidNotShown` | clipped faded shape; stacked text parts; action word with unchanged picture |
 | `noFocus`, `noLean`, `focusMissing`, `camMissing` | 3+ lit; busy scene with no zoom >= 1.3; missing part key |
 | `telegraphicRun`, `unbridgedScene`, `staleLingo`, `sayRecital`, `termWithNew`, `sayLength`, `heavyReveal`, `opposingReveal`, `eqDump` | 4+ short beats <= 7 words; scene cut without spoken bridge; stock hype/label/nickname; raw number/arithmetic recital; term shown with another new part; > 24 words/beat; > 5 new labels/numbers; pink + violet groups revealed together; >= 2 new `=` steps in one beat (> 3 teaching hints fold into `teach:`) |
-| `staticBeat`, `manyNew`, `manyDrivers`, `filmSize`, `allowMany` | > 13 s unchanged picture; 3+ new top-level parts; > 3 `set` keys; outside `75..600 s` (series past ~8 min); > 3 allowed beats |
+| `staticBeat`, `manyNew`, `manyDrivers`, `filmSize`, `allowMany` | > 13 s unchanged picture; 3+ new top-level parts; > 3 `set` keys; outside `75..600 s` (`quick`: `45..120 s`; series past ~8 min); > 3 allowed beats |
 
-**Sheets & strips**: judge on `sheet-N.png`; use `fable still <id> <shot>.<beat> [--p 0.5]` for one frame; inspect motion once via `fable strip <id> --moving` (`strip-moving.png`), `fable strip <id> a,b.2,c` (`strip-multi.png`), or `fable strip <id> <shot>[.<beat>] [--n 5]`.
+**Sheets & strips**: judge on `sheet-N.png`; use `fable still <id> <shot>.<beat> [--p 0.5]` for one frame; for motion `fable strip <id> <shot>[.<beat>] [--n 5]` (`--moving` and lists: `SKILL.md` step 6).

@@ -1,8 +1,10 @@
-# adv: the real thing, in real motion, down to the cause
+# Real things: the object as it is, in real motion, down to the cause
 
-Read this only when asked for `adv`. Everything in `AUTHOR.md` holds, including its baseline: every film draws a real
-thing as itself and shows each action the voice names. `adv` is not that baseline plus one nicer drawing: the film's
-main effort goes into its hero and mechanism:
+The craft guide for every film whose answer is how a real thing works: an object, body, organism, machine, material or
+moving medium. It is the default for such a topic and needs no keyword; asking for `adv` only makes sure this page is
+read. Films on maths, statistics, data or code, and every `mode: 'quick'` film, skip it. Everything in `AUTHOR.md`
+holds, including its baseline: every film draws a real thing as itself and shows each action the voice names. This
+page is not that baseline plus one nicer drawing: the film's main effort goes into its hero and mechanism:
 
 1. **The thing as it really is.** Close and detailed enough that the viewer sees the exact feature the answer hangs on
    (stitched seam, polished half vs worn half, valve, pore).
@@ -12,7 +14,8 @@ main effort goes into its hero and mechanism:
 4. **One thing, followed.** The same hero function goes through the scenes: whole in the world, close in its medium,
    magnified at the cause, never looking like a different object.
 
-You are the director. Nothing here is a quota. Spend effort where understanding demands it.
+You are the director. Nothing here is a quota. Spend effort where understanding demands it. A film that meets a real
+thing in one scene only gives it one true, close drawing there; its plots, tables and formulas stay plain.
 
 ## 1. Before the beat sheet: run the scene in your head
 
@@ -107,7 +110,7 @@ The kit has no wing, gear train, synapse or pendulum. Write missing helpers at t
 
 | Do not | Do |
 |---|---|
-| Put grain, tone or fill on a plot, or filled ground under a curve | A plot is lines on open paper; `adv` keeps plots, diagrams and formulas plain |
+| Put grain, tone or fill on a plot, or filled ground under a curve | A plot is lines on open paper; plots, diagrams, tables and formulas stay plain in every film |
 | Add scenery, a backdrop or a second hero | One hero in a scene, on clean paper, half the frame or more |
 | Put a name on the hero or in the flow | Clear paper beside it, tied with `L.link` |
 | Show a proxy motion (pulse, glow, wiggle) | Real motion, or a still picture with an honest clause |

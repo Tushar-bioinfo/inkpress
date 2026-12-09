@@ -7,11 +7,12 @@ description: Makes a narrated teaching video on any topic in the Overprint look 
 
 **Output**, in `out/<id>/`: `<id>.mp4` (1920 x 1080, voiced), `<id>.srt`, `script.md`, `proof.png` (8 motion frames).
 `fable` = `bin/fable` in this skill's folder (full path in every shell call); run from cwd or `--dir <project>`; film = `films/<id>.js`.
-**Read once:** this file + `AUTHOR.md` in one batch; never open `kit/` source. Read `ADV.md` only when asked for `adv` (close detail, real motion, cause where it lives; plots stay plain).
+**Read once:** this file + `AUTHOR.md` in one batch; never open `kit/` source. Add `ADV.md` when the answer is how a real thing works (a living thing, machine, material or moving medium) or `adv` is asked; skip it for maths, statistics, data, code and `quick`.
+**Quick** ("quick", "short", "about a minute" asked): `mode: 'quick'` in `Fable.film` + *Quick* in `AUTHOR.md` §2.
 
 ## Ask, profile & series
 - **Cold run / one-shot / "just build":** ask nothing; never read `~/.fable/` unless `--profile <path>` is passed. Viewer = beginner (`knows = 0`), 1 film: narrow scope; build every piece, feature and formula ingredient from scratch.
-- **Interactive:** run `fable profile show` (`~/.fable/learner.json`, `$FABLE_HOME`, or `--profile <path>`; `fable profile import-vizos` reads `~/.viz-os/learner.yaml` read-only). Ask <= 3 crisp lettered questions for unknowns only: (a) prior rungs, (b) toy/anchor and known parts of the object or data, (c) 1 film vs 2–4 part series (`75..600 s`/ep; add `study` depth if asked). Match depth to profile (`AUTHOR.md` §2): `knows = 0`/missing = build every small piece visually from scratch; `knows = 1` = 2–3 calm rebuild beats; `knows >= 2` = 1-beat visual recall; answer listed `confusions` on screen.
+- **Interactive:** run `fable profile show` (`~/.fable/learner.json`, `$FABLE_HOME`, or `--profile <path>`; `fable profile import-vizos` reads `~/.viz-os/learner.yaml` read-only). Ask <= 3 crisp lettered questions for unknowns only: (a) prior rungs, (b) toy/anchor and known parts of the object or data, (c) 1 film vs 2–4 part series (`75..600 s`/ep; add `study` depth if asked). Match depth to profile (`AUTHOR.md` §2: `knows = 0`/missing = every small piece built from scratch); answer listed `confusions` on screen.
 - **Series (2–4 episodes advised; `series init` accepts 1–6):** `fable series init <slug> --topic "..." --parts "Q1|Q2|Q3"`, `fable series show <slug>`, shared toy/hero in `series/<slug>-shared.js`, `Fable.film({ series, part, use })`; log done parts with `fable series record`.
 
 ## Workflow
@@ -24,7 +25,7 @@ description: Makes a narrated teaching video on any topic in the Overprint look 
 7. **Critic gate.** Run `fable-critic` on `out/<id>/script.md`, `sheet-*.png` and `strip-moving.png` before building. Fix every `major` finding (K1–K7, including `matters:`) and re-check once.
 8. **Build.** `fable build <id>` (background or max timeout; rerun safe via cached voice; refuses on `FAIL`; `--cloud` only if user asks — paid).
 9. **Proof.** Read `out/<id>/proof.png` once. Fix real defects only, rebuild once.
-10. **Wrap (optional).** `fable series record` if series. Tag genuinely domain-free helpers (geometry/layout/motion/solvers — never domain silhouettes/templates) with `/* @harvest <name>: <contract> */` and run `fable harvest <id>` (stages into `atelier/harvest/`, never `plugin-fable/`). Log kit/lint/doc/motion/build friction via `fable note --kind <kit|lint|doc|motion|build> --ref <rule|api> --at <film:shot.beat> --text "<obs & fix>"`.
+10. **Wrap (optional).** `fable series record` if series. Tag genuinely domain-free helpers (geometry/layout/motion/solvers — never domain silhouettes/templates) with `/* @harvest <name>: <contract> */` and run `fable harvest <id>` (stages into `atelier/harvest/`, never `plugin-fable/`). Log friction via `fable note --kind <kit|lint|doc|motion|build> --ref <rule|api> --at <film:shot.beat> --text "<obs & fix>"`.
 11. **Report.**
 
 ## Spend
@@ -37,5 +38,5 @@ About 20–25 tool calls, 7–10 images: doctor 1, write 1, plan 2, edits 4–6,
 
 ## Report (<= 10 lines)
 - Paths: MP4, `.srt`, `script.md`, `proof.png`, `strip-moving.png` (if any), `films/<id>.js`.
-- Seconds & MB (`build`), `check:` totals, shots & beats, `time:`, terms taught, `matters:` job shown, any `allow` + why.
+- Seconds & MB (`build`), `check:` totals, shots & beats, `time:`, terms taught, `matters:` job shown, any `allow` + why, `ADV.md` read or not.
 - Not checked: MP4 beyond proof frames, voice by ear.

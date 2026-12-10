@@ -1,96 +1,70 @@
 {
-  "schema": "studio.profile/1",
-  "preset": "daily",
-  "committeeTier": "economical",
+  "schema": "studio.profile/2",
+  "preset": "max",
+  "committeeTier": "mid",
   "caps": {
     "maxWorkersPerWave": 3,
-    "maxTaskDispatches": 24,
-    "maxGovernanceDispatches": 12,
-    "maxRetriesPerTask": 1,
-    "maxOpusCalls": 8,
-    "maxFableCalls": 8,
-    "maxReviewTier": 2,
-    "maxEstUsd": 90
-  },
-  "quotas": {
-    "codex": {
-      "windowHours": 5,
-      "softCalls": 8,
-      "hardCalls": 10,
-      "blockedUntil": null
-    }
+    "maxReviewTier": 3,
+    "maxTaskDispatches": null,
+    "maxGovernanceDispatches": null,
+    "maxHeavyWorkers": 1
   },
   "roles": {
     "thinker": {
-      "target": {
-        "providerInstanceId": "claudeAgent",
-        "model": "claude-fable-5-2",
-        "options": {
-          "effort": "high"
-        }
-      },
-      "trigger": "required"
+      "providerInstanceId": "claudeAgent",
+      "model": "claude-fable-5-2",
+      "options": {
+        "effort": "high"
+      }
+    },
+    "scout": {
+      "providerInstanceId": "claudeAgent",
+      "model": "claude-haiku-5-5",
+      "options": {
+        "effort": "high"
+      }
     },
     "workerCode": {
-      "target": {
-        "providerInstanceId": "antigravity",
-        "model": "gemini-pro-orchestrator-neon",
-        "options": {
-          "thought_level": "high"
-        }
-      },
-      "trigger": "required"
+      "providerInstanceId": "antigravity",
+      "model": "gemini-pro-orchestrator-neon",
+      "options": {
+        "thought_level": "high"
+      }
     },
     "workerVisual": {
-      "target": {
-        "providerInstanceId": "claudeAgent",
-        "model": "claude-opus-5-5",
-        "options": {
-          "effort": "high"
-        }
-      },
-      "trigger": "on-visual-output"
-    },
-    "debugger": {
-      "target": {
-        "providerInstanceId": "antigravity",
-        "model": "gemini-pro-orchestrator-neon",
-        "options": {
-          "thought_level": "high"
-        }
-      },
-      "trigger": "manual"
+      "providerInstanceId": "claudeAgent",
+      "model": "claude-opus-5-5",
+      "options": {
+        "effort": "high"
+      }
     },
     "reviewerL1": {
-      "target": {
-        "providerInstanceId": "codex",
-        "model": "gpt-6.2-sol",
-        "options": {
-          "reasoningEffort": "medium"
-        }
-      },
-      "trigger": "required"
+      "providerInstanceId": "codex",
+      "model": "gpt-6.2-sol",
+      "options": {
+        "reasoningEffort": "xhigh"
+      }
     },
-    "reviewerL2Ux": {
-      "target": {
-        "providerInstanceId": "claudeAgent",
-        "model": "claude-opus-5-5",
-        "options": {
-          "effort": "high"
-        }
-      },
-      "trigger": "on-visual-output"
+    "reviewerL2": {
+      "providerInstanceId": "claudeAgent",
+      "model": "claude-opus-5-5",
+      "options": {
+        "effort": "high"
+      }
     },
-    "advisor": {
-      "target": {
-        "providerInstanceId": "claudeAgent",
-        "model": "claude-fable-5-2",
-        "options": {
-          "effort": "high"
-        }
-      },
-      "trigger": "on-deadlock"
+    "reviewerL3": {
+      "providerInstanceId": "claudeAgent",
+      "model": "claude-fable-5-2",
+      "options": {
+        "effort": "high"
+      }
+    },
+    "sentinel": {
+      "providerInstanceId": "claudeAgent",
+      "model": "claude-haiku-5-5",
+      "options": {
+        "effort": "xhigh"
+      }
     }
-  },
-  "revision": 17
+  }
 }

@@ -1,0 +1,1395 @@
+<!--
+brief:
+  question: Why is a model predicting Visium gene expression graded with Pearson's r rather than MSE?
+  answer: MSE measures raw unit gaps (mixing level, scale, and flips), while Pearson's r centers out level and divides by length to grade only the pattern angle.
+  theme: day
+  rungs: visium_normalization_sparsity(1), l2_norm(1), pearson_vs_cosine(1), scale_shift_invariance_outliers(0)
+  toy: Six ERBB2 spots (3 stroma, 3 tumor) and six room temperatures (C vs F), all computed in DATA
+  breaks: r is blind to slide-wide +2.0 shift or 2x scale (all predictions wrong yet r=0.97); MSE is blind to an inverted model with matched mean (MSE=3.71 beats +2.0 batch shift's 4.04)
+  matters: Cross-hospital Visium H&E studies grade pattern with gene-wise r, whereas clinical cutoff pipelines need calibrated levels and MSE
+-->
+<article class="mono" id="top"
+  data-title="Right pattern, wrong numbers"
+  data-kicker="Spatial transcriptomics · grading a prediction"
+  data-deck="Why a model that predicts gene expression on a Visium slide is usually graded with Pearson’s <i>r</i> rather than mean squared error, built by hand on six spots, and where each grade goes blind."
+  data-byline="First slice of the lesson|Two scenes|Six spots, one gene">
+
+  <!-- ================= LEDE: everyday first ================= -->
+  <div class="pair sub">
+    <div class="pm">
+      <p class="lede">Put two thermometers in the same room. One reads @ROOM_C@ °C, the other @ROOM_F@ °F, because Fahrenheit is Celsius times @T_A@ plus @T_B@. Number for number they differ by @ROOM_GAP@, and that gap squared is @ROOM_GAPSQ@. Do the same in six rooms and the average squared gap, the mean squared error, comes to about @T_MSEI@. Yet the two never disagree about which room is warmer: their readings fall on one straight line, a correlation of @T_R@.</p>
+      <p>A model that predicts gene expression from a tissue image can fail in this same way: the pattern across the tissue right, every number on the wrong scale. So there are two honest ways to grade it. You can ask how far each number lands from the truth, or you can ask whether the pattern matches. This page builds both grades by hand, shows that the second one is an angle between two arrows, and then lets you push both with two knobs.</p>
+    </div>
+    <aside class="doubt">
+      <b>But a model that is off by a factor of two is simply wrong?</b>
+      <p>For absolute amounts, yes. On a Visium slide the overall level also moves with sequencing depth and staining, which is not biology. That is why most papers grade the pattern. Section 03 shows what the choice costs.</p>
+    </aside>
+  </div>
+
+  <!-- ================= 01 COLUMN: meet the data ================= -->
+  <div class="sec-head sub">
+    <div class="sec-no">01</div>
+    <div class="sec-title"><span class="kicker">Meet the data</span><h2>Six spots, one gene</h2></div>
+  </div>
+
+  <p>A Visium slide lays a grid of capture spots over a thin section of tissue, and each spot counts the RNA molecules it catches, gene by gene. Stack the spots as rows and the genes as columns and you have the slide’s spots × genes count matrix. One gene is one column: one number per spot. We follow one column, <i>ERBB2</i>, which runs high in HER2-positive breast tumor, on six spots: three in stroma and three in tumor.</p>
+
+  <!-- refresher: depth scaling and log1p, before the first value is read -->
+  <div class="refresh sub">
+    <div class="refresh-tag"><b>Refresher</b>before first use</div>
+    <div class="refresh-body solo">
+      <div>
+        <h3>Raw counts lie; scaled and logged counts compare</h3>
+        <p>Spots catch different totals, so a raw count is not fair to compare. <button type="button" class="link-word" data-fig="normv" data-part="raw">Spot A</button> caught @A_DEPTH@ molecules in all, @A_RAW@ of them <i>ERBB2</i>; spot B caught @B_DEPTH@, @B_RAW@ of them <i>ERBB2</i>. B looks @DEPTHX@ times richer only because it caught @DEPTHX@ times more of everything. That total is the spot’s depth. Divide each count by its depth and multiply by @TARGET@, and <button type="button" class="link-word" data-fig="normv" data-part="scaled">both read @SCALED@</button>.</p>
+        <p>Next comes <button type="button" class="link-word" data-fig="normv" data-part="log">log(1 + x)</button>. The log pulls in the few huge values, and the 1 keeps a zero at zero; most cells of the matrix are zeros, which is what sparsity means. So @SCALED@ becomes @LOGV@, and every doubling adds the same @LOGSTEP@. Read Table 1 that way: S1’s @LOW@ and S6’s @HIGH@ undo to about @LOWRAW@ and @HIGHRAW@ molecules per @TARGET@, about @FOLD@ times more. The model sees only the H&amp;E-stained image patch under each spot, passes it through a neural network, and predicts that same logged value, $\s{yh}$.</p>
+        <div id="fig-norm-visium"></div>
+        <p class="hold-note"><b>Hold onto this</b>After log1p, a slide-wide multiplicative shift turns into a constant $+\s{b}$ added to every spot. We meet it as knob $\s{b}$ in Scene 2.</p>
+      </div>
+    </div>
+  </div>
+
+  <p>Here are our six spots. The measured values form the list $\s{y}$ and the model’s predictions form the list $\s{yh}$; each has shape $\s{six}$.</p>
+
+  <p>In the full Visium table, each row is a spot and each column is a gene; picking <i>ERBB2</i> slices out one (6 × 1) column vector $\s{y}$, and the model predicts a matching (6 × 1) column $\s{yh}$. A (6 × 1) column is the same six numbers as a $\s{six}$ list, stood on end so that row <i>i</i> is still spot <i>i</i>.</p>
+
+  <figure class="plate">
+    <div id="fig-matrix-slice"></div>
+    <figcaption class="figcap"><b>In shape</b><span>The spots × genes matrix, one gene column lifted out as $\s{y}$, and the model’s column $\s{yh}$ beside it. Rows line up: every array here is read spot by spot.</span></figcaption>
+  </figure>
+
+  <figure class="plate">
+    <div id="fig-spots"></div>
+    <figcaption class="figcap"><b>Fig. 1</b><span>Six capture spots with their measured <i>ERBB2</i>, $\s{y}$, printed on each; darker is more. The six values are a hand-sized miniature, not a real slide.</span></figcaption>
+  </figure>
+
+  <!-- refresher: the L2 norm, before its first use -->
+  <div class="refresh sub">
+    <div class="refresh-tag"><b>Refresher</b>before first use</div>
+    <div class="refresh-body">
+      <div id="fig-norm"></div>
+      <div>
+        <h3>The L2 norm is the length of an arrow</h3>
+        <p>Walk 3 blocks east and 4 north and you stand $\sqrt{3^2+4^2}=5$ blocks from home: the <button type="button" class="link-word" data-fig="norm" data-part="arrow">length</button> of the arrow $v=(3,4)$, written $\sym{norm}{\norm{v}}$.</p>
+        <p>With six entries the recipe is the same: square each entry, add, take the root, $\sym{norm}{\norm{v}}=\sqrt{\textstyle\sum_i v_i^2}$. We use it twice: to size a whole list of misses at once, and to shrink an arrow to length 1.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="bk-table" id="data-table">
+      <caption><b>Table 1</b>The model misses every spot by @MAXMISS@ or less.</caption>
+      <thead>
+        <tr>
+          <th scope="col"><span class="th-sym">&nbsp;</span><span class="th-name">Spot</span></th>
+          <th scope="col"><span class="th-sym">$\s{y}$</span><span class="th-name">Observed</span></th>
+          <th scope="col"><span class="th-sym">$\s{yh}$</span><span class="th-name">Predicted</span></th>
+          <th scope="col"><span class="th-sym">$\s{resid}$</span><span class="th-name">Residual</span></th>
+        </tr>
+      </thead>
+      <tbody data-group="stroma"></tbody>
+      <tbody data-group="tumor"></tbody>
+      <tfoot></tfoot>
+    </table>
+  </div>
+
+  <p>Read the residual as $\s{resid}$: positive means the model reads low at that spot, negative means it reads high. Add the six signed residuals and you get @RSUM@. The misses above and below cancel exactly, so a plain sum would call this model perfect. Squaring removes the sign before anything is added, which is the refresher’s recipe run on the residual column:</p>
+  <div class="bk-strip">
+    <span class="bk-strip-tag">The norm, by hand</span>
+    <div data-display="true" data-tex="\begin{aligned}\sym{norm}{\norm{\s{resid}}}^{2}&amp;=@RSQ_TEX@=@RSQ_PARTS@=@RSS@\\ \sym{norm}{\norm{\s{resid}}}&amp;=\sqrt{@RSS@}\approx @RN@\end{aligned}"></div>
+  </div>
+  <p>Keep @RN@ in mind: the first grade is built from it.</p>
+
+  <!-- ================= 02 SPREAD: from gap to angle ================= -->
+  <div class="sec-head sub">
+    <div class="sec-no">02</div>
+    <div class="sec-title"><span class="kicker">Scene 1 · follow the six spots</span><h2>From a gap to an angle</h2></div>
+  </div>
+
+  <section class="bk-spread" id="spread" aria-label="From a gap to an angle">
+    <div class="bk-spread-body">
+      <div class="bk-stage">
+        <div class="bk-frames">
+          <div class="bk-frame" data-frame="1" data-title="the raw gap"><div id="fig-f1"></div></div>
+          <div class="bk-frame" data-frame="2" data-title="the origin moves"><div id="fig-f2"></div></div>
+          <div class="bk-frame" data-frame="2b" data-title="the lifted cloud"><div id="fig-f2b"></div></div>
+          <div class="bk-frame" data-frame="3a" data-title="each spot becomes an axis"><div id="fig-f3a"></div><p class="figcap"><b>3 of 6</b><span>$\s{yc}$ = @YC3@ · $\s{yhc}$ = @HC3@ · $\theta$ = @TH3@° in these three axes</span></p></div>
+          <div class="bk-frame" data-frame="3b" data-title="two arrows, one angle"><div id="fig-f3b"></div></div>
+          <div class="bk-frame" data-frame="4" data-title="the thread"><div id="fig-f4"></div></div>
+        </div>
+      </div>
+
+      <div class="bk-divider"></div>
+
+      <div class="bk-steps">
+        <div class="bk-step" data-frame="1" data-fig="f1" data-part="pts" data-short="One point per spot: across, what was measured; up, what the model said.">
+          <span class="bk-step-no">Frame 1 · six points</span>
+          <p>Give each spot one <button type="button" class="link-word" data-fig="f1" data-part="pts">point</button>: across, the value the slide measured; up, the value the model predicted. A perfect model would put all six on the dashed diagonal, where $\s{yh}=\s{y}$. Ours sits close to it, a little above at some spots and a little below at others.</p>
+        </div>
+
+        <div class="bk-step" data-frame="1" data-fig="f1" data-part="drops" data-short="Each vertical drop is one miss. Mean squared error averages the six squared drops.">
+          <span class="bk-step-no">Frame 1 · the raw gap</span>
+          <p>A point’s miss is its vertical <button type="button" class="link-word" data-fig="f1" data-part="drops">drop</button> to the diagonal. Vertical, because we hold the measured value fixed and ask how far the prediction landed from it; that drop is exactly the residual in Table 1. Square each drop, so misses above and below cannot cancel and a big miss counts extra, then average the six:</p>
+          <div class="bk-strip">
+            <span class="bk-strip-tag">In shapes</span>
+            <p class="shape">$\s{resid}$ &nbsp;:&nbsp; $\s{six}-\s{six}\to\s{six}$</p>
+            <div data-tex="\s{mse}=\tfrac{1}{@N@}\,\sym{norm}{\norm{\s{resid}}^{2}}=\tfrac{1}{@N@}\,(@RSS@)\approx @MSE@" data-display="true"></div>
+          </div>
+          <p>This grade reads the picture in raw units. Lift every point by the same amount and every drop grows, though no spot changed its place in the pattern.</p>
+        </div>
+
+        <div class="bk-step" data-frame="2" data-fig="f2" data-part="cross" data-short="Subtract each list’s own mean: the origin moves to the middle of the cloud.">
+          <span class="bk-step-no">Frame 2 · shift the origin</span>
+          <p>The second grade looks only at the shape of the cloud, so first we remove its level: each list loses its own mean. The observed values average @MY@, so S1 (@S1Y@) becomes @S1YC@ and S6 (@S6Y@) becomes @S6YC@. The predictions average @MH@, so S1 becomes @S1HC@ and S6 @S6HC@. No point moves; only the pink <button type="button" class="link-word" data-fig="f2" data-part="cross">origin</button> moves to the middle of the cloud, and every value is read from there.</p>
+          <div class="bk-strip">
+            <span class="bk-strip-tag">In shapes</span>
+            <p class="shape">$\s{six}\to\s{six}$, twice</p>
+            <div data-tex="\s{yc}=\s{y}-\s{ybar} \qquad \s{yhc}=\s{yh}-\s{hbar}" data-display="true"></div>
+          </div>
+          <p class="trap-note"><b>Watch out</b>Both lists share the mean @MY2@ only because our starting model is unbiased. In general the two means differ, and each list subtracts its own.</p>
+        </div>
+
+        <div class="bk-step" data-frame="2b" data-fig="f2b" data-part="lift" data-short="Add the same amount to every prediction: the cross rises with the cloud, and the centered values do not change.">
+          <span class="bk-step-no">Frame 2b · the lifted cloud</span>
+          <p>Why does that small move matter? Suppose the model said @LIFT@ more at every spot. The whole <button type="button" class="link-word" data-fig="f2b" data-part="lift">cloud rises</button> by @LIFT@, and the pink cross rises with it, from @MH@ to @LMH@, because the average took the same extra @LIFT@. Center again: S1’s prediction is now @LS1@, and <button type="button" class="link-word" data-fig="f2b" data-part="check">@LS1@ − @LMH@ = @LS1C@</button>, exactly what it gave before the lift. Every spot repeats it: $(\hat y_i+@LIFT@)-(\bar{\hat y}+@LIFT@)=\hat y_i-\bar{\hat y}$.</p>
+          <p class="hold-note"><b>Hold onto this</b>Once centered, any added constant leaves no trace. Scene 2 tests this directly with knob $\s{b}$.</p>
+        </div>
+
+        <div class="bk-step" data-frame="3a" data-fig="f3a" data-part="arrows" data-short="Each spot becomes an axis and each centered list one arrow: three of the six axes, S1, S4 and S6.">
+          <span class="bk-step-no">Frame 3a · each spot becomes an axis</span>
+          <p><strong>Pause here: we are about to swap what the axes mean.</strong> So far each spot was a point and each list was an axis. Now read the same numbers the other way round: each spot becomes an axis, and each whole centered list becomes one arrow. You did this in the refresher, where the walk (3, 4) became one arrow.</p>
+          <p>Give S1, S4 and S6 an axis each, then <button type="button" class="link-word" data-fig="f3a" data-part="walk">walk</button> @S1YC@ along S1, @S4YC@ along S4 and @S6YC@ along S6. The <button type="button" class="link-word" data-fig="f3a" data-part="arrow-y">arrow</button> to where you stop is $\s{yc}$ in these three axes. The predictions give a <button type="button" class="link-word" data-fig="f3a" data-part="arrow-h">second arrow</button>, to @HC3@, close to the first. Drag the figure to turn it.</p>
+        </div>
+
+        <div class="bk-step" data-frame="3a" data-fig="f3a" data-part="plane" data-short="Two arrows from one origin always lie in one flat sheet, a plane. Face plane turns the view onto it.">
+          <span class="bk-step-no">Frame 3a · one flat sheet</span>
+          <p>Hold two pencils with their blunt ends touching. However you turn them, a sheet of paper can rest flat against both. Two arrows from one origin behave the same way, so the pink <button type="button" class="link-word" data-fig="f3a" data-part="plane">sheet</button> holds both of ours; that sheet is a <b>plane</b>. Press <i>Face plane</i> and the view turns to look straight down onto it, where the angle you see is the true one: @TH3@° in these three axes.</p>
+          <p>Add axes for S2, S3 and S5 and you have six-dimensional spot-space. Nobody can draw it, yet the two six-entry arrows still lie in one plane. So be clear about what comes next: their lengths and their @TH@° angle are computed from the six numbers first, then drawn on that plane.</p>
+        </div>
+
+        <div class="bk-step" data-frame="3b" data-fig="f3b" data-part="arrows" data-short="Each centered arrow has a length. Divided by it, both arrows end on the unit circle.">
+          <span class="bk-step-no">Frame 3b · length 1</span>
+          <p>The refresher’s recipe gives each six-entry <button type="button" class="link-word" data-fig="f3b" data-part="ghost">arrow its length</button>: $\sym{normc}{\norm{\s{yc}}}=\sqrt{@NY2@}=@NY@$ and $\sym{normc}{\norm{\s{yhc}}}=\sqrt{@NH2@}=@NH@$. You know this number under another name: a centered list’s length is its standard deviation times $\sqrt{@N@}$ (@SDY@ × $\sqrt{@N@}$ for $\s{yc}$), so it says how widely the list spreads. Spread is scale, and this grade should ignore scale. Divide each arrow by its own length: the direction stays, and both tips slide back onto the <button type="button" class="link-word" data-fig="f3b" data-part="circle">unit circle</button>.</p>
+          <p class="hold-note"><b>Hold onto this</b>Dividing by length is what kills a scale $\s{a}$. Double every prediction and both the arrow and its length double, so the tip lands on the same point.</p>
+        </div>
+
+        <div class="bk-step" data-frame="3b" data-fig="f3b" data-part="angle" data-short="What is left is the angle. Its cosine is Pearson’s r: 0.97 here.">
+          <span class="bk-step-no">Frame 3b · the angle</span>
+          <p>Two unit arrows can differ in one way only: the <button type="button" class="link-word" data-fig="f3b" data-part="wedge">angle</button> $\s{theta}$ between them. Read its cosine against three <button type="button" class="link-word" data-fig="f3b" data-part="marks">landmarks</button>: 0° gives +1, the lists rise and fall together; 90° gives 0, no straight-line link; 180° gives −1, one is high exactly where the other is low.</p>
+          <p>For the cosine from numbers, multiply the centered lists spot by spot and add: @DOTSUM@ = @DOT@. All six products are positive. In stroma (−)×(−) = (+), in tumor (+)×(+) = (+): every spot agrees about its side of the average. Divide by the two lengths:</p>
+          <div class="bk-formula" id="formula-r">
+            <div data-display="true" data-tex="\begin{array}{ccccc}\s{r}&amp;=&amp;\cos\s{theta}&amp;=&amp;\dfrac{\s{yc}\cdot\s{yhc}}{\sym{normc}{\norm{\s{yc}}}\;\sym{normc}{\norm{\s{yhc}}}}\\[1.7em] @R@&amp;=&amp;\cos @TH@^{\circ}&amp;=&amp;\dfrac{@DOT@}{@NY@\times @NH@}\end{array}"></div>
+          </div>
+          <p>That is Pearson’s $\s{r}$: center both lists, then take the cosine of the angle between them.</p>
+        </div>
+
+        <div class="bk-step" data-frame="4" data-fig="f4" data-part="" data-short="Raw gap, shifted origin, angle only: the three moves and the number each one leaves.">
+          <span class="bk-step-no">Frame 4 · the thread</span>
+          <p>Three moves, and the number each one leaves:</p>
+          <ol class="thread">
+            <li><span><button type="button" class="link-word" data-fig="f4" data-part="v1">Raw gap.</button> Average the squared drops. <b>MSE = @MSE@</b></span></li>
+            <li><span><button type="button" class="link-word" data-fig="f4" data-part="v2">Shift the origin.</button> Each list loses its mean, and the level goes with it. <b>(@MY@, @MH@) → (0, 0)</b></span></li>
+            <li><span><button type="button" class="link-word" data-fig="f4" data-part="v3">Angle only.</button> Divide by the lengths, and the scale goes too. <b><i>r</i> = @R@</b></span></li>
+          </ol>
+          <p>One grade kept the raw units; the other threw away level, then scale. Scene 2 puts one knob on each of those two things.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p>Frame 3b’s top line, $\s{yc}\cdot\s{yhc}$ = @DOT@, has a shape too. Lay $\s{yc}$ on its side as a (1 × 6) row and stand $\s{yhc}$ up as a (6 × 1) column: row times column pairs entry <i>i</i> with entry <i>i</i>, multiplies, and adds, and the two sixes cancel to leave one (1 × 1) number.</p>
+
+  <figure class="plate">
+    <div id="fig-dot-shape"></div>
+    <figcaption class="figcap"><b>In shape</b><span>A (1 × 6) row times a (6 × 1) column: six spot-wise products, each positive, add to the single number on top of Pearson’s $\s{r}$.</span></figcaption>
+  </figure>
+
+  <!-- refresher: what centering adds to cosine similarity -->
+  <div class="refresh sub">
+    <div class="refresh-tag"><b>Refresher</b>cosine you know</div>
+    <div class="refresh-body solo">
+      <div>
+        <h3>Why centering beats raw cosine similarity</h3>
+        <p>Pearson’s $\s{r}$ is the cosine similarity you already use, with centering in front, and the centering matters more than it looks. Logged expression is never negative, so every raw list points into the same positive corner of spot-space and raw cosine rates almost anything as a match. Our model scores @RAWCOS@. A useless <button type="button" class="link-word" data-fig="cosc" data-part="flat">flat model</button> that predicts @MH@ everywhere still scores @FLATCOS@, only @FLATANG@° away. An <button type="button" class="link-word" data-fig="cosc" data-part="inv">upside-down model</button>, (@INVPRED@), high exactly where the tissue is low, still scores @INVCOS@.</p>
+        <p>Center first and both are caught. The flat model collapses to (0, 0, 0, 0, 0, 0), an arrow of length zero with no direction, so its $\s{r}$ is undefined: there is no pattern to grade. The upside-down model flips to $\s{r}$ = @INVR@, the strongest disagreement there is.</p>
+        <div id="fig-cos-contrast"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 03 COLUMN + INSTRUMENT: stretch it, shift it, flip it ================= -->
+  <div class="sec-head sub">
+    <div class="sec-no">03</div>
+    <div class="sec-title"><span class="kicker">Scene 2 · two knobs</span><h2>Stretch it, shift it, flip it</h2></div>
+  </div>
+
+  <p>Staining and sequencing depth move the overall level of expression from slide to slide, and after log1p a slide-wide multiplication arrives as a constant added everywhere. So a model trained on one slide often lands on the next with the right pattern on the wrong scale: every prediction becomes $\s{yhp}=\s{a}\,\s{yh}+\s{b}$. Turn $\s{a}$ to stretch the six predictions (a negative $\s{a}$ also flips them), turn $\s{b}$ to shift them, and watch both grades and the dial.</p>
+
+  <div class="bk-instrument" id="instrument">
+    <div class="bk-instrument-visuals">
+      <div class="bk-plot" id="fig-knob"></div>
+      <div class="bk-dial" id="fig-knob-dial"></div>
+    </div>
+    <div class="bk-panel">
+      <div class="bk-witness">
+        <div>
+          <span class="bk-wit-label">Pattern <span data-sym="r2">r</span></span>
+          <span class="bk-wit-num" id="out-r" data-ink="—">—</span>
+          <span class="bk-wit-note" id="out-r-note">the angle between the arrows</span>
+        </div>
+        <div>
+          <span class="bk-wit-label">Raw gap <span data-sym="mse2">MSE</span></span>
+          <span class="bk-wit-num" id="out-mse" data-ink="—">—</span>
+          <span class="bk-wit-note">the mean squared drop</span>
+        </div>
+      </div>
+      <div class="bk-knobs">
+        <div class="bk-knob">
+          <label class="bk-knob-name" for="knob-a">Scale <span data-sym="a">a</span></label>
+          <span class="bk-range" id="range-a"><input type="range" id="knob-a" min="-2" max="3" step="0.05" value="1" aria-label="Scale a"></span>
+          <output id="out-a" for="knob-a">×1.00</output>
+        </div>
+        <div class="bk-knob">
+          <label class="bk-knob-name" for="knob-b">Offset <span data-sym="b">b</span></label>
+          <span class="bk-range" id="range-b"><input type="range" id="knob-b" min="-2" max="6" step="0.1" value="0" aria-label="Offset b"></span>
+          <output id="out-b" for="knob-b">+0.0</output>
+        </div>
+      </div>
+      <div class="bk-stops" role="group" aria-label="Named settings">
+        <button type="button" class="bk-pill" data-preset="match" aria-pressed="true">Matched</button>
+        <button type="button" class="bk-pill" data-preset="batch" aria-pressed="false">+@LIFT@<span class="x"> batch</span></button>
+        <button type="button" class="bk-pill" data-preset="bright" aria-pressed="false">@BRIGHT_A@× bright</button>
+        <button type="button" class="bk-pill" data-preset="flipped" aria-pressed="false">Flipped</button>
+        <button type="button" class="bk-pill quiet" data-preset="reset">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <p>Click <b>+@LIFT@ batch</b> first. All six points ride straight up together, like passengers in an elevator: same tilt, every drop @LIFT@ longer, and MSE jumps from @MSE@ to @MSE_BATCH@. Now click <b>@BRIGHT_A@× bright</b>. The cloud lifts and also tilts away from the diagonal, so tumor S6 (@S6H@ → @S6BRIGHT@) moves much farther than stroma S1 (@S1H@ → @S1BRIGHT@), and MSE reaches @MSE_BRIGHT@. Through both moves the dial’s arrows stay @TH@° apart and $\s{r2}$ stays @R@. Last, click <b>Flipped</b>: the pink arrow swings to @TH_FLIP@° and $\s{r2}$ becomes @R_FLIP@. Three steps of algebra say why.</p>
+
+  <div class="bk-strip hang">
+    <span class="bk-strip-tag">Why · 1</span>
+    <div class="bk-strip-body">
+      <p><b>Centering kills $\s{b}$.</b> The new predictions $\s{a}\,\s{yh}+\s{b}$ have mean $\s{a}\,\s{hbar}+\s{b}$, because every entry was stretched by $\s{a}$ and moved by $\s{b}$. Subtract that mean from each entry:</p>
+      <div data-display="true" data-tex="\begin{aligned}\s{yhc}{}'&amp;=(\s{a}\,\s{yh}+\s{b})-(\s{a}\,\s{hbar}+\s{b})\\&amp;=\s{a}\,\s{yh}-\s{a}\,\s{hbar}\\&amp;=\s{a}\,\s{yhc}\end{aligned}"></div>
+      <p>The $\s{b}$ sat inside every prediction and inside their mean, so subtracting the mean removed it. That is Frame 2b with a knob on it. Only the stretch $\s{a}$ reaches the centered arrow.</p>
+    </div>
+  </div>
+
+  <div class="bk-strip hang">
+    <span class="bk-strip-tag">Why · 2</span>
+    <div class="bk-strip-body">
+      <p><b>The length turns $\s{a}$ into $|\s{a}|$.</b> Put $\s{a}\,\s{yhc}$ into $\s{r}$. On top, the dot product picks up one factor $\s{a}$. Underneath, look inside the length:</p>
+      <div data-display="true" data-tex="\begin{aligned}\sym{normc}{\norm{\s{a}\,\s{yhc}}}&amp;=\sqrt{\textstyle\sum_i \s{a}^{2}\,\tilde{\hat y}_i^{\,2}}\\&amp;=\sqrt{\s{a}^{2}}\;\sqrt{\textstyle\sum_i \tilde{\hat y}_i^{\,2}}\\&amp;=|\s{a}|\,\sym{normc}{\norm{\s{yhc}}}\end{aligned}"></div>
+      <p>Squaring and then taking the root always returns $|\s{a}|$, never $\s{a}$ itself. So the stretch cancels only up to its sign:</p>
+      <div data-display="true" data-tex="\s{r2}{}'=\frac{\s{a}\,(\s{yc}\cdot\s{yhc})}{\sym{normc}{\norm{\s{yc}}}\;|\s{a}|\,\sym{normc}{\norm{\s{yhc}}}}=\frac{\s{a}}{|\s{a}|}\,\s{r}"></div>
+      <ul>
+        <li>$\s{a}&gt;0$: $\s{a}/|\s{a}|=+1$, so $\s{r2}{}'=\s{r}=@R@$. Any positive stretch cancels, @BRIGHT_A@× bright or Celsius to Fahrenheit alike.</li>
+        <li>$\s{a}&lt;0$: $\s{a}/|\s{a}|=-1$, so $\s{r2}{}'=-\s{r}=@R_FLIP@$. The pink arrow swings to the far side, @TH_FLIP@° from $\s{yc}$: tumor and stroma have swapped.</li>
+        <li>$\s{a}=0$: every prediction equals $\s{b}$, the centered arrow has length 0, and $\s{r2}{}'=0/0$ is undefined. A flat line has no direction.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="bk-strip hang">
+    <span class="bk-strip-tag">Why · 3</span>
+    <div class="bk-strip-body">
+      <p><b>MSE cancels neither knob; it splits in two.</b> The mean square of any list of errors $y-\s{yhp}$ is the square of their average plus their spread around that average, and neither piece is ever negative:</p>
+      <div data-display="true" data-tex="\s{mse2}{}'=\underbrace{(\s{ybar}-\s{a}\,\s{hbar}-\s{b})^{2}}_{\text{bias}^2}+\underbrace{\s{var}(\s{y}-\s{a}\,\s{yh})}_{\text{spread}}"></div>
+      <p>$\s{b}$ leaves the spread because adding one constant to every error moves their average, not how they scatter around it. $\s{a}$ stays in both pieces. The table runs the split on each setting:</p>
+    </div>
+  </div>
+
+  <div class="table-wrap wide" style="overflow-x:auto">
+    <table class="bk-table" id="split-table">
+      <caption><b>Table 2</b>Bias² plus spread, setting by setting. Only the last row is thermometers, not spots.</caption>
+      <thead>
+        <tr>
+          <th scope="col"><span class="th-sym">&nbsp;</span><span class="th-name">Setting</span></th>
+          <th scope="col"><span class="th-sym">$\s{a}$</span><span class="th-name">Scale</span></th>
+          <th scope="col"><span class="th-sym">$\s{b}$</span><span class="th-name">Shift</span></th>
+          <th scope="col"><span class="th-sym">bias²</span><span class="th-name">Level</span></th>
+          <th scope="col"><span class="th-sym">$\s{var}$</span><span class="th-name">Spread</span></th>
+          <th scope="col"><span class="th-sym">$\s{mse2}$</span><span class="th-name">Sum</span></th>
+          <th scope="col"><span class="th-sym">$\s{r}$</span><span class="th-name">Pattern</span></th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <p>The last row is the pair of thermometers from the top of the page: Fahrenheit is Celsius with $\s{a}=@T_A@$ and $\s{b}=@T_B@$. Over the six rooms Fahrenheit sits @T_GAP@ degrees higher on average, so bias² = @T_OFF@, and the @T_A@× stretch adds only @T_SPR@ of spread: @T_OFF@ + @T_SPR@ = @T_MSE2@. That is @T_PCT@% pure unit offset, while $\s{r}$ = @T_R@.</p>
+
+  <p><b>Where <i>r</i> breaks.</b> Look at the +@LIFT@ batch predictions for the stroma spots S1 to S3: @BATCH_STROMA@. All three now sit above the real tumor spot S4 (@S4Y@). Say a pipeline flags HER2-positive tumor wherever predicted <i>ERBB2</i> is above @CUT@, a cutoff that separates the true stroma from the true tumor. The unshifted model sorts all six spots correctly. The shifted model flags every stroma spot as tumor, and $\s{r}$ still reports @R@.</p>
+
+  <p class="trap-note"><b>Where MSE breaks</b>MSE has the opposite blind spot. An upside-down model with its average matched, $\s{a}=@FLIP_A@$ and $\s{b}=@FMM_B@$, scores MSE = @FMM_MSE@ and beats the shifted model’s @MSE_BATCH@, though it is high exactly where the tissue is low. The split shows why: its bias² is zero, and MSE cannot see a flip.</p>
+
+  <p><b>Why it matters.</b> When a Visium study asks whether an H&amp;E model learned real tissue-to-gene biology on slides from other hospitals, slide-wide shifts in staining and depth are nuisance, so it reports gene-wise $\s{r}$: one gene’s pattern across the spots of each slide. When the question needs calibrated amounts, such as comparing levels across slides or applying a fixed clinical cutoff, $\s{r}$ hides exactly the error that matters, and MSE or an explicit calibration has to be checked as well.</p>
+
+  <p class="remember"><small>Remember</small>MSE measures the gap in raw units, so it sees level, scale and flips mixed together. Pearson’s <i>r</i> throws away level by centering and scale by dividing by length, then reads only the angle: it sees a flip, never a shift or a stretch.</p>
+
+  <!-- ================= 04 CHECK-IN ================= -->
+  <div class="sec-head sub">
+    <div class="sec-no">04</div>
+    <div class="sec-title"><span class="kicker">Light check-in</span><h2>How did it land?</h2></div>
+  </div>
+
+  <div class="pair sub checkin" id="checkin">
+    <div class="pm">
+      <p>Four ideas carried this slice. Mark each one as you honestly feel about it. Nothing is graded, and nothing leaves this page unless you run the command yourself.</p>
+      <ul class="ci-list">
+        <li class="ci-row" data-concept="visium_normalization_sparsity">
+          <span class="ci-name">Depth scaling and log1p</span>
+          <span class="ci-q">Could you say why spots A and B both read @SCALED@, and why a doubling becomes the same +@LOGSTEP@ after the log?</span>
+          <span class="ci-opts" role="group" aria-label="Depth scaling and log1p"><button type="button" class="ci-opt" data-val="solid">Solid</button><button type="button" class="ci-opt" data-val="shaky">Shaky</button><button type="button" class="ci-opt" data-val="lost">Lost</button></span>
+        </li>
+        <li class="ci-row" data-concept="l2_norm">
+          <span class="ci-name">The L2 norm, $\s{norm}$</span>
+          <span class="ci-q">Could you get @RN@ from the six residuals by hand, and say why their plain sum, @RSUM@, is useless?</span>
+          <span class="ci-opts" role="group" aria-label="The L2 norm"><button type="button" class="ci-opt" data-val="solid">Solid</button><button type="button" class="ci-opt" data-val="shaky">Shaky</button><button type="button" class="ci-opt" data-val="lost">Lost</button></span>
+        </li>
+        <li class="ci-row" data-concept="pearson_vs_cosine">
+          <span class="ci-name">Pearson’s <i>r</i> is a centered cosine</span>
+          <span class="ci-q">Could you say why a flat model scores @FLATCOS@ on raw cosine but has no $\s{r}$ at all?</span>
+          <span class="ci-opts" role="group" aria-label="Pearson r is a centered cosine"><button type="button" class="ci-opt" data-val="solid">Solid</button><button type="button" class="ci-opt" data-val="shaky">Shaky</button><button type="button" class="ci-opt" data-val="lost">Lost</button></span>
+        </li>
+        <li class="ci-row" data-concept="scale_shift_invariance_outliers">
+          <span class="ci-name">What $\s{a}$ and $\s{b}$ do to each grade</span>
+          <span class="ci-q">Could you explain why centering removes $\s{b}$, why the length turns $\s{a}$ into $|\s{a}|$, and why the batch shift costs @MSE_BATCH@ in MSE?</span>
+          <span class="ci-opts" role="group" aria-label="Scale and shift"><button type="button" class="ci-opt" data-val="solid">Solid</button><button type="button" class="ci-opt" data-val="shaky">Shaky</button><button type="button" class="ci-opt" data-val="lost">Lost</button></span>
+        </li>
+      </ul>
+      <div class="ci-cmd">
+        <input type="text" readonly aria-label="Check-in command" value="">
+        <button type="button" class="bk-btn primary ci-copy">Copy command</button>
+        <a class="bk-btn ci-dl" download="checkin-visium-corr-vs-mse.json" href="#">Download JSON receipt</a>
+      </div>
+      <div class="ci-status" aria-live="polite"></div>
+    </div>
+    <aside class="doubt">
+      <b>What does it feed?</b>
+      <p>The command records how you rated each idea. The next part of the lesson uses it: a shaky idea gets a short rebuild before it is used, a solid one gets a one-line recall.</p>
+    </aside>
+  </div>
+
+  <footer class="colophon" id="colophon"></footer>
+</article>
+
+<script data-fable="data">
+return (function () {
+  var PROVENANCE = {
+    name: 'visium-erbb2-six-spots',
+    kind: 'toy',
+    gene: 'ERBB2',
+    units: 'log-normalised expression (log1p of depth-normalised counts)',
+    made_by: 'hand-sized miniature for Fable Lecture (visium-corr)',
+    measured: false,
+    why: 'Six rows are few enough to check every step by hand. Both lists have the same mean (2.9), the model misses every spot by 0.3 or less, Pearson r is 0.970 and MSE is 0.057, and a 2x stretch of the predictions lifts MSE above 9.4 while r stays put.'
+  };
+
+  var SPOTS = [
+    { id: 'S1', tissue: 'stroma', y: 1.4, yhat: 1.6, at: [0, 1] },
+    { id: 'S2', tissue: 'stroma', y: 2.1, yhat: 1.9, at: [1, 0] },
+    { id: 'S3', tissue: 'stroma', y: 2.5, yhat: 2.7, at: [2, 1] },
+    { id: 'S4', tissue: 'tumor', y: 3.4, yhat: 3.2, at: [3, 0] },
+    { id: 'S5', tissue: 'tumor', y: 3.9, yhat: 3.6, at: [4, 1] },
+    { id: 'S6', tissue: 'tumor', y: 4.1, yhat: 4.4, at: [5, 0] }
+  ];
+  var ROOMS_C = [16, 18, 20, 21, 23, 26];
+  var KNOBS = { a: { min: -2.0, max: 3.0, step: 0.05, home: 1 }, b: { min: -2.0, max: 6.0, step: 0.1, home: 0 } };
+  var PRESET_SPECS = [
+    { id: 'match', label: 'Matched scale', a: 1, b: 0 },
+    { id: 'batch', label: '+2.0 batch shift', a: 1, b: 2 },
+    { id: 'bright', label: '2× bright slide', a: 2, b: 0 },
+    { id: 'both', label: '2× and +2.0', a: 2, b: 2 },
+    { id: 'flipped', label: 'Flipped (−1×)', a: -1, b: 0 },
+    { id: 'flippedMatchedMean', label: 'Flipped, matched mean', a: -1, b: null },
+    { id: 'flat', label: 'Flat (a = 0)', a: 0, b: null },
+    { id: 'reset', label: 'Reset', a: 1, b: 0 }
+  ];
+
+  function sum(v) { var s = 0; for (var i = 0; i < v.length; i++) s += v[i]; return s; }
+  function mean(v) { return sum(v) / v.length; }
+  function sub(u, v) { return u.map(function (x, i) { return x - v[i]; }); }
+  function dot(u, v) { var s = 0; for (var i = 0; i < u.length; i++) s += u[i] * v[i]; return s; }
+  function norm2(v) { return Math.sqrt(dot(v, v)); }
+  function center(v) { var m = mean(v); return v.map(function (x) { return x - m; }); }
+  function clamp0(v) { return Math.abs(v) < 1e-12 ? 0 : v; }
+  function cross3(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+
+  function stats(y, h) {
+    var n = y.length, yc = center(y), hc = center(h), resid = sub(y, h);
+    var nY = norm2(yc), nH = norm2(hc), d = dot(yc, hc), denom = nY * nH;
+    var r = denom > 0 ? Math.max(-1, Math.min(1, d / denom)) : null;
+    var thetaDeg = r == null ? null : (Math.abs(1 - r) < 1e-15 ? 0 : Math.acos(r) * 180 / Math.PI);
+    var residSq = resid.map(function (e) { return e * e; });
+    var ycSq = yc.map(function (x) { return x * x; });
+    var hcSq = hc.map(function (x) { return x * x; });
+    var ycSqSum = dot(yc, yc), hcSqSum = dot(hc, hc), sse = dot(resid, resid);
+    return {
+      n: n, meanY: mean(y), meanH: mean(h), yc: yc, hc: hc,
+      normYc: nY, normHc: nH, normProd: denom, dot: d,
+      dotTerms: yc.map(function (x, i) { return x * hc[i]; }),
+      r: r, thetaDeg: thetaDeg,
+      unitY: nY > 0 ? yc.map(function (x) { return x / nY; }) : yc.map(function () { return 0; }),
+      unitH: nH > 0 ? hc.map(function (x) { return x / nH; }) : hc.map(function () { return 0; }),
+      resid: resid, residSum: clamp0(sum(resid)), residSq: residSq, residSqSum: sse,
+      residNorm: Math.sqrt(sse), sse: sse, mse: sse / n,
+      ycSq: ycSq, hcSq: hcSq, ycSqSum: ycSqSum, hcSqSum: hcSqSum,
+      varY: ycSqSum / n, varH: hcSqSum / n, cov: d / n,
+      sdY: Math.sqrt(ycSqSum / n), sdH: Math.sqrt(hcSqSum / n)
+    };
+  }
+
+  var y = SPOTS.map(function (s) { return s.y; });
+  var yhat = SPOTS.map(function (s) { return s.yhat; });
+  var base = stats(y, yhat);
+
+  function transform(a, b) {
+    var isZero = Math.abs(a) < 1e-12;
+    var sgn = isZero ? 0 : (a > 0 ? 1 : -1);
+    var pred = yhat.map(function (v) { return a * v + b; });
+    var st = stats(y, pred);
+    var offset = clamp0(base.meanY - a * base.meanH - b);
+    var spread = clamp0(base.varY - 2 * a * base.cov + a * a * base.varH);
+    return {
+      a: a, b: b, pred: pred, resid: st.resid, mse: st.mse,
+      r: isZero ? null : st.r, thetaDeg: isZero ? null : st.thetaDeg,
+      sgn: sgn, undefinedR: isZero,
+      offset: offset, offsetSq: offset * offset, spread: spread,
+      meanPred: st.meanH, normPredC: isZero ? 0 : st.normHc, normHc: isZero ? 0 : st.normHc,
+      hc: st.hc, dot: st.dot
+    };
+  }
+
+  var PRESETS = PRESET_SPECS.map(function (spec) {
+    var bVal = spec.b;
+    if (bVal == null) bVal = spec.id === 'flippedMatchedMean' ? 2 * base.meanH : base.meanH;
+    var p = Object.assign({ id: spec.id, label: spec.label }, transform(spec.a, bVal));
+    if (spec.id === 'batch') p.shiftedStroma = p.pred.slice(0, 3);
+    return p;
+  });
+  PRESETS.forEach(function (p) { PRESETS[p.id] = p; });
+
+  var F = ROOMS_C.map(function (c) { return 1.8 * c + 32; });
+  var thermoStats = stats(ROOMS_C, F);
+  var thermoGap = thermoStats.meanH - thermoStats.meanY;
+  var thermoOffsetSq = thermoGap * thermoGap;
+  var thermoSpread = thermoStats.mse - thermoOffsetSq;
+  var thermo = {
+    celsius: ROOMS_C, fahrenheit: F, C: ROOMS_C, F: F,
+    meanC: thermoStats.meanY, meanF: thermoStats.meanH, meanGap: thermoGap,
+    offsetSq: thermoOffsetSq, spread: thermoSpread, mse: thermoStats.mse,
+    r: thermoStats.r, thetaDeg: thermoStats.thetaDeg,
+    normCc: thermoStats.normYc, normFc: thermoStats.normHc,
+    levelPct: thermoOffsetSq / thermoStats.mse * 100,
+    scale: 1.8, shift: 32,
+    room20: { c: ROOMS_C[2], f: F[2], gap: F[2] - ROOMS_C[2], gapSq: Math.pow(F[2] - ROOMS_C[2], 2) }
+  };
+
+  var TARGET_DEPTH = 10000;
+  var spotAScaled = 8 / 4000 * TARGET_DEPTH;
+  var spotBScaled = 24 / 12000 * TARGET_DEPTH;
+  var normLogVal = Math.log(1 + spotAScaled);
+  var normLogDoubled = Math.log(1 + 40);
+  var erbb2LowRaw = Math.expm1(y[0]);
+  var erbb2HighRaw = Math.expm1(y[5]);
+  var normToy = {
+    spotA: { depth: 4000, raw: 8, scaled: spotAScaled, logVal: normLogVal },
+    spotB: { depth: 12000, raw: 24, scaled: spotBScaled, logVal: Math.log(1 + spotBScaled) },
+    targetDepth: TARGET_DEPTH,
+    scaled: spotAScaled,
+    logVal: normLogVal,
+    doubledScaled: 40,
+    logDoubled: normLogDoubled,
+    logStep: normLogDoubled - normLogVal,
+    erbb2Low: y[0],
+    erbb2High: y[5],
+    erbb2LowRaw: erbb2LowRaw,
+    erbb2HighRaw: erbb2HighRaw,
+    foldRatio: erbb2HighRaw / erbb2LowRaw
+  };
+
+  function rawCosine(u, v) { return dot(u, v) / (norm2(u) * norm2(v)); }
+  function degOfCos(c) { return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI; }
+  var rawCos = rawCosine(y, yhat);
+  var flatPred = y.map(function () { return base.meanH; });
+  var flatRawCos = rawCosine(y, flatPred);
+  var invPred = yhat.map(function (v) { return +(2 * base.meanH - v).toFixed(10); });
+  var invRawCos = rawCosine(y, invPred);
+  var invStats = stats(y, invPred);
+  var cosContrast = {
+    rawCos: rawCos,
+    rawAngleDeg: degOfCos(rawCos),
+    flatModel: { pred: flatPred, rawCos: flatRawCos, angleDeg: degOfCos(flatRawCos), r: null },
+    invertedModel: { pred: invPred, rawCos: invRawCos, rawAngleDeg: degOfCos(invRawCos), r: invStats.r, thetaDeg: invStats.thetaDeg }
+  };
+
+  var SUB3_IDX = [0, 3, 5];
+  var yc3 = SUB3_IDX.map(function (idx) { return base.yc[idx]; });
+  var hc3 = SUB3_IDX.map(function (idx) { return base.hc[idx]; });
+  var normYc3 = norm2(yc3), normHc3 = norm2(hc3), dot3 = dot(yc3, hc3);
+  var r3 = Math.max(-1, Math.min(1, dot3 / (normYc3 * normHc3)));
+  var theta3Deg = Math.acos(r3) * 180 / Math.PI;
+  var uy3 = yc3.map(function (v) { return v / normYc3; });
+  var uh3 = hc3.map(function (v) { return v / normHc3; });
+  var nrmRaw = cross3(uy3, uh3), nrmLen = norm2(nrmRaw);
+  var normal3 = nrmRaw.map(function (v) { return v / nrmLen; });
+  if (normal3[2] < 0) normal3 = normal3.map(function (v) { return -v; });
+  var e1 = uy3.slice(), projE1 = dot(uh3, e1);
+  var e2Raw = uh3.map(function (v, idx) { return v - projE1 * e1[idx]; });
+  var e2Len = norm2(e2Raw), e2 = e2Raw.map(function (v) { return v / e2Len; });
+  var faceYaw = Math.atan2(-normal3[0], normal3[2]) * 180 / Math.PI;
+  var facePitch = Math.atan2(normal3[1], Math.hypot(normal3[0], normal3[2])) * 180 / Math.PI;
+  var sub3 = {
+    indices: SUB3_IDX, ids: SUB3_IDX.map(function (idx) { return SPOTS[idx].id; }),
+    yc3: yc3, hc3: hc3, normYc3: normYc3, normHc3: normHc3, dot3: dot3, r3: r3, theta3Deg: theta3Deg,
+    normal3: normal3, e1: e1, e2: e2, faceYaw: faceYaw, facePitch: facePitch
+  };
+
+  function verify(data) {
+    var d = data || api, checks = 0, errors = 0, msgs = [];
+    function ok(cond, msg) { checks++; if (!cond) { errors++; msgs.push(msg); } }
+    function near(a, b, tol, msg) { ok(Math.abs(a - b) <= (tol == null ? 1e-9 : tol), msg + ' (' + a + ' vs ' + b + ')'); }
+    var Y = d.y, H = d.yhat, n = Y.length, i;
+
+    ok(n === 6 && H.length === 6 && d.spots.length === 6, 'six spots');
+    for (i = 0; i < n; i++) {
+      ok(isFinite(Y[i]) && isFinite(H[i]), 'finite inputs at ' + i);
+      ok(d.spots[i].id === 'S' + (i + 1), 'spot names run S1..S6');
+    }
+    var sy = 0, sh = 0;
+    for (i = 0; i < n; i++) { sy += Y[i]; sh += H[i]; }
+    var my = sy / n, mh = sh / n;
+    near(d.base.meanY, my, 1e-12, 'mean of y');
+    near(d.base.meanH, mh, 1e-12, 'mean of yhat');
+
+    var sse = 0;
+    for (i = 0; i < n; i++) { var e = Y[i] - H[i]; sse += e * e; near(d.base.resid[i], e, 1e-12, 'resid[' + i + ']'); }
+    near(d.base.mse, sse / n, 1e-12, 'MSE');
+    near(d.base.residNorm, Math.sqrt(sse), 1e-12, 'L2 norm');
+
+    var sxy = 0, sxx = 0, syy = 0;
+    for (i = 0; i < n; i++) { sxy += Y[i] * H[i]; sxx += Y[i] * Y[i]; syy += H[i] * H[i]; }
+    var rRaw = (n * sxy - sy * sh) / Math.sqrt((n * sxx - sy * sy) * (n * syy - sh * sh));
+    near(d.base.r, rRaw, 1e-12, 'r centered vs raw-sum');
+    near(Math.cos(d.base.thetaDeg * Math.PI / 180), d.base.r, 1e-12, 'cos(theta) = r');
+
+    for (var ai = -20; ai <= 30; ai += 5) {
+      var a = ai / 10;
+      for (var bi = -20; bi <= 60; bi += 20) {
+        var b = bi / 10;
+        var t = d.transform(a, b), s2 = 0, sp = 0, spp = 0, syp = 0;
+        for (i = 0; i < n; i++) { var p = a * H[i] + b, q = Y[i] - p; s2 += q * q; sp += p; spp += p * p; syp += Y[i] * p; }
+        near(t.mse, s2 / n, 1e-9, 'MSE at a=' + a + ',b=' + b);
+        near(t.offsetSq + t.spread, s2 / n, 1e-9, 'offset^2+spread=MSE');
+        if (ai === 0) ok(t.r === null && t.undefinedR === true, 'a=0 sets r null');
+        else {
+          var rr = (n * syp - sy * sp) / Math.sqrt((n * sxx - sy * sy) * (n * spp - sp * sp));
+          near(t.r, rr, 1e-9, 'r invariance at a=' + a);
+        }
+      }
+    }
+    near(d.thermo.r, 1, 1e-12, 'thermometer r = 1');
+    near(d.sub3.r3, d.sub3.dot3 / (d.sub3.normYc3 * d.sub3.normHc3), 1e-12, 'sub3.r3');
+    ok(d.provenance.measured === false && d.provenance.kind === 'toy', 'toy provenance');
+
+    if (errors) throw new Error('VISIUM_CORR verify failed (' + errors + ' of ' + checks + '): ' + msgs.slice(0, 6).join(' | '));
+    return { checks: checks, errors: errors };
+  }
+
+  var api = {
+    provenance: PROVENANCE, gene: 'ERBB2', spots: SPOTS, y: y, yhat: yhat, base: base,
+    knobs: KNOBS, presets: PRESETS, thermo: thermo, normToy: normToy,
+    cosContrast: cosContrast, sub3: sub3, stats: stats, transform: transform, verify: verify
+  };
+  return api;
+})();
+</script>
+
+<script data-fable="page">
+(function () {
+  'use strict';
+
+  function signed(B, v, d) { var s = B.fmt(Math.abs(v), d); return (+s === 0 ? '' : v >= 0 ? '+' : '−') + s; }
+  function listOf(B, v, d) { return v.map(function (x) { return B.fmt(x, d); }).join('  '); }
+  function grp(v, d) { return (+v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+  function tuple(B, v, d) { return '(' + v.map(function (x) { return signed(B, x, d); }).join(', ') + ')'; }
+
+  Booster.boot({
+    data: window.DATA,
+    state: { a: 1, b: 0, live: null },
+
+    macros: {
+      '\\yh': '\\hat{y}',
+      '\\yc': '\\tilde{y}',
+      '\\yhc': '\\tilde{\\hat{y}}',
+      '\\norm': '\\lVert #1 \\rVert_2',
+      '\\MSE': '\\mathrm{MSE}'
+    },
+
+    prepare: function (ctx) {
+      var D = ctx.data, B = ctx.B, base = D.base, P = D.presets, T = D.thermo;
+      ctx.state.live = D.transform(1, 0);
+
+      var g = { stroma: [], tumor: [] };
+      D.spots.forEach(function (s, i) {
+        var first = g[s.tissue].length === 0;
+        g[s.tissue].push('<tr data-fig="spots" data-part="spot:' + s.id + '" data-row-of="spots" tabindex="0">' +
+          '<td class="spot">' + (first ? '<span class="grp">' + s.tissue + '</span>' : '') + s.id + '</td>' +
+          '<td>' + B.fmt(s.y, 1) + '</td><td>' + B.fmt(s.yhat, 1) + '</td><td>' + signed(B, base.resid[i], 1) + '</td></tr>');
+      });
+      Object.keys(g).forEach(function (k) { document.querySelector('#data-table tbody[data-group="' + k + '"]').innerHTML = g[k].join(''); });
+      document.querySelector('#data-table tfoot').innerHTML = '<tr><td class="spot">all six</td>' +
+        '<td><span class="lbl">mean</span>' + B.fmt(base.meanY, 2) + '</td><td><span class="lbl">mean</span>' + B.fmt(base.meanH, 2) + '</td>' +
+        '<td class="answer"><span class="lbl lbl-math">$\\sym{norm}{\\norm{\\s{resid}}}$</span>' + B.fmt(base.residNorm, 2) + '</td></tr>';
+
+      var rows = [
+        ['Matched', P.match], ['+' + B.fmt(P.batch.b, 1) + ' batch', P.batch], [B.fmt(P.bright.a, 0) + '× bright', P.bright], ['Flipped', P.flipped],
+        ['Thermometers', { a: T.scale, b: T.shift, offsetSq: T.offsetSq, spread: T.spread, mse: T.mse, r: T.r }]
+      ];
+      document.querySelector('#split-table tbody').innerHTML = rows.map(function (rw) {
+        var p = rw[1];
+        return '<tr><td class="spot">' + rw[0] + '</td><td>' + B.fmt(p.a, p.a % 1 ? 1 : 0) + '</td><td>' + signed(B, p.b, p.b % 1 ? 1 : 0) + '</td>' +
+          '<td>' + grp(p.offsetSq, 2) + '</td><td>' + B.fmt(p.spread, 2) + '</td><td>' + grp(p.mse, 2) + '</td><td>' + B.fmt(p.r, 2) + '</td></tr>';
+      }).join('');
+    },
+
+    numbers: function (D, B) {
+      var base = D.base, P = D.presets, T = D.thermo, NT = D.normToy, CC = D.cosContrast, S3 = D.sub3;
+      var n = base.n, iS4 = 3, iS6 = n - 1, fmt = B.fmt;
+      var groups = {};
+      base.resid.forEach(function (e) { var k = fmt(Math.abs(e), 1); groups[k] = (groups[k] || 0) + 1; });
+      var gKeys = Object.keys(groups).sort();
+      var RSQ_TEX = gKeys.map(function (k) { return '(\\pm ' + k + ')^{2}\\times ' + groups[k]; }).join('+');
+      var RSQ_PARTS = gKeys.map(function (k) { return fmt(+k * +k * groups[k], 2); }).join('+');
+
+      var CUT = 3.0;
+      var stromaY = D.spots.filter(function (s) { return s.tissue === 'stroma'; }).map(function (s) { return s.y; });
+      var tumorY = D.spots.filter(function (s) { return s.tissue === 'tumor'; }).map(function (s) { return s.y; });
+      if (!(Math.max.apply(null, stromaY) < CUT && Math.min.apply(null, tumorY) > CUT)) throw new Error('cutoff check failed');
+      if (!D.spots.every(function (s) { return (s.yhat > CUT) === (s.tissue === 'tumor'); })) throw new Error('unshifted sort failed');
+      if (!P.batch.shiftedStroma.every(function (v) { return v > CUT && v > D.y[iS4]; })) throw new Error('shifted stroma failed');
+
+      return {
+        N: n,
+        ROOM_C: T.room20.c, ROOM_F: T.room20.f, ROOM_GAP: T.room20.gap, ROOM_GAPSQ: grp(T.room20.gapSq, 0),
+        T_MSEI: grp(Math.round(T.mse), 0), T_MSE2: grp(T.mse, 2), T_OFF: grp(T.offsetSq, 2), T_SPR: fmt(T.spread, 2),
+        T_PCT: fmt(T.levelPct, 1), T_R: fmt(T.r, 2), T_A: fmt(T.scale, 1), T_B: fmt(T.shift, 0), T_GAP: fmt(T.meanGap, 2),
+        A_DEPTH: grp(NT.spotA.depth, 0), A_RAW: NT.spotA.raw, B_DEPTH: grp(NT.spotB.depth, 0), B_RAW: NT.spotB.raw,
+        DEPTHX: fmt(NT.spotB.depth / NT.spotA.depth, 0), TARGET: grp(NT.targetDepth, 0), SCALED: fmt(NT.scaled, 0),
+        LOGV: fmt(NT.logVal, 2), LOGSTEP: fmt(NT.logStep, 2), LOW: fmt(NT.erbb2Low, 1), HIGH: fmt(NT.erbb2High, 1),
+        LOWRAW: fmt(NT.erbb2LowRaw, 0), HIGHRAW: fmt(NT.erbb2HighRaw, 0), FOLD: fmt(NT.foldRatio, 0),
+        MAXMISS: fmt(Math.max.apply(null, base.resid.map(Math.abs)), 1), RSUM: fmt(base.residSum, 1),
+        RSQ_TEX: RSQ_TEX, RSQ_PARTS: RSQ_PARTS, RSS: fmt(base.residSqSum, 2), RN: fmt(base.residNorm, 2), MSE: fmt(base.mse, 2),
+        MY: fmt(base.meanY, 1), MH: fmt(base.meanH, 1), MY2: fmt(base.meanY, 2),
+        S1Y: fmt(D.y[0], 1), S6Y: fmt(D.y[iS6], 1), S4Y: fmt(D.y[iS4], 1),
+        S1YC: signed(B, base.yc[0], 1), S4YC: signed(B, base.yc[iS4], 1), S6YC: signed(B, base.yc[iS6], 1),
+        S1HC: signed(B, base.hc[0], 1), S6HC: signed(B, base.hc[iS6], 1),
+        LIFT: fmt(P.batch.b, 1), LMH: fmt(P.batch.meanPred, 1), LS1: fmt(P.batch.pred[0], 1), LS1C: signed(B, P.batch.pred[0] - P.batch.meanPred, 1),
+        YC3: tuple(B, S3.yc3, 1), HC3: tuple(B, S3.hc3, 1), TH3: fmt(S3.theta3Deg, 1),
+        NY2: fmt(base.ycSqSum, 2), NH2: fmt(base.hcSqSum, 2), NY: fmt(base.normYc, 2), NH: fmt(base.normHc, 2), SDY: fmt(base.sdY, 2),
+        DOTSUM: base.dotTerms.map(function (v) { return fmt(v, 2); }).join(' + '), DOT: fmt(base.dot, 2),
+        R: fmt(base.r, 2), TH: fmt(base.thetaDeg, 1),
+        RAWCOS: fmt(CC.rawCos, 3), FLATCOS: fmt(CC.flatModel.rawCos, 2), FLATANG: fmt(CC.flatModel.angleDeg, 1),
+        INVPRED: CC.invertedModel.pred.map(function (v) { return fmt(v, 1); }).join(', '), INVCOS: fmt(CC.invertedModel.rawCos, 2), INVR: fmt(CC.invertedModel.r, 2),
+        MSE_BATCH: fmt(P.batch.mse, 2), MSE_BRIGHT: fmt(P.bright.mse, 2), BRIGHT_A: fmt(P.bright.a, 0),
+        S1H: fmt(D.yhat[0], 1), S6H: fmt(D.yhat[iS6], 1), S1BRIGHT: fmt(P.bright.pred[0], 1), S6BRIGHT: fmt(P.bright.pred[iS6], 1),
+        TH_FLIP: fmt(P.flipped.thetaDeg, 1), R_FLIP: fmt(P.flipped.r, 2), FLIP_A: fmt(P.flipped.a, 0),
+        BATCH_STROMA: P.batch.shiftedStroma.map(function (v) { return fmt(v, 1); }).join(', '), CUT: fmt(CUT, 1),
+        FMM_B: fmt(P.flippedMatchedMean.b, 1), FMM_MSE: fmt(P.flippedMatchedMean.mse, 2)
+      };
+    },
+
+    symbols: function (D, B, ctx) {
+      var base = D.base, fmt = B.fmt;
+      function mseText(v) { return v >= 100 ? fmt(v, 0) : v >= 10 ? fmt(v, 1) : fmt(v, 2); }
+      function rText(t) { return t.r == null ? '—' : fmt(t.r, 2); }
+      return {
+        y: { tex: 'y', name: 'observed expression', value: { text: listOf(B, D.y, 1), chip: 'shape (6,)', small: true }, role: 'What the slide measured for ERBB2, log1p of the depth-scaled count, one number per spot.' },
+        yh: { tex: '\\hat y', name: 'model prediction', value: { text: listOf(B, D.yhat, 1), chip: 'shape (6,)', small: true }, role: 'What the network said from the H&E patch under each spot.' },
+        resid: { tex: 'y-\\hat y', name: 'residual', value: { text: base.resid.map(function (v) { return signed(B, v, 1); }).join('  '), chip: 'shape (6,)', small: true }, role: 'Observed minus predicted. Positive: the model reads low. Each one is a drop in Frame 1.', fig: 'f1', part: 'drops' },
+        six: { tex: '(6,)', name: 'shape of a list', value: { text: 'six numbers, one per spot', small: true }, role: 'The comma says: one list, not a table. Two lists of this shape subtract entry by entry.' },
+        ybar: { tex: '\\bar y', name: 'mean of the observed', value: fmt(base.meanY, 2), role: 'The average of the six measured values.', fig: 'f2', part: 'cross' },
+        hbar: { tex: '\\bar{\\hat y}', name: 'mean of the predictions', value: fmt(base.meanH, 2), role: 'The average of the six predictions.', fig: 'f2', part: 'cross' },
+        norm: { tex: '\\lVert\\cdot\\rVert_2', name: 'L2 norm, the length', value: { text: 'square, add up, take the root', small: true }, role: 'The length of the arrow written between the bars.', fig: 'norm', part: 'arrow', foot: 'From the refresher' },
+        mse: { tex: '\\mathrm{MSE}', name: 'mean squared error', value: fmt(base.mse, 2), role: 'The average of the six squared drops, in squared expression units.', fig: 'f1', part: 'drops' },
+        r: { tex: 'r', name: 'Pearson correlation', value: fmt(base.r, 2), role: 'The cosine of the angle between the centered arrows. It keeps the pattern and forgets level and scale.', fig: 'f3b', part: 'rmark' },
+        theta: { tex: '\\theta', name: 'angle between the arrows', value: fmt(base.thetaDeg, 1) + '°', role: 'A small angle means the same pattern. At 0° the patterns match exactly; at 180° they are opposite.', fig: 'f3b', part: 'wedge' },
+        yc: { tex: '\\tilde y', name: 'observed, centered', value: { text: listOf(B, base.yc, 1), chip: 'shape (6,)', small: true }, role: 'Each measured value minus the mean, ' + fmt(base.meanY, 2) + '.', fig: 'f3b', part: 'arrow-y' },
+        yhc: { tex: '\\tilde{\\hat y}', name: 'predicted, centered', value: { text: listOf(B, base.hc, 1), chip: 'shape (6,)', small: true }, role: 'Each prediction minus its own mean, ' + fmt(base.meanH, 2) + '.', fig: 'f3b', part: 'arrow-h' },
+        normc: { tex: '\\lVert\\cdot\\rVert_2', name: 'length of a centered arrow', value: fmt(base.normYc, 2) + ' and ' + fmt(base.normHc, 2), role: 'Root of the summed squares. Dividing by it puts each arrow on the unit circle.', fig: 'f3b', part: 'circle' },
+        a: { tex: 'a', name: 'scale', value: function () { return '×' + fmt(ctx.figs.knob.state.a, 2); }, role: 'Stretches every prediction away from zero. A negative a also flips the pattern.', fig: 'knob', part: 'pts' },
+        b: { tex: 'b', name: 'offset', value: function () { return signed(B, ctx.figs.knob.state.b, 1); }, role: 'Adds the same amount to every prediction.', fig: 'knob', part: 'pts' },
+        yhp: { tex: '\\hat y\'', name: 'prediction after the knobs', value: function () { var kf = ctx.figs.knob.state; return { text: listOf(B, D.yhat.map(function (v) { return kf.a * v + kf.b; }), 1), chip: 'shape (6,)', small: true }; }, role: 'Every prediction times a, plus b.', fig: 'knob', part: 'pts' },
+        r2: { tex: 'r', name: 'Pearson correlation', value: function () { return rText(ctx.state.live); }, role: 'Centering removes b; dividing by the length removes a up to its sign. At a = 0 it is 0/0.', fig: 'dial', part: 'pred', foot: 'Built in Scene 1' },
+        mse2: { tex: '\\mathrm{MSE}', name: 'mean squared error', value: function () { return mseText(ctx.state.live.mse); }, role: 'The average squared drop to the diagonal. Both knobs move it.', fig: 'knob', part: 'drops', foot: 'Built in Scene 1' },
+        'var': { tex: '\\operatorname{Var}', name: 'variance, the spread', value: function () { return { text: fmt(ctx.state.live.spread, 2), chip: 'at this setting' }; }, role: 'How much the six errors differ from one another once their average is taken out.', fig: 'knob', part: 'drops' }
+      };
+    },
+
+    figures: function (D, B) {
+      var base = D.base, P = D.presets, NT = D.normToy, CC = D.cosContrast, S3 = D.sub3;
+      var fmt = B.fmt, n = base.n, iS6 = n - 1;
+      var yMin = Math.min.apply(null, D.y), yMax = Math.max.apply(null, D.y);
+      function toneOf(v) { return 0.14 + (v - yMin) / (yMax - yMin) * 0.72; }
+      function reads(d) { return Math.abs(d) < 0.05 ? 'The model is on target here.' : d > 0 ? 'The model reads low here.' : 'The model reads high here.'; }
+      function spotTip(s, i) { return 'Spot ' + s.id + ' · ' + s.tissue + '|$y$ = ' + fmt(s.y, 1) + '   $\\hat y$ = ' + fmt(s.yhat, 1) + '|Residual ' + signed(B, base.resid[i], 1) + '. ' + reads(base.resid[i]); }
+      function dropTip(s, i) { var d = base.resid[i]; return 'Drop at ' + s.id + '|$y-\\hat y$ = ' + signed(B, d, 1) + '|Squared: ' + fmt(d * d, 2) + '. One of the six terms that MSE averages.'; }
+      function centredTip(s, i) { return 'Spot ' + s.id + ' · ' + s.tissue + '|$\\tilde y$ = ' + signed(B, base.yc[i], 1) + '   $\\tilde{\\hat y}$ = ' + signed(B, base.hc[i], 1) + '|Read from the new origin. Its place in the cloud is unchanged.'; }
+      function brackets(S, L, x0, y0, x1, y1, o) {
+        o = o || {};
+        var t = o.serif || 12, w = o.w || 4, c = o.color || 'a2', sd = o.seed || 'bk';
+        L.path(S, [[x0 + t, y0], [x0, y0], [x0, y1], [x0 + t, y1]], { w: w, color: c, wobble: 0, cap: 'butt', seed: sd + 'l' });
+        L.path(S, [[x1 - t, y0], [x1, y0], [x1, y1], [x1 - t, y1]], { w: w, color: c, wobble: 0, cap: 'butt', seed: sd + 'r' });
+      }
+      function shapeTag(S, L, text, x, y, o) { return L.label(S, text, x, y, Object.assign({ size: 22, caps: false, alpha: 0.78 }, o || {})); }
+      function carried(S, L, text) { L.label(S, text, 960, 30, { size: 20, anchor: 'end', caps: true, alpha: 0.78 }); }
+
+      var PL_SQ = { x0: 210, x1: 770, yb: 644, yt: 84, xlo: 0.5, xhi: 5.0, ylo: 0.5, yhi: 5.0 };
+      var PL_LIFT = { x0: 210, x1: 770, yb: 624, yt: 104, xlo: 0.5, xhi: 5.0, ylo: 0.5, yhi: 6.8 };
+      var PL = PL_SQ;
+      function px(v) { return PL.x0 + (v - PL.xlo) / (PL.xhi - PL.xlo) * (PL.x1 - PL.x0); }
+      function py(v) { return PL.yb - (v - PL.ylo) / (PL.yhi - PL.ylo) * (PL.yb - PL.yt); }
+      function plotAxes(S, L) {
+        L.axes(S, { x: PL.x0, y: PL.yt, w: PL.x1 - PL.x0, h: PL.yb - PL.yt }, {
+          x: { dom: [PL.xlo, PL.xhi], ticks: [1, 2, 3, 4] }, y: { dom: [PL.ylo, PL.yhi], ticks: PL.yhi > 6 ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4] }, tickSize: 26, w: 4, over: 14
+        });
+        var a = L.label(S, 'observed', (PL.x0 + PL.x1) / 2 - 8, PL.yb + 84, { size: 23, anchor: 'end' });
+        L.eq(S, 'y', a.r + 14, PL.yb + 82, { size: 32, anchor: 'start' });
+        var b = L.label(S, 'predicted', PL.x0 - 6, PL.yt - 30, { size: 23, anchor: 'start' });
+        L.eq(S, '\\hat y', b.r + 14, PL.yt - 32, { size: 32, anchor: 'start' });
+      }
+      function diag(S, L) { L.line(S, px(PL.xlo), py(PL.ylo), px(PL.xhi), py(PL.xhi), { w: 4, dash: [12, 10], seed: 'dg' }); }
+      var AXES_TIP = 'The axes|across $y$, up $\\hat y$|Both in the same units, so a perfect model would sit on the diagonal.';
+      function plotPoints(S, L, r, names, tipOf, lift) {
+        lift = lift || 0;
+        D.spots.forEach(function (s, i) {
+          var x = px(s.y), y = py(s.yhat + lift), above = s.yhat > s.y;
+          S.part('spot:' + s.id, function () {
+            L.disc(S, x, y, r, { seed: 'pt' + i });
+            if (names) L.label(S, s.id, x + (above ? -r - 8 : r + 8), y + (above ? -r - 10 : r + 12), { size: 22, caps: false, anchor: above ? 'end' : 'start' });
+          }, { tip: tipOf(s, i) });
+        });
+      }
+      function cross(S, L, mx, my, seed, ticks) {
+        L.line(S, PL.x0 + 8, my, PL.x1, my, { w: 6, color: 'a1', seed: seed + 'x' });
+        L.line(S, mx, PL.yb - 8, mx, PL.yt, { w: 6, color: 'a1', seed: seed + 'y' });
+        if (ticks) [-1, 1].forEach(function (k, i) {
+          var tx = mx + k * (PL.x1 - PL.x0) / (PL.xhi - PL.xlo), ty = my - k * (PL.yb - PL.yt) / (PL.yhi - PL.ylo);
+          L.line(S, tx, my - 10, tx, my + 10, { w: 4, color: 'a1', seed: seed + 'tx' + i });
+          L.line(S, mx - 10, ty, mx + 10, ty, { w: 4, color: 'a1', seed: seed + 'ty' + i });
+          L.label(S, (k > 0 ? '+' : '−') + '1', tx, my + 34, { size: 22 });
+          L.label(S, (k > 0 ? '+' : '−') + '1', mx - 34, ty, { size: 22 });
+        });
+      }
+
+      var KP = { x0: 112, x1: 536, yb: 566, yt: 70, xlo: 0, xhi: 5, ylo: -5, yhi: 14 };
+      function kx(v) { return KP.x0 + (v - KP.xlo) / (KP.xhi - KP.xlo) * (KP.x1 - KP.x0); }
+      function ky(v) { return KP.yb - (Math.max(KP.ylo, Math.min(KP.yhi, v)) - KP.ylo) / (KP.yhi - KP.ylo) * (KP.yb - KP.yt); }
+      function inView(v) { return v >= KP.ylo && v <= KP.yhi; }
+      var DL = { cx: 200, cy: 196, R: 138, a0: 20 };
+      function dpol(a, r) { return [DL.cx + r * Math.cos(a * Math.PI / 180), DL.cy - r * Math.sin(a * Math.PI / 180)]; }
+
+      return {
+        mslice: {
+          host: '#fig-matrix-slice', w: 1000, h: 500,
+          aria: 'A six-by-G matrix of spots by genes with the ERBB2 column highlighted; that column is sliced out as the six-by-one vector y, beside the model’s six-by-one vector y-hat.',
+          draw: function (S, st, X) {
+            var L = X.L, top = 120, pitch = 50, rows = D.spots.map(function (s, i) { return top + i * pitch; });
+            var mt = rows[0] - 30, mb = rows[n - 1] + 30, mid = (rows[2] + rows[3]) / 2;
+            var cols = [{ x: 210, h: 'g_{1}' }, { x: 262, h: 'g_{2}' }, { x: 310, dots: true }, { x: 380, gene: true }, { x: 450, dots: true }, { x: 500, h: 'g_{G}' }];
+            var mL = 172, mR = 540, ex = cols[3].x, ew = 84, vy = 714, vh = 872, vw = 76;
+            S.part('matrix', function () {
+              brackets(S, L, mL, mt, mR, mb, { seed: 'mx' });
+              ['stroma', 'tumor'].forEach(function (g, k) {
+                L.label(S, g, 20, k ? (rows[3] + rows[5]) / 2 : (rows[0] + rows[2]) / 2, { size: 17, anchor: 'start', alpha: 0.78 });
+              });
+              D.spots.forEach(function (s, i) { L.label(S, s.id, 140, rows[i], { size: 22, caps: false }); });
+              cols.forEach(function (c, k) {
+                if (c.gene) return;
+                if (c.dots) { L.label(S, '⋯', c.x, 72, { size: 24, caps: false, alpha: 0.65 }); L.label(S, '⋯', c.x, mid, { size: 24, caps: false, alpha: 0.65 }); return; }
+                L.eq(S, c.h, c.x, 70, { size: 26 });
+                rows.forEach(function (ry, i) { L.block(S, c.x - 15, ry - 10, 30, 20, { color: 'a2', tone: 0.12, seed: 'mc' + k + i }); });
+              });
+              shapeTag(S, L, '6 × G', (mL + mR) / 2, mb + 40);
+              L.label(S, 'spots × genes', (mL + mR) / 2, mb + 72, { size: 18, alpha: 0.78 });
+            }, { tip: 'The Visium count matrix|6 spots × G genes|One row per spot, one column per gene; each cell is a scaled, logged count.' });
+            S.part('gene', function () {
+              L.block(S, ex - ew / 2, mt + 6, ew, mb - mt - 12, { color: 'a1', tone: 0.2, seed: 'mg' });
+              D.spots.forEach(function (s, i) { L.label(S, fmt(s.y, 1), ex, rows[i], { size: 24, caps: false }); });
+              L.label(S, 'ERBB2', ex, 72, { size: 20 });
+            }, { tip: 'One gene column|ERBB2: ' + listOf(B, D.y, 1) + '|Six cells, one per spot. Lifted out of the matrix, this column is the list $y$.' });
+            S.part('slice', function () {
+              L.arrow(S, mR + 20, mid, vy - vw / 2 - 18, mid, { w: 5, head: 22, seed: 'msl' });
+              L.label(S, 'slice out', (mR + vy - vw / 2) / 2, mid - 30, { size: 19, caps: false });
+              L.label(S, 'one column', (mR + vy - vw / 2) / 2, mid + 32, { size: 19, caps: false });
+            }, { tip: 'Slicing a column|matrix[:, ERBB2]|Keep every row, keep one column: six numbers that stay in spot order.' });
+            [['vec-y', vy, D.y, 'y', 'a2', 'measured', 'y'], ['vec-yh', vh, D.yhat, '\\hat y', 'a1', 'predicted', 'yh']].forEach(function (v) {
+              S.part(v[0], function () {
+                brackets(S, L, v[1] - vw / 2, mt, v[1] + vw / 2, mb, { color: v[4], seed: v[0] });
+                v[2].forEach(function (val, i) { L.label(S, fmt(val, 1), v[1], rows[i], { size: 24, caps: false }); });
+                L.eq(S, v[3], v[1], 66, { size: 34 });
+                shapeTag(S, L, '6 × 1', v[1], mb + 40);
+                L.label(S, v[5], v[1], mb + 72, { size: 18, alpha: 0.78 });
+              }, { sym: v[6] });
+            });
+          }
+        },
+
+        dotshape: {
+          host: '#fig-dot-shape', w: 1000, h: 580,
+          aria: 'The centered observed list as a one-by-six row times the centered prediction as a six-by-one column adding to ' + fmt(base.dot, 2) + '.',
+          draw: function (S, st, X) {
+            var L = X.L, ry = 210, xs = [], i;
+            for (i = 0; i < n; i++) xs.push(140 + i * 82);
+            var rL = xs[0] - 42, rR = xs[n - 1] + 42, cx = 704, cw = 84, cRows = [], pitch = 52;
+            for (i = 0; i < n; i++) cRows.push(ry + (i - (n - 1) / 2) * pitch);
+            var cT = cRows[0] - 28, cB = cRows[n - 1] + 28, fy = 404, py0 = 456, sx = 892, bandY = 520;
+            S.part('rowvec', function () {
+              L.eq(S, '\\tilde y^{\\top}', 50, ry, { size: 34 });
+              shapeTag(S, L, '1 × 6', 50, ry + 52);
+              brackets(S, L, rL, ry - 30, rR, ry + 30, { seed: 'rv' });
+              xs.forEach(function (x, k) {
+                L.label(S, signed(B, base.yc[k], 1), x, ry, { size: 25, caps: false });
+                L.label(S, D.spots[k].id, x, ry - 58, { size: 18, caps: false, alpha: 0.78 });
+              });
+            }, { tip: '$\\tilde y^{\\top}$, a row|shape (1 × 6)|The centered observed list laid on its side: ' + base.yc.map(function (v) { return signed(B, v, 1); }).join('  ') + '.' });
+            S.part('times', function () { L.eq(S, '\\cdot', (rR + cx - cw / 2) / 2, ry, { size: 44 }); });
+            S.part('colvec', function () {
+              brackets(S, L, cx - cw / 2, cT, cx + cw / 2, cB, { color: 'a1', seed: 'cv' });
+              cRows.forEach(function (y, k) { L.label(S, signed(B, base.hc[k], 1), cx, y, { size: 25, caps: false }); });
+              L.eq(S, '\\tilde{\\hat y}', cx, cB + 40, { size: 34 });
+              shapeTag(S, L, '6 × 1', cx, cB + 78);
+            }, { sym: 'yhc' });
+            S.part('equals', function () { L.eq(S, '=', (cx + cw / 2 + sx - 82) / 2, ry, { size: 40 }); });
+            ['stroma', 'tumor'].forEach(function (g, k) {
+              var idx = k ? [3, 4, 5] : [0, 1, 2], x0 = xs[idx[0]] - 34, x1 = xs[idx[2]] + 34;
+              S.part(g + ' pairs', function () {
+                idx.forEach(function (j) {
+                  L.label(S, '× ' + signed(B, base.hc[j], 1), xs[j], fy, { size: 19, caps: false, alpha: 0.78 });
+                  L.label(S, signed(B, base.dotTerms[j], 2), xs[j], py0, { size: 23, caps: false });
+                });
+                L.path(S, [[x0, bandY - 12], [x0, bandY], [x1, bandY], [x1, bandY - 12]], { w: 3, wobble: 0, cap: 'butt', seed: 'gb' + k });
+                L.label(S, k ? g + '  (+)×(+) = (+)' : g + '  (−)×(−) = (+)', (x0 + x1) / 2, bandY + 30, { size: 19, caps: false });
+              }, { tip: (k ? 'Tumor' : 'Stroma') + ', spot by spot|' + idx.map(function (j) { return signed(B, base.yc[j], 1) + ' × ' + signed(B, base.hc[j], 1) + ' = ' + signed(B, base.dotTerms[j], 2); }).join('   ') + '|' + (k ? 'Both lists sit above their means here.' : 'Both lists sit below their means here.') });
+            });
+            S.part('sum', function () {
+              L.path(S, [[xs[n - 1] + 60, bandY], [sx, bandY]], { w: 4, wobble: 0, cap: 'butt', seed: 'sm' });
+              L.arrow(S, sx, bandY, sx, ry + 66, { w: 4, head: 20, seed: 'smh' });
+              L.label(S, 'add the six', (xs[n - 1] + 60 + sx) / 2 + 30, bandY - 26, { size: 19, caps: false });
+            }, { tip: 'Add the six products|' + base.dotTerms.map(function (v) { return fmt(v, 2); }).join(' + ') + '|Six positive terms.' });
+            S.part('dot', function () {
+              brackets(S, L, sx - 82, ry - 50, sx + 82, ry + 50, { color: 'a1', seed: 'dt' });
+              L.num(S, fmt(base.dot, 2), sx, ry, { size: 66, color: 'a1' });
+              shapeTag(S, L, '1 × 1', sx, ry - 80);
+            }, { tip: 'The dot product|$\\tilde y\\cdot\\tilde{\\hat y}$ = ' + fmt(base.dot, 2) + '|(1 × 6) times (6 × 1) leaves (1 × 1): the top of Pearson’s $r$.' });
+          }
+        },
+
+        normv: {
+          host: '#fig-norm-visium', w: 1000, h: 420,
+          aria: 'Spot A caught 4,000 molecules, 8 ERBB2; spot B caught 12,000, 24 ERBB2. Scaled to 10,000, both read 20, logged to 3.04.',
+          draw: function (S, st, X) {
+            var L = X.L, base0 = 340, kpx = 222 / NT.spotB.depth, bw = 70;
+            function bar(x, depth, count, name, seed) {
+              var h = depth * kpx;
+              L.block(S, x, base0 - h, bw, h, { color: 'a2', tone: 0.22, seed: seed });
+              L.line(S, x, base0 - h, x + bw, base0 - h, { w: 3, seed: seed + 'l' });
+              L.num(S, String(count), x + bw / 2, base0 - h - 34, { size: 46, color: 'a1' });
+              L.label(S, name, x + bw / 2, base0 + 30, { size: 26, caps: false });
+              L.label(S, grp(depth, 0), x + bw / 2, base0 + 62, { size: 22, caps: false, alpha: 0.78 });
+            }
+            S.part('frame', function () {
+              L.line(S, 40, base0, 330, base0, { w: 3, seed: 'nb1' });
+              L.line(S, 480, base0, 720, base0, { w: 3, seed: 'nb2' });
+              L.label(S, 'raw counts', 185, 24, { size: 22 });
+              L.label(S, 'per ' + grp(NT.targetDepth, 0), 600, 24, { size: 22 });
+              L.label(S, 'log(1 + x)', 880, 24, { size: 22, caps: false });
+            });
+            S.part('raw rawA', function () { bar(80, NT.spotA.depth, NT.spotA.raw, 'spot A', 'ba'); },
+              { tip: 'Spot A, raw|' + NT.spotA.raw + ' of ' + grp(NT.spotA.depth, 0) + '|' + NT.spotA.raw + ' ERBB2 molecules out of ' + grp(NT.spotA.depth, 0) + '.' });
+            S.part('raw rawB', function () { bar(210, NT.spotB.depth, NT.spotB.raw, 'spot B', 'bb'); },
+              { tip: 'Spot B, raw|' + NT.spotB.raw + ' of ' + grp(NT.spotB.depth, 0) + '|Three times the ERBB2, three times the depth.' });
+            S.part('scaled op', function () {
+              L.arrow(S, 350, 230, 462, 230, { w: 5, head: 24, seed: 'nop' });
+              L.label(S, '÷ depth', 406, 190, { size: 22, caps: false });
+              L.label(S, '× ' + grp(NT.targetDepth, 0), 406, 272, { size: 22, caps: false });
+            }, { tip: 'Depth scaling|count ÷ depth × ' + grp(NT.targetDepth, 0) + '|Count per ' + grp(NT.targetDepth, 0) + ' captured molecules.' });
+            S.part('scaled', function () {
+              bar(505, NT.targetDepth, fmt(NT.spotA.scaled, 0), 'spot A', 'sa');
+              bar(625, NT.targetDepth, fmt(NT.spotB.scaled, 0), 'spot B', 'sb');
+            }, { tip: 'Scaled|both read ' + fmt(NT.scaled, 0) + '|Same biology, same scaled count.' });
+            S.part('log', function () {
+              var lx0 = 770, lx1 = 975, lo = 2.8, hi = 3.95, ry = 230;
+              function lx(v) { return lx0 + (v - lo) / (hi - lo) * (lx1 - lx0); }
+              L.line(S, lx0, ry, lx1, ry, { w: 4, seed: 'lr' });
+              [NT.logVal, NT.logDoubled].forEach(function (v, k) {
+                L.line(S, lx(v), ry - 16, lx(v), ry + 16, { w: 4, color: 'a1', seed: 'lt' + k });
+                L.label(S, (k ? fmt(NT.doubledScaled, 0) : fmt(NT.scaled, 0)) + ' → ' + fmt(v, 2), lx(v), ry + (k ? 44 : -42), { size: 24, caps: false });
+              });
+              L.label(S, '+' + fmt(NT.logStep, 2) + ' per doubling', 872, 370, { size: 21, caps: false });
+            }, { tip: 'log(1 + x)|' + fmt(NT.scaled, 0) + ' → ' + fmt(NT.logVal, 2) + ',  ' + fmt(NT.doubledScaled, 0) + ' → ' + fmt(NT.logDoubled, 2) + '|Every doubling adds ' + fmt(NT.logStep, 2) + '.' });
+          }
+        },
+
+        spots: {
+          host: '#fig-spots', w: 1000, h: 300,
+          aria: 'Six capture spots in a row with measured values: three stroma, three tumor.',
+          draw: function (S, st, X) {
+            var L = X.L, x0 = 150, dx = 140, up = 128, dn = 208, R = 50;
+            function cxOf(i) { return x0 + i * dx; }
+            ['stroma', 'tumor'].forEach(function (name, g) {
+              var a = cxOf(g * 3) - R, b = cxOf(g * 3 + 2) + R;
+              S.part('region', function () {
+                L.line(S, a, 40, b, 40, { w: 3 });
+                L.label(S, name, (a + b) / 2, 20, { size: 22 });
+              }, { tip: g ? 'Tumor|spots S4 to S6|HER2-positive tumor.' : 'Stroma|spots S1 to S3|Supporting tissue.' });
+            });
+            D.spots.forEach(function (s, i) {
+              var cx = cxOf(i), cy = s.at[1] ? dn : up, tone = toneOf(s.y);
+              S.part('spot:' + s.id, function () {
+                L.disc(S, cx, cy, R, { color: 'a2', tone: tone, seed: 'sp' + i });
+                L.arc(S, cx, cy, R, 0, 360, { w: 3, seed: 'spr' + i });
+                L.label(S, fmt(s.y, 1), cx, cy + 2, { size: 30, caps: false, color: tone > 0.5 ? 'paper' : 'ink' });
+                L.label(S, s.id, cx, cy + R + 28, { size: 24, caps: false });
+              }, { tip: spotTip(s, i) });
+            });
+          }
+        },
+
+        norm: {
+          host: '#fig-norm', w: 520, h: 380,
+          aria: 'An arrow from origin to (3, 4) with length 5.',
+          draw: function (S, st, X) {
+            var L = X.L, ox = 190, oy = 318, u = 62, tx = ox + 3 * u, ty = oy - 4 * u;
+            S.part('legs', function () {
+              L.angle(S, tx, oy, 90, 180, { right: true, r: 44, color: 'a1', tone: 0.55, seed: 'nra' });
+              L.line(S, ox, oy, tx, oy, { w: 4, dash: [10, 9], seed: 'nl1' });
+              L.line(S, tx, oy, tx, ty, { w: 4, dash: [10, 9], seed: 'nl2' });
+              L.label(S, '3', (ox + tx) / 2, oy + 36, { size: 38 });
+              L.label(S, '4', tx + 34, (oy + ty) / 2, { size: 38 });
+            }, { tip: 'The two legs|3 east, then 4 north|Meet at a right angle.' });
+            S.part('arrow', function () {
+              L.arrow(S, ox, oy, tx, ty, { w: 10, seed: 'nar' });
+              L.eq(S, '\\lVert v\\rVert_2=5', ox + 74, oy - 150, { size: 40, anchor: 'end' });
+            }, { tip: 'The arrow $v=(3,4)$|$\\lVert v\\rVert_2$ = 5|Length $\\sqrt{3^2+4^2}$.' });
+          }
+        },
+
+        f1: {
+          host: '#fig-f1', w: 1000, h: 780,
+          aria: 'Six points, predicted against observed, close to the diagonal, with vertical residual drops.',
+          draw: function (S, st, X) {
+            var L = X.L; PL = PL_SQ;
+            S.part('axes', function () { plotAxes(S, L); }, { tip: AXES_TIP });
+            S.part('diag', function () {
+              diag(S, L);
+              L.eq(S, '\\hat y=y', px(PL.xhi) + 10, py(PL.xhi) - 30, { size: 30, anchor: 'end' });
+            }, { tip: 'The diagonal|$\\hat y=y$|Where every point of a perfect model sits.' });
+            S.part('drops', function () {
+              D.spots.forEach(function (s, i) {
+                S.part('spot:' + s.id, function () { L.line(S, px(s.y), py(s.yhat), px(s.y), py(s.y), { w: 8, color: 'a1', seed: 'dr' + i, cap: 'butt' }); }, { tip: dropTip(s, i) });
+              });
+            });
+            S.part('pts', function () { plotPoints(S, L, 15, true, spotTip); });
+            S.part('hero drops', function () {
+              L.label(S, 'mean squared drop', PL.x0 + 30, PL.yt + 60, { size: 21, anchor: 'start' });
+              L.num(S, fmt(base.mse, 2), PL.x0 + 28, PL.yt + 136, { size: 104, anchor: 'start' });
+            }, { sym: 'mse' });
+          }
+        },
+
+        f2: {
+          host: '#fig-f2', w: 1000, h: 780,
+          aria: 'The same six points with new axes crossing at the two means.',
+          draw: function (S, st, X) {
+            PL = PL_SQ;
+            var L = X.L, mx = px(base.meanY), my = py(base.meanH);
+            S.part('old', function () { S.push({ alpha: 0.62 }); plotAxes(S, L); diag(S, L); S.pop(); },
+              { tip: 'The old axes|origin at (0, 0)|Kept faint to show no point moved.' });
+            S.part('cross', function () {
+              cross(S, L, mx, my, 'c2', true);
+              L.eq(S, '\\tilde y', PL.x1 + 30, my - 30, { size: 34 });
+              L.eq(S, '\\tilde{\\hat y}', mx + 34, PL.yt + 16, { size: 34 });
+              L.label(S, 'new origin', mx - 20, my - 30, { size: 21, anchor: 'end' });
+            }, { tip: 'The new origin|$(\\bar y,\\bar{\\hat y})$ = (' + fmt(base.meanY, 1) + ', ' + fmt(base.meanH, 1) + ')|Centered coordinates read from here.' });
+            S.part('pts', function () { plotPoints(S, L, 15, false, centredTip); });
+            S.part('tags', function () {
+              L.label(S, 'S1 ' + tuple(B, [base.yc[0], base.hc[0]], 1), px(D.y[0]) - 4, py(D.yhat[0]) + 84, { size: 23, caps: false, anchor: 'start' });
+              L.label(S, 'S6 ' + tuple(B, [base.yc[iS6], base.hc[iS6]], 1), px(D.y[iS6]) + 32, py(D.yhat[iS6]) + 50, { size: 23, caps: false, anchor: 'start' });
+            }, { tip: 'Two centered spots|S1 ' + tuple(B, [base.yc[0], base.hc[0]], 1) + '   S6 ' + tuple(B, [base.yc[iS6], base.hc[iS6]], 1) + '|Stroma negative, tumor positive.' });
+            S.part('carry', function () { carried(S, L, 'from before · MSE ' + fmt(base.mse, 2)); }, { sym: 'mse' });
+          }
+        },
+
+        f2b: {
+          host: '#fig-f2b', w: 1000, h: 780,
+          aria: 'The cloud lifted by +2.0; the mean line rises with it.',
+          draw: function (S, st, X) {
+            PL = PL_LIFT;
+            var L = X.L, lift = P.batch.b, mx = px(base.meanY), my0 = py(base.meanH), my1 = py(P.batch.meanPred);
+            var ax = PL.x1 - 26;
+            S.part('old', function () {
+              S.push({ alpha: 0.5 }); plotAxes(S, L); diag(S, L);
+              D.spots.forEach(function (s, i) { L.arc(S, px(s.y), py(s.yhat), 11, 0, 360, { w: 3, seed: 'or' + i, wobble: 0 }); });
+              L.line(S, PL.x0 + 8, my0, PL.x1, my0, { w: 4, color: 'a1', dash: [10, 8], seed: 'oc' });
+              S.pop();
+            }, { tip: 'Before the lift|faint rings and dashed line|Frame 2 before adding ' + fmt(lift, 1) + '.' });
+            S.part('lift cross', function () {
+              cross(S, L, mx, my1, 'c2b', false);
+              L.label(S, 'mean ' + fmt(P.batch.meanPred, 1), PL.x1 + 12, my1 - 26, { size: 21, anchor: 'start' });
+            }, { tip: 'The lifted mean|$\\bar{\\hat y}$ = ' + fmt(base.meanH, 1) + ' + ' + fmt(lift, 1) + ' = ' + fmt(P.batch.meanPred, 1) + '|The mean shifts by the same constant.' });
+            S.part('lift arrow', function () {
+              L.arrow(S, ax, my0, ax, my1 + 8, { w: 6, head: 26, seed: 'la' });
+              L.label(S, '+' + fmt(lift, 1), ax - 16, (my0 + my1) / 2 + 6, { size: 30, anchor: 'end' });
+            }, { tip: 'The lift|+' + fmt(lift, 1) + ' at every spot|Added everywhere.' });
+            S.part('lift pts', function () {
+              plotPoints(S, L, 15, false, function (s, i) { return 'Spot ' + s.id + ', lifted|$\\hat y$ + ' + fmt(lift, 1) + ' = ' + fmt(P.batch.pred[i], 1) + '|Centered: ' + signed(B, P.batch.pred[i] - P.batch.meanPred, 1) + '.'; }, lift);
+            });
+            S.part('check', function () {
+              L.label(S, 'S1  ' + fmt(P.batch.pred[0], 1) + ' − ' + fmt(P.batch.meanPred, 1) + ' = ' + signed(B, P.batch.pred[0] - P.batch.meanPred, 1), PL.x0 + 30, my1 - 52, { size: 24, caps: false, anchor: 'start' });
+            }, { tip: 'S1, centered after the lift|' + fmt(P.batch.pred[0], 1) + ' − ' + fmt(P.batch.meanPred, 1) + ' = ' + signed(B, P.batch.pred[0] - P.batch.meanPred, 1) + '|Unchanged from Frame 2.' });
+            S.part('carry', function () { carried(S, L, 'from before · origin at the means'); }, { tip: 'Carried over|origin at the two means|Tests shift invariance.' });
+          }
+        },
+
+        f3a: {
+          host: '#fig-f3a', w: 1000, h: 780,
+          aria: 'Three spot axes S1, S4 and S6 in 3D, two centered arrows and the pink plane holding them.',
+          cam3d: {
+            yaw: -36, pitch: 24, k: 1, cx: 560, cy: 380, persp: 900,
+            presets: [
+              { label: '3/4 view', yaw: -36, pitch: 24 },
+              { label: 'Face plane', yaw: S3.faceYaw, pitch: S3.facePitch },
+              { label: 'Top', yaw: -36, pitch: 76 },
+              { label: 'Reset', yaw: -36, pitch: 24 }
+            ]
+          },
+          draw: function (S, st, X) {
+            var L = X.L, cam = X.cam, e1 = S3.e1, e2 = S3.e2, U3 = 132, AX3 = 1.9;
+            function W(v) { return [v[0] * U3, v[1] * U3, v[2] * U3]; }
+            function Pj(v) { return cam.project(W(v)); }
+            function inPlane(u, w) { return [u * e1[0] + w * e2[0], u * e1[1] + w * e2[1], u * e1[2] + w * e2[2]]; }
+            var O = Pj([0, 0, 0]);
+            [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach(function (ax, k) {
+              var id = S3.ids[k], idx = S3.indices[k], tip = ax.map(function (c) { return c * AX3; }), neg = ax.map(function (c) { return -c * AX3; });
+              var side = [[0, 1, 0], [1, 0, 0], [0, 1, 0]][k];
+              S.part('axes axis:' + id, function () {
+                var parts = cam.splitDepth([W(neg), W(tip)], { at: 0 });
+                parts.back.forEach(function (run) { if (run.length > 1) L.path(S, run, { w: 3, dash: [8, 8], wobble: 0, cap: 'butt', seed: 'ab' + k }); });
+                parts.front.forEach(function (run) { if (run.length > 1) L.path(S, run, { w: 4, wobble: 0, seed: 'af' + k }); });
+                [-1, 1].forEach(function (t, j) {
+                  var a = Pj(ax.map(function (c, q) { return c * t + side[q] * 0.07; })), b = Pj(ax.map(function (c, q) { return c * t - side[q] * 0.07; }));
+                  L.line(S, a[0], a[1], b[0], b[1], { w: 3, seed: 'tk' + k + j });
+                });
+                var lp = Pj(ax.map(function (c) { return c * AX3 * 1.24; }));
+                L.label(S, id, lp[0], lp[1], { size: 30, caps: false });
+              }, { tip: 'Axis ' + id + ' · ' + D.spots[idx].tissue + '|spot axis|$\\tilde y$ goes ' + signed(B, base.yc[idx], 1) + ', $\\tilde{\\hat y}$ goes ' + signed(B, base.hc[idx], 1) + '.' });
+            });
+            S.part('plane', function () {
+              var pts = [[-0.45, -0.75], [2.45, -0.75], [2.45, 1.25], [-0.45, 1.25]].map(function (q) { var p = Pj(inPlane(q[0], q[1])); return [p[0], p[1]]; });
+              L.poly(S, pts, { color: 'a1', tone: 0.16, seed: 'pl' });
+              L.path(S, pts.concat([pts[0]]), { w: 2.5, color: 'a1', wobble: 0, seed: 'plo' });
+            }, { tip: 'The plane|spanned by $\\tilde y$ and $\\tilde{\\hat y}$|Face plane looks straight onto it.' });
+            S.part('angle wedge', function () {
+              var pts = [[O[0], O[1]]];
+              for (var t = 0; t <= 16; t++) { var a = S3.theta3Deg * Math.PI / 180 * t / 16, p = Pj(inPlane(1.25 * Math.cos(a), 1.25 * Math.sin(a))); pts.push([p[0], p[1]]); }
+              L.poly(S, pts, { color: 'a1', tone: 0.62, seed: 'w3' });
+            }, { tip: 'The angle in 3 axes|' + fmt(S3.theta3Deg, 1) + '°|With all six spots: ' + fmt(base.thetaDeg, 1) + '°.' });
+            S.part('walk', function () {
+              var v = S3.yc3, c = [[0, 0, 0], [v[0], 0, 0], [v[0], v[1], 0], [v[0], v[1], v[2]]].map(Pj);
+              L.path(S, c.map(function (p) { return [p[0], p[1]]; }), { w: 3, dash: [7, 7], wobble: 0, cap: 'butt', seed: 'wk' });
+            }, { tip: 'The walk to $\\tilde y$|' + tuple(B, S3.yc3, 1) + '|Step along S1, S4, and S6.' });
+            var Y = Pj(S3.yc3), H = Pj(S3.hc3);
+            var dx = Y[0] - H[0], dy = Y[1] - H[1], dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+            function out(p) { var ox = p[0] - O[0], oy = p[1] - O[1], l = Math.hypot(ox, oy) || 1; return [ox / l, oy / l]; }
+            S.part('arrows arrow-y', function () {
+              L.arrow(S, O[0], O[1], Y[0], Y[1], { w: 8, head: 30, seed: 'a3y' });
+              var o = out(Y); L.label(S, 'ỹ', Y[0] + o[0] * 30 + dx * 26, Y[1] + o[1] * 30 + dy * 26, { size: 40, caps: false });
+            }, { tip: '$\\tilde y$ in three axes|' + tuple(B, S3.yc3, 1) + '|Length ' + fmt(S3.normYc3, 2) + ' here, ' + fmt(base.normYc, 2) + ' with all six.' });
+            S.part('arrows arrow-h', function () {
+              L.arrow(S, O[0], O[1], H[0], H[1], { w: 8, head: 30, color: 'a1', seed: 'a3h' });
+              var o = out(H), hx = H[0] + o[0] * 30 - dx * 26, hy = H[1] + o[1] * 30 - dy * 26;
+              L.label(S, 'ŷ', hx, hy, { size: 40, caps: false }); L.label(S, '~', hx + 1, hy - 30, { size: 30, caps: false });
+            }, { tip: '$\\tilde{\\hat y}$ in three axes|' + tuple(B, S3.hc3, 1) + '|Length ' + fmt(S3.normHc3, 2) + ' here, ' + fmt(base.normHc, 2) + ' with all six.' });
+            S.part('legend', function () { L.label(S, 'three of the six spot axes', 40, 30, { size: 20, anchor: 'start', caps: true, alpha: 0.78 }); });
+          }
+        },
+
+        f3b: {
+          host: '#fig-f3b', w: 1000, h: 780,
+          aria: 'Unit circle with the two centered arrows 14 degrees apart, cosine 0.97.',
+          draw: function (S, st, X) {
+            var L = X.L, cx = 330, cy = 430, R = 190, a0 = 18, a1 = a0 + base.thetaDeg;
+            function pol(a, r) { return [cx + r * Math.cos(a * Math.PI / 180), cy - r * Math.sin(a * Math.PI / 180)]; }
+            S.part('arrows ghost', function () {
+              [[a0, base.normYc, 'gy'], [a1, base.normHc, 'gh']].forEach(function (g, k) {
+                var p = pol(g[0], g[1] * R);
+                L.line(S, cx, cy, p[0], p[1], { w: 3, dash: [9, 8], seed: g[2], color: k ? 'a1' : 'a2' });
+                L.disc(S, p[0], p[1], 7, { seed: g[2] + 'd', color: k ? 'a1' : 'a2' });
+                L.label(S, fmt(g[1], 2), p[0] + 16, p[1] + (k ? -20 : 22), { size: 26, anchor: 'start', caps: false });
+              });
+            }, { tip: 'Full lengths|' + fmt(base.normYc, 2) + ' and ' + fmt(base.normHc, 2) + '|Dividing by these puts both tips on the unit circle.' });
+            S.part('circle', function () {
+              L.arc(S, cx, cy, R, 0, 360, { w: 4, seed: 'uc' });
+              L.disc(S, cx, cy, 8, { seed: 'uo' });
+              L.label(S, 'length 1', cx, cy + R + 34, { size: 21 });
+            }, { tip: 'The unit circle|every arrow has length 1|Scale removed.' });
+            S.part('angle marks', function () {
+              [[0, '0° · +1', -13], [90, '90° · 0', 0], [180, '180° · −1', 0]].forEach(function (m, k) {
+                var a = a0 + m[0], p = pol(a, R - 14), q = pol(a, R + 14), t = pol(a + m[2], R + 60);
+                L.line(S, p[0], p[1], q[0], q[1], { w: 4, seed: 'lm' + k });
+                L.label(S, m[1], t[0], t[1], { size: 23, caps: false });
+              });
+            }, { tip: 'Three landmarks|0° → +1   90° → 0   180° → −1|Measured from $\\tilde y$.' });
+            S.part('angle wedge', function () {
+              L.angle(S, cx, cy, a0, a1, { r: 120, color: 'a1', tone: 0.62, seed: 'wd' });
+            }, { sym: 'theta' });
+            S.part('arrows arrow-y', function () {
+              var p = pol(a0, R), q = pol(a0 - 18, R - 52);
+              L.arrow(S, cx, cy, p[0], p[1], { w: 9, head: 32, seed: 'ay' });
+              L.eq(S, '\\tilde y', q[0], q[1], { size: 36 });
+            }, { sym: 'yc' });
+            S.part('arrows arrow-h', function () {
+              var p = pol(a1, R), q = pol(a1 + 20, R - 56);
+              L.arrow(S, cx, cy, p[0], p[1], { w: 9, head: 32, color: 'a1', seed: 'ah' });
+              L.eq(S, '\\tilde{\\hat y}', q[0], q[1], { size: 36 });
+            }, { sym: 'yhc' });
+            S.part('rmark hero', function () {
+              L.eq(S, 'r=\\cos\\theta', 810, 560, { size: 32 });
+              L.num(S, fmt(base.r, 2), 810, 640, { size: 112 });
+              L.eq(S, '\\theta=' + fmt(base.thetaDeg, 1) + '^{\\circ}', 810, 724, { size: 30 });
+            }, { sym: 'r' });
+            S.part('carry', function () { carried(S, L, 'from before · origin at the means'); },
+              { tip: 'Carried over|origin at the two means|Only direction and length remain.' });
+          }
+        },
+
+        f4: {
+          host: '#fig-f4', w: 1000, h: 780,
+          aria: 'Three small pictures on one line: the raw gap, the shifted origin, and the angle.',
+          draw: function (S, st, X) {
+            var L = X.L, cxs = [176, 500, 824], top = 96, sz = 256, thread = 426, lo = 0.5, hi = 5.0;
+            function mini(k) {
+              var x0 = cxs[k] - sz / 2, y0 = top;
+              return { x: function (v) { return x0 + (v - lo) / (hi - lo) * sz; }, y: function (v) { return y0 + sz - (v - lo) / (hi - lo) * sz; }, x0: x0, y0: y0 };
+            }
+            function cloud(m) { D.spots.forEach(function (s) { B.dot(S, m.x(s.y), m.y(s.yhat), 8); }); }
+            function foot(k, title, num, sub) {
+              B.dot(S, cxs[k], thread, 9);
+              L.label(S, title, cxs[k], thread + 52, { size: 23 });
+              L.num(S, num, cxs[k], thread + 126, { size: 84 });
+              L.label(S, sub, cxs[k], thread + 196, { size: 20, caps: false });
+            }
+            S.part('thread', function () { L.line(S, cxs[0], thread, cxs[2], thread, { w: 3, seed: 'th' }); });
+            S.part('v1', function () {
+              var m = mini(0);
+              L.line(S, m.x0, m.y0 + sz, m.x0 + sz, m.y0 + sz, { w: 3, seed: 'v1x' });
+              L.line(S, m.x0, m.y0 + sz, m.x0, m.y0, { w: 3, seed: 'v1y' });
+              L.line(S, m.x(lo), m.y(lo), m.x(hi), m.y(hi), { w: 3, dash: [7, 6], seed: 'v1d' });
+              D.spots.forEach(function (s, i) { L.line(S, m.x(s.y), m.y(s.yhat), m.x(s.y), m.y(s.y), { w: 5, color: 'a1', seed: 'v1r' + i, cap: 'butt' }); });
+              cloud(m);
+              foot(0, 'raw gap', fmt(base.mse, 2), 'MSE, mean squared drop');
+            }, { sym: 'mse' });
+            S.part('v2', function () {
+              var m = mini(1), mx = m.x(base.meanY), my = m.y(base.meanH);
+              L.line(S, m.x0, my, m.x0 + sz, my, { w: 5, color: 'a1', seed: 'v2x' });
+              L.line(S, mx, m.y0 + sz, mx, m.y0, { w: 5, color: 'a1', seed: 'v2y' });
+              cloud(m);
+              foot(1, 'shift origin', '−' + fmt(base.meanY, 1), 'level removed');
+            }, { tip: 'Shift the origin|(' + fmt(base.meanY, 2) + ', ' + fmt(base.meanH, 2) + ') → (0, 0)|Each list loses its own mean.' });
+            S.part('v3', function () {
+              var cx = cxs[2], cy = top + sz / 2, R = sz / 2, a0 = 22, a1 = a0 + base.thetaDeg;
+              function pol(a, r) { return [cx + r * Math.cos(a * Math.PI / 180), cy - r * Math.sin(a * Math.PI / 180)]; }
+              L.angle(S, cx, cy, a0, a1, { r: 84, color: 'a1', tone: 0.62, seed: 'v3w' });
+              L.arc(S, cx, cy, R, 0, 360, { w: 3, seed: 'v3c' });
+              var p = pol(a0, R), q = pol(a1, R);
+              L.arrow(S, cx, cy, p[0], p[1], { w: 5, head: 22, seed: 'v3a' });
+              L.arrow(S, cx, cy, q[0], q[1], { w: 5, head: 22, seed: 'v3b' });
+              foot(2, 'angle only', fmt(base.r, 2), 'scale removed: r = cos θ');
+            }, { sym: 'r' });
+          }
+        },
+
+        cosc: {
+          host: '#fig-cos-contrast', w: 1000, h: 420,
+          aria: 'Raw cosine vs centered Pearson r for our model, flat model, and upside-down model.',
+          draw: function (S, st, X) {
+            var L = X.L, cols = [530, 850], half = 130, rows = [
+              { id: 'ours', name: 'our model', raw: CC.rawCos, r: base.r, d: 3 },
+              { id: 'flat', name: 'flat model, ' + fmt(base.meanH, 1) + ' everywhere', raw: CC.flatModel.rawCos, r: null, d: 2 },
+              { id: 'inv', name: 'upside-down model', raw: CC.invertedModel.rawCos, r: CC.invertedModel.r, d: 2 }
+            ];
+            function lx(c, v) { return cols[c] + v * half; }
+            S.part('heads', function () {
+              L.label(S, 'raw cosine', cols[0], 34, { size: 24 });
+              L.label(S, 'centered: Pearson r', cols[1], 34, { size: 24 });
+            });
+            rows.forEach(function (rw, k) {
+              var y = 140 + k * 112;
+              S.part(rw.id + ' row', function () {
+                L.label(S, rw.name, 30, y, { size: 23, caps: false, anchor: 'start' });
+                [0, 1].forEach(function (c) {
+                  L.line(S, lx(c, -1), y, lx(c, 1), y, { w: 3, seed: 'cl' + k + c });
+                  [-1, 0, 1].forEach(function (t, j) { L.line(S, lx(c, t), y - 9, lx(c, t), y + 9, { w: 3, seed: 'ct' + k + c + j }); });
+                  if (k === rows.length - 1) [-1, 0, 1].forEach(function (t) { L.label(S, t > 0 ? '+1' : t < 0 ? '−1' : '0', lx(c, t), y + 34, { size: 19, caps: false, alpha: 0.78 }); });
+                });
+                B.dot(S, lx(0, rw.raw), y, 11);
+                L.label(S, fmt(rw.raw, rw.d), lx(0, rw.raw) - 16, y - 30, { size: 26, caps: false, anchor: 'end' });
+                if (rw.r == null) {
+                  L.arc(S, lx(1, 0), y, 11, 0, 360, { w: 3, color: 'a1', seed: 'cfz', wobble: 0 });
+                  L.label(S, '0/0, no arrow', lx(1, 0), y - 44, { size: 24, caps: false });
+                } else {
+                  B.dot(S, lx(1, rw.r), y, 11, { color: rw.r < 0 ? 'a1' : 'a2' });
+                  L.label(S, fmt(rw.r, 2), lx(1, rw.r) + (rw.r < 0 ? 16 : -16), y - 30, { size: 26, caps: false, anchor: rw.r < 0 ? 'start' : 'end' });
+                }
+              }, { tip: rw.name + '|raw ' + fmt(rw.raw, rw.d) + '   r ' + (rw.r == null ? 'undefined' : fmt(rw.r, 2)) + '|Centering catches both flat and inverted models.' });
+            });
+          }
+        },
+
+        knob: {
+          host: '#fig-knob', w: 640, h: 650, state: { a: 1, b: 0 },
+          aria: 'Six points with stretched and shifted predictions against observed values and vertical drops.',
+          draw: function (S, st, X) {
+            var L = X.L, i, s;
+            S.part('axes', function () {
+              L.axes(S, { x: KP.x0, y: KP.yt, w: KP.x1 - KP.x0, h: KP.yb - KP.yt }, {
+                x: { dom: [KP.xlo, KP.xhi], ticks: [0, 2, 4] }, y: { dom: [KP.ylo, KP.yhi], ticks: [-4, 0, 4, 8, 12] }, tickSize: 22, w: 3, over: 10
+              });
+              L.line(S, KP.x0, ky(0), KP.x1, ky(0), { w: 2, dash: [5, 7], seed: 'k0' });
+              L.label(S, 'observed y', (KP.x0 + KP.x1) / 2, KP.yb + 66, { size: 20, caps: false });
+              L.label(S, 'prediction after a and b', KP.x0 - 8, KP.yt - 34, { size: 20, caps: false, anchor: 'start' });
+            }, { tip: 'The axes|across $y$, up $a\\hat y+b$|Range spans stretched and flipped clouds.' });
+            S.part('diag', function () {
+              L.line(S, kx(0), ky(0), kx(5), ky(5), { w: 3, dash: [9, 8], seed: 'kd' });
+              L.label(S, 'perfect', kx(5) + 10, ky(5), { size: 19, caps: false, anchor: 'start' });
+            }, { tip: 'The perfect line|prediction = $y$|Drops measure distance to this line.' });
+            S.part('home pattern', function () {
+              S.push({ alpha: 0.42 });
+              for (i = 0; i < D.spots.length; i++) { s = D.spots[i]; L.arc(S, kx(s.y), ky(s.yhat), 9, 0, 360, { w: 2.5, seed: 'kh' + i, wobble: 0 }); }
+              S.pop();
+            }, { tip: 'The starting pattern|$a$ = 1, $b$ = 0|Positions before moving the knobs.' });
+          },
+          live: function (S, st, X) {
+            var L = X.L;
+            function pred(s) { return st.a * s.yhat + st.b; }
+            S.part('drops', function () {
+              D.spots.forEach(function (s, i) {
+                var p = pred(s), d = s.y - p;
+                S.part('spot:' + s.id, function () { L.line(S, kx(s.y), ky(p), kx(s.y), ky(s.y), { w: 6, color: 'a1', seed: 'kr' + i, cap: 'butt' }); },
+                  { tip: 'Drop at ' + s.id + '|$y-(a\\hat y+b)$ = ' + signed(B, d, 2) + '|Squared: ' + fmt(d * d, 2) + '.' });
+              });
+            });
+            S.part('pts pattern', function () {
+              D.spots.forEach(function (s, i) {
+                var p = pred(s), d = s.y - p;
+                S.part('spot:' + s.id, function () {
+                  if (inView(p)) B.dot(S, kx(s.y), ky(p), 10.5);
+                  else L.arc(S, kx(s.y), ky(p), 9, 0, 360, { w: 3, seed: 'ko' + i, wobble: 0 });
+                }, { tip: 'Spot ' + s.id + ' · ' + s.tissue + '|$y$ = ' + fmt(s.y, 1) + '   $a\\hat y+b$ = ' + fmt(p, 2) + '|Residual ' + signed(B, d, 2) + '. ' + reads(d) });
+              });
+            });
+          }
+        },
+
+        dial: {
+          host: '#fig-knob-dial', w: 400, h: 420, state: { a: 1, b: 0 },
+          aria: 'Unit circle with observed and predicted unit arrows under the knobs.',
+          draw: function (S, st, X) {
+            var L = X.L;
+            S.part('circle', function () {
+              L.arc(S, DL.cx, DL.cy, DL.R, 0, 360, { w: 3, seed: 'dc' });
+              B.dot(S, DL.cx, DL.cy, 6);
+            }, { tip: 'The unit circle|both arrows have length 1|Scale divided out.' });
+            S.part('marks', function () {
+              [[0, '+1'], [90, '0'], [180, '−1']].forEach(function (m, k) {
+                var a = DL.a0 + m[0], p = dpol(a, DL.R - 10), q = dpol(a, DL.R + 10), t = dpol(a, DL.R + 30);
+                L.line(S, p[0], p[1], q[0], q[1], { w: 3, seed: 'dm' + k });
+                L.label(S, m[1], t[0], t[1], { size: 22, caps: false });
+              });
+            }, { tip: 'Landmarks|0° → +1   90° → 0   180° → −1|Cosine from $\\tilde y$.' });
+            S.part('arrow-y', function () {
+              var p = dpol(DL.a0, DL.R), q = dpol(DL.a0 - 20, DL.R - 40);
+              L.arrow(S, DL.cx, DL.cy, p[0], p[1], { w: 6, head: 24, seed: 'dy' });
+              L.eq(S, '\\tilde y', q[0], q[1], { size: 28 });
+            }, { sym: 'yc' });
+          },
+          live: function (S, st, X) {
+            var L = X.L, t = D.transform(st.a, st.b);
+            var aH = t.sgn > 0 ? DL.a0 + base.thetaDeg : DL.a0 + base.thetaDeg + 180;
+            S.part('pred', function () {
+              if (t.undefinedR) {
+                L.arc(S, DL.cx, DL.cy, 14, 0, 360, { w: 4, color: 'a1', seed: 'dz', wobble: 0 });
+                L.label(S, '0/0 · no arrow', DL.cx, DL.cy + DL.R + 58, { size: 24, caps: false });
+              } else {
+                var lo = t.sgn > 0 ? DL.a0 : DL.a0 - t.thetaDeg, hi = t.sgn > 0 ? aH : DL.a0;
+                L.angle(S, DL.cx, DL.cy, lo, hi, { r: 72, color: 'a1', tone: 0.62, seed: 'dw' });
+                var p = dpol(aH, DL.R);
+                L.arrow(S, DL.cx, DL.cy, p[0], p[1], { w: 6, head: 24, color: 'a1', seed: 'dh' });
+                L.label(S, 'θ = ' + fmt(t.thetaDeg, 1) + '°', DL.cx, DL.cy + DL.R + 58, { size: 24, caps: false });
+              }
+            }, {
+              tip: t.undefinedR
+                ? 'Flat prediction|$a$ = 0|Centered arrow has length 0, so $r$ = 0/0 is undefined.'
+                : 'Predicted, as a unit arrow|θ = ' + fmt(t.thetaDeg, 1) + '°,  $r$ = ' + fmt(t.r, 2) + '|' + (t.sgn > 0 ? 'Any $b$ and positive $a$ leave it here.' : 'Negative $a$ swings it to the far side.')
+            });
+          }
+        }
+      };
+    },
+
+    spreads: ['#spread'],
+    checkin: { host: '#checkin', topic: 'visium-corr-vs-mse', page: 'visium-corr' },
+
+    colophon: function (ctx) {
+      var pv = ctx.data.provenance;
+      return '<span><b>Colophon</b></span>' +
+        '<span>Data: ' + pv.name + ', a hand-sized toy, not measured on a real slide</span>' +
+        '<span>Every number on this page is computed; verifier passed ' + ctx.report.checks.toLocaleString('en-US') + ' checks on load</span>' +
+        '<span>' + (ctx.B.inks().night ? 'Two inks on Pitch Black paper' : 'Two inks on Soft Cream paper') + '</span>' +
+        '<span>Fable Lecture · golden example</span>';
+    },
+
+    onBoot: function (ctx) {
+      var D = ctx.data, B = ctx.B, P = D.presets, fmt = B.fmt;
+      var knobFig = ctx.figs.knob, dialFig = ctx.figs.dial;
+      var elA = document.getElementById('knob-a'), elB = document.getElementById('knob-b');
+      [[elA, D.knobs.a], [elB, D.knobs.b]].forEach(function (kv) {
+        var el = kv[0], k = kv[1];
+        el.min = String(k.min); el.max = String(k.max); el.step = String(k.step); el.value = String(k.home);
+        el.parentNode.style.setProperty('--home', ((k.home - k.min) / (k.max - k.min)).toFixed(4));
+      });
+      var outA = document.getElementById('out-a'), outB = document.getElementById('out-b');
+      var outR = document.getElementById('out-r'), outM = document.getElementById('out-mse'), outRN = document.getElementById('out-r-note');
+      var pills = Array.prototype.slice.call(document.querySelectorAll('.bk-pill[data-preset]'));
+      function mseText(v) { return v >= 100 ? fmt(v, 0) : v >= 10 ? fmt(v, 1) : fmt(v, 2); }
+      function rText(t) { return t.r == null ? '—' : fmt(t.r, 2); }
+      function setText(el, t, plate) { if (el.textContent !== t) { el.textContent = t; if (plate) el.setAttribute('data-ink', t); } }
+      function setKnobs(a, b, moveInputs) {
+        var live = ctx.state.live = D.transform(a, b);
+        knobFig.update({ a: a, b: b });
+        dialFig.update({ a: a, b: b });
+        setText(outR, rText(live), true);
+        setText(outRN, live.undefinedR ? 'flat line · 0/0' : live.sgn < 0 ? 'flipped · ' + fmt(live.thetaDeg, 1) + '° apart' : 'arrows ' + fmt(live.thetaDeg, 1) + '° apart');
+        setText(outM, mseText(live.mse), true);
+        setText(outA, '×' + fmt(a, 2));
+        setText(outB, signed(B, b, 1) || fmt(0, 1));
+        if (moveInputs) { elA.value = String(a); elB.value = String(b); }
+        pills.forEach(function (p) {
+          var pr = P[p.getAttribute('data-preset')];
+          if (pr && pr.id !== 'reset') p.setAttribute('aria-pressed', Math.abs(pr.a - a) < 1e-9 && Math.abs(pr.b - b) < 1e-9 ? 'true' : 'false');
+        });
+        B.card.refresh();
+      }
+      elA.addEventListener('input', function () { setKnobs(+elA.value, +elB.value, false); });
+      elB.addEventListener('input', function () { setKnobs(+elA.value, +elB.value, false); });
+      pills.forEach(function (p) {
+        p.addEventListener('click', function () { var pr = P[p.getAttribute('data-preset')]; if (pr) setKnobs(pr.a, pr.b, true); });
+      });
+      setKnobs(P.match.a, P.match.b, true);
+      window.SLICE = { spread: ctx.spreads.spread, setKnobs: setKnobs, knobFig: knobFig, dialFig: dialFig, f3a: ctx.figs.f3a, report: ctx.report };
+    }
+  });
+})();
+</script>

@@ -538,3 +538,13 @@ Found on the way and handled inside this change:
   `atelier/cold-motion/` stay as the agents left them.
 - `refs-build` (the full build of the reference films) and any cloud render.
 - No taste judgement by a second viewer: only the frames above were looked at by the agent that made them.
+
+---
+
+## Branch `fable/bg-palette` — Soft Cream (`#EFE4CC`) Day & Pitch Black (`#08080B`) Night Defaults (2026-12-10)
+
+**Change:** Updated `PAPER` (`#F1EBDD` → `#EFE4CC` Soft Cream) and `N_PAPER` (`#15122E` → `#08080B` Pitch Black) in `plugin-fable/kit/looks/riso/theme.js` to match the owner-locked `fable-lecture` Overprint stocks (`a2` violet `#3D2DA8`, `N_INK` cyan `#5CCBF2`, and `a1` pink `#FF4F8B` unchanged). Updated the 6 `paper` knock-out markup hashes in `plugin-fable/test/look.test.mjs` (`a2` and `mix` hashes byte-identical).
+
+**What to watch (`eigenvectors`, shot `eig1-name.1`):**
+- **Day Before / After:** `atelier/probe-bg-palette/before-day.png` (`#F1EBDD`) vs. `atelier/probe-bg-palette/after-day.png` (`#EFE4CC` Soft Cream) — warmer cream stock with identical violet/pink overprint contrast.
+- **Night Before / After:** `atelier/probe-bg-palette/before-night.png` (`#15122E`) vs. `atelier/probe-bg-palette/after-night.png` (`#08080B` Pitch Black) — quieter pitch-black ground removing the bright navy wash while keeping cyan & pink inks crisp.

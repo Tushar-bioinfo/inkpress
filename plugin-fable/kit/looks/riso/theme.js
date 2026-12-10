@@ -1,6 +1,6 @@
 /* RISO — Overprint, polished. The film look the owner liked most (round 1 "B · Overprint").
 
-   Two inks on warm paper, nothing else: fluorescent pink #FF4F8B and violet-blue #3D2DA8 on #F1EBDD.
+   Two inks on warm paper, nothing else: fluorescent pink #FF4F8B and violet-blue #3D2DA8 on Soft Cream #EFE4CC (night: cyan #5CCBF2 on Pitch Black #08080B).
    No outlines, no black. Inks multiply, so plum appears only where a pink thing and a violet thing truly share
    space. Tints are thin washes of the two inks (or halftones, when asked), never a third flat colour.
 
@@ -88,7 +88,7 @@
   'use strict';
   var F = window.Fable, G = F.geo, C = F.color;
 
-  var PAPER = '#F1EBDD', PINK = '#FF4F8B', VIO = '#3D2DA8';
+  var PAPER = '#EFE4CC', PINK = '#FF4F8B', VIO = '#3D2DA8';
   var PLUM = C.multiply(PINK, VIO);
   var FAINT = C.mix(VIO, PAPER, 0.55);
   var MIS = [6, 5];
@@ -97,7 +97,7 @@
   /* NIGHT (theme id `riso-night`): the same two plates on dark paper. Pink stays; the second ink is cyan. Light adds
      where ink used to multiply: cyan screens, pink lightens, and the overlap of the two prints pale instead of plum.
      Words on a flat plate are knocked out in the paper colour (cyan on pink cannot be read). */
-  var N_PAPER = '#15122E', N_INK = '#5CCBF2', N_HI = '#7A2452';
+  var N_PAPER = '#08080B', N_INK = '#5CCBF2', N_HI = '#7A2452';
   function scr(a, b) { var A = C.parse(a), B = C.parse(b); return C.hex([0, 1, 2].map(function (i) { return 255 - (255 - A[i]) * (255 - B[i]) / 255; })); }
   var PALS = {
     'riso': { paper: PAPER, pink: PINK, ink: VIO, plum: PLUM, mul: 'multiply', dk: 'darken', night: false },

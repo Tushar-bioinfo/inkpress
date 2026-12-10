@@ -245,8 +245,8 @@ try {
       return out;`);
     ok(Math.abs(r[72].dx - 2.16) < 0.06 && Math.abs(r[110].dx - 3.3) < 0.06 && Math.abs(r[200].dx - 6) < 0.06 && Math.abs(r[400].dx - 6) < 0.06 && Math.abs(r[40].dx - 2) < 0.06, 'L.num a1: the pink face is set off by MIS x clamp(size / 200, 1/3, 1)', r);
     ok(r[72].sw === 3 && r[110].sw === 3.3 && r[200].sw === 6 && r[400].sw === 7, 'L.num a1: the outline is clamp(0.03 x size, 3, 7) px', r);
-    /* markup hashes of L.num '11.2' at 960, 540 drawn by the kit at fable/voice-providers (5b9fe85) */
-    const BASE_NUM = {"riso:a2:72":761993714,"riso:a2:110":119649694,"riso:a2:220":3010715181,"riso:paper:72":444276153,"riso:paper:110":3868817536,"riso:paper:220":1554570744,"riso:mix:72":761993714,"riso:mix:110":119649694,"riso:mix:220":3010715181,"riso-night:a2:72":3415340563,"riso-night:a2:110":3761499855,"riso-night:a2:220":1781578912,"riso-night:paper:72":141312516,"riso-night:paper:110":4279873065,"riso-night:paper:220":3448748449,"riso-night:mix:72":3415340563,"riso-night:mix:110":3761499855,"riso-night:mix:220":1781578912};
+    /* markup hashes of L.num '11.2' at 960, 540 (a2 & mix unchanged from 5b9fe85; paper updated for Soft Cream #EFE4CC & Pitch Black #08080B) */
+    const BASE_NUM = {"riso:a2:72":761993714,"riso:a2:110":119649694,"riso:a2:220":3010715181,"riso:paper:72":3353831759,"riso:paper:110":4049028818,"riso:paper:220":3054203834,"riso:mix:72":761993714,"riso:mix:110":119649694,"riso:mix:220":3010715181,"riso-night:a2:72":3415340563,"riso-night:a2:110":3761499855,"riso-night:a2:220":1781578912,"riso-night:paper:72":3544452057,"riso-night:paper:110":1566722648,"riso-night:paper:220":2165771952,"riso-night:mix:72":3415340563,"riso-night:mix:110":3761499855,"riso-night:mix:220":1781578912};
     r = await ev(`var out = {};
       ['riso', 'riso-night'].forEach(function (th) { ['a2', 'paper', 'mix'].forEach(function (c) { [72, 110, 220].forEach(function (sz) {
         var s = K.stage(th); s.L.num(s.S, '11.2', 960, 540, { size: sz, color: c }); out[th + ':' + c + ':' + sz] = Fable.hash(s.S.svg.outerHTML); }); }); });

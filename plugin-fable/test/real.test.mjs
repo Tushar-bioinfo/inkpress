@@ -300,7 +300,8 @@ try {
     /* every look call left its marks; one element per flow, per eddies, per texture */
     const dom = await pg.eval(`(function () {
       var svg = document.querySelector('svg'), clips = svg.querySelectorAll('clipPath').length, grouped = svg.querySelectorAll('g[clip-path] g[style*="mix-blend-mode"]').length;
-      var ko = [].filter.call(svg.querySelectorAll('path'), function (p) { var c = (p.getAttribute('fill') !== 'none' ? p.getAttribute('fill') : p.getAttribute('stroke')) || ''; return /^#e[0-9a-f]e[0-9a-f]d[0-9a-f]$/i.test(c); }).length;
+      var paperRgb = Fable.color.parse(Fable.themes.riso.paper.color);
+      var ko = [].filter.call(svg.querySelectorAll('path'), function (p) { var c = (p.getAttribute('fill') !== 'none' ? p.getAttribute('fill') : p.getAttribute('stroke')) || ''; if (!/^#[0-9a-f]{6}$/i.test(c)) return false; var q = Fable.color.parse(c); return q && Math.abs(q[0] - paperRgb[0]) <= 16 && Math.abs(q[1] - paperRgb[1]) <= 16 && Math.abs(q[2] - paperRgb[2]) <= 16; }).length;
       var air = document.querySelector('g[data-part="air"]');
       return { clips: clips, grouped: grouped, ko: ko, airPaths: air.querySelectorAll('path').length, evenodd: svg.querySelectorAll('path[fill-rule="evenodd"]').length };
     })()`);

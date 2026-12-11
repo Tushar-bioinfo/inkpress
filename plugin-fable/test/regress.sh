@@ -410,7 +410,7 @@ fi
 [ -s "$PROJ/out/reg-c15/strip-moving.png" ] && [ -s "$PROJ/out/reg-c15/strip-shortnow.png" ] && [ -s "$PROJ/out/reg-c15/strip-shortper.png" ] || { echo "FAIL C15 missing strip output"; fail=$((fail + 1)); }
 [ ! -e "$PROJ/out/reg-c15/strip-shortfade.png" ] || { echo "FAIL C15 created strip-shortfade.png"; fail=$((fail + 1)); }
 
-# Cue: the target picks the mark (underline / stroke wash / box wash), mixed changes cross-fade, cueMissing fails
+# Cue: Fitted Plate attention system, strict 1-underline rule, table/region washes, mixed cross-fades, cueMissing fails
 run "cue test" 0 node "$PLUGIN/test/cue.test.mjs"
 
 # Cleanliness check: nothing written inside plugin-fable

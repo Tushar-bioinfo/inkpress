@@ -53,15 +53,18 @@
   var SHORT_KEYS = ['say', 'show', 'hide', 'focus', 'cam', 'set', 'pause'];
   var CAM_KEYS = ['on', 'fit', 'z'];
   var CX = 960, CY = 540;
-  /* the cue: a second, lighter mark that says "the voice is here now". The kernel says where and when (footprints,
-     travel, timing); the look says how it prints (Th.film.cue(S, state)). The target picks the mark: words and math an
-     underline, lines and arrows a wash along the stroke, a spot (S.spot / c.spot) a wash on its box, and a filled
-     figure (a fill, a closed outline, L.axes, L.term, L.chip) no mark at all. lead = seconds before the voice;
-     revealLag = seconds after a part's reveal starts before a cue on it may start (never on blank paper);
-     area = the largest box wash, lineArea = the largest underline or stroke wash (box, as a share of the frame);
-     mathAir = the least gap (x size) between KaTeX ink and its underline. */
+  /* the attention system (Fitted Plate + strict 1-underline + table/region wash): the kernel says where and when
+     (footprints, travel, timing, fitted plates); the look draws underlines and washes (Th.film.cue(S, state)).
+       - Solid shapes (>= 0.67 ink opacity, non-KO) & thick solid strokes/arrows (>= 8 px) -> Fitted Plate in the other ink.
+       - Text-only parts >= 66 px (excluding hero L.num/L.card) -> Fitted Glyph Plate (0.06em x 0.05em).
+       - One short L.eqRow sub-component (< 66 px, with variable letter, w <= 6*size, no L.term lit) -> strict 1 pink underline.
+       - Table spots (tb:col/row/cell/head) & explicit c.spot boxes (<= 25% area) -> fill wash & glide.
+     lead = seconds before the voice; revealLag = seconds after reveal starts before marks begin (never on blank paper);
+     area = max box wash, lineArea = max underline/stroke wash (share of frame); mathAir = least gap (x size) under KaTeX. */
   var CUE = { travel: 0.42, lead: 0.20, revealLag: 0.15, far: 900, flip: 3, area: 0.25, lineArea: 0.45, maxParts: 2, maxLines: 3, maxStrokes: 6, pad: 0.12, strokePad: 28, boxPad: 14, mathInset: 0.13, mathAir: 0.03 };
   F.filmCue = CUE;
+  var PLATE = { off: [6, 5], opacity: 0.92, enterDur: 0.30, minGlyph: 66, pale: 0.67, thin: 8, strokeCap: 7.8, fitT: 60, fitMin: 0.6, em: [0.06, 0.05], maskPad: 32 };
+  F.filmPlate = PLATE;
   function cueFlag(v, where) {
     if (v === undefined || typeof v === 'boolean') return v;
     throw new Error(where + ": cue must be true or false here (a beat takes cue: 'name' or cue: false)");
@@ -71,6 +74,8 @@
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined; }
   F.filmEase = function (t) { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
   var ease = F.filmEase;
+  function easeOutCubic(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+  F.plateEnter = easeOutCubic;
   /* time laws for `set`: how a number moves from its old value (0) to its new one (1) while t runs 0..1.
      in / out = constant speeding up / braking; spring passes the target once (about 16 %) and settles; step jumps at the start. */
   var LAWS = {
@@ -766,41 +771,48 @@
     if (bb.inkB != null) { top = Math.min(top, bb.inkY); bot = Math.max(bot, bb.inkB + CUE.mathAir * size); }
     return F.geo.box(bb.x, top, bb.w, Math.max(2, bot - top));
   }
+  /* strict 1-underline filter: Greek math variables count as variable letters; LaTeX commands and \begin/\end/\text/\operatorname are stripped */
+  var GREEK_RX = /\\(alpha|beta|gamma|delta|(?:var)?epsilon|zeta|eta|(?:var)?theta|iota|kappa|lambda|mu|nu|xi|(?:var)?pi|(?:var)?rho|(?:var)?sigma|tau|upsilon|(?:var)?phi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega)(?![A-Za-z])/;
+  function hasMathLetter(tex) {
+    var s = String(tex || '');
+    if (GREEK_RX.test(s)) return true;
+    s = s.replace(/\\(?:begin|end|text|operatorname)\{[^}]*\}/g, '').replace(/\\[A-Za-z]+/g, '');
+    return /[A-Za-z]/.test(s);
+  }
+  function strictEqSubOK(tex, size, boxW) {
+    return size != null && size < PLATE.minGlyph && boxW <= 6 * size && hasMathLetter(tex);
+  }
   function partFoot(S, p) {
-    var tbs = [], size = null, k;
+    var tbs = [], size = null, k, eqN = 0;
     for (k = p.t0; k < p.t1; k++) {
       var tx = S.texts[k];
-      tbs.push(mathBox(tx.bb, tx.math, tx.size));
+      if (tx.hero) continue;
+      var mb = mathBox(tx.bb, tx.math, tx.size);
+      if (!(tx.math && tx.eqPart && strictEqSubOK(tx.str, tx.size, mb.w))) continue;
+      if (++eqN > 1) { tbs = []; break; }
+      tbs.push(mb);
       size = size == null ? tx.size : Math.min(size, tx.size);
     }
     var raw = (S.cuePaths || []).slice(p.cp0 || 0, p.cp1 || 0), forced = raw.some(function (q) { return q.region; });
     if (forced || raw.some(function (q) { return q.closed; })) return null;
     var paths = raw.map(function (q) { return { pts: q.pts, w: q.w, bb: F.geo.bbox(q.pts), len: F.geo.len(q.pts) }; });
-    paths = paths.filter(function (q, j) {          /* a path that lies inside a longer one (an arrow's shaft inside its full path) */
-      return !paths.some(function (o2, j2) {
-        return j2 !== j && o2.len > q.len + 1 && q.bb.x >= o2.bb.x - 3 && q.bb.y >= o2.bb.y - 3 && q.bb.x + q.bb.w <= o2.bb.x + o2.bb.w + 3 && q.bb.y + q.bb.h <= o2.bb.y + o2.bb.h + 3;
-      });
-    });
     var fills = 0;
     for (k = p.fl0; k < p.fl1; k++) if (S.fills[k] && S.fills[k].cue !== false) fills++;
-    if (fills) return null;
+    if (fills || paths.length) return null;   /* solid shapes & >= 8 px strokes get Fitted Plates; thin lines get no mark */
     var lines = (tbs.length ? lineBoxes(tbs) : []).map(function (b) { return { type: 'box', box: b, rule: true }; });
-    if (lines.length > CUE.maxLines) return null;
-    if (lines.length && !paths.length) return { cls: 'text', shapes: lines, size: size };
-    if (paths.length && paths.length <= CUE.maxStrokes) {
-      var shapes = paths.map(function (q) { return { type: 'line', pts: q.pts, w: q.w + CUE.strokePad, lw: q.w }; });
-      return { cls: 'stroke', shapes: shapes.concat(lines), size: size };
-    }
+    if (lines.length === 1) return { cls: 'text', shapes: lines, size: size };
     return null;
   }
-  function spotFoot(sp) {
+  function spotFoot(sp, raw) {
     var v = sp.v, as = sp.as;
+    if (!raw && v && v.hero) return null;
     if (Array.isArray(v) && v.length && Array.isArray(v[0])) v = { pts: v, w: 8 };
     if (v && v.pts) return { cls: 'stroke', shapes: [{ type: 'line', pts: v.pts, w: (v.w || 8) + CUE.strokePad, lw: v.w || 8 }], size: sp.size };
     if (Array.isArray(v)) v = { x: v[0], y: v[1], w: v[2], h: v[3] };
     if (!v || v.w == null || !isFinite(+v.x + +v.y + +v.w + +v.h)) return null;
     var cls = as || (v.kind === 'text' ? 'text' : 'region'), size = sp.size != null ? sp.size : v.size, b = F.geo.box(+v.x, +v.y, +v.w, +v.h);
     if (cls === 'text') b = mathBox(v.inkB != null ? v : b, sp.math || v.math, size);
+    if (!raw && cls === 'text' && !(sp.eqPart && strictEqSubOK(sp.tex, size, b.w))) return null;
     cls = cls === 'stroke' ? 'region' : cls;
     return { cls: cls, shapes: [{ type: 'box', box: b, rule: cls === 'text' }], size: size != null ? size : null };
   }
@@ -808,14 +820,21 @@
     var key = L.id + '|' + Th.id + '|' + tl.sig + '|' + i + '|' + m;
     if (CUEM[key]) return CUEM[key];
     var s = tl.shots[i], b = s.beats[m], T = m === s.beats.length - 1 ? s.dur : b.start + b.dur;
-    var r = render(L, Th, tl, i, { T: T, upto: m, settle: true, measure: true }), S = r.S, out = { parts: {}, spots: {} };
+    var r = render(L, Th, tl, i, { T: T, upto: m, settle: true, measure: true }), S = r.S, out = { parts: {}, spots: {}, termLit: false };
     function shown(name) { return !name || r.st.vis(name).vis; }
     function since(name) { var v = name ? r.st.vis(name) : null; return v && v.vis && v.revealT != null ? v.revealT : -1e9; }   /* run time the part's reveal began */
+    var inParts = {};
     r.rec.parts.forEach(function (p) {
+      for (var k = p.t0; k < p.t1; k++) inParts[k] = p;
       var f = partFoot(S, p);   /* a figure part (null) stays known, with no footprint, so it never reads as 'missing' */
       var e = out.parts[p.name] || (out.parts[p.name] = { list: [], tie: p.tie, vis: shown(p.name), revealT: since(p.name) });
       if (f) e.list.push(f);
     });
+    for (var tk = r.rec.c0; tk < r.rec.c1; tk++) {
+      if (!S.texts[tk] || !S.texts[tk].term) continue;
+      var tp = inParts[tk];
+      if (!tp || (shown(tp.name) && r.st.litTarget(tp.name, tp.tie))) { out.termLit = true; break; }
+    }
     Object.keys(S.spots || {}).forEach(function (nm) { var sp = S.spots[nm], f = spotFoot(sp); if (f) { f.vis = shown(sp.part); f.revealT = since(sp.part); out.spots[nm] = f; } });
     CUEM[key] = out;
     return out;
@@ -845,11 +864,14 @@
   function cueFoot1(L, Th, tl, e) {
     var why = {}, res = { why: why, f: null };
     var M = measureCue(L, Th, tl, e.i, e.m), tg = e.target, list = [], one = tg.name || (tg.keys && tg.keys.length === 1 ? tg.keys[0] : null), revealT = -1e9;
-    if (one && M.spots[one] && M.spots[one].vis) { list = [M.spots[one]]; revealT = M.spots[one].revealT; }      /* a spot by its exact name first, then parts */
+    var usedSpot = false, names = [];
+    if (one && M.spots[one] && M.spots[one].vis) { usedSpot = true; list = [M.spots[one]]; revealT = M.spots[one].revealT; }      /* a spot by its exact name first, then parts */
     else {
-      var keys = tg.keys || [tg.name], names = Object.keys(M.parts).filter(function (nm) { return matchesAny(nm, keys) && M.parts[nm].vis && !M.parts[nm].tie; });
+      var keys = tg.keys || [tg.name];
+      names = Object.keys(M.parts).filter(function (nm) { return matchesAny(nm, keys) && M.parts[nm].vis && !M.parts[nm].tie; });
       if (!names.length) { why.missing = true; return res; }
-      if (names.length > CUE.maxParts) { why.many = true; return res; }
+      var tops = []; names.forEach(function (nm) { var tp = topOf(nm); if (tops.indexOf(tp) < 0) tops.push(tp); });
+      if (tops.length > CUE.maxParts) { why.many = true; return res; }
       names.forEach(function (nm) { list = list.concat(M.parts[nm].list); revealT = Math.max(revealT, M.parts[nm].revealT); });
     }
     if (!list.length) { why.figure = true; return res; }
@@ -860,6 +882,10 @@
     if (rules.length > CUE.maxLines || rest.filter(function (q) { return q.type === 'line'; }).length > CUE.maxStrokes) { why.many = true; return res; }
     shapes = rest.concat(rules);
     var cls = rest.some(function (q) { return q.type === 'line'; }) ? 'stroke' : rest.length ? 'region' : 'text';
+    if (cls === 'text' && (M.termLit || rules.length !== 1 || list.length !== 1 || (!usedSpot && names.length !== 1) || !size || rules[0].box.w > 6 * size)) {
+      why[M.termLit ? 'term' : 'many'] = true;
+      return res;
+    }
     var bb = shapesBox(shapes);
     if (!bb || bb.w * bb.h > (cls === 'region' ? CUE.area : CUE.lineArea) * F.W * F.H) { why.area = true; return res; }
     var single = shapes.length === 1 && shapes[0].type === 'box';
@@ -1008,7 +1034,7 @@
       so = so || {};
       if (so.as != null && ['text', 'stroke', 'region'].indexOf(so.as) < 0) throw new Error('c.spot("' + name + '"): as is \'text\', \'stroke\' or \'region\'');
       var pts = Array.isArray(b) && Array.isArray(b[0]) ? b : b && b.pts !== undefined ? b.pts : null;
-      var good = pts ? Array.isArray(pts) && pts.length >= 2 && pts.every(function (q) { return Array.isArray(q) && isFinite(+q[0] + +q[1]); }) : !!spotFoot({ v: b, as: so.as, size: so.size });
+      var good = pts ? Array.isArray(pts) && pts.length >= 2 && pts.every(function (q) { return Array.isArray(q) && isFinite(+q[0] + +q[1]); }) : !!spotFoot({ v: b, as: so.as, size: so.size }, true);
       if (!good)
         throw new Error('c.spot("' + name + '"): needs a box { x, y, w, h } (or [x, y, w, h]), points [[x, y], ...] or { pts, w }; got ' + JSON.stringify(b));
       S.spot(String(name), b, so);
@@ -1096,6 +1122,301 @@
     return c;
   }
 
+  /* ------------------------------------------------------------------ Fitted Plate attention system
+     Prints a shifted copy in the other ink under every lit solid shape (>= 0.67 opacity, non-KO), thick solid stroke
+     (>= 8 px, non-dashed), or text-only >= 66 px glyph (excluding hero L.num/L.card). Driven by the scene cue events:
+       enter     slides out over PLATE.enterDur (0.30 s, easeOutCubic), never before revealT + CUE.revealLag
+       continue  a part still lit by consecutive cue events holds full offset without re-entering
+       exit      holds its offset and fades in place over EASE.focus (0.60 s) matching its part's dimming
+     Two plate groups (pgOut, pgIn) sit under all g.part groups, each masked so a plated shape is always #000 in its own
+     mask, unparted/full-ink shapes are #000, and transitioning neighbours mask by smoothstep of their part's light.
+     Disjoint from drawCue (table/c.spot washes and the strict single underline). */
+  var SVGNS = 'http://www.w3.org/2000/svg', SHAPES = 'path,circle,rect,line,polygon,polyline,ellipse';
+  function svgEl(tag, attrs, parent) {
+    var e = document.createElementNS(SVGNS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (attrs[k] != null) e.setAttribute(k, attrs[k]); });
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function plateHost() {
+    var h = document.getElementById('fb-plate-host');
+    if (!h) {
+      h = document.createElement('div'); h.id = 'fb-plate-host';
+      h.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden;visibility:hidden;pointer-events:none;z-index:-1';
+      document.body.appendChild(h);
+    }
+    if (!document.getElementById('fb-plate-css')) {
+      var st = document.createElement('style'); st.id = 'fb-plate-css';
+      st.textContent = '.fb-kplate .frac-line, .fb-kplate .overline-line, .fb-kplate .underline-line { box-shadow: var(--kp-dx) var(--kp-dy) 0 var(--kp-col); }';
+      document.head.appendChild(st);
+    }
+    return h;
+  }
+  function insideFO(el, stop) { for (var n = el.parentNode; n && n !== stop; n = n.parentNode) if (n.nodeName === 'foreignObject') return true; return false; }
+  function inCue(el, stop) { for (var n = el.parentNode; n && n !== stop; n = n.parentNode) if (n.classList && n.classList.contains('cue')) return true; return false; }
+  function skipOf(el, stop) { for (var n = el; n && n !== stop; n = n.parentNode) if (n.getAttribute && n.getAttribute('data-plate-skip')) return n.getAttribute('data-plate-skip'); return null; }
+  function chainOf(el, stop) {
+    var out = [];
+    for (var n = el.parentNode; n && n !== stop; n = n.parentNode) if (n.getAttribute && (n.getAttribute('transform') || n.getAttribute('clip-path'))) out.unshift(n);
+    return out;
+  }
+  function wrapChain(parent, chain) {
+    var g = parent;
+    chain.forEach(function (a) { g = svgEl('g', { transform: a.getAttribute('transform'), 'clip-path': a.getAttribute('clip-path') }, g); });
+    return g;
+  }
+  function inkOpacity(el, part, isStroke) {
+    var a = 1;
+    for (var n = el; n && n !== part; n = n.parentNode) if (n.getAttribute && n.getAttribute('opacity') != null) a *= +n.getAttribute('opacity');
+    var own = el.getAttribute(isStroke ? 'stroke-opacity' : 'fill-opacity');
+    return own != null ? a * +own : a;
+  }
+  function dimmedIn(el, shotG) { for (var n = el.parentNode; n && n !== shotG; n = n.parentNode) if (n.getAttribute && n.getAttribute('opacity') != null) return true; return false; }
+  function isStrokeEl(el) { var f = el.getAttribute('fill'), s = el.getAttribute('stroke'); return (f === 'none') && s && s !== 'none'; }
+  function colorOf(el) { return String((isStrokeEl(el) ? el.getAttribute('stroke') : el.getAttribute('fill')) || '').toLowerCase(); }
+  function isDashed(el) {
+    if (el._fbDash) return true;
+    var da = el.getAttribute('stroke-dasharray');
+    return !!(da && da !== 'none');
+  }
+
+  function drawPlate(L, Th, tl, S, st, sh, rec, shotG) {
+    if (sh.card) return null;
+    var night = Th.kind === 'dark', C = F.color;
+    var PINKC = String(Th.ink.a1).toLowerCase(), LINE = String(Th.ink.ink), KO = String(C.mix(Th.paper.color, '#000000', 0.029)).toLowerCase();
+    var prgb = C.parse(Th.ink.a1), PINKRGB = 'rgb(' + prgb[0] + ', ' + prgb[1] + ', ' + prgb[2] + ')';
+    var off = PLATE.off, opac = PLATE.opacity, dur = PLATE.enterDur, minG = PLATE.minGlyph, offLen = Math.hypot(off[0], off[1]) || 1;
+    var info = { target: null, plated: 0, glyphs: 0, kept: false, why: null, keys: [], leaving: [] };
+    function otherInk(c) { return (c === PINKC || c === PINKRGB) ? LINE : Th.ink.a1; }
+    var cueG = null;
+    Array.prototype.forEach.call(shotG.childNodes, function (k) { if (k.classList && k.classList.contains('cue') && !k.classList.contains('cue-plate')) cueG = k; });
+    var T = st.Trun;
+
+    var cevs = st.evs.filter(function (e) { return e.kind === 'cue'; }).sort(function (a, b) { return a.t - b.t; });
+    var ce = cevs.length ? cevs[cevs.length - 1] : null;
+    var SP = 'SPOT|';
+    function oneOf(tg) { return tg.name || (tg.keys && tg.keys.length === 1 ? tg.keys[0] : null); }
+    function spotOf(e) { var tg = e && e.target; if (!tg) return null; var one = oneOf(tg); return one && S.spots && S.spots[one] ? one : null; }
+    function foOf(name) { var hit = null; Array.prototype.forEach.call(shotG.querySelectorAll('foreignObject[data-spot]'), function (f) { if (f.getAttribute('data-spot') === name) hit = f; }); return hit; }
+    function partRec(name) { var hit = null; rec.parts.forEach(function (p) { if (p.name === name) hit = p; }); return hit; }
+    function recOf(key) { return key.indexOf(SP) === 0 ? partRec((S.spots[key.slice(SP.length)] || {}).part) : partRec(key); }
+    /* plate keys for a cue event, enforcing topOf(nm) <= LIMIT.topLit for active, continuing and leaving events alike */
+    function keysOf(e, liveOnly, why) {
+      var tg = e && e.target;
+      if (!tg) return [];
+      var sp = spotOf(e);
+      if (sp) return foOf(sp) ? [SP + sp] : [];
+      var keys = tg.keys || [tg.name], out = [], tops = [];
+      rec.parts.forEach(function (p) {
+        if (!p.tie && (!liveOnly || p.vis) && matchesAny(p.name, keys) && out.indexOf(p.name) < 0) {
+          out.push(p.name);
+          var tp = topOf(p.name);
+          if (tops.indexOf(tp) < 0) tops.push(tp);
+        }
+      });
+      if (tops.length > LIMIT.topLit) { if (why) why.many = true; return []; }
+      return out;
+    }
+    function evHas(e, key) { return keysOf(e, false).indexOf(key) >= 0; }
+    function startOf(key, j) {
+      var k = j;
+      while (k > 0 && evHas(cevs[k - 1], key)) k--;
+      var t0 = cevs[k].t, p = recOf(key);
+      if (p && p.revealT != null) t0 = Math.max(t0, p.revealT + CUE.revealLag);
+      return t0;
+    }
+    function eAt(t0, t) { return st.settle ? 1 : easeOutCubic((t - t0) / dur); }
+    function fadeOf(p) { return p ? (p.fade == null ? 1 : p.fade) : 1; }
+
+    var plan = [], actWhy = {};
+    var act = ce ? keysOf(ce, true, actWhy) : [];
+    if (ce && ce.target) info.target = (oneOf(ce.target) || (ce.target.keys || []).join(','));
+    if (actWhy.many) info.why = 'many';
+    act.forEach(function (key) {
+      var p = recOf(key), fd = fadeOf(p), e = eAt(startOf(key, cevs.length - 1), T);
+      plan.push({ key: key, slideK: e, alphaK: fd, phase: 'in', e: e });
+    });
+    if (!st.settle) {
+      var seen = {};
+      act.forEach(function (k) { seen[k] = 1; });
+      for (var j = cevs.length - 2; j >= 0; j--) {
+        var exitT = cevs[j + 1].t;
+        if (T - exitT > EASE.focus + 0.1) break;
+        keysOf(cevs[j], false).forEach(function (key) {
+          if (seen[key]) return;
+          seen[key] = 1;
+          var p = recOf(key);
+          if (!p || fadeOf(p) < 0.01) return;
+          var peak = easeOutCubic((exitT - startOf(key, j)) / dur), ff;
+          if (p.lit === 0) { var fd = fadeOf(p); ff = fd > 1e-6 ? clamp((p.alpha / fd - st.dim) / Math.max(1e-6, 1 - st.dim), 0, 1) : 0; }
+          else ff = 1 - ease((T - exitT) / EASE.focus);
+          var q = { key: key, slideK: peak, alphaK: fadeOf(p) * ff, phase: 'out', e: ff };
+          if (q.alphaK * opac > 0.004) { plan.push(q); info.leaving.push(key + ' ' + q.alphaK.toFixed(2)); }
+        });
+      }
+    }
+    info.kept = !!cueG;
+    if (!plan.length) { info.why = info.why || (act.length ? 'no mark' : 'no target'); return info; }
+
+    var host = plateHost();
+    host.appendChild(S.svg);
+    try {
+      var shotInv = shotG.getCTM().inverse();
+      var MEAS = new Map();
+      function meas(el) {
+        if (MEAS.has(el)) return MEAS.get(el);
+        var m = shotInv.multiply(el.getCTM()), bb;
+        try { bb = el.getBBox(); } catch (e) { bb = { x: 0, y: 0, width: 0, height: 0 }; }
+        var pts = [[bb.x, bb.y], [bb.x + bb.width, bb.y], [bb.x, bb.y + bb.height], [bb.x + bb.width, bb.y + bb.height]].map(function (q) { return [m.a * q[0] + m.c * q[1] + m.e, m.b * q[0] + m.d * q[1] + m.f]; });
+        var xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
+        var r = { x: Math.min.apply(null, xs), y: Math.min.apply(null, ys), k: Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) };
+        r.w = Math.max.apply(null, xs) - r.x; r.h = Math.max.apply(null, ys) - r.y;
+        MEAS.set(el, r);
+        return r;
+      }
+      function partElOf(el) { for (var n = el; n && n !== shotG; n = n.parentNode) if (n.getAttribute && n.getAttribute('data-part')) return n; return null; }
+      function fitted(el) {
+        if (skipOf(el, shotG)) return false;
+        var str = isStrokeEl(el), c = colorOf(el);
+        if (c === KO) return false;
+        if (el._fbDash || (str && isDashed(el))) return false;
+        if (inkOpacity(el, partElOf(el), str) < PLATE.pale) return false;
+        if (str && +el.getAttribute('stroke-width') * meas(el).k < PLATE.thin) return false;
+        return true;
+      }
+      function textSize(el) { var ts = el.querySelector('tspan'), fs = +(ts ? ts.getAttribute('font-size') : el.getAttribute('font-size')) || 0; return fs * meas(el).k; }
+      function foSize(el) { var d = el.firstChild; return (parseFloat(d && d.style.fontSize) || 0) * meas(el).k; }
+      plan.forEach(function (q) {
+        q.shapes = []; q.texts = []; q.fos = [];
+        if (q.key.indexOf(SP) === 0) { var fo = foOf(q.key.slice(SP.length)); if (fo && !skipOf(fo, shotG) && foSize(fo) >= minG) q.fos.push(fo); return; }
+        var real = [], texts = [], fos = [];
+        Array.prototype.forEach.call(shotG.querySelectorAll('g.part'), function (g) {
+          if (g.getAttribute('data-part') !== q.key) return;
+          Array.prototype.forEach.call(g.querySelectorAll(SHAPES), function (el) {
+            if (insideFO(el, g) || inCue(el, g)) return;
+            if (el.getAttribute('fill') === 'none' && (!el.getAttribute('stroke') || el.getAttribute('stroke') === 'none')) return;
+            if (!skipOf(el, shotG)) real.push(el);
+          });
+          Array.prototype.forEach.call(g.querySelectorAll('text'), function (el) { if (!insideFO(el, g) && !el._fbHero) texts.push(el); });
+          Array.prototype.forEach.call(g.querySelectorAll('foreignObject'), function (el) { fos.push(el); });
+        });
+        if (real.length) q.shapes = real.filter(fitted);
+        else {
+          q.texts = texts.filter(function (el) { return !skipOf(el, shotG) && textSize(el) >= minG; });
+          q.fos = fos.filter(function (el) { return !skipOf(el, shotG) && foSize(el) >= minG; });
+        }
+      });
+      info.keys = plan
+        .filter(function (q) { return q.shapes.length || q.texts.length || q.fos.length; })
+        .map(function (q) { return q.key.replace(SP, 'spot:') + ' ' + q.phase + ' s' + q.slideK.toFixed(2) + ' a' + q.alphaK.toFixed(2); });
+
+      var mpad = Math.max(PLATE.maskPad, Math.abs(off[0]) + Math.abs(off[1]) + 16);
+      function partAlphaOf(pe) { var a = pe.getAttribute('opacity'); return a == null ? 1 : +a; }
+      function lumOf(el) {
+        if (!dimmedIn(el, shotG)) return '#000';
+        var pe = partElOf(el);
+        if (!pe) return null;
+        for (var n = el.parentNode; n && n !== shotG; n = n.parentNode) if (n !== pe && n.getAttribute && n.getAttribute('opacity') != null && +n.getAttribute('opacity') < 0.9995) return null;
+        var pa = partAlphaOf(pe);
+        if (pa >= 0.9995) return '#000';
+        var u = clamp((pa - st.dim) / Math.max(1e-6, 1 - st.dim), 0, 1);
+        if (u <= 0.01) return null;
+        if (el.nodeName !== 'text') {
+          var str = isStrokeEl(el);
+          if (colorOf(el) === KO || inkOpacity(el, pe, str) < PLATE.pale) return null;
+          if (el._fbDash || (str && (isDashed(el) || +el.getAttribute('stroke-width') * meas(el).k < PLATE.thin))) return null;
+        }
+        var s = u * u * (3 - 2 * u), v = Math.round(255 * (1 - s));
+        return v >= 255 ? null : 'rgb(' + v + ',' + v + ',' + v + ')';
+      }
+      function blackCopy(root, el, lum) {
+        var cp = el.cloneNode(true);
+        ['opacity', 'fill-opacity', 'stroke-opacity', 'filter', 'mask'].forEach(function (a) { cp.removeAttribute(a); });
+        if (el.nodeName === 'text') {
+          [cp].concat(Array.prototype.slice.call(cp.querySelectorAll('tspan'))).forEach(function (t) { t.setAttribute('fill', lum); t.setAttribute('stroke', lum); t.setAttribute('stroke-width', '0.8'); t.setAttribute('stroke-linejoin', 'round'); });
+        } else if (isStrokeEl(el)) cp.setAttribute('stroke', lum);
+        else {
+          cp.setAttribute('fill', lum);
+          if (cp.getAttribute('stroke') && cp.getAttribute('stroke') !== 'none') cp.setAttribute('stroke', lum);
+        }
+        wrapChain(root, chainOf(el, shotG)).appendChild(cp);
+      }
+      var allIn = [];
+      plan.forEach(function (q) { if (q.phase === 'in') allIn = allIn.concat(q.shapes, q.texts); });
+      function phaseGroup(phase) {
+        var qs = plan.filter(function (q) { return q.phase === phase && (q.shapes.length || q.texts.length || q.fos.length); });
+        if (!qs.length) return null;
+        var pg = svgEl('g', { 'class': 'cue cue-plate cue-plate-' + phase, opacity: opac });
+        pg.style.mixBlendMode = night ? 'screen' : 'multiply';
+        var inkG = {};
+        function inkGroup(c) { var k = c === Th.ink.a1 ? 'P' : 'V'; if (!inkG[k]) inkG[k] = svgEl('g', { 'class': 'pp-' + k }, pg); return inkG[k]; }
+        var own = new Set(), box = null;
+        function grow(el) { var m = meas(el); var b = F.geo.box(m.x, m.y, m.w, m.h); box = box ? union(box, b) : b; }
+        qs.forEach(function (q) {
+          if (q.alphaK * opac <= 0.004) return;
+          if (q.slideK > 0.001) {
+            q.shapes.forEach(function (el) {
+              var str = isStrokeEl(el), pc = otherInk(colorOf(el)), m = meas(el), dx, dy;
+              if (str) { var len = Math.min(PLATE.strokeCap, 0.5 * +el.getAttribute('stroke-width') * m.k); dx = off[0] / offLen * len; dy = off[1] / offLen * len; }
+              else { var f = clamp(Math.min(m.w, m.h) / PLATE.fitT, PLATE.fitMin, 1); dx = off[0] * f; dy = off[1] * f; }
+              dx *= q.slideK; dy *= q.slideK;
+              var cp = el.cloneNode(false);
+              ['opacity', 'fill-opacity', 'stroke-opacity', 'filter', 'mask', 'style'].forEach(function (a) { cp.removeAttribute(a); });
+              if (str) cp.setAttribute('stroke', pc);
+              else { cp.setAttribute('fill', pc); if (cp.getAttribute('stroke') && cp.getAttribute('stroke') !== 'none') cp.setAttribute('stroke', pc); }
+              var w = svgEl('g', { transform: Math.abs(dx) + Math.abs(dy) > 0.004 ? 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')' : null, opacity: q.alphaK < 0.999 ? +q.alphaK.toFixed(3) : null }, inkGroup(pc));
+              wrapChain(w, chainOf(el, shotG)).appendChild(cp);
+              own.add(el); grow(el); info.plated++;
+            });
+            q.texts.forEach(function (el) {
+              var sz = textSize(el) / (meas(el).k || 1), dx = PLATE.em[0] * sz * q.slideK, dy = PLATE.em[1] * sz * q.slideK;
+              var cp = el.cloneNode(true);
+              Array.prototype.forEach.call(cp.querySelectorAll('tspan'), function (t) { var f = String(t.getAttribute('fill') || '').toLowerCase(); t.setAttribute('fill', f === KO ? 'none' : otherInk(f)); if (t.getAttribute('stroke') && t.getAttribute('stroke') !== 'none') t.setAttribute('stroke', f === KO ? 'none' : otherInk(f)); });
+              var w = svgEl('g', { transform: 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')', opacity: q.alphaK < 0.999 ? +q.alphaK.toFixed(3) : null }, inkGroup(Th.ink.a1));
+              wrapChain(w, chainOf(el, shotG)).appendChild(cp);
+              own.add(el); grow(el); info.glyphs++;
+            });
+          }
+          q.fos.forEach(function (fo) {
+            var div = fo.firstChild, sz = parseFloat(div.style.fontSize) || 72;
+            fo.setAttribute('width', +fo.getAttribute('width') + Math.ceil(PLATE.em[0] * sz + 4));
+            fo.setAttribute('height', +fo.getAttribute('height') + Math.ceil(PLATE.em[1] * sz + 4));
+            var dx = PLATE.em[0] * sz * q.slideK, dy = PLATE.em[1] * sz * q.slideK, a = opac * q.alphaK;
+            if (a <= 0.004 || Math.hypot(dx, dy) < 0.5) return;
+            var pc = otherInk(String(div.style.color || '').toLowerCase());
+            var rgb = C.parse(pc), rgba = 'rgba(' + rgb.join(', ') + ', ' + (+a.toFixed(3)) + ')';
+            div.classList.add('fb-kplate');
+            div.style.setProperty('--kp-dx', dx.toFixed(2) + 'px'); div.style.setProperty('--kp-dy', dy.toFixed(2) + 'px'); div.style.setProperty('--kp-col', rgba);
+            div.style.textShadow = dx.toFixed(2) + 'px ' + dy.toFixed(2) + 'px 0 ' + rgba;
+            info.glyphs++;
+          });
+        });
+        if (!pg.querySelector('*')) return null;
+        if (box) {
+          var id = 'fb-plate-mask-' + phase, mb = padB(box, mpad);
+          var mask = svgEl('mask', { id: id, maskUnits: 'userSpaceOnUse', maskContentUnits: 'userSpaceOnUse', x: mb.x.toFixed(1), y: mb.y.toFixed(1), width: mb.w.toFixed(1), height: mb.h.toFixed(1) }, S.defs);
+          svgEl('rect', { x: mb.x.toFixed(1), y: mb.y.toFixed(1), width: mb.w.toFixed(1), height: mb.h.toFixed(1), fill: '#fff' }, mask);
+          var hard = new Set(own);
+          if (phase === 'out') allIn.forEach(function (el) { hard.add(el); });
+          Array.prototype.forEach.call(shotG.querySelectorAll(SHAPES + ',text'), function (el) {
+            if (insideFO(el, shotG) || inCue(el, shotG)) return;
+            if (el.nodeName !== 'text' && el.getAttribute('fill') === 'none' && (!el.getAttribute('stroke') || el.getAttribute('stroke') === 'none')) return;
+            var lum = hard.has(el) ? '#000' : lumOf(el);
+            if (lum) blackCopy(mask, el, lum);
+          });
+          pg.setAttribute('mask', 'url(#' + id + ')');
+        }
+        return pg;
+      }
+      var pgOut = phaseGroup('out'), pgIn = phaseGroup('in');
+      var first = shotG.querySelector('g.part'), at = first;
+      while (at && at.parentNode !== shotG) at = at.parentNode;
+      [pgOut, pgIn].forEach(function (pg) { if (!pg || !pg.firstChild) return; if (at) shotG.insertBefore(pg, at); else shotG.appendChild(pg); });
+      if (!info.plated && !info.glyphs) info.why = info.why || (info.kept ? 'underline' : 'no mark');
+      return info;
+    } finally { if (S.svg.parentNode === host) host.removeChild(S.svg); }
+  }
+
   /* ------------------------------------------------------------------ one frame */
   function render(L, Th, tl, i, o) {
     var sh = L.shots[i], s = tl.shots[i], n = L.shots.length;
@@ -1144,11 +1465,16 @@
     var c = makeC(S, L, sh, s, st, o, rec, Th, tl);
     rec.c0 = S.texts.length; rec.cs0 = S.strokes.length; rec.cg0 = S.solids.length; rec.fc0 = S.fills.length;
     var stop = S.track(), rd = S.seedScope(st.run.scope);
-    S.push({ cls: 'shot', transform: tf });
+    var shotG = S.push({ cls: 'shot', transform: tf });
     /* the cue first: its footprints come from measure renders of this shot, which must not run after the real draw
        (a draw may keep state of its own); its group is the first child of the shot group, under every part */
     try { if (!o.measure && !o.noCue) rec.cue = drawCue(L, Th, tl, S, st, sh); sh.draw(S, c); } finally { rd(); rec.box = stop(); S.pop(); S.push = push0; S.pop = pop0; }
     rec.c1 = S.texts.length; rec.cs1 = S.strokes.length; rec.cg1 = S.solids.length; rec.fc1 = S.fills.length;
+    if (!o.measure && !o.noCue) {
+      var rs0 = S.seedScope('plate');
+      try { S.quiet(function () { rec.plate = drawPlate(L, Th, tl, S, st, sh, rec, shotG); }); }
+      finally { rs0(); }
+    }
     if (!o.measure) S.finish();
     return { L: L, S: S, st: st, c: c, rec: rec, warnings: warnings, s: s, sh: sh, tl: tl };
   }
@@ -1436,15 +1762,16 @@
         if (newEqSteps >= 2) warn.push({ rule: 'eqDump', steps: newEqSteps });
       }
     }
-    /* cueMissing (fail): the beat names a cue that is not drawn here; cueSkipped (warn): it is, but it is a figure
-       (a fill, closed outline, plot, term or chip: no mark of its own), a spot wash over 25 % of the frame (an
-       underline or stroke wash over 45 %), or more than 2 parts, so no cue is drawn. Settled frames only. */
+    /* cueMissing (fail): the beat names a cue that is not drawn here; cueSkipped (warn): it is, but emitted no mark
+       (spot wash > 25 %, > 2 top-level parts or multiple terms, or a pale/thin/term/plain-word target). Settled frames only. */
     if (!opts.only && r.c.still && typeof bt.b.cue === 'string' && !sh.card) {
       var cnames = cueNames(S, rec), why = {}, ci = r.s.i;
       if (cnames.indexOf(bt.b.cue) < 0 && !cnames.some(function (nm) { return matches(nm, bt.b.cue); }))
         out.push({ rule: 'cueMissing', cue: bt.b.cue, fix: 'nothing by that name here; names in this shot: ' + (cnames.slice(0, 12).join(', ') || 'none (draw a c.part, or c.spot a place)') });
-      else if (!cueFoot(r.L, Th, r.tl, { i: ci, m: r.c.beat, target: { name: bt.b.cue } }, why) && (why.area || why.many || why.figure))
-        warn.push({ rule: 'cueSkipped', cue: bt.b.cue, note: why.figure ? 'a filled figure, a term or a chip gets no mark of its own (cue a word or a line in it, or c.spot a place)' : why.area ? 'its wash would cover over ' + Math.round(CUE.area * 100) + ' % of the frame (cue a column, row, term or c.spot inside it)' : 'names more than 2 parts' });
+      else if (!r.rec.cue && !(r.rec.plate && (r.rec.plate.plated || r.rec.plate.glyphs))) {
+        cueFoot(r.L, Th, r.tl, { i: ci, m: r.c.beat, target: { name: bt.b.cue } }, why);
+        warn.push({ rule: 'cueSkipped', cue: bt.b.cue, note: why.area ? 'its wash would cover over ' + Math.round(CUE.area * 100) + ' % of the frame (cue a column, row, term or c.spot inside it)' : why.many ? 'names more than 2 parts or multiple terms' : 'nothing here takes a mark (pale or thin ink, a term, or plain words): leave it lit by dimming, or c.spot a box' });
+      }
     }
     var issues = [], allowed = [], warns = [];
     out.forEach(function (x) { (allow.indexOf(x.rule) >= 0 ? allowed : issues).push(x); });
@@ -1461,7 +1788,7 @@
     var L = film(filmId), Th = F.themes[themeId];
     if (!Th) throw new Error('Fable: no theme "' + themeId + '"');
     var tl = timeline(L, opts.durations), i = F.filmIndex(L, which == null ? 0 : which), s = tl.shots[i];
-    var o = { draft: !!opts.draft, noBack: !!opts.noBack, camRest: !!opts.camRest, nowShift: +opts.nowShift || 0 };
+    var o = { draft: !!opts.draft, noBack: !!opts.noBack, camRest: !!opts.camRest, nowShift: +opts.nowShift || 0, noCue: !!opts.noCue };
     if (opts.beat != null) {
       var m = clamp(Math.round(+opts.beat), 0, s.beats.length - 1), bt = s.beats[m];
       o.upto = m; o.settle = opts.settle !== false; o.still = true;
@@ -1474,7 +1801,7 @@
     else if (mount === undefined) document.body.appendChild(r.S.svg);
     var res = { S: r.S, dur: s.dur, i: i, n: L.shots.length, p: clamp(o.T / s.dur, 0, 1), t: o.T, beat: r.c.beat, nb: s.beats.length, shot: r.sh,
       run: s.run, scene: s.scene, camZ: +r.st.cam.z.toFixed(3), cam: [+r.st.cam.x.toFixed(1), +r.st.cam.y.toFixed(1), +r.st.cam.z.toFixed(3)],
-      focus: r.st.focus, carry: r.c.gliding || 0, cue: r.rec.cue || null, parts: r.rec.parts.map(function (p) { return { name: p.name, alpha: +p.alpha.toFixed(3), lit: p.lit, vis: p.vis }; }) };
+      focus: r.st.focus, carry: r.c.gliding || 0, cue: r.rec.cue || null, plate: r.rec.plate || null, parts: r.rec.parts.map(function (p) { return { name: p.name, alpha: +p.alpha.toFixed(3), lit: p.lit, vis: p.vis }; }) };
     if (opts.lint === false) { res.issues = []; res.allowed = []; res.warnings = r.warnings; res.words = []; res.screen = []; return res; }
     var l = frameLint(r, Th, { only: opts.only || null, cross: !!opts.cross });
     return Object.assign(res, { issues: l.issues, allowed: l.allowed, warnings: l.warnings, words: l.words, screen: l.screen, box: l.box, top: l.top, topLit: l.topLit, present: l.present, newEqSteps: l.newEqSteps });
@@ -1539,7 +1866,7 @@
     (a.present || []).forEach(function (k) { stays[k] = true; });
     var issues = a.issues.slice(), allowed = a.allowed.slice(), warnings = a.warnings.slice(), allow = (L.allow || []).concat(a.shot.allow || [], bt.b.allow || []);
     samples.forEach(function (sm, si) {
-      var b = F.filmShot(filmId, i, themeId, null, { t: sm.t, durations: opts.durations, only: sm.only, cross: !!sm.cross, camRest: !!sm.camRest });
+      var b = F.filmShot(filmId, i, themeId, null, { t: sm.t, durations: opts.durations, only: sm.only, cross: !!sm.cross, camRest: !!sm.camRest, noCue: true });
       b.issues.concat(b.allowed).forEach(function (x) {
         if (sm.cross) {
           /* text on text counts while both are printed solid: a text that fades in or out over another is a
@@ -1573,7 +1900,7 @@
     var acts = !a.shot.card && F.kit && F.kit.says ? F.kit.says(bt.say) : [];
     if (acts.length && !(bt.b.show || []).length && !(bt.b.hide || []).length && !bt.b.set.length && !moving) {
       var mark = function (f) {
-        var g = F.filmShot(filmId, i, themeId, null, { t: t0 + f * td, durations: opts.durations, lint: false }).S.svg.querySelector('g.shot');
+        var g = F.filmShot(filmId, i, themeId, null, { t: t0 + f * td, durations: opts.durations, lint: false, noCue: true }).S.svg.querySelector('g.shot');
         if (g) { g = g.cloneNode(true); Array.prototype.forEach.call(g.querySelectorAll('g.cue'), function (n) { n.parentNode.removeChild(n); }); }   /* the cue moves; it shows nothing new */
         return g ? g.innerHTML.replace(/ opacity="[^"]*"/g, '').replace(/url\(#[^)]*\)/g, '').replace(/ id="[^"]*"/g, '') : '';
       };

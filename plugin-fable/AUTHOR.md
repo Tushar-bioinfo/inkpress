@@ -89,12 +89,13 @@ Shot fields: `id`, `draw(S, c)`, `beats: [...]`; optional: `scene`, `card: true`
 
 **Parts.** `c.part(name, function (q, S, c) {...}, { wipe: 'right'|'left'|'up'|'down', dur: 0.6, tie })`. Hidden until named in `show` or `focus`; `q` eases 0..1 over `dur` s and stays 1. Visible unlit parts print at 0.3 alpha. `tie` names a subject part (`tie: 'hero'`): the callout lights whenever `focus` lights that subject and is left out of the *lit* count only (max 2 lit); it still counts as one of the 5 visible top-level parts. Call every `c.part` every frame in fixed order (no `if`, no nesting). Unparted ink is fixed ground, always lit. Draw order is print order.
 
-**The cue.** A pink mark leads the eye on its own: it underlines words and math, washes a line or arrow, and moves on each `focus` change. A filled figure, plot, chip or `L.term` gets no mark: lit is enough, and a term has its own bar. A box wash is only for a spot (a table place, or your own `c.spot` box), up to 25 % of the frame. It follows a target that a `set` moves or grows, and enters with a part revealed in its beat. A `cue` name is looked up in spots, then parts; `c.spot` throws on a bad place.
+**The cue.** Lit things mark themselves on each `focus` change. Full-ink shapes (bar, point, chip, polygon, figure, solid line/arrow >= 8 px) print a thin edge in the other ink at lower right (slides out from under). Text-only parts >= 66 px on screen get the same edge. One short `L.eqRow` term (< 66 px, with a letter) gets the only underline (max 1/frame). Everything else dims alone: `L.num`, cards, results, labels, tags, thin/dashed lines, pale washes, tables, `L.term`. Box wash = spot (`tb:*` or `c.spot` box, <= 25 % frame). Follows `set` moves; enters with reveal. Never use `L.under`/`L.mark` (§4). `cue` checks spots then parts; `c.spot` throws on bad input.
 ```js
-{ say: 'This is the matrix.', focus: 'eq:A' }                  // 1. nothing to write
-{ say: 'One column is hours studied.', cue: 'tb:col:0' }       // 2. aim inside a lit thing
-{ say: 'Look at the whole picture.', cue: false }              // 3. off: film, shot or beat
-c.spot('peak', L.tag(S, 'peak', 900, 300, { measure: true })); // 4. own place: box, points, { pts, w }
+{ say: 'This is the matrix.', focus: 'eq:A' }             // 1. automatic
+{ say: 'One column is hours studied.', cue: 'tb:col:0' }  // 2. table spot wash
+{ say: 'Lambda v is three v.', focus: 'calc', cue: 'calc:2' } // 3. 1 eqRow underline
+{ say: 'Look at the whole picture.', cue: false }         // 4. off: film/shot/beat
+c.spot('peak', [820, 240, 200, 120]);                     // 5. box wash [x,y,w,h]
 ```
 
 **Camera.** `cam: { on: 'bar', fit: 0.6 }` centres those parts to fill 0.6 of the stage. `{ on: [...], z: 2 }` fixes zoom; `{ on: [x, y], z: 1.4 }` centres a point. Zoom 1..3; moves ease over 1.2 s.
@@ -186,7 +187,7 @@ Every call takes `S` first and returns `{ x, y, w, h, cx, cy, r, b }`: lay out f
 | `L.gap(S, x, y1, y2, { color: 'a1', label, side })` | vertical measured span with ticks |
 | `L.dim(S, x1, y1, x2, y2, text, { side: 1, off: 46, size: 56 })` | measured span (`side: 1` = left of 1→2, above L→R; `-1` opposite) |
 | `L.brace(S, x1, y1, x2, y2, { side: 1, depth: 28, label, size })` | brace over span with optional label |
-| `L.mark(S, boxOrCircle, { pad })`, `L.under(S, box)` | pink highlight plate / bar; draw before subject; size it from the word's own call with `measure: true` (box only, no ink) |
+| `L.mark(S, boxOrCircle, { pad })`, `L.under(S, box)` | legacy hand-placed pink plate / bar; do not use in new films (§3 marks lit things; never `L.under` numbers/equations or `L.mark` shapes/words) |
 | `L.axes(S, box, { x: { dom, ticks, label, fmt, at }, y: {...} })` | quiet axes (<= 4 ticks/axis; number line <= 11; `measure: true` draws nothing); use `sx, sy`. x name prints right of `box.r` (`at: 'end'`); when tight, `at: 'under'` or a narrower box |
 | `L.snap(v)`, `L.union(a, b, ...)` | snap to 40 px grid; union of boxes |
 
@@ -264,7 +265,7 @@ Motion maps (`var K = Fable.kit`, pure):
 | `cutText`, `offStage` | cut by frame, or lit text outside safe margin |
 | `textOverlap`, `textOnLine`, `textNearLine`, `lowContrast` | text collision; line/curve/stream through text or within 1/4 height (aimed pointer ok); unreadable on fill |
 | `textSpill` | word sticks out of its plate (`L.block`, `L.chip`, table cell) |
-| `cueMissing` | beat `cue` names nothing drawn at that beat (warn `cueSkipped`: a figure part, or a spot wash > 25 % of the frame) |
+| `cueMissing` | beat `cue` names nothing drawn (warn `cueSkipped`: target takes no mark, or spot wash > 25 % of frame) |
 | `textOnFigure` | label/formula on `L.figure`/`L.within`/`L.lens` (place beside + `L.link`) |
 | `tooManyWords` | > 6 words lit (card 5); numbers, math, and `L.table` cells <= 3 words are free (fails past 30 lit word cells; >= 4 words = prose) |
 | `crowded` | > 5 top-level visible or > 2 lit (a `tie` part counts as visible, not lit; unparted ink counts as neither) |

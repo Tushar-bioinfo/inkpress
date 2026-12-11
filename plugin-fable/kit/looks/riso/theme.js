@@ -216,6 +216,19 @@
   /* the paper as it prints (paper colour x the light of its tooth): a knock-out is this colour, laid over the ink */
   function koOf(S) { return C.mix(pal(S).paper, '#000000', 0.029); }
   function isKo(c) { return c === 'paper'; }
+  /* DOM tags for the fitted-plate walker in film.js; guarded for Node-only mock stages (table.test.mjs) */
+  var PLATE_SEL = 'path,circle,rect,line,polygon,polyline,ellipse,text,foreignObject';
+  function tagNew(S, fn, attr, val, sel) {
+    if (!S || !S.svg || !S.svg.querySelectorAll) return fn();
+    var before = new Set(S.svg.querySelectorAll(sel || PLATE_SEL));
+    try { return fn(); }
+    finally {
+      Array.prototype.forEach.call(S.svg.querySelectorAll(sel || PLATE_SEL), function (n) {
+        if (!before.has(n) && (!n.closest || !n.closest('defs'))) n.setAttribute(attr, val);
+      });
+    }
+  }
+  function skipGroup(g) { if (g && g.setAttribute) g.setAttribute('data-plate-skip', '1'); return g; }
   /* a filled outline of a figure: the film lint keeps text off it (textOnFigure) */
   function solid(S, pts) {
     var f = FIGS[FIGS.length - 1];
@@ -272,6 +285,19 @@
      the violet plate (cyan by night) prints the same numeral as an outline only, clamp(0.03 x size, 3, 7) px. The
      outline carries the contrast (pink alone is 2.6:1 on day paper), so it is not optional. */
   L.num = function (S, text, x, y, o) {
+    if (o && o.measure) return num0(S, text, x, y, o);
+    var t0 = S.texts.length, before = S && S.svg && S.svg.querySelectorAll ? new Set(S.svg.querySelectorAll('text')) : null;
+    var b = num0(S, text, x, y, o);
+    if (before) {
+      Array.prototype.forEach.call(S.svg.querySelectorAll('text'), function (n) {
+        if (!before.has(n) && (!n.closest || !n.closest('defs'))) n._fbHero = true;
+      });
+    }
+    for (var k = t0; k < S.texts.length; k++) S.texts[k].hero = true;
+    if (b && typeof b === 'object') b.hero = true;
+    return b;
+  };
+  function num0(S, text, x, y, o) {
     o = o || {};
     var size = o.size || 220, c = o.color || 'a2', pinkLead = isPink(S, c);
     if (o.maxW) { var mw = S.measure(String(text), { role: o.role || 'num', size: size, caps: o.caps, tracking: o.tracking }).w; if (mw > o.maxW) size = size * o.maxW / mw; }
@@ -293,7 +319,7 @@
     }
     b.plates = 2;
     return b;
-  };
+  }
 
   /* chapter card: 1 to 3 short lines, centred on (x, y), each line two plates */
   L.card = function (S, lines, o) {
@@ -336,8 +362,11 @@
     var size = o.size || 56, m = S.measure(String(text), { role: 'label', size: size, caps: true });
     var pad = size * 0.22, bh = Math.max(10, size * 0.2);                       /* the bar sits under the letters, not through them */
     if (o.measure) return union(L.label(S, text, x, y, { size: size, caps: true, measure: true }), G.box(x - m.w / 2 - pad, y + m.h / 2 + size * 0.1, m.w + 2 * pad, bh));
-    var bar = L.block(S, x - m.w / 2 - pad, y + m.h / 2 + size * 0.1, m.w + 2 * pad, bh, { color: 'a1', seed: o.seed || seedOf('tm', x, y) });
-    return union(L.label(S, text, x, y, { size: size, caps: true }), bar);
+    var t0 = S.texts.length;
+    var bar = tagNew(S, function () { return L.block(S, x - m.w / 2 - pad, y + m.h / 2 + size * 0.1, m.w + 2 * pad, bh, { color: 'a1', seed: o.seed || seedOf('tm', x, y) }); }, 'data-plate-skip', 'term');
+    var word = tagNew(S, function () { return L.label(S, text, x, y, { size: size, caps: true }); }, 'data-plate-skip', 'term');
+    for (var k = t0; k < S.texts.length; k++) S.texts[k].term = true;
+    return union(word, bar);
   };
 
   /* a named box: a word on a plate, for a stage, a place or an actor in a process. Centred on (cx, cy).
@@ -611,7 +640,8 @@
       rules = merge(rules);
       return { fills: fills, rules: ['a1', 'faint', 'a2'].reduce(function (a, c) { return a.concat(rules.filter(function (r) { return r.key === c; })); }, []) };
     }
-    function drawList(list) {
+    function drawList(list) { return tagNew(S, function () { return drawList0(list); }, 'data-plate-skip', 'table'); }
+    function drawList0(list) {
       var zs = list.map(function (it) { return prep(it.q, it.o); }), out = null, J = joined(zs);
       [true, false].forEach(function (pk) {
         J.fills.forEach(function (f) { if (f.pink === pk) f.fn(); });
@@ -741,15 +771,30 @@
       if (i && !hang[i]) x += gap;
       var x0 = x, q = m[i], tx = src[i]; x += q.w;
       return { tex: t, box: G.box(x0, base - q.asc, q.w, q.h),
-        draw: function (oo) { oo = oo || {}; return L.eq(S, tx, x0, base, { size: size, anchor: 'start', baseline: 'alphabetic', color: oo.color || o.color, bold: bold, on: oo.on }); } };
+        draw: function (oo) {
+          oo = oo || {};
+          var tt0 = S.texts.length, b = L.eq(S, tx, x0, base, { size: size, anchor: 'start', baseline: 'alphabetic', color: oo.color || o.color, bold: bold, on: oo.on });
+          if (terms.length > 1) {
+            for (var k = tt0; k < S.texts.length; k++) S.texts[k].eqPart = true;
+            if (S.svg && S.svg.querySelectorAll) {
+              var fos = S.svg.querySelectorAll('foreignObject'), fo = fos[fos.length - 1];
+              if (fo) fo.setAttribute('data-eq-part', '1');
+            }
+          }
+          return b;
+        } };
     });
-    /* list.draw(o): every term; inside c.part('eq', ...) the terms are cue places eq:0 .. eq:n-1 (underlined) */
+    /* list.draw(o): every term; inside c.part('eq', ...) the terms are cue places eq:0 .. eq:n-1 */
     list.draw = function (oo) {
       var bb = null;
       list.forEach(function (it, i) {
         var b = it.draw(oo);
         bb = bb ? union(bb, b) : b;
-        if (S.partName && S.spot) S.spot(S.partName + ':' + i, b, { as: 'text', size: size, math: true });
+        if (S.partName && S.spot) S.spot(S.partName + ':' + i, b, { as: 'text', size: size, math: true, eqPart: terms.length > 1, tex: it.tex });
+        if (S.partName && S.svg && S.svg.querySelectorAll) {
+          var fos = S.svg.querySelectorAll('foreignObject'), fo = fos[fos.length - 1];
+          if (fo) fo.setAttribute('data-spot', S.partName + ':' + i);
+        }
       });
       return bb;
     };
@@ -801,6 +846,10 @@
 
   /* quiet axes: thin violet lines, at most 4 ticks, numbers 42 px, names 44 px (or math 60+) */
   L.axes = function (S, box, o) {
+    if (o && o.measure) return axes0(S, box, o);
+    return tagNew(S, function () { return axes0(S, box, o); }, 'data-plate-skip', 'axis');
+  };
+  function axes0(S, box, o) {
     o = o || {};
     box = boxIn(box);
     var line1 = !o.y, x = o.x || { dom: [0, 1] }, y = o.y || { dom: [0, 1] }, K = F.kit;   /* no y (or y: false) = a number line */
@@ -854,7 +903,7 @@
     if (y.label) name(y.label, box.x - 12, box.y - ov - 40, 'start');
     own(); S.cueRegion();   /* the part is a figure to the cue: no mark of its own (not a bundle of lines and numbers) */
     return { sx: sx, sy: sy, box: box };
-  };
+  }
 
   /* a measured gap: a thick plate stroke with flat end bars, the name in violet beside it */
   L.gap = function (S, x, y1, y2, o) {
@@ -884,14 +933,20 @@
     var col = isPink(S, c) ? 'a1' : 'a2';
     if (shaft.length > 1) S.stroke(shaft, { pen: penFor(S, c, w), color: col, seed: sd, lint: o.lint });
     if (S.cuePaths) S.cuePaths.push({ pts: pts, w: w });   /* the film cue follows the whole arrow, tail to tip */
-    S.shape([end, [end[0] - hs * Math.cos(ang - sp), end[1] - hs * Math.sin(ang - sp)], [end[0] - hs * 0.78 * Math.cos(ang), end[1] - hs * 0.78 * Math.sin(ang)], [end[0] - hs * Math.cos(ang + sp), end[1] - hs * Math.sin(ang + sp)]],
-      { fill: flat(S, c), stroke: false, smooth: false, seed: sd + 'h', cue: false });
+    var drawHead = function () {
+      S.shape([end, [end[0] - hs * Math.cos(ang - sp), end[1] - hs * Math.sin(ang - sp)], [end[0] - hs * 0.78 * Math.cos(ang), end[1] - hs * 0.78 * Math.sin(ang)], [end[0] - hs * Math.cos(ang + sp), end[1] - hs * Math.sin(ang + sp)]],
+        { fill: flat(S, c), stroke: false, smooth: false, seed: sd + 'h', cue: false });
+    };
+    if (w < 8) tagNew(S, drawHead, 'data-plate-skip', 'thin-head'); else drawHead();
     var bb = G.bbox(pts.concat([[end[0] - hs, end[1] - hs], [end[0] + hs * 0.2, end[1] + hs * 0.2]]));
     return G.box(bb.x, bb.y, bb.w, bb.h);
   };
 
   /* "look here": a pink plate under the subject, drifted by MIS like every pink plate. Call it before the subject. */
   L.mark = function (S, b, o) {
+    return tagNew(S, function () { return mark0(S, b, o); }, 'data-plate-skip', 'mark');
+  };
+  function mark0(S, b, o) {
     o = o || {};
     var c = o.color || 'hi', sd = o.seed || 'mk';
     if (b.w == null) {   /* circle { cx, cy, r } or { x, y, r } */
@@ -902,11 +957,14 @@
     var p = o.pad == null ? 18 : o.pad;
     b = boxIn(b);
     return L.block(S, b.x - p + MIS[0], b.y - p + MIS[1], b.w + 2 * p, b.h + 2 * p, { color: c, tone: o.tone, screen: o.screen, seed: sd + Math.round(b.x) });
-  };
+  }
 
   /* a plate bar under the lower part of a number or word (pink plate: where it meets the numeral's own pink plate it
      stays one pink; the violet numeral multiplies over it to plum) */
   L.under = function (S, b, o) {
+    return tagNew(S, function () { return under0(S, b, o); }, 'data-plate-skip', 'under');
+  };
+  function under0(S, b, o) {
     o = o || {};
     b = boxIn(b);
     var c = o.color || 'a1', padX = Math.max(14, b.w * 0.05), h = Math.max(16, b.h * (o.k || 0.24));
@@ -914,7 +972,7 @@
     var pts = cut(x, y, w, h, sd);
     S.shape(pts, { fill: flat(S, c), stroke: false, smooth: false, seed: sd });
     return G.box(x, y, w, h);
-  };
+  }
 
   /* one whole = 10 x 10 cells, filled row by row; each cell one ink state, so the counts can be counted.
      A wider gutter after every fifth row and column. */
@@ -1151,7 +1209,7 @@
     if (!pts || pts.length < 3) return G.box(0, 0, 0, 0);
     var f = FIGS[FIGS.length - 1], id = f ? f.id : 'within' + (++withinN), s0 = S.strokes.length, t0 = S.texts.length, bb = boxOf(pts);
     if (!f && !WITHIN && S.solids) S.solids.push({ pts: pts, fig: id });
-    S.push({ clip: outlineD(pts, o.smooth) });
+    skipGroup(S.push({ clip: outlineD(pts, o.smooth) }));
     WITHIN++;
     try { S.quiet(fn, bb); } finally { WITHIN--; S.pop(); }
     S.strokes.length = Math.min(S.strokes.length, s0);
@@ -1261,7 +1319,7 @@
         /* each line lives where the form is darker than its own threshold: the inner lines are shorter and finer */
         dd += ribbonD(rp, rp.map(function (p) { var s = dk(p[0], p[1]), lim = 0.5 + 0.4 * (i / n); return w * (0.45 + 0.55 * fall) * clamp((s - lim) / 0.22, 0, 1); }));
       }
-      S.push({ clip: outlineD(pts, o.smooth) });
+      skipGroup(S.push({ clip: outlineD(pts, o.smooth) }));
       try { S.quiet(function () { S.raw('<path d="' + dd + '" fill="' + S.col(isPink(S, c) ? 'a1' : 'a2') + '"/>', { tex: tex(S, c), blend: pal(S).mul, bb: bb }); }, bb); } finally { S.pop(); }
       return bb;
     }
@@ -1269,7 +1327,7 @@
     var frame = 'M' + n1(bb.x - pad) + ' ' + n1(bb.y - pad) + 'h' + n1(bb.w + 2 * pad) + 'v' + n1(bb.h + 2 * pad) + 'h' + n1(-bb.w - 2 * pad) + 'Z';
     var spec = o.tone != null && o.tone < 1 ? screen(S, c, o.tone, o.screen) : { kind: 'flat', color: isPink(S, c) ? 'a1' : 'a2', tex: tex(S, c) };
     spec.blend = pal(S).mul; spec.rule = 'evenodd';
-    S.push({ clip: outlineD(pts, o.smooth) });
+    skipGroup(S.push({ clip: outlineD(pts, o.smooth) }));
     try { S.quiet(function () { S.fill({ d: frame + outlineD(lit, o.smooth), bb: { x: bb.x - pad, y: bb.y - pad, w: bb.w + 2 * pad, h: bb.h + 2 * pad } }, spec, { seed: sd }); }, bb); }
     finally { S.pop(); }
     return bb;
@@ -1297,7 +1355,7 @@
       for (i = lo; i <= hi; i++) arc.push(ring[(i + n) % n]);
       return arc.length > 2 ? arc : [ring[i0], ring[(i0 + 1) % n], ring[(i0 + 2) % n]];
     }
-    S.push({ clip: outlineD(pts, o.smooth) });
+    skipGroup(S.push({ clip: outlineD(pts, o.smooth) }));
     try {
       S.quiet(function () {
         var dd = '';
@@ -1453,7 +1511,7 @@
         });
       });
     }
-    S.push({ clip: outlineD(pts, o.smooth) });
+    skipGroup(S.push({ clip: outlineD(pts, o.smooth) }));
     try { S.quiet(function () { markRaw(S, d, c, bb); }, bb); } finally { S.pop(); }
     return bb;
   };
@@ -1601,7 +1659,7 @@
      Every wash tone is capped so the words on it keep contrast 4.5 (3 for words of 60 px and over). It draws no text
      and no linted line. */
   var CUET = { slideRest: 0.14, slideMid: 0.10, slideLand: 0.22, slideSettle: 0.8, fadeOut: 0.25, fadeIn: 0.30,
-    ruleK: 0.045, ruleMin: 6, ruleMax: 10, ruleIn: 0.3, ruleGap: 0.5, nightGain: 2.2 };
+    ruleK: 0.045, ruleMin: 6, ruleMax: 10, ruleIn: 0.3, ruleOut: 0.40, ruleGap: 0.5, nightGain: 2.2 };
   L.cueTune = CUET;
   function ez(x) { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); }
   function sm(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
@@ -1665,9 +1723,9 @@
   function slideRestAt(land) { return land < 0 ? CUET.slideLand : lerp(CUET.slideLand, CUET.slideRest, sm(land / CUET.slideSettle)); }
   /* a mark leaving (fades in place) and a mark arriving (rules draw in, washes fade in), each shape its own way */
   function leave(S, f, shapes, age, t, size) {
-    var k = 1 - ez(t / CUET.fadeOut);
-    rule(S, ruleShapes(shapes.filter(isRule)), k, 'cr0');
-    wash(S, shapes.filter(notRule), slideRestAt(age - CUET.fadeIn) * k, size, 'cw0');
+    var rk = 1 - ez(t / CUET.ruleOut), wk = 1 - ez(t / CUET.fadeOut);
+    rule(S, ruleShapes(shapes.filter(isRule)), rk, 'cr0');
+    wash(S, shapes.filter(notRule), slideRestAt(age - CUET.fadeIn) * wk, size, 'cw0');
   }
   function arrive(S, f, shapes, t, size) {
     rule(S, drawIn(ruleShapes(shapes.filter(isRule)), ez(t / CUET.ruleIn)), 1, 'cr1');
@@ -1680,6 +1738,13 @@
       if (f1.cls === 'text') { rule(S, ruleShapes(sh1), 1, 'cr'); return; }
       var d0 = slideRestAt(fr.age - st.travel), tone = st.u < 1 ? (st.u < 0.5 ? lerp(d0, CUET.slideMid, st.u / 0.5) : lerp(CUET.slideMid, CUET.slideLand, (st.u - 0.5) / 0.5)) : slideRestAt(st.land);
       wash(S, sh1, tone, Math.min(st.size || 1e9, fr.foot.size || 1e9), 'cs');
+      return;
+    }
+    /* strict 1-underline handoff: two underlines never share a frame; the old one fades out first */
+    if (fr && fr.foot && fr.foot.cls === 'text' && f1 && f1.cls === 'text') {
+      var half = 0.20;
+      if (st.t < half) leave(S, fr.foot, shapesOf(fr.foot, fr.box), fr.age, st.t * 2, fr.foot.size);
+      else arrive(S, f1, shapesOf(f1, st.box), st.t - half, st.size);
       return;
     }
     if (fr && fr.foot) leave(S, fr.foot, shapesOf(fr.foot, fr.box), fr.age, st.t, fr.foot.size);

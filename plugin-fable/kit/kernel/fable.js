@@ -282,7 +282,13 @@
        the film cue can aim at; kit calls register theirs under the part they are drawn in (S.partName) */
     /* S.cueRegion(): the part being drawn is a figure to the film cue: no mark of its own, whatever its lines and words */
     S.cueRegion = function () { S.cuePaths.push({ region: true, pts: [], w: 0 }); };
-    S.spot = function (name, v, o) { o = o || {}; S.spots[String(name)] = { v: v, as: o.as, size: o.size, math: !!o.math, part: S.partName }; return v; };
+    S.spot = function (name, v, o) {
+      o = o || {};
+      var sp = { v: v, as: o.as, size: o.size, math: !!o.math, part: S.partName };
+      if (o.eqPart) { sp.eqPart = true; sp.tex = o.tex; }
+      S.spots[String(name)] = sp;
+      return v;
+    };
 
     function col(c) { if (!c) return T.ink.ink; return c.charAt(0) === '#' || c.indexOf('rgb') === 0 || c === 'none' ? c : (T.ink[c] || c); }
     S.col = col;
@@ -430,8 +436,10 @@
         for (var si = 0; si < segs.length; si++) {
           var Q = segs[si];
           if (pass > 0) Q = wob(Q, pen.jitter || 1.3, pen.freq * 1.4, seed + pass * 7919 + si, false);
-          if (pen.ribbon) el('path', { d: ribbon(Q, w, pen, seed + pass + si * 13), fill: color, 'fill-opacity': pen.alpha < 1 ? pen.alpha : null }, r.g);
-          else el('path', { d: G.smooth(Q), fill: 'none', stroke: color, 'stroke-width': f1(w), 'stroke-linecap': pen.cap || 'round', 'stroke-linejoin': 'round', 'stroke-opacity': pen.alpha < 1 ? pen.alpha : null }, r.g);
+          var nd = pen.ribbon
+            ? el('path', { d: ribbon(Q, w, pen, seed + pass + si * 13), fill: color, 'fill-opacity': pen.alpha < 1 ? pen.alpha : null }, r.g)
+            : el('path', { d: G.smooth(Q), fill: 'none', stroke: color, 'stroke-width': f1(w), 'stroke-linecap': pen.cap || 'round', 'stroke-linejoin': 'round', 'stroke-opacity': pen.alpha < 1 ? pen.alpha : null }, r.g);
+          if (o.dash) nd._fbDash = true;
         }
       }
       grow(r, G.bbox(P), w + amp * 2 + 6);

@@ -19,7 +19,7 @@ description: Makes a narrated teaching video on any topic in the Overprint look 
 1. **Tools.** `fable doctor`. Chrome, ffmpeg or voice missing: report that line and stop.
 2. **Brief.** Top comment of `films/<id>.js` using every brief key in `AUTHOR.md` §2 (including `matters:`); init/show series if multi-part.
 3. **Beat sheet.** Same file, stub scenes + computed numbers. `fable plan <id>` (add `--profile <path>` only if active); finish story and bridges here.
-4. **Scenes.** Fill `draw(S, c)`. The pink cue follows `focus` on its own; `cue: false` turns it off (`AUTHOR.md` §3).
+4. **Scenes.** Fill `draw(S, c)`. The focus mark follows `focus` on its own; `cue: false` turns it off (`AUTHOR.md` §3).
 5. **Check.** `fable check <id>` (`--only a,b` after edits) → read `out/<id>/sheet-N.png`. Fix `FAIL`s; judge `WARN`s against the sheet.
 6. **Motion.** `fable strip <id> --moving` (→ `out/<id>/strip-moving.png`; `a,b.2,c` → `strip-multi.png`). Inspect once: mover large and lit, trace left, no text/line hit, matches voice.
 7. **Critic gate.** Run `fable-critic` on `out/<id>/script.md`, `sheet-*.png` and `strip-moving.png` before building. Fix every `major` finding (K1–K7, including `matters:`) and re-check once.

@@ -196,7 +196,7 @@
   }
   function morph(a, b) {
     if (a.isEqualNode(b)) return;
-    if (a.nodeType !== 1 || a.nodeName !== b.nodeName || !sameAttrs(a, b) || a.nodeName === 'text' || a.nodeName === 'foreignObject') {
+    if (a.nodeType !== 1 || a.nodeName !== b.nodeName || !sameAttrs(a, b) || a.nodeName === 'text' || a.nodeName === 'foreignObject' || a.nodeName === 'mask') {
       a.parentNode.replaceChild(b, a); if (a === cur) cur = b; return;
     }
     var ka = Array.prototype.slice.call(a.childNodes), kb = Array.prototype.slice.call(b.childNodes), n = Math.min(ka.length, kb.length), i;
@@ -235,7 +235,7 @@
       /* mark(i, t, shift): a hash of what shot i draws at t seconds (opacity, ids, clip URLs and the cue left out, camera on the group
          itself left out); optional shift advances c.now alone to detect scene-clock motion in short beats (fable strip --moving) */
       mark: function (i, t, shift) {
-        var o = { t: t, durations: D, lint: false };
+        var o = { t: t, durations: D, lint: false, noCue: true };
         if (shift != null) o.nowShift = shift;
         var g = F.filmShot(fid, i, theme, null, o).S.svg.querySelector('g.shot');
         if (g) { g = g.cloneNode(true); Array.prototype.forEach.call(g.querySelectorAll('g.cue'), function (n) { n.parentNode.removeChild(n); }); }   /* the cue moves; it shows nothing new */

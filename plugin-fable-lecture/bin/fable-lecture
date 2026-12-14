@@ -1,0 +1,217 @@
+#!/usr/bin/env node
+// fable-lecture: compile, verify, and bundle narrated monograph + folio lectures (single-theme offline HTML).
+// Exit codes: 0 ok, 1 lint / check / build failure, 2 usage or environment error.
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '..');
+const KIT = join(ROOT, 'kit');
+
+const USAGE = `usage: fable-lecture <command> [--dir <project>]   (lectures/<id>.html in, out/<id>/ out)
+  doctor                                           check Node >= 22, Chrome, vendored KaTeX + fonts
+  new <id> [--title "..."] [--theme day|night]     scaffold lectures/<id>.html from template
+  plan <id> [--profile <learner.json>]             data verify + static lint + emit out/<id>/prose.md (<1s)
+  check <id> [--only v1920,v1440,v1024,v768,v390] [--workers N] [--theme day|night]   parallel CDP audit + sheets
+  build <id> [--theme day|night] [--keep-katex] [--skip-check]   plan -> check -> offline single-file HTML
+  sheet <id> [--only desktop,frames,interactive,mobile] [--theme day|night]   regenerate contact sheets
+  profile show | knows <c> <0..3> | checkin <topic> --solid ... --shaky ... --lost ... | import-vizos | note
+  series init|show|record ...                      manage multi-part lecture series
+  example [name]                                   list / print golden example lecture path
+  harvest <id> | note --kind ... --ref ...         harvest /* @harvest */ helpers or add field note
+flags: --verbose, --dir <project>, --theme day|night (default: day). Docs: ${join(ROOT, 'AUTHOR.md')}`;
+
+const VALUE = new Set([
+  'dir', 'only', 'workers', 'title', 'theme', 'profile',
+  'topic', 'parts', 'toy', 'hero', 'part', 'id', 'terms', 'loop', 'close-loop',
+  'solid', 'shaky', 'lost', 'note', 'from', 'kind', 'ref', 'at', 'text', 'notes'
+]);
+const BOOL = new Set(['verbose', 'help', 'keep-katex', 'skip-check', 'global']);
+
+class Usage extends Error {}
+const usage = (msg) => new Usage(msg);
+
+function parse(argv) {
+  const pos = [], o = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') { pos.push(...argv.slice(i + 1)); break; }
+    if (a === '-h' || a === '--help') { o.help = true; continue; }
+    if (a.startsWith('-') && !a.startsWith('--')) throw usage(`unknown flag ${a} | fix: use --flags (or -h for help)`);
+    if (a.startsWith('--')) {
+      const raw = a.slice(2), eq = raw.indexOf('='), hasEq = eq >= 0;
+      const k = hasEq ? raw.slice(0, eq) : raw;
+      if (!VALUE.has(k) && !BOOL.has(k)) throw usage(`unknown flag --${k} | fix: run fable-lecture --help`);
+      if (BOOL.has(k)) {
+        if (hasEq) throw usage(`boolean flag --${k} takes no value | fix: pass --${k} without =`);
+        o[k === 'keep-katex' ? 'keepKatex' : k === 'skip-check' ? 'skipCheck' : k] = true;
+      } else {
+        const v = hasEq ? raw.slice(eq + 1) : (i + 1 < argv.length ? argv[++i] : null);
+        if (v === null) throw usage(`--${k} needs a value | fix: pass --${k} <value>`);
+        o[k] = v;
+      }
+      continue;
+    }
+    pos.push(a);
+  }
+  if (o.workers !== undefined) {
+    const w = Number(o.workers);
+    if (!Number.isInteger(w) || w < 1 || w > 8) throw usage(`--workers "${o.workers}" must be integer 1..8`);
+    o.workers = w;
+  }
+  if (o.theme !== undefined) {
+    if (o.theme !== 'day' && o.theme !== 'night') throw usage(`--theme takes day or night (got ${o.theme}) | fix: --theme day`);
+    process.env.FABLE_LECTURE_THEME = o.theme;
+  }
+  return { pos, o };
+}
+
+async function doctor() {
+  let bad = 0;
+  const line = (ok, name, msg) => { console.log(`${ok ? 'ok     ' : 'missing'} ${name.padEnd(10)} ${msg}`); if (!ok) bad++; };
+  const nv = +process.versions.node.split('.')[0];
+  line(nv >= 22, 'node', `v${process.versions.node}${nv >= 22 ? '' : ' (need >= 22 | fix: install Node 22+)'}`);
+
+  const { resolveChrome } = await import(join(KIT, 'tools', 'chrome.mjs'));
+  const chrome = resolveChrome();
+  const cv = chrome ? spawnSync(chrome, ['--version'], { encoding: 'utf8', timeout: 15000 }) : null;
+  line(!!(cv && cv.status === 0), 'chrome', cv && cv.status === 0 ? `${cv.stdout.trim()} (${chrome})` : 'Chrome/Chromium not found | fix: set CHROME_PATH=/path/to/chrome');
+
+  const katexOk = existsSync(join(KIT, 'vendor', 'katex', 'katex.min.js')) &&
+    existsSync(join(KIT, 'vendor', 'katex', 'katex.min.css')) &&
+    readdirSync(join(KIT, 'vendor', 'katex', 'fonts')).filter((f) => f.endsWith('.woff2')).length === 20;
+  line(katexOk, 'katex', katexOk ? 'katex.min.js + css + 20 woff2 fonts' : 'vendored KaTeX incomplete | fix: check kit/vendor/katex');
+
+  const fontsOk = existsSync(join(KIT, 'vendor', 'fonts', 'big-shoulders-display-900.woff2')) &&
+    existsSync(join(KIT, 'vendor', 'fonts', 'space-grotesk-600.woff2'));
+  line(fontsOk, 'fonts', fontsOk ? 'Big Shoulders Display 900 + Space Grotesk 600' : 'display fonts missing in kit/vendor/fonts');
+
+  const kitOk = ['booster/tokens-day.css', 'booster/tokens-night.css', 'booster/booster.css', 'booster/booster.js', 'kernel/svg-lint.js', 'shell.html']
+    .every((f) => existsSync(join(KIT, f)));
+  line(kitOk, 'booster', kitOk ? 'tokens-day/night + booster.css/js + svg-lint.js + shell.html' : 'kit/booster files missing');
+
+  console.log(bad ? `${bad} missing` : 'all ok');
+  return bad ? 2 : 0;
+}
+
+function newLecture(dir, id, o) {
+  if (!id || !/^[\w-]+$/.test(id)) throw usage('usage: fable-lecture new <id> [--title "..."] | fix: use letters, digits, - or _');
+  const f = join(dir, 'lectures', `${id}.html`);
+  if (existsSync(f)) { console.log(`exists, not overwritten: ${f} | fix: choose another id or remove the file`); return 1; }
+  const rawTitle = typeof o.title === 'string' ? o.title : id.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const safeTitle = rawTitle.replace(/[\r\n]+/g, ' ').replace(/"/g, '&quot;').trim() || id;
+  const theme = o.theme === 'night' ? 'night' : 'day';
+  const src = readFileSync(join(KIT, 'template', 'lecture.html'), 'utf8')
+    .replaceAll('__ID__', () => id)
+    .replaceAll('__TITLE__', () => safeTitle)
+    .replaceAll('__THEME__', () => theme);
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f, src);
+  console.log(f);
+  return 0;
+}
+
+function example(name) {
+  const dir = join(ROOT, 'examples');
+  const all = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.html')).map((f) => f.slice(0, -5)).sort() : [];
+  if (!name) {
+    for (const n of all) console.log(join(dir, `${n}.html`));
+    console.log('use one: cp "$(fable-lecture example visium-corr)" lectures/ && fable-lecture plan visium-corr');
+    return 0;
+  }
+  if (!all.includes(name)) throw usage(`no example "${name}" (examples: ${all.join(', ') || 'none'}) | fix: pick one of ${all.join(', ')}`);
+  console.log(join(dir, `${name}.html`));
+  return 0;
+}
+
+async function harvestLecture(dir, id) {
+  if (!id || !/^[\w-]+$/.test(id)) throw usage('usage: fable-lecture harvest <id> [--dir <project>] | fix: pass a lecture id (lectures/<id>.html)');
+  const file = join(dir, 'lectures', `${id}.html`);
+  if (!existsSync(file)) throw usage(`no lecture ${file} | fix: fable-lecture harvest <id> in the project folder`);
+  const { findHarvest, variability } = await import(join(KIT, 'tools', 'harvest.mjs'));
+  const { assertSafeWritePath } = await import(join(KIT, 'tools', 'safe.mjs'));
+  const found = findHarvest(readFileSync(file, 'utf8'));
+  if (!found.length) { console.log(`harvest ${id}: no @harvest tags | fix: tag a generic helper: /* @harvest name: contract */ right above its function`); return 1; }
+  const hdir = join(dir, 'atelier', 'harvest'), qf = join(hdir, 'queue.md');
+  assertSafeWritePath(qf);
+  mkdirSync(hdir, { recursive: true });
+  const rows = new Map();
+  if (existsSync(qf)) for (const l of readFileSync(qf, 'utf8').split('\n')) {
+    const m = l.match(/^\| ([\w-]+:[\w$]+) \|/);
+    if (m) rows.set(m[1], l.split(' | ').map((x) => x.replace(/^\| ?| ?\|$/g, '')));
+  }
+  let bad = 0;
+  for (const h of found) {
+    if (h.error) { console.log(`  ${id}:${h.name} line ${h.line}: ${h.error}`); bad++; continue; }
+    const v = variability(h.name, h.contract, h.code), key = `${id}:${h.name}`, status = v.ok ? 'proposed' : 'flagged';
+    const out = join(hdir, `${id}-${h.name}.js`);
+    assertSafeWritePath(out);
+    const head = `/* harvested from lectures/${id}.html lines ${h.line0}-${h.line1} by fable-lecture harvest\n   @harvest ${h.name}: ${h.contract}\n   status: ${status}${v.ok ? '' : ' (' + v.why.join('; ') + ')'} */\n`;
+    const tmp = `${out}.tmp.${process.pid}`;
+    writeFileSync(tmp, head + h.code + '\n');
+    renameSync(tmp, out);
+    const old = rows.get(key), keepStatus = old && !['proposed', 'flagged'].includes(old[1]) ? old[1] : status;
+    rows.set(key, [key, keepStatus, '1', `lectures/${id}.html`, `${h.line0}-${h.line1}`, h.contract.replace(/\|/g, '/'), v.ok ? 'generic' : v.why.join('; ').replace(/\|/g, '/')]);
+    console.log(`  ${key} ${status}  ${relative(dir, out)}`);
+  }
+  const head = ['# Harvest queue', '', '| key | status | lectures | source | lines | contract | check |', '|---|---|---|---|---|---|---|'];
+  const qTmp = `${qf}.tmp.${process.pid}`;
+  writeFileSync(qTmp, [...head, ...[...rows.values()].map((r) => `| ${r.join(' | ')} |`)].join('\n') + '\n');
+  renameSync(qTmp, qf);
+  console.log(`harvest ${id}: ${found.length - bad} helper(s); queue ${relative(dir, qf)} (${rows.size} rows)`);
+  return bad ? 1 : 0;
+}
+
+async function main() {
+  const { pos, o } = parse(process.argv.slice(2));
+  const cmd = pos[0];
+  if (!cmd || o.help) { console.log(USAGE); return cmd || o.help ? 0 : 2; }
+  const dir = resolve(typeof o.dir === 'string' ? o.dir : process.cwd());
+
+  if (cmd === 'doctor') return doctor();
+  if (cmd === 'new') {
+    if (pos[1] && /^[\w-]+$/.test(pos[1])) (await import(join(KIT, 'tools', 'safe.mjs'))).assertSafeWritePath(join(dir, 'lectures', `${pos[1]}.html`));
+    return newLecture(dir, pos[1], o);
+  }
+  if (cmd === 'example') return example(pos[1]);
+  if (cmd === 'series') return (await import(join(KIT, 'tools', 'series.mjs'))).seriesCmd(dir, pos[1], pos[2], o);
+  if (cmd === 'profile') return (await import(join(KIT, 'tools', 'profile.mjs'))).profileCmd(pos[1], pos.slice(2), o);
+  if (cmd === 'harvest') return harvestLecture(dir, pos[1]);
+  if (cmd === 'note') return (await import(join(KIT, 'tools', 'harvest.mjs'))).addNote(dir, o);
+
+  if (!['plan', 'check', 'build', 'sheet'].includes(cmd)) {
+    console.log(`unknown command "${cmd}" | fix: run fable-lecture --help`);
+    return 2;
+  }
+  if (!pos[1]) throw usage(`fable-lecture ${cmd} needs <id> (lectures/<id>.html in ${dir}) | fix: pass a lecture id`);
+
+  const { lecturePaths } = await import(join(KIT, 'tools', 'source.mjs'));
+  const fp = lecturePaths(dir, pos[1]);
+
+  if (cmd === 'plan') {
+    const res = await (await import(join(KIT, 'tools', 'plan.mjs'))).planLecture(fp, o);
+    return res.ok ? 0 : 1;
+  }
+  if (cmd === 'check' || cmd === 'sheet') {
+    const res = await (await import(join(KIT, 'tools', 'check.mjs'))).checkLecture(fp, o);
+    return res.ok ? 0 : 1;
+  }
+  if (cmd === 'build') {
+    const res = await (await import(join(KIT, 'tools', 'build.mjs'))).buildLecture(fp, o);
+    return res.ok ? 0 : 1;
+  }
+}
+
+main().then((code) => process.exit(code || 0), (e) => {
+  const name = e && e.constructor && e.constructor.name;
+  const msg = String((e && e.message) || e).split('\n')[0];
+  const hasFix = /\bfix:/.test(msg);
+  if (e instanceof Usage || name === 'UsageError' || name === 'EnvError') {
+    console.log(`error: ${msg}${hasFix ? '' : ' | fix: run fable-lecture --help'}`);
+    process.exit(2);
+  }
+  console.log(`error: ${msg}${hasFix ? '' : ' | fix: run with FABLE_DEBUG=1 for stack'}${process.env.FABLE_DEBUG ? '\n' + e.stack : ''}`);
+  process.exit(1);
+});

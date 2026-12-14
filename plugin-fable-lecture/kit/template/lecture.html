@@ -1,0 +1,139 @@
+<!--
+brief:
+  question: Why does __TITLE__ behave this way on our miniature toy?
+  answer: Replace this line with the one-sentence takeaway verified by DATA.
+  theme: __THEME__
+  rungs: core_idea(0)
+  toy: Three-point miniature example (values computed in DATA below)
+  breaks: Name the concrete failure case on the same toy
+  matters: Name the real task where choosing right changes the outcome
+-->
+<article class="mono"
+  data-title="__TITLE__"
+  data-kicker="Fable Lecture · starter"
+  data-deck="One clear question built by hand from a miniature toy, then where it breaks."
+  data-byline="First slice|Three points">
+
+  <div class="pair sub">
+    <div class="pm">
+      <p class="lede">Start with an everyday picture before any symbol arrives. Across three pairs $(x, y)$, the observed values average @MX@ and the predictions average @MY@, with mean squared gap @MSE@.</p>
+    </div>
+    <aside class="doubt">
+      <b>Why start with only three points?</b>
+      <p>Every step stays small enough to check by hand before any formula generalizes it.</p>
+    </aside>
+  </div>
+
+  <div class="sec-head sub">
+    <div class="sec-no">01</div>
+    <div class="sec-title"><span class="kicker">Walk the toy</span><h2>Three points by hand</h2></div>
+  </div>
+
+  <section class="bk-spread" id="spread" aria-label="Three points by hand">
+    <div class="bk-spread-body">
+      <div class="bk-stage"><div class="bk-frames">
+        <div class="bk-frame" data-frame="1" data-title="three points"><div id="fig-f1"></div></div>
+      </div></div>
+      <div class="bk-divider"></div>
+      <div class="bk-steps">
+        <div class="bk-step" data-frame="1" data-fig="f1" data-part="pts" data-short="Three points, each with its vertical gap to the diagonal.">
+          <span class="bk-step-no">Frame 1 · the gap</span>
+          <p>Hover any <button type="button" class="link-word" data-fig="f1" data-part="pts">point</button> or vertical <button type="button" class="link-word" data-fig="f1" data-part="drops">drop</button> to read its coordinates and squared miss.</p>
+          <div class="bk-strip">
+            <span class="bk-strip-tag">In shapes</span>
+            <div data-display="true" data-tex="\s{mse}=\tfrac{1}{@N@}\sum_i (\s{x}_i-\s{y}_i)^2=@MSE@"></div>
+          </div>
+          <p class="hold-note"><b>Hold onto this</b>Even three points show the whole mechanism before scaling up.</p>
+          <p class="trap-note"><b>Where it breaks</b>Replace this note with the concrete failure case on the same toy.</p>
+          <p><b>Why it matters.</b> Replace this sentence with the real task that hinges on this distinction.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="sec-head sub">
+    <div class="sec-no">02</div>
+    <div class="sec-title"><span class="kicker">Light check-in</span><h2>How did it land?</h2></div>
+  </div>
+
+  <div class="pair sub checkin" id="checkin">
+    <div class="pm">
+      <ul class="ci-list">
+        <li class="ci-row" data-concept="core_idea">
+          <span class="ci-name">Core mechanism</span>
+          <span class="ci-q">Could you recompute @MSE@ from the three gaps by hand?</span>
+          <span class="ci-opts" role="group" aria-label="Core mechanism"><button type="button" class="ci-opt" data-val="solid">Solid</button><button type="button" class="ci-opt" data-val="shaky">Shaky</button><button type="button" class="ci-opt" data-val="lost">Lost</button></span>
+        </li>
+      </ul>
+      <div class="ci-cmd"><input type="text" readonly aria-label="Check-in command" value=""><button type="button" class="bk-btn primary ci-copy">Copy command</button><a class="bk-btn ci-dl" download="checkin-__ID__.json" href="#">Download JSON receipt</a></div>
+      <div class="ci-status" aria-live="polite"></div>
+    </div>
+    <aside class="doubt"><b>What does it feed?</b><p>Nothing leaves this page unless you run the command yourself.</p></aside>
+  </div>
+
+  <footer class="colophon" id="colophon"></footer>
+</article>
+
+<script data-fable="data">
+return (function () {
+  var provenance = { name: '__ID__-toy', kind: 'toy', measured: false };
+  var pts = [{ id: 'P1', x: 1.0, y: 1.4 }, { id: 'P2', x: 2.0, y: 1.8 }, { id: 'P3', x: 3.0, y: 3.4 }];
+  var mx = pts.reduce(function (a, p) { return a + p.x; }, 0) / pts.length;
+  var my = pts.reduce(function (a, p) { return a + p.y; }, 0) / pts.length;
+  var mse = pts.reduce(function (a, p) { return a + Math.pow(p.x - p.y, 2); }, 0) / pts.length;
+  function verify(d) {
+    var checks = 0, s = 0;
+    d.pts.forEach(function (p) { checks++; s += (p.x - p.y) * (p.x - p.y); });
+    if (Math.abs(s / d.pts.length - d.mse) > 1e-12) throw new Error('mse mismatch');
+    return { checks: checks + 1, errors: 0 };
+  }
+  return { provenance: provenance, pts: pts, mx: mx, my: my, mse: mse, verify: verify };
+})();
+</script>
+
+<script data-fable="page">
+Booster.boot({
+  data: window.DATA,
+  numbers: function (D, B) {
+    return { N: String(D.pts.length), MX: B.fmt(D.mx, 1), MY: B.fmt(D.my, 1), MSE: B.fmt(D.mse, 2) };
+  },
+  symbols: function (D, B) {
+    return {
+      x: { tex: 'x', name: 'observed', value: B.fmt(D.mx, 1), role: 'Mean of the three input points.' },
+      y: { tex: 'y', name: 'predicted', value: B.fmt(D.my, 1), role: 'Mean of the three predictions.' },
+      mse: { tex: '\\mathrm{MSE}', name: 'mean squared error', value: B.fmt(D.mse, 2), role: 'Average squared vertical drop.', fig: 'f1', part: 'drops' }
+    };
+  },
+  figures: function (D, B) {
+    return {
+      f1: {
+        host: '#fig-f1', w: 1000, h: 760,
+        aria: 'Three points plotted against the diagonal with vertical residual drops.',
+        draw: function (S, st, X) {
+          var L = X.L, x0 = 200, x1 = 780, yb = 620, yt = 80;
+          var px = function (v) { return x0 + v / 4 * (x1 - x0); };
+          var py = function (v) { return yb - v / 4 * (yb - yt); };
+          S.part('axes', function () {
+            L.axes(S, { x: x0, y: yt, w: x1 - x0, h: yb - yt }, { x: { dom: [0, 4], ticks: [1, 2, 3] }, y: { dom: [0, 4], ticks: [1, 2, 3] }, w: 4, over: 12 });
+            L.line(S, px(0), py(0), px(4), py(4), { w: 3, dash: [10, 8], seed: 'dg' });
+          });
+          S.part('drops', function () {
+            D.pts.forEach(function (p, i) {
+              L.line(S, px(p.x), py(p.y), px(p.x), py(p.x), { w: 8, color: 'a1', cap: 'butt', seed: 'd' + i });
+            });
+          }, { sym: 'mse' });
+          S.part('pts', function () {
+            D.pts.forEach(function (p, i) {
+              var above = p.y > p.x;
+              L.disc(S, px(p.x), py(p.y), 14, { seed: 'p' + i });
+              L.label(S, p.id, px(p.x) + (above ? -34 : 34), py(p.y) + (above ? -30 : 30), { size: 22, caps: false });
+            });
+          }, { tip: 'Three points|MSE = ' + B.fmt(D.mse, 2) + '|Each drop runs straight down or up to the diagonal.' });
+        }
+      }
+    };
+  },
+  spreads: ['#spread'],
+  checkin: { host: '#checkin', topic: '__ID__' }
+});
+</script>

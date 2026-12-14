@@ -1,0 +1,52 @@
+/* Fable Lecture booster kit: Day stock tokens (Soft Cream, locked single-theme).
+ *   --paper       Soft Cream sheet (#EFE4CC)
+ *   --card        lifted slip (#F8F2E4)
+ *   --ink         line plate: violet (#3D2DA8)
+ *   --accent      colour plate: pink (#FF4F8B). Never used for words.
+ *   --ink-body    reading voice (#1C1733)
+ *   --ink-muted   captions and notes (#51467A)
+ *   --eq-bump     4px (locked)
+ */
+:root {
+  --font-display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+  --font-grotesk: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', Palatino, serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* measures: symmetrical centered column + fluid desktop Chrome scaling */
+  --strip-h: 0px;
+  --text: clamp(620px, 46vw, 800px);
+  --gutter: clamp(28px, 2.5vw, 44px);
+  --wing: clamp(170px, 16vw, 280px);
+  --wide-max: min(1480px, 94vw);
+  --edge: clamp(20px, 2.5vw, 40px);
+
+  /* focus: how far the rest of a figure steps back, and the plate offset of two-plate type */
+  --dim: 0.36;
+  --plate-dx: 0.045em;
+  --plate-dy: 0.04em;
+
+  /* set-off equations and shape strips: base size + 4px (locked) */
+  --eq-bump: 4px;
+}
+
+:root,
+[data-paper="soft-cream"] {
+  --paper: #EFE4CC;
+  --card: #F8F2E4;
+  --ink: #3D2DA8;
+  --accent: #FF4F8B;
+  --ink-body: #1C1733;
+  --ink-muted: #51467A;
+  --rule-hair: rgba(61, 45, 168, 0.22);
+  --ink-wash: rgba(61, 45, 168, 0.07);
+  --answer: rgba(255, 79, 139, 0.16);
+  --card-shadow: 0 14px 30px -14px rgba(28, 23, 51, 0.42), 0 2px 5px rgba(28, 23, 51, 0.10);
+  --glass: rgba(239, 228, 204, 0.58);
+  --glass-solid: rgba(239, 228, 204, 0.94);
+  --glass-filter: blur(14px) saturate(1.15);
+  --glass-edge: rgba(61, 45, 168, 0.24);
+  --glass-sheen: rgba(255, 252, 244, 0.55);
+  --plate-blend: multiply;
+  --grain-alpha: 1;
+}

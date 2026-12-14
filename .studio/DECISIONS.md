@@ -105,3 +105,13 @@ Number entries in order: DEC-001, DEC-002, ...
 **Alternatives:** Keep them read-only (the state before): lost, because they are noise for a Fable session and are not the version Fable came from.
 
 **Reversible?** Yes. List them with `git ls-tree -r fable-v1` and read any file with `git show fable-v1:<path>`. The cost: this branch can no longer be merged into `main` as a whole. Only the `plugin-fable/` folder can be copied.
+
+## [2026-12-14] DEC-010: One stable line, `main`; releases are tags
+
+**Context:** The owner asked to fold the many fable branches into one main branch that holds the latest Fable video and Fable lecture, push it to GitHub, and remove the complexity. The installed skills already ran the newest code (they point at release copies under `~/.fable/releases/v4.2` and `~/.fable-lecture/releases/v1`), so the branch layout had drifted from what was in use.
+
+**Decision:** `main` now contains `fable/focus-plate` (Fable video v4.2), `fable/lecture` (Fable lecture v1 + fable-team) and the earlier `main` commit (recorded with the `ours` strategy, so the old Inkpress engine change lives in history only). `plugin-fable/`, `plugin-fable-lecture/` and `personal-skills/fable-team/` are byte-identical to the installed releases. The branches `fable/plugin`, `fable/focus-plate`, `fable/lecture` and `fable/kokoro-say` are replaced by tags (`fable-v3`, `fable-video-v4.1`, `fable-video-v4.2`, `fable-lecture-v1`, `archive/kokoro-say`; `fable-v1` and `fable-v4` stay). Twenty older merged branches were deleted the same day; a git bundle of them is in the owner's Box archive. `NORTH-STAR.md` still names `fable/plugin` until the owner re-locks it; this decision supersedes that line and DEC-007's branch name.
+
+**Alternatives:** Keep `fable/plugin` as the stable line and fast-forward it: lost, because the owner asked for one main branch.
+
+**Reversible?** Yes. Every old tip is a tag or in the bundle; `git branch fable/plugin fable-v4` restores the old base.

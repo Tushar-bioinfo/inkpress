@@ -1,18 +1,18 @@
 # Fable: rules for every session on this branch
 
 ## What this branch is
-- `fable/plugin` is the stable line of the Fable video plugin. Fable turns a topic into a narrated teaching video in the Overprint look (two inks on paper).
-- The tag `fable-v1` marks the first lock of the plugin. It is the rollback point.
-- Every change goes on a new branch `fable/<topic>`, cut from `fable/plugin`. One backlog topic per branch and per session.
-- Nobody commits directly on `fable/plugin`. The only exception is the merge of a topic branch that passed `studio gate --base <sha> --head <sha> --decision merge-stable`. After each merge, the next tag follows: `fable-v2`, `fable-v3`, and so on.
-- Never push without asking the owner. The owner approved one push on 2026-11-29: `fable/plugin` and the tag `fable-v1` are on the private remote `origin`.
+- `main` is the one stable line. It holds both live plugins: `plugin-fable/` (the `fable-video` skill, Fable video v4.2) and `plugin-fable-lecture/` with `personal-skills/fable-team/` (the `fable-lecture` and `fable-team` skills, v1). Fable turns a topic into a narrated teaching video or an interactive lecture in the Overprint look (two inks on paper).
+- Releases are tags, not branches: `fable-v1` (first lock), `fable-v3`, `fable-v4`, `fable-video-v4.1`, `fable-video-v4.2`, `fable-lecture-v1`. Old topic branches were folded in or archived on 2026-12-14 (see `.studio/DECISIONS.md` DEC-010); `archive/kokoro-say` keeps the one unmerged log commit.
+- Every change goes on a short-lived branch `fable/<topic>`, cut from `main`. One backlog topic per branch and per session. After the gate passes, merge it into `main`, tag the release, reinstall it, and delete the topic branch.
+- Nobody commits directly on `main`. The only exception is the merge of a topic branch that passed `studio gate --base <sha> --head <sha> --decision merge-stable`.
+- Never push without asking the owner. On 2026-12-14 the owner approved pushing `main` and the release tags to the private remote `origin`.
 
 ## Scope
 - In scope: `plugin-fable/` (the plugin: `SKILL.md`, the `AUTHOR.md` guide, the `bin/fable` command-line tool, `kit/`, `test/`), `.studio/`, `reference/` and `atelier/`.
 - `reference/` holds read-only copies and notes that Fable was derived from: the source engine, the teaching method, the owner's taste notes (`reference/taste.md`) and the problems that must not come back. Start at `reference/README.md`.
 - `atelier/` holds the evidence for decisions: the cold-run films, the probe frames and `atelier/SHOW.md`.
-- Nothing else is on this branch. The Inkpress files that sat at the root were removed after `fable-v1`; the copy that Fable was derived from is `reference/source-engine/`.
-- Because of that, this branch cannot be merged into `main` as a whole. To bring Fable into another branch, copy the `plugin-fable/` folder.
+- `plugin-fable-lecture/` and `personal-skills/fable-team/` are in scope the same way as `plugin-fable/`.
+- The Inkpress files that sat at the root were removed after `fable-v1`; the copy that Fable was derived from is `reference/source-engine/`. The older Inkpress engine work stays in `main`'s history only.
 
 ## Start of a session
 - Read `.studio/NORTH-STAR.md`, `.studio/backlog.md` and `plugin-fable/README.md`.
@@ -25,7 +25,7 @@
 - Do not start the next item in the same session.
 
 ## Proof rules
-- Before any commit that touches `plugin-fable/`, run `node ~/.claude/skills/studio/bin/studio.mjs verify unit`.
+- Before any commit that touches `plugin-fable/` or `plugin-fable-lecture/`, run `node ~/.claude/skills/studio/bin/studio.mjs verify unit`.
 - Never ask the owner a taste question without the change on screen: a 5 s clip or a before / after frame. Write what to watch in `atelier/SHOW.md`.
 - Never edit files under `plugin-fable/kit/` while a `fable build` runs. The build reads them live.
 - A cold run is a fresh agent that gets only `plugin-fable/` and a one-line topic. Build its film with the plugin at the commit the agent saw. Never edit its film file.
@@ -39,5 +39,6 @@
 - Cold-run results: `atelier/cold/README.md`. What the owner should watch for the current change: `atelier/SHOW.md`.
 
 ## Rollback
-- Back to the stable line: `git switch fable/plugin`.
+- Back to the stable line: `git switch main`.
+- Back to one release: `git switch --detach fable-video-v4.2` (or any release tag).
 - Back to the exact first lock: `git switch --detach fable-v1`.
